@@ -67,8 +67,9 @@ struct RenderResult {
     }
 
     /// Composite `ops` onto the surface in order. A backdrop samples
-    /// exactly the content composited before it, and one that is a material
-    /// takes `materials`. Returns the draws and the backdrop draws made.
+    /// exactly the content composited before it, wherever its window begins,
+    /// and one that is a material takes `materials`. Returns the draws and the
+    /// backdrop draws made.
     static func composite(
         ops: [PlanOp], onto surface: nucleus.skia.Surface, materials: MaterialPass? = nil,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?
@@ -81,6 +82,12 @@ struct RenderResult {
         for (index, op) in ops.enumerated() {
             if case .backdrop(let spec) = op {
                 guard let filter = BackdropDependency(spec, at: index, in: whole) else { continue }
+                if let filtering = FrameComposition.Filtering(whole: filter, on: whole) {
+                    guard
+                        unsafe materials?.filter(
+                            surface, by: filtering.pyramid, into: nil, of: whole) == true
+                    else { continue }
+                }
                 backdropDraws += unsafe Backdrop.draw(
                     spec, as: .init(whole: filter, on: whole), onto: surface, with: materials)
             } else {
@@ -165,13 +172,16 @@ struct RenderResult {
                 }
             }
             return (0, 0)
+        case .filter(let filtering):
+            _ = unsafe resources.filter(surface, by: filtering.pyramid, of: composition.output)
+            return (0, 0)
         case .backdrop(let backdrop):
             guard case .backdrop(let spec) = plan.ops[backdrop.operation] else { return (0, 0) }
             return (
                 0,
                 unsafe Backdrop.draw(
                     spec, as: backdrop, onto: surface, with: resources.materials,
-                    through: resources.filtered)
+                    from: resources.filtered)
             )
         case .draw(let pieces):
             var drawn = 0

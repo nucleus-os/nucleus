@@ -1,6 +1,7 @@
 internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
+internal import RenderModel
 import SkiaGraphiteBridge
 
 /// Draws the materials of frames: what lies beneath one goes down through
@@ -64,26 +65,45 @@ import SkiaGraphiteBridge
         }
     }
 
+    /// The filtered half size of `output`: `kept`, which the output keeps, or
+    /// without one an image of the recording's own.
+    private func half(
+        _ kept: CompositionSurface?, of output: RegionRect, _ range: ContentRange
+    ) -> nucleus.skia.Surface? {
+        if let kept { return unsafe kept.surface }
+        let half = DualKawase.halfSize(of: output)
+        return unsafe image(
+            .init(level: 0, range: range, width: half.width, height: half.height))
+    }
+
+    /// Take the steps of `pyramid` from what `surface` holds, whose first pixel
+    /// is that of `output`, into the filtered half size; see `draw`. False when
+    /// they could not be drawn.
+    func filter(
+        _ surface: nucleus.skia.Surface, by pyramid: DualKawase.Pyramid,
+        into kept: CompositionSurface?, of output: RegionRect
+    ) -> Bool {
+        let scene = unsafe surface.imageView()
+        guard unsafe scene.isValid() else { return false }
+        let range: ContentRange = unsafe scene.isExtendedRange() ? .extended : .standard
+        guard let filtered = unsafe half(kept, of: output, range) else { return false }
+        return unsafe filter(scene, by: pyramid, into: filtered, range)
+    }
+
     /// Draw `spec`, which takes `backdrop`, onto what `surface` holds, whose
-    /// first pixel is the output's. `kept` is the half size that the output
-    /// keeps; without one, `backdrop` filters all it shows. False when it could
-    /// not be drawn.
+    /// first pixel is the output's. It shows `kept`, the half size that the
+    /// output keeps, or without one what this recording filtered last. False
+    /// when it could not be drawn.
     func draw(
-        _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop, through kept: CompositionSurface?,
+        _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop, from kept: CompositionSurface?,
         onto surface: nucleus.skia.Surface
     ) -> Bool {
         let scene = unsafe surface.imageView()
         guard unsafe scene.isValid() else { return false }
         let range: ContentRange = unsafe scene.isExtendedRange() ? .extended : .standard
-        guard let glassQuad = FrameDraws.glass(spec, as: backdrop, in: range) else { return false }
-        let half = DualKawase.halfSize(of: backdrop.output)
-        guard
-            let filtered = unsafe kept?.surface
-                ?? image(.init(level: 0, range: range, width: half.width, height: half.height))
+        guard let glassQuad = FrameDraws.glass(spec, as: backdrop, in: range),
+            let filtered = unsafe half(kept, of: backdrop.output, range)
         else { return false }
-        if let pyramid = backdrop.refilter {
-            guard unsafe filter(scene, by: pyramid, into: filtered, range) else { return false }
-        }
         var children = nucleus.skia.RuntimeChildren()
         unsafe children.addImage(filtered.imageView(), true, false)
         unsafe children.addImage(noise.image, false, true)

@@ -373,23 +373,27 @@ import Testing
         let filter = try #require(BackdropDependency(glass, at: 1, in: Self.output))
         /// All of the half size that the material shows.
         let filtered = glass.blur.filtered(under: sampled, width: 100, height: 100)
-        func material(
-            _ other: BackdropDependency? = nil, filtering area: RegionRect? = nil,
-            draws: Region = Region(sampled)
+        func filtering(
+            _ area: RegionRect, for other: BackdropDependency? = nil
         ) -> FrameComposition.Pass {
-            .backdrop(
+            .filter(
                 .init(
                     other ?? filter,
-                    refilter: area.map {
-                        glass.blur.pyramid(filtering: $0, width: 100, height: 100)
-                    }, draws: draws, on: Self.output))
+                    by: glass.blur.pyramid(filtering: area, width: 100, height: 100),
+                    on: Self.output))
         }
-        let backdrop = material(filtering: filtered)
+        func material(
+            _ other: BackdropDependency? = nil, draws: Region = Region(sampled)
+        ) -> FrameComposition.Pass {
+            .backdrop(.init(other ?? filter, draws: draws, on: Self.output))
+        }
+        let filters = filtering(filtered)
+        let backdrop = material()
         let under = Self.piece(0, 0, 0, 100, 100)
         let over = Self.piece(2, 0, 0, 10, 10)
         let first = FrameComposition.Pass.draw([under])
         let last = FrameComposition.Pass.draw([over])
-        #expect(violation([.clear(whole), first, backdrop, last]) == nil)
+        #expect(violation([.clear(whole), first, filters, backdrop, last]) == nil)
         #expect(violation([.clear(Region(sampled))]) == .unclearedRepair)
         #expect(violation([first]) == .unclearedDraw(0))
         #expect(violation([.clear(whole), .draw([over, under])]) == .unorderedDraw(0))
@@ -397,6 +401,9 @@ import Testing
         #expect(
             violation([.clear(whole), .draw([Self.piece(2, 0, 0, 11, 10)])]) == .misplacedPiece(2))
         #expect(violation([.clear(whole), last, backdrop]) == .unorderedDraw(1))
+        // A filter takes neither what its material does not sample, nor less.
+        #expect(violation([.clear(whole), first, last, filters]) == .unorderedDraw(1))
+        #expect(violation([.clear(whole), filters, first]) == .unorderedDraw(0))
         #expect(
             violation([.clear(whole), first], imports: [])
                 == .missingContent(0, .texture(one)))
@@ -408,7 +415,7 @@ import Testing
         #expect(violation([.clear(part), first], repair: part) == .misplacedPiece(0))
         let inside = FrameComposition.Pass.draw([Self.piece(0, 0, 0, 40, 40)])
         #expect(
-            violation([.clear(part), inside, backdrop], repair: part) == .finishedRead(1))
+            violation([.clear(part), inside, filters], repair: part) == .finishedRead(1))
         // Nothing outside the repair may change, whatever a pass admits to.
         #expect(violation([.clear(whole), inside], repair: part) == .misplacedClear)
         #expect(violation([.restore(whole), inside], repair: part) == .misplacedClear)
@@ -419,10 +426,13 @@ import Testing
             #expect(
                 violation([.clear(part), inside, material(other, draws: part)], repair: part)
                     == .misplacedFilter(1))
+            #expect(
+                violation([.clear(whole), first, filtering(filtered, for: other)])
+                    == .misplacedFilter(1))
         }
         // It draws none but its own pixels, and none outside the repair.
         #expect(
-            violation([.clear(whole), first, material(filtering: filtered, draws: whole)])
+            violation([.clear(whole), first, filters, material(draws: whole)])
                 == .misplacedFilter(1))
         let kept = [1: Region(filtered)]
         #expect(
@@ -436,7 +446,7 @@ import Testing
         var half = filtered
         half.width /= 2
         #expect(
-            violation([.clear(whole), first, material(filtering: half)]) == .staleFilter(1))
+            violation([.clear(whole), first, filtering(half), material()]) == .staleFilter(1))
         // Only a shadow's flat middle shows one color throughout.
         var flat = under
         flat.isFlat = true
@@ -463,6 +473,14 @@ import Testing
         for _ in 0..<40 {
             var plan = FramePlan(FrameInfo(width: 100, height: 100))
             for raw in 1...(4 + next(8)) {
+                // Some are part of a window, whose materials sample what lies
+                // behind it. Some of those lie in a window of their own.
+                switch next(4) {
+                case 0: plan.beginWindow(of: raw)
+                case 1: plan.endWindow(in: nil)
+                default: break
+                }
+                plan.beginAppearance(of: raw)
                 switch next(5) {
                 case 0:
                     plan.appendBackdropExecSpec(
@@ -489,9 +507,16 @@ import Testing
             }
             let composition = FrameComposition(plan, output: Self.output, repair: repair)
             #expect(composition.violation(in: plan) == nil)
+            let graph = FrameGraph(
+                .init(
+                    .replayed(composition), range: .standard,
+                    route: .composed(repair: repair, converts: false, copies: []),
+                    target: Self.output),
+                of: plan)
+            #expect(graph.violation == nil)
             let kept = composition.passes.flatMap { pass -> [Drawn] in
                 switch pass {
-                case .clear, .restore: []
+                case .clear, .restore, .filter: []
                 case .draw(let pieces): pieces.map { ($0.operation, $0.area) }
                 case .backdrop(let backdrop):
                     backdrop.draws.rectangles.map { (backdrop.operation, $0) }
@@ -550,6 +575,8 @@ import Testing
                 if let opaque = quad.opaqueRect, fills(opaque) { layers.removeAll() }
             case .backdrop(let spec):
                 guard touches(spec.region) else { continue }
+                // A material leaves nothing of what it covers whole.
+                if spec.clearBlurSigma == nil, fills(spec.region) { layers.removeAll() }
                 // A clear blur reads three deviations around its region.
                 let halo = spec.clearBlurSigma.map { (3 * $0).rounded(.up) } ?? 0
                 let first = SIMD2(spec.region.x - halo, spec.region.y - halo)
@@ -559,13 +586,15 @@ import Testing
                 let top = max(Int32(first.y.rounded(.down)), 0)
                 let right = min(Int32(last.x.rounded(.up)), output.width) - 1
                 let bottom = min(Int32(last.y.rounded(.up)), output.height) - 1
+                let source =
+                    plan.resourceSummary.backdrops.first { $0.operation == index }?.source ?? index
                 for corner in [
                     SIMD2(left, top), SIMD2(right, top), SIMD2(left, bottom),
                     SIMD2(right, bottom),
                 ] {
                     // The pieces of it drawn before this one are not beneath.
                     layers += look(
-                        plan, operations[..<place].filter { $0.operation < index }, at: corner)
+                        plan, operations[..<place].filter { $0.operation < source }, at: corner)
                     layers.append(-1)
                 }
             case .fillQuad, .visualStyle, .shadowQuad:

@@ -124,7 +124,7 @@ by as much as it widens a color's distance from its lightness.
 | [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Both lie within the bound for every case, and so does what each native step leaves behind. One flat color stays exactly that color. The grain belongs to the output's pixels. Rounded and fading materials differ by at most two between the renderers. A material that glides over still content by quarter pixels changes at its rim alone, and shows exactly the same on its way back |
 | [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same cases, steps and bounds |
 | [Mac window](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) in `apple-gpu.MacPresentationTests.macos-arm64` | A window with glass over a painting and a shadow lies within two of Graphite, also after a repair |
-| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials, also in extended color |
+| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials and the glass of a moving window, also in extended color |
 | [Pyramid](../../frameworks/rendering/Tests/FramePlanningTests/DualKawaseTests.swift) | Drawing a part gives the pixels of drawing everything. Its reads hold all it samples. The strength stays the same across scales |
 
 Only a blur whose sigma the application chose is
@@ -139,7 +139,8 @@ by the native renderers. It stays an exact Gaussian in Graphite.
   its full strength until the material was gone.
 - The grain of 2% shows. It was planned before and never drawn.
 - Colors brighter than white keep their brightness in extended color.
-
+- The glass of a window shows what lies behind the window. Before, it also
+  showed the window's own shadow, which darkened a title bar.
 - A material blurs about twice as far. Three levels at an offset of three have
   a standard deviation of 19.2 points, where the Gaussian had nine. Two levels
   have one of 9.4.

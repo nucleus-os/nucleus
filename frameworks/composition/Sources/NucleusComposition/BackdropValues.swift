@@ -7,8 +7,14 @@ public enum BackdropAppearance: Swift.Sendable {
     case dark
 }
 
+/// What a backdrop material samples.
 public enum BackdropBlendingMode: Swift.Sendable {
+    /// What lies below the window that holds the material, without the
+    /// window's own shadow and content. A material that no window holds, or
+    /// that lies over another one of its window which sampled something else,
+    /// samples as `withinWindow` does.
     case behindWindow
+    /// All that is drawn below the material, its window's content included.
     case withinWindow
 }
 

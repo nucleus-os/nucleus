@@ -57,16 +57,16 @@ enum Backdrop {
     }
 
     /// Draw `spec`, which takes `backdrop`, onto what `surface` holds. A
-    /// material goes through `filtered`, the half size its output keeps.
-    /// Returns the backdrops drawn.
+    /// material shows `filtered`, the half size its output keeps. Returns the
+    /// backdrops drawn.
     static func draw(
         _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop,
         onto surface: nucleus.skia.Surface, with materials: MaterialPass?,
-        through filtered: CompositionSurface? = nil
+        from filtered: CompositionSurface? = nil
     ) -> Int {
         if backdrop.filter.blur != nil {
             guard let materials else { preconditionFailure("nothing to draw materials with") }
-            return unsafe materials.draw(spec, as: backdrop, through: filtered, onto: surface)
+            return unsafe materials.draw(spec, as: backdrop, from: filtered, onto: surface)
                 ? 1 : 0
         }
         guard let sigma = spec.clearBlurSigma else { return 0 }

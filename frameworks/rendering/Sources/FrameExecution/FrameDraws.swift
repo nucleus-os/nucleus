@@ -395,6 +395,8 @@ package struct FrameDraws: Sendable {
                     append(draw, in: piece.area)
                 }
             }
+        case .filter:
+            preconditionFailure("a graph has a pass for each step of a filter")
         case .backdrop(let backdrop):
             guard case .backdrop(let spec) = plan.ops[backdrop.operation],
                 var quad = Self.glass(spec, as: backdrop, in: bounds[.filtered]?.range ?? .standard)

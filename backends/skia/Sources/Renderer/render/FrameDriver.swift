@@ -466,8 +466,11 @@ import Glibc
                 _ = unsafe FramePlanRenderer.draw(
                     part, of: composition, in: draft.plan, onto: surface, background: transparent,
                     resources: resources)
-            // A material's last step takes the others with it.
-            case .blur: continue
+            // The first step of a material takes the others with it.
+            case .blur(let step, let pyramid):
+                guard step == 0 else { continue }
+                guard unsafe resources.filter(surface, by: pyramid, of: composition.output)
+                else { return nil }
             case .copy, .scale, .blendPointer, .convert:
                 unsafe serve(pass, from: surface.imageView(), with: &copying)
             }
@@ -736,9 +739,17 @@ import Glibc
                 guard draw(part, into: resource, with: &work) else { return false }
                 continue
             }
-            // A material's last step, which is a part of the scene, takes those
-            // that filter for it along.
-            if case .blur = pass.work { continue }
+            // The first step of a material, which samples the scene, takes the
+            // others with it.
+            if case .blur(let step, let pyramid) = pass.work {
+                guard step == 0 else { continue }
+                let output = work.drawing.scene.composition.output
+                let isComposed = pass.reads.first?.version.resource == .composition
+                guard let scene = unsafe isComposed ? composition?.surface : target,
+                    unsafe work.resources.filter(scene, by: pyramid, of: output)
+                else { return false }
+                continue
+            }
             if work.composedAt == nil { work.composedAt = ContinuousClock.now }
             let drawn: Bool
             switch (pass.work, resource) {

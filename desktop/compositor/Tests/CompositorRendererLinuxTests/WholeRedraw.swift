@@ -73,7 +73,30 @@ import SkiaGraphiteBridge
         unsafe surface.getCanvas().clear(background)
         var resources = FrameResources()
         resources.scale = target.fractionalScale
-        for op in plan.ops {
+        resources.materials = materials
+        let output = RegionRect(
+            x: 0, y: 0, width: Int32(target.pixelSize.width),
+            height: Int32(target.pixelSize.height))
+        for (index, op) in plan.ops.enumerated() {
+            // A material is filtered once all that it samples is drawn. Those
+            // that sample the same scene blur it alike.
+            for material in plan.resourceSummary.backdrops where material.source == index {
+                guard let filtering = FrameComposition.Filtering(whole: material, on: output)
+                else { continue }
+                try requireTrue(
+                    unsafe resources.filter(surface, by: filtering.pyramid, of: output),
+                    "no filter for operation \(material.operation)")
+            }
+            if case .backdrop(let spec) = op {
+                guard
+                    let filter = plan.resourceSummary.backdrops.first(where: {
+                        $0.operation == index
+                    })
+                else { continue }
+                _ = unsafe Backdrop.draw(
+                    spec, as: .init(whole: filter, on: output), onto: surface, with: materials)
+                continue
+            }
             if case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture {
                 let painting = try requireValue(
                     paintings[PaintContentHandle(raw: handle.raw)], "no painting \(handle.raw)")
@@ -93,8 +116,7 @@ import SkiaGraphiteBridge
                 continue
             }
             _ = unsafe FramePlanRenderer.composite(
-                ops: [op], onto: surface, materials: materials,
-                resolveTexture: { unsafe clients[$0] })
+                ops: [op], onto: surface, resolveTexture: { unsafe clients[$0] })
         }
     }
 

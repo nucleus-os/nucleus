@@ -30,6 +30,8 @@ import Testing
         var resident = 0
         var mended = 0
         var filtered = 0
+        /// Filters taken before the window of their material drew.
+        var behindWindow = 0
         var unchanged = 0
         var evicted: UInt64 = 0
         var refused = 0
@@ -67,6 +69,8 @@ import Testing
         private let reach: UInt64
         /// Whether the material always shows. It comes and goes otherwise.
         private let keepsMaterial: Bool
+        /// Whether the material is part of a window.
+        private let isMaterialInWindow: Bool
         private var showsMaterial: Bool
         private var isLocked = false
         private var lockGeneration: UInt64 = 0
@@ -78,10 +82,12 @@ import Testing
         /// as they can be.
         init(
             seed: UInt64, isDirect: Bool, side: UInt32 = 64, limits: ImageStorage.Limits,
-            sharesPages: Bool = false, keepsMaterial: Bool = false
+            sharesPages: Bool = false, keepsMaterial: Bool = false,
+            isMaterialInWindow: Bool = false
         ) throws {
             self.isDirect = isDirect
             self.keepsMaterial = keepsMaterial
+            self.isMaterialInWindow = isMaterialInWindow
             showsMaterial = keepsMaterial
             random = Random(state: seed)
             reach = UInt64(side) * 4 / 5 - 15
@@ -118,6 +124,12 @@ import Testing
             bench.store.resourceHost.paintContents.register(commands, width: 26, height: 22)
         }
 
+        /// One shows inside a window, clipped with it, and so does the material
+        /// where that has one.
+        private func parent(of id: UInt64) -> UInt64 {
+            id == 9 || id == Self.material && isMaterialInWindow ? 8 : 0
+        }
+
         private func add(_ id: UInt64, to change: inout Transaction) {
             var layer = FrameBench.layer(
                 id, x: Float(id * 19 % 31), y: Float(id * 29 % 33), w: 26, h: 22)
@@ -133,7 +145,9 @@ import Testing
             case 7:
                 layer.initialContent = .external(ClientSurfaceID(raw: UInt32(Self.client)))
                 style.contentSample = Self.sample(over: layer.bounds)
-            case 8: layer.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.6, 0.3, 1))
+            case 8:
+                layer.role = .windowRoot
+                layer.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.6, 0.3, 1))
             case 10, 11:
                 layer.backdropAttachment = BackdropAttachment(
                     materialRole: .default, clearBlurSigma: id == 11 ? 2 : nil,
@@ -146,9 +160,8 @@ import Testing
             }
             sizes[id] = layer.bounds
             change.created.append(layer)
-            // One shows inside another, clipped with it.
             change.inserted.append(
-                LayerInserted(nodeId: id, parentId: id == 9 ? 8 : 0, index: .max))
+                LayerInserted(nodeId: id, parentId: parent(of: id), index: .max))
             change.propertyUpdates.append(style)
         }
 
@@ -249,8 +262,8 @@ import Testing
                 change.detached = [LayerDetached(nodeId: id)]
                 change.inserted = [
                     LayerInserted(
-                        nodeId: id, parentId: id == 9 ? 8 : 0, index: random.next(2) == 0 ? 0 : .max
-                    )
+                        nodeId: id, parentId: parent(of: id),
+                        index: random.next(2) == 0 ? 0 : .max)
                 ]
             case 3:
                 update.clip = .some(
@@ -387,12 +400,19 @@ import Testing
                         frame.prefix?.clients.isDisjoint(with: device.pendingAcquires) == true,
                         "content that waits for its producer was kept")
                 }
+                /// What is filtered for each material, by its operation.
+                var written: [Int: RegionRect] = [:]
+                for case .filter(let filtering) in drawing.scene.composition.passes {
+                    let material = filtering.material
+                    written[material.operation] = filtering.writes
+                    if material.source < material.operation { met.behindWindow += 1 }
+                }
                 for case .backdrop(let backdrop) in drawing.scene.composition.passes {
                     guard let blur = backdrop.filter.blur else { continue }
                     let shown = blur.filtered(
                         under: backdrop.filter.writes, width: backdrop.output.width,
                         height: backdrop.output.height)
-                    switch backdrop.refiltered {
+                    switch written[backdrop.operation] {
                     case nil: met.resident += 1
                     case shown: met.filtered += 1
                     default: met.mended += 1
@@ -446,19 +466,26 @@ import Testing
         let isTight = seed.isMultiple(of: 2)
         let sharesPages = seed > 4
         let page: UInt64 = sharesPages ? 256 : 0
+        // The windows of these show for long enough to say anything.
+        let isMaterialInWindow = [1, 4, 5].contains(seed)
         let lane = try Lane(
             seed: seed, isDirect: isDirect,
             limits: isTight
                 ? .init(budget: (page + 44) << 10, ceiling: (page + 50) << 10, stackSaving: 1)
                 : .init(budget: (page + 90) << 10, ceiling: (page + 120) << 10, stackSaving: 1),
-            sharesPages: sharesPages)
+            sharesPages: sharesPages, isMaterialInWindow: isMaterialInWindow)
         for _ in 0..<120 { try lane.step() }
         // The stores run short from the first denial on, and keep little.
         for _ in 0..<40 { try lane.step(denies: true) }
         // Every run meets what it is for.
         let met = lane.met
         #expect(met.repaired > 40)
-        if !isDirect { #expect(met.resident > 0 && met.mended > 0 && met.filtered > 0) }
+        if !isDirect {
+            #expect(
+                met.resident > 0 && met.mended > 0 && met.filtered > 0,
+                "\(met.resident) materials kept, \(met.mended) mended, \(met.filtered) filtered")
+            #expect((met.behindWindow > 0) == isMaterialInWindow)
+        }
         #expect(met.unchanged > 0)
         #expect(met.evicted > 0)
         #expect(met.lost > 0 && met.painted > 0)
@@ -482,7 +509,7 @@ import Testing
         let lane = try Lane(
             seed: seed, isDirect: false, side: 192,
             limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1),
-            keepsMaterial: true)
+            keepsMaterial: true, isMaterialInWindow: seed == 4)
         for _ in 0..<48 { try lane.step() }
         #expect(lane.met.repaired > 4)
         #expect(lane.met.resident > 0 && lane.met.mended > 0 && lane.met.filtered > 0)
@@ -530,7 +557,10 @@ import Testing
                 if case .backdrop(let backdrop) = $0 { backdrop } else { nil }
             }
             #expect(backdrops.count <= 1)
-            return (backdrops.first, backdrops.first?.refiltered?.pixelCount ?? 0)
+            let filtered = drawing.scene.composition.passes.reduce(UInt64(0)) {
+                if case .filter(let filtering) = $1 { $0 + filtering.writes.pixelCount } else { $0 }
+            }
+            return (backdrops.first, filtered)
         }
         let whole = try show().filtered
         #expect(whole > 0)

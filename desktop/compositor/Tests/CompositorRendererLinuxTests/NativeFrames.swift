@@ -367,9 +367,15 @@ final class HeldProducer {
             .init(
                 .scene(.clear(whole)), reads: [], write: .init(.init(.composition, 1), whole)),
             of: plan, over: ground, into: composed)
+        /// What each material shows, filtered once all that it samples is drawn.
+        var filtered: [Int: CompositionImage] = [:]
         for index in plan.ops.indices {
-            if case .backdrop(let spec) = plan.ops[index] {
-                try filter(spec, at: index, of: plan, over: ground, in: composed)
+            for material in plan.resourceSummary.backdrops where material.source == index {
+                filtered[material.operation] = try filter(composed, for: material)
+            }
+            if case .backdrop = plan.ops[index] {
+                guard let material = filtered[index] else { continue }
+                try show(material, at: index, of: plan, over: ground, in: composed)
                 continue
             }
             guard let area = plan.ops[index].footprint?.intersection(output) else { continue }
@@ -387,20 +393,15 @@ final class HeldProducer {
         return composed
     }
 
-    /// Draw the material `spec` over `image`. All of the image goes through
-    /// every step, each into images of its own, however little of it the
-    /// material shows.
+    /// The half size of `image` that `material` shows. All of the image goes
+    /// through every step, each into images of its own, however little of it
+    /// the material shows.
     private func filter(
-        _ spec: ExecSpec, at index: Int, of plan: FramePlan, over ground: Float4,
-        in image: CompositionImage
-    ) throws {
-        guard spec.enabled, spec.alpha > 0 else { return }
-        try requireTrue(spec.clearBlurSigma == nil, "a redraw has no clear blur")
-        let pyramid = spec.blur.pyramid(
-            filtering: DualKawase.halfSize(of: output), width: output.width, height: output.height)
-        let backdrop = FrameComposition.Backdrop(
-            .init(operation: index, reads: output, writes: output, blur: spec.blur),
-            refilter: pyramid, draws: Region(output), on: output)
+        _ image: CompositionImage, for material: BackdropDependency
+    ) throws -> CompositionImage {
+        let blur = try requireValue(material.blur, "a redraw has no clear blur")
+        let half = DualKawase.halfSize(of: output)
+        let pyramid = blur.pyramid(filtering: half, width: output.width, height: output.height)
         var storage: [FrameGraph.Resource: FrameGraph.Storage] = [
             .composition: .init(bounds: output, held: Region(output))
         ]
@@ -408,7 +409,7 @@ final class HeldProducer {
         /// The image that has `level`. The last step ends in the output's own.
         func resource(_ level: Int, isLast: Bool = false) -> FrameGraph.Resource {
             if isLast { return .filtered }
-            return level == 0 ? .composition : .level(level, beneath: index)
+            return level == 0 ? .composition : .level(level, beneath: material.operation)
         }
         // Whether colors can go past the display's decides what a material
         // clamps, and follows from the image it is drawn into.
@@ -418,10 +419,10 @@ final class HeldProducer {
             images[resource(level)] = try composer.makeImage(
                 width: grid.width, height: grid.height, format: image.format, isScratch: true)
         }
-        let half = DualKawase.halfSize(of: output)
-        storage[.filtered] = .init(bounds: half, range: range, isTransient: true)
-        images[.filtered] = try composer.makeImage(
-            width: half.width, height: half.height, format: image.format, isScratch: true)
+        storage[.filtered] = .init(bounds: half, range: range)
+        let filtered = try composer.makeImage(
+            width: half.width, height: half.height, format: image.format)
+        images[.filtered] = filtered
         var passes: [FrameGraph.Pass] = []
         for (step, pass) in pyramid.steps.enumerated() {
             let isLast = step == pyramid.steps.count - 1
@@ -432,21 +433,51 @@ final class HeldProducer {
                     write: .init(
                         .init(resource(pass.to, isLast: isLast), step + 1), Region(pass.writes))))
         }
-        passes.append(
-            .init(
-                .scene(.backdrop(backdrop)),
-                reads: [
-                    .init(.init(.filtered, pyramid.steps.count), backdrop.shows, .sample),
-                    .init(.init(.composition, 0), backdrop.draws, .blend),
-                ], write: .init(.init(.composition, pyramid.steps.count + 1), backdrop.draws)))
         var draws = FrameDraws()
         try draws.draw(
-            FrameGraph(storage: storage, passes: passes), of: plan, paints: [:],
-            scale: target.fractionalScale, over: ground
+            FrameGraph(storage: storage, passes: passes), of: FramePlan(), paints: [:],
+            scale: target.fractionalScale, over: (0, 0, 0, 1)
         ) { _ in nil }
         try composer.submit(draws, as: nextSerial()) {
             guard case .image(let resource) = $0 else { return nil }
             return images[resource]
+        }
+        return filtered
+    }
+
+    /// Draw all of the material at `index` over `image`, from the `filtered`
+    /// half size.
+    private func show(
+        _ filtered: CompositionImage, at index: Int, of plan: FramePlan, over ground: Float4,
+        in image: CompositionImage
+    ) throws {
+        guard case .backdrop(let spec) = plan.ops[index] else { return }
+        // A material that does not fade shows nothing of what lies beneath it.
+        let backdrop = FrameComposition.Backdrop(
+            .init(
+                operation: index, reads: output, writes: output, blur: spec.blur,
+                replaces: spec.replacedArea?.intersection(output)),
+            draws: Region(output), on: output)
+        let range: ContentRange = pipeline == nil ? .standard : .extended
+        let half = DualKawase.halfSize(of: output)
+        let storage: [FrameGraph.Resource: FrameGraph.Storage] = [
+            .composition: .init(bounds: output, range: range, held: Region(output)),
+            .filtered: .init(bounds: half, range: range, held: Region(half)),
+        ]
+        let pass = FrameGraph.Pass(
+            .scene(.backdrop(backdrop)),
+            reads: [
+                .init(.init(.filtered, 0), backdrop.shows, .sample),
+                .init(.init(.composition, 0), backdrop.draws, .blend),
+            ], write: .init(.init(.composition, 1), backdrop.draws))
+        var draws = FrameDraws()
+        try draws.draw(
+            FrameGraph(storage: storage, passes: [pass]), of: plan, paints: [:],
+            scale: target.fractionalScale, over: ground
+        ) { _ in nil }
+        try composer.submit(draws, as: nextSerial()) {
+            guard case .image(let resource) = $0 else { return nil }
+            return resource == .filtered ? filtered : image
         }
     }
 

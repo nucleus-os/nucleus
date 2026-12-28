@@ -38,9 +38,9 @@ package typealias ImplicitActionKind = NucleusComposition.ImplicitActionKind
 package typealias ImplicitActionRow = NucleusComposition.ImplicitActionRow
 
 /// Resident lookup for Swift-authored implicit-action policy. Mirrors
-/// `ImplicitActionTable`. `roleCount` is `dock + 1` (the last `LayerRole`).
+/// `ImplicitActionTable`. `roleCount` is `popups + 1` (the last `LayerRole`).
 package struct ImplicitActionTable: Equatable, Sendable {
-    package static let roleCount = Int(LayerRole.dock.rawValue) + 1
+    package static let roleCount = Int(LayerRole.popups.rawValue) + 1
 
     package var frames: [FrameSpringParams?]
     package var opacities: [BasicScalarParams?]

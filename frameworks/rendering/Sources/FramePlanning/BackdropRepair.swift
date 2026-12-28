@@ -23,7 +23,13 @@ package struct PlacedBackdrop: Sendable, Equatable {
     package let id: BackdropID
     /// The place of its layer in the drawing order.
     package let order: Int
-    /// Whether its own layer drew something before it, which it then samples.
+    /// The window that it samples what lies behind; nil for one that samples
+    /// all that is drawn before it.
+    package let window: LayerAppearance?
+    /// The place of the first layer it does not sample: its window's first, or
+    /// its own.
+    package let source: Int
+    /// Whether its own layer drew something before it.
     package let coversOwnLayer: Bool
     package let filter: Filter
     /// The pixels it draws, inside the output.
@@ -32,20 +38,38 @@ package struct PlacedBackdrop: Sendable, Equatable {
     package let replaces: RegionRect?
 
     package init(
-        id: BackdropID, order: Int, coversOwnLayer: Bool = false, filter: Filter,
-        writes: RegionRect, replaces: RegionRect? = nil
+        id: BackdropID, order: Int, behind window: (id: LayerAppearance, order: Int)? = nil,
+        coversOwnLayer: Bool = false, filter: Filter, writes: RegionRect,
+        replaces: RegionRect? = nil
     ) {
         self.id = id
         self.order = order
+        self.window = window?.id
+        self.source = window?.order ?? order
         self.coversOwnLayer = coversOwnLayer
         self.filter = filter
         self.writes = writes
         self.replaces = replaces
     }
 
-    /// Whether `change` lies beneath it.
+    /// Whether it samples what its own layer drew before it.
+    private var samplesOwnLayer: Bool { window == nil && coversOwnLayer }
+
+    /// Whether `change` lies in what it samples.
     fileprivate func covers(_ change: PlacedChange) -> Bool {
-        change.order < order || change.order == order && coversOwnLayer && !change.isContent
+        change.order < source || change.order == source && samplesOwnLayer && !change.isContent
+    }
+
+    /// Whether it samples what `other` draws, which comes before it.
+    fileprivate func covers(_ other: PlacedBackdrop) -> Bool {
+        other.order < source || other.order == source && samplesOwnLayer
+    }
+
+    /// Whether both filter the same scene alike, so either's samples are the
+    /// other's as well.
+    fileprivate func shares(with other: PlacedBackdrop) -> Bool {
+        source == other.source && filter == other.filter && !samplesOwnLayer
+            && !other.samplesOwnLayer
     }
 }
 
@@ -73,12 +97,15 @@ package struct PlacedChange: Sendable, Equatable {
 package struct FilteredSources: Sendable, Equatable {
     package struct Held: Sendable, Equatable {
         package var blur: DualKawase
+        /// The window behind which it was sampled; see `PlacedBackdrop`.
+        package var window: LayerAppearance?
         /// Where the image holds the material's own, in pixels of the half
         /// size.
         package var valid: Region
 
-        package init(blur: DualKawase, valid: Region) {
+        package init(blur: DualKawase, behind window: LayerAppearance? = nil, valid: Region) {
             self.blur = blur
+            self.window = window
             self.valid = valid
         }
     }
@@ -114,18 +141,22 @@ package struct BackdropRepair: Sendable, Equatable {
         let (width, height) = (output.width, output.height)
         presented = Region(rectangles: changes.map(\.area)).bounded(to: limit)
 
-        /// What the backdrops below the next one change of what they show.
-        var shown = Region()
+        /// What each backdrop changes of what it shows.
+        var shown: [Region] = []
         var valid: [BackdropID: Region] = [:]
         for backdrop in backdrops {
             var beneath = Region(
-                rectangles: changes.filter(backdrop.covers).map(\.area))
-            beneath.formUnion(shown)
+                rectangles: changes.filter { backdrop.covers($0) }.map(\.area))
+            for (other, changed) in zip(backdrops, shown)
+            where !changed.isEmpty && backdrop.covers(other) {
+                beneath.formUnion(changed)
+            }
             beneath = beneath.bounded(to: limit)
+            var own = Region()
             switch backdrop.filter {
             case .clear(let reads):
                 if beneath.rectangles.contains(where: { $0.intersection(reads) != nil }) {
-                    shown.formUnion(backdrop.writes)
+                    own.formUnion(backdrop.writes)
                 }
             case .material(let blur):
                 let stale = Region(
@@ -134,14 +165,17 @@ package struct BackdropRepair: Sendable, Equatable {
                     })
                 for area in stale.rectangles {
                     let result = blur.result(from: area, width: width, height: height)
-                    if let seen = result.intersection(backdrop.writes) { shown.formUnion(seen) }
+                    if let seen = result.intersection(backdrop.writes) { own.formUnion(seen) }
                 }
-                if let held = kept.held[backdrop.id], held.blur == blur {
+                if let held = kept.held[backdrop.id], held.blur == blur,
+                    held.window == backdrop.window
+                {
                     valid[backdrop.id] = held.valid.subtracting(stale)
                 }
             }
+            shown.append(own)
+            presented.formUnion(own)
         }
-        presented.formUnion(shown)
         presented = presented.bounded(to: limit)
 
         // What a filter samples is drawn again up to it, which can reach other
@@ -152,16 +186,27 @@ package struct BackdropRepair: Sendable, Equatable {
         var refiltered = [RegionRect?](repeating: nil, count: backdrops.count)
         while true {
             let current = (repair: repair, refiltered: refiltered)
-            var overwritten = Region()
-            for (backdrop, refiltered) in zip(backdrops, refiltered) {
+            for (index, backdrop) in backdrops.enumerated() {
                 guard case .material = backdrop.filter else { continue }
-                usable[backdrop.id] = (valid[backdrop.id] ?? Region()).subtracting(overwritten)
-                if let refiltered { overwritten.formUnion(refiltered) }
+                var own = valid[backdrop.id] ?? Region()
+                for (other, overwritten) in zip(backdrops[..<index], refiltered) {
+                    guard let overwritten, !backdrop.shares(with: other) else { continue }
+                    own.subtract(overwritten)
+                }
+                usable[backdrop.id] = own
             }
             // From the top down, as `FrameComposition` leaves out what a
             // material replaces unless a filter samples it.
             var needed = repair
+            /// What filters above sample, which nothing drawn since the scene
+            /// they sample was finished has to show.
+            var pending: [(filter: Int, reads: RegionRect)] = []
             for (index, backdrop) in backdrops.enumerated().reversed() {
+                pending.removeAll {
+                    guard backdrops[$0.filter].covers(backdrop) else { return false }
+                    needed.formUnion($0.reads)
+                    return true
+                }
                 let drawn = needed.intersection(Region(backdrop.writes))
                 if drawn.isEmpty { continue }
                 let reads: RegionRect
@@ -175,7 +220,7 @@ package struct BackdropRepair: Sendable, Equatable {
                     refiltered[index] = all
                     reads = blur.pyramid(filtering: all, width: width, height: height).reads
                 }
-                needed.formUnion(reads)
+                pending.append((index, reads))
                 repair.formUnion(reads)
             }
             repair = repair.bounded(to: limit)

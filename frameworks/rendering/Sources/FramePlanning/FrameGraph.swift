@@ -494,11 +494,13 @@ package struct FrameGraph: Sendable {
                         .scene(pass), contents: scene.contents(of: pieces, in: plan),
                         reading: index == 0 ? [] : [(image, scene.area, .blend)], to: image,
                         scene.area)
+                case .filter(let filtering):
+                    prepareFiltered(for: scene, range: storage[image]?.range)
+                    filter(filtering, from: image)
                 case .backdrop(let backdrop):
                     var source = (image: image, reads: Region(backdrop.filter.reads))
                     if backdrop.filter.blur != nil {
                         prepareFiltered(for: scene, range: storage[image]?.range)
-                        refilter(backdrop, from: image)
                         source = (.filtered, backdrop.shows)
                     }
                     add(
@@ -524,13 +526,14 @@ package struct FrameGraph: Sendable {
                 root: keepsFiltered ? pixels(scene.filtered.held.values.map(\.valid)) : nil)
         }
 
-        /// Bring what `backdrop` lacks of its filtered source up to date with
-        /// what `image` shows beneath it.
-        private mutating func refilter(
-            _ backdrop: FrameComposition.Backdrop, from image: Resource
+        /// Filter for a material what `image` shows by now.
+        private mutating func filter(
+            _ filtering: FrameComposition.Filtering, from image: Resource
         ) {
-            guard let pyramid = backdrop.refilter else { return }
-            func level(_ level: Int) -> Resource { .level(level, beneath: backdrop.operation) }
+            let pyramid = filtering.pyramid
+            func level(_ level: Int) -> Resource {
+                .level(level, beneath: filtering.material.operation)
+            }
             for size in 1..<pyramid.grids.count {
                 guard let bounds = pyramid.scratch(at: size) else { continue }
                 storage[level(size)] = Storage(

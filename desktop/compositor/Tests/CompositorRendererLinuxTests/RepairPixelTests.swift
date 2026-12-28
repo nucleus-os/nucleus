@@ -39,6 +39,8 @@ import Vulkan
         case disjointRepair
         /// A backdrop samples what another drew.
         case nestedRead
+        /// A material samples what lies behind its window, which draws first.
+        case behindWindow
         /// A material is drawn from what earlier frames filtered, all of it or
         /// all but a part.
         case reusedFilter
@@ -53,12 +55,20 @@ import Vulkan
         for pass in composition.passes {
             switch pass {
             case .clear, .restore: break
+            case .filter(let filtering):
+                if !filtered.intersection(Region(filtering.reads)).isEmpty {
+                    found.insert(.nestedRead)
+                }
+                if filtering.material.source < filtering.material.operation {
+                    found.insert(.behindWindow)
+                }
             case .backdrop(let backdrop):
-                if let reads = backdrop.reads, !filtered.intersection(Region(reads)).isEmpty {
+                let filter = backdrop.filter
+                if filter.blur == nil, !filtered.intersection(Region(filter.reads)).isEmpty {
                     found.insert(.nestedRead)
                 }
                 filtered.formUnion(backdrop.draws)
-                switch filter(of: backdrop) {
+                switch Self.filter(of: backdrop, in: composition) {
                 case .kept, .mended: found.insert(.reusedFilter)
                 case .whole, nil: break
                 }
@@ -81,13 +91,22 @@ import Vulkan
     enum Filter { case kept, mended, whole }
 
     /// Nil for a clear blur, which filters nothing ahead.
-    nonisolated static func filter(of backdrop: FrameComposition.Backdrop) -> Filter? {
+    nonisolated static func filter(
+        of backdrop: FrameComposition.Backdrop, in composition: FrameComposition
+    ) -> Filter? {
         guard let blur = backdrop.filter.blur else { return nil }
-        guard let refiltered = backdrop.refiltered else { return .kept }
+        let filtered = composition.passes.lazy.compactMap {
+            if case .filter(let filtering) = $0, filtering.material == backdrop.filter {
+                filtering.writes
+            } else {
+                nil
+            }
+        }.first
+        guard let filtered else { return .kept }
         let sampled = blur.filtered(
             under: backdrop.filter.writes, width: backdrop.output.width,
             height: backdrop.output.height)
-        return refiltered == sampled ? .whole : .mended
+        return filtered == sampled ? .whole : .mended
     }
 
     struct Random {
@@ -167,6 +186,16 @@ import Vulkan
                     blendingMode: .behindWindow, state: .active,
                     appearance: .auto, emphasized: false, mask: .none,
                     shape: .rect((0, 0, 46, 40)))
+                // A window of glass that casts a shadow and holds more glass.
+                if id == 4 {
+                    layer.role = .windowRoot
+                    layer.visualStyle = VisualStyle(
+                        shadow: LayerShadow(
+                            offsetX: 2, offsetY: 3, blurRadius: 5,
+                            color: Color(r: 0, g: 0, b: 0, a: 0.5)))
+                }
+                // It starts where it lies over the window and beside it.
+                if id == 12 { layer.position = Point2D(x: 12, y: -24) }
             case 1:
                 layer.visualStyle = VisualStyle(
                     backgroundColor: color(UInt8(id * 19), 179, 51, 204),

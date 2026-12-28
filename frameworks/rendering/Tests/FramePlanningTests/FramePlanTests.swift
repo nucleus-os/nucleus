@@ -246,6 +246,142 @@ import Testing
         }
     }
 
+    /// A window's glass samples what lies behind the window, whatever the window
+    /// draws before it. Two panes of it share that.
+    @Test func aWindowsGlassSamplesWhatLiesBehindTheWindow() throws {
+        var plan = Self.windowPlan { plan in
+            Self.show(1, 0, 60, in: &plan)
+            plan.beginWindow(of: 2)
+            Self.show(2, 5, 40, in: &plan)
+            Self.glass(3, 10, in: &plan)
+            Self.show(4, 10, 5, in: &plan)
+            Self.glass(5, 20, in: &plan)
+            Self.glass(6, 20, clear: 2, in: &plan)
+            plan.endWindow(in: nil)
+            Self.glass(7, 30, in: &plan)
+        }
+        func prefixes() -> [Range<Int>] { plan.resourceSummary.backdrops.map(\.prefix) }
+        // The clear blur samples what it is drawn over, as does glass of no
+        // window.
+        #expect(prefixes() == [0..<1, 0..<1, 0..<5, 0..<6])
+        plan.cullOccludedOps()
+        #expect(prefixes() == [0..<1, 0..<1, 0..<5, 0..<6])
+        let placed = plan.placedBackdrops
+        #expect(placed.map(\.order) == [2, 4, 5, 6])
+        #expect(placed.map(\.source) == [1, 1, 5, 6])
+        #expect(placed.map { $0.window?.layer } == [2, 2, nil, nil])
+    }
+
+    /// Glass that asks for what its own window draws gets that, and so does
+    /// glass above it, as an image can hold what only one of them filters at a
+    /// time. Hiding the first changes nothing about the second.
+    @Test func glassOverGlassWithinItsWindowSamplesThatToo() {
+        func plan(hidesFirst: Bool) -> FramePlan {
+            var plan = Self.windowPlan { plan in
+                Self.show(1, 0, 60, in: &plan)
+                plan.beginWindow(of: 2)
+                Self.show(2, 5, 40, in: &plan)
+                Self.glass(3, 10, within: true, in: &plan)
+                if hidesFirst { Self.show(4, 5, 40, solid: true, in: &plan) }
+                Self.glass(5, 44, in: &plan)
+            }
+            #expect(plan.resourceSummary.backdrops.last?.source == plan.ops.count - 1)
+            plan.cullOccludedOps()
+            return plan
+        }
+        let shown = plan(hidesFirst: false)
+        #expect(shown.resourceSummary.backdrops.map(\.source) == [2, 3])
+        let hidden = plan(hidesFirst: true)
+        #expect(hidden.resourceSummary.backdrops.map(\.source) == [hidden.ops.count - 1])
+    }
+
+    /// The stationary stack holds nothing of a window whose glass samples what
+    /// lies behind it, also where a clear blur of the window comes first.
+    @Test func theStationaryStackEndsWhereAWindowsGlassSamples() throws {
+        /// The layers below the split.
+        func stack(clear: Bool, glass: Bool) throws -> [UInt64] {
+            var plan = Self.windowPlan { plan in
+                Self.show(1, 0, 60, in: &plan)
+                plan.beginWindow(of: 2)
+                Self.show(2, 5, 40, in: &plan)
+                if clear { Self.glass(3, 10, clear: 2, in: &plan) }
+                if glass { Self.glass(4, 20, in: &plan) }
+                Self.show(5, 5, 40, in: &plan)
+            }
+            plan.cullOccludedOps()
+            return try #require(plan.stationaryPrefix(since: plan.drawn)).layers.map(\.layer)
+        }
+        #expect(try stack(clear: true, glass: false) == [1, 2])
+        #expect(try stack(clear: false, glass: true) == [1])
+        #expect(try stack(clear: true, glass: true) == [1])
+    }
+
+    /// Popups sample the window they open over.
+    @Test func aWindowInsideAnotherSamplesThatOne() {
+        let plan = Self.windowPlan { plan in
+            Self.show(1, 0, 60, in: &plan)
+            plan.beginWindow(of: 2)
+            Self.show(2, 5, 40, in: &plan)
+            let outer = plan.window
+            plan.beginWindow(of: 3)
+            Self.show(4, 8, 20, in: &plan)
+            Self.glass(5, 10, in: &plan)
+            plan.endWindow(in: outer)
+            Self.show(6, 8, 4, in: &plan)
+        }
+        #expect(plan.resourceSummary.backdrops.map(\.prefix) == [0..<2])
+        #expect(plan.window == LayerAppearance(layer: 2))
+    }
+
+    /// What a window hides of the scene behind it stays where its glass
+    /// samples that, and only there.
+    @Test func whatAWindowsGlassSamplesIsNotCulled() {
+        /// The layers that still draw.
+        func layers(glass: Bool) -> Set<UInt64> {
+            var plan = Self.windowPlan { plan in
+                Self.show(1, 10, 20, in: &plan)
+                plan.beginWindow(of: 2)
+                Self.show(2, 12, 6, in: &plan)
+                Self.show(3, 0, 60, solid: true, in: &plan)
+                if glass { Self.glass(4, 10, in: &plan) }
+            }
+            plan.cullOccludedOps()
+            return Set(plan.drawn.keys.map(\.layer))
+        }
+        #expect(layers(glass: false) == [3])
+        // The window's own hidden layer is not part of what it samples.
+        #expect(layers(glass: true) == [1, 3, 4])
+    }
+
+    private static func windowPlan(_ draw: (inout FramePlan) -> Void) -> FramePlan {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        draw(&plan)
+        return plan
+    }
+
+    private static func show(
+        _ layer: UInt64, _ x: Float, _ width: Float, solid: Bool = false, in plan: inout FramePlan
+    ) {
+        plan.beginAppearance(of: layer)
+        plan.appendFillQuad(
+            FillQuad(
+                dst: PlanRect(x: x, y: 0, w: width, h: 100),
+                color: (0, 0, 0, solid ? 1 : 0.5), blendMode: solid ? .src : .srcOver))
+    }
+
+    private static func glass(
+        _ layer: UInt64, _ x: Float, clear: Float? = nil, within: Bool = false,
+        in plan: inout FramePlan
+    ) {
+        plan.beginAppearance(of: layer)
+        plan.appendBackdropExecSpec(
+            ExecSpec(
+                clearBlurSigma: clear, layerId: layer, groupId: layer,
+                blendingMode: within ? .withinWindow : .behindWindow,
+                region: PlanRect(x: x, y: 0, w: 8, h: 20), shape: .rect((x, 0, 8, 20)),
+                mask: .none))
+    }
+
     /// A finished plan is a value: building on a copy leaves it as it was.
     @Test func aPlanDoesNotChangeWithItsCopies() {
         var plan = FramePlan()

@@ -123,6 +123,9 @@ package enum PresentationWalk {
             )
         else { return }
         let frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
+        let outerWindow = plan.window
+        if layer.role.isWindow { plan.beginWindow(of: layerId) }
+        defer { plan.endWindow(in: outerWindow) }
 
         if case .remoteHost(let targetContextId) = layer.kind {
             expandRemoteHost(

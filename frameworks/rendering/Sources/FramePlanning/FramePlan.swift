@@ -283,6 +283,9 @@ package struct ExecSpec: Sendable {
     package var layerId: UInt64
     package var zBand: Int32 = 0
     package var groupId: UInt64
+    /// Whether a material samples what lies behind the window it is part of, or
+    /// all that is drawn before it. One in no window, and a clear blur, always
+    /// do the latter.
     package var blendingMode: BackdropBlendingMode = .behindWindow
     package var region: PlanRect
     package var shape: EffectShape
@@ -391,6 +394,8 @@ package struct DrawnAppearance: Equatable, Sendable {
     package var composition: UInt64
     /// Its place among the frame's appearances.
     package var order: Int
+    /// The root of the window it is part of.
+    package var window: LayerAppearance?
     /// What its content changed since the target last showed it. This belongs
     /// to the frame that carries it, so it is no part of equality: the frame
     /// after, which carries none, is not a change.
@@ -409,6 +414,7 @@ package struct DrawnAppearance: Equatable, Sendable {
     package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.coverage == rhs.coverage && lhs.drawing == rhs.drawing
             && lhs.composition == rhs.composition && lhs.order == rhs.order
+            && lhs.window == rhs.window
     }
 }
 
@@ -459,12 +465,16 @@ extension TextureQuad {
     }
 }
 
-/// What a backdrop reads: every operation drawn before it and none after, in
-/// the pixels its filter samples. Damage, visibility, composition and the
-/// storage a copy takes all follow from this one record.
+/// What a backdrop reads: every operation drawn before it, or before its
+/// window, and none after, in the pixels its filter samples. Damage,
+/// visibility, composition and the storage a copy takes all follow from this
+/// one record.
 package struct BackdropDependency: Equatable, Sendable {
     /// The backdrop's own place in the operation stream.
     package let operation: Int
+    /// The first operation it does not sample. It is its own place unless it
+    /// samples what lies behind its window.
+    package let source: Int
     package let reads: RegionRect
     /// The filter writes here, and samples a wider halo.
     package let writes: RegionRect
@@ -476,10 +486,11 @@ package struct BackdropDependency: Equatable, Sendable {
     package let replaces: RegionRect?
 
     package init(
-        operation: Int, reads: RegionRect, writes: RegionRect, blur: DualKawase? = nil,
-        replaces: RegionRect? = nil
+        operation: Int, source: Int? = nil, reads: RegionRect, writes: RegionRect,
+        blur: DualKawase? = nil, replaces: RegionRect? = nil
     ) {
         self.operation = operation
+        self.source = source ?? operation
         self.reads = reads
         self.writes = writes
         self.blur = blur
@@ -488,7 +499,11 @@ package struct BackdropDependency: Equatable, Sendable {
 
     /// What `spec` takes on `output`, whose first pixel is (0, 0) and past whose
     /// edges its outermost pixels go on. Nil where it draws nothing there.
-    package init?(_ spec: ExecSpec, at operation: Int, in output: RegionRect) {
+    /// `source` is the first operation a material does not sample; nil for its
+    /// own place. A clear blur samples what it is drawn over.
+    package init?(
+        _ spec: ExecSpec, at operation: Int, from source: Int? = nil, in output: RegionRect
+    ) {
         guard spec.enabled, spec.alpha > 0, spec.region.w > 0, spec.region.h > 0,
             let writes = spec.region.outwardRect?.intersection(output)
         else { return nil }
@@ -497,7 +512,7 @@ package struct BackdropDependency: Equatable, Sendable {
             let (width, height) = (output.width, output.height)
             let filtered = spec.blur.filtered(under: writes, width: width, height: height)
             self.init(
-                operation: operation,
+                operation: operation, source: source,
                 reads: spec.blur.pyramid(filtering: filtered, width: width, height: height).reads,
                 writes: writes, blur: spec.blur,
                 replaces: spec.replacedArea?.intersection(output))
@@ -513,7 +528,13 @@ package struct BackdropDependency: Equatable, Sendable {
     }
 
     /// The operations whose result it samples.
-    package var prefix: Range<Int> { 0..<operation }
+    package var prefix: Range<Int> { 0..<source }
+
+    /// Whether both filter the same scene alike, so either's samples are the
+    /// other's as well.
+    func shares(with other: BackdropDependency) -> Bool {
+        source == other.source && blur != nil && blur == other.blur
+    }
 }
 
 /// Ordered, deduplicated resource dependencies for the final operation stream.
@@ -531,8 +552,11 @@ package struct FrameResourceSummary: Sendable {
     private var clientSurfaceSet: Set<UInt64> = []
     private var textureReferenceSet: Set<PlanTextureReference> = []
     private var paintReferenceSet: Set<PlanTextureReference> = []
+    /// The first operation of each window.
+    private var windowStarts: [LayerAppearance: Int] = [:]
 
     mutating func reset() {
+        windowStarts.removeAll(keepingCapacity: true)
         clientSurfaceIDs.removeAll(keepingCapacity: true)
         textureReferences.removeAll(keepingCapacity: true)
         paintRequests.removeAll(keepingCapacity: true)
@@ -542,9 +566,22 @@ package struct FrameResourceSummary: Sendable {
         paintReferenceSet.removeAll(keepingCapacity: true)
     }
 
-    /// Record what `op`, the operation at `index` of the stream, reads.
-    /// `output` holds all the pixels there are.
-    mutating func record(_ op: PlanOp, at index: Int, in output: RegionRect) {
+    /// Whether a material that `window` draws next and blurs by `blur` can
+    /// sample what lies behind the window. All that do share one filter, taken
+    /// before the window draws. So one cannot when another material that the
+    /// window drew by now filtered something else.
+    func canSample(behind window: LayerAppearance, by blur: DualKawase) -> Bool {
+        guard let start = windowStarts[window] else { return true }
+        return backdrops.reversed().prefix { $0.operation >= start }
+            .allSatisfy { $0.blur == nil || $0.source == start && $0.blur == blur }
+    }
+
+    /// Record what `op`, the operation at `index` of the stream, reads. It is
+    /// drawn by a layer of `window`. `output` holds all the pixels there are.
+    mutating func record(
+        _ op: PlanOp, at index: Int, of window: LayerAppearance?, in output: RegionRect
+    ) {
+        if let window, windowStarts[window] == nil { windowStarts[window] = index }
         switch op {
         case .textureQuad(let quad):
             guard let handle = quad.texture else { return }
@@ -567,7 +604,9 @@ package struct FrameResourceSummary: Sendable {
                         localDamage: quad.localPaintDamage))
             }
         case .backdrop(let spec):
-            if let dependency = BackdropDependency(spec, at: index, in: output) {
+            let source =
+                spec.blendingMode == .behindWindow ? window.flatMap { windowStarts[$0] } : nil
+            if let dependency = BackdropDependency(spec, at: index, from: source, in: output) {
                 backdrops.append(dependency)
             }
         case .fillQuad, .visualStyle, .shadowQuad:
@@ -586,8 +625,13 @@ package struct FramePlan: Sendable {
     /// Who drew each operation, as an index into `appearances`; nil for one
     /// appended for no layer.
     private var owners: [Int?] = []
-    private var appearances: [(id: LayerAppearance, content: DrawnAppearance.ContentChange)] = []
+    private var appearances:
+        [(
+            id: LayerAppearance, window: LayerAppearance?, content: DrawnAppearance.ContentChange
+        )] = []
     private var appearanceCounts: [UInt64: Int] = [:]
+    /// The root of the window that appearances begun next are part of.
+    private(set) var window: LayerAppearance?
     /// What each layer the frame shows drew. One that draws nothing, or is
     /// hidden, has no entry.
     package private(set) var drawn: [LayerAppearance: DrawnAppearance] = [:]
@@ -603,13 +647,15 @@ package struct FramePlan: Sendable {
 
     /// The longest stationary bottom stack. Stop at the first operation
     /// whose pixels depend on anything outside this key. In particular a
-    /// backdrop stays above the split, reading the restored prefix.
+    /// backdrop stays above the split, reading the restored prefix, which
+    /// holds nothing that it does not sample. The first backdrop need not
+    /// have the lowest source: glass can follow a clear blur of its window.
     package func stationaryPrefix(
         since previous: [LayerAppearance: DrawnAppearance]
     ) -> FrameComposition.Prefix? {
         var prefix = FrameComposition.Prefix()
         var last: Int?
-        for index in ops.indices {
+        for index in 0..<(resourceSummary.backdrops.lazy.map(\.source).min() ?? ops.count) {
             guard let owner = owners[index] else { break }
             let id = appearances[owner].id
             guard let layer = drawn[id], layer == previous[id], layer.content == .none
@@ -642,7 +688,7 @@ package struct FramePlan: Sendable {
     }
 
     /// All the output's pixels.
-    private var bounds: RegionRect {
+    var bounds: RegionRect {
         RegionRect(
             x: 0, y: 0, width: Int32(clamping: frame.width), height: Int32(clamping: frame.height))
     }
@@ -677,8 +723,18 @@ package struct FramePlan: Sendable {
             let layer = owner.map { appearances[$0].id } ?? LayerAppearance(layer: 0)
             let index = counts[layer, default: 0]
             counts[layer] = index + 1
+            var window: (id: LayerAppearance, order: Int)?
+            if backdrop.source < backdrop.operation, let owner,
+                let id = appearances[owner].window
+            {
+                // Its first layer that has pixels is as good as the first.
+                let first = owners[backdrop.source...backdrop.operation].lazy
+                    .compactMap { $0.flatMap { drawn[appearances[$0].id]?.order } }.first
+                window = (id, first ?? .max)
+            }
             return PlacedBackdrop(
                 id: BackdropID(layer: layer, index: index), order: drawn[layer]?.order ?? .max,
+                behind: window,
                 coversOwnLayer: backdrop.operation > 0
                     && owners[backdrop.operation - 1] == owner,
                 filter: backdrop.blur.map { .material($0) } ?? .clear(reads: backdrop.reads),
@@ -692,10 +748,20 @@ package struct FramePlan: Sendable {
     ) {
         let index = appearanceCounts[layerID, default: 0]
         appearanceCounts[layerID] = index + 1
-        appearances.append((LayerAppearance(layer: layerID, index: index), content))
+        appearances.append((LayerAppearance(layer: layerID, index: index), window, content))
     }
 
+    /// Have the appearances that follow be part of the window whose root,
+    /// `layerID`, appears next.
+    mutating func beginWindow(of layerID: UInt64) {
+        window = LayerAppearance(layer: layerID, index: appearanceCounts[layerID, default: 0])
+    }
+
+    /// Go on with `outer`, the window around one that is complete.
+    mutating func endWindow(in outer: LayerAppearance?) { window = outer }
+
     private mutating func append(_ op: PlanOp) {
+        resourceSummary.record(op, at: ops.count, of: appearances.last?.window, in: bounds)
         ops.append(op)
         owners.append(appearances.isEmpty ? nil : appearances.count - 1)
     }
@@ -703,6 +769,9 @@ package struct FramePlan: Sendable {
     /// Record what each appearance drew, from the operations kept.
     private mutating func recordAppearances() {
         drawn.removeAll(keepingCapacity: true)
+        /// The materials that sample what lies behind their window.
+        let behind = Set(
+            resourceSummary.backdrops.lazy.filter { $0.source < $0.operation }.map(\.operation))
         var order = 0
         var start = 0
         while start < ops.count {
@@ -715,20 +784,23 @@ package struct FramePlan: Sendable {
             var contentArea: RegionRect?
             var drawing = DrawingHasher()
             var composition = DrawingHasher()
-            for op in ops[start..<end] {
+            for index in start..<end {
+                let op = ops[index]
                 if let footprint = op.footprint {
                     coverage = coverage.map { $0.union(footprint) } ?? footprint
                     if case .textureQuad = op {
                         contentArea = contentArea.map { $0.union(footprint) } ?? footprint
                     }
                 }
-                drawing.combine(op, paint: true)
-                composition.combine(op, paint: false)
+                let samplesBehind = behind.contains(index)
+                drawing.combine(op, paint: true, samplesBehindWindow: samplesBehind)
+                composition.combine(op, paint: false, samplesBehindWindow: samplesBehind)
             }
             guard let coverage else { continue }
             drawn[appearances[owner].id] = DrawnAppearance(
                 coverage: coverage, drawing: drawing.state, composition: composition.state,
-                order: order, content: appearances[owner].content, contentArea: contentArea)
+                order: order, window: appearances[owner].window,
+                content: appearances[owner].content, contentArea: contentArea)
             order += 1
         }
     }
@@ -741,6 +813,10 @@ package struct FramePlan: Sendable {
     mutating func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
         var opaque = Region()
         var backdropInputs = Region()
+        var filters = resourceSummary.backdrops[...]
+        /// What the backdrops kept so far sample, below the operation each
+        /// starts from.
+        var sampling: [(source: Int, reads: RegionRect)] = []
         let output = Region(self.bounds)
         clientDraws.removeAll(keepingCapacity: true)
         var kept: [PlanOp] = []
@@ -749,7 +825,15 @@ package struct FramePlan: Sendable {
         keptOwners.reserveCapacity(ops.count)
         let frameWidth = Int64(frame.width)
         let frameHeight = Int64(frame.height)
-        for (op, owner) in zip(ops.reversed(), owners.reversed()) {
+        for index in ops.indices.reversed() {
+            let (op, owner) = (ops[index], owners[index])
+            sampling.removeAll {
+                guard index < $0.source else { return false }
+                backdropInputs.formUnion($0.reads)
+                return true
+            }
+            var filter: BackdropDependency?
+            if filters.last?.operation == index { filter = filters.removeLast() }
             let bounds = op.footprint
             if let bounds, frameWidth > 0, frameHeight > 0,
                 Int64(bounds.x) >= frameWidth || Int64(bounds.y) >= frameHeight
@@ -777,14 +861,10 @@ package struct FramePlan: Sendable {
                         path: .sampled)
                     clientDraws.append(ClientDraw(operation: kept.count, view: view))
                 }
-                if case .backdrop(let effect) = op,
-                    let filter = BackdropDependency(effect, at: 0, in: self.bounds)
-                {
-                    // A live prefix is sampled before later opaque draws.
-                    // Preserve all potential taps until an earlier opaque
-                    // draw proves they cannot reach this filter.
-                    backdropInputs.formUnion(filter.reads)
-                }
+                // A live prefix is sampled before later opaque draws.
+                // Preserve all potential taps until an earlier opaque
+                // draw proves they cannot reach this filter.
+                if let filter { sampling.append((filter.source, filter.reads)) }
             }
             kept.append(op)
             keptOwners.append(owner)
@@ -799,7 +879,6 @@ package struct FramePlan: Sendable {
         }
         ops = kept.reversed()
         owners = keptOwners.reversed()
-        recordAppearances()
         counters.textureQuads = 0
         counters.fillQuads = 0
         counters.shadowQuads = 0
@@ -807,7 +886,9 @@ package struct FramePlan: Sendable {
         resourceSummary.reset()
         let summaryStart = sampleTime?()
         for (index, op) in ops.enumerated() {
-            resourceSummary.record(op, at: index, in: self.bounds)
+            resourceSummary.record(
+                op, at: index, of: owners[index].flatMap { appearances[$0].window },
+                in: self.bounds)
             switch op {
             case .textureQuad: counters.textureQuads += 1
             case .fillQuad: counters.fillQuads += 1
@@ -819,12 +900,11 @@ package struct FramePlan: Sendable {
         if let summaryStart, let sampleTime {
             resourceSummaryConstructionNs = sampleTime() - summaryStart
         }
+        recordAppearances()
     }
 
     mutating func appendTextureQuad(_ quad: TextureQuad) {
-        let op = PlanOp.textureQuad(quad)
-        resourceSummary.record(op, at: ops.count, in: bounds)
-        append(op)
+        append(.textureQuad(quad))
         counters.textureQuads += 1
     }
 
@@ -845,10 +925,18 @@ package struct FramePlan: Sendable {
 
     /// Append a backdrop at its exact scene position. Backdrops are ordered
     /// commands, never a side list executed after unrelated foreground content.
+    ///
+    /// Whether it samples what lies behind its window is settled here, before
+    /// anything is left out for being hidden, so that hiding one pane never
+    /// changes what another shows.
     mutating func appendBackdropExecSpec(_ draw: ExecSpec) {
-        let op = PlanOp.backdrop(draw)
-        resourceSummary.record(op, at: ops.count, in: bounds)
-        append(op)
+        var draw = draw
+        if let window = appearances.last?.window,
+            !resourceSummary.canSample(behind: window, by: draw.blur)
+        {
+            draw.blendingMode = .withinWindow
+        }
+        append(.backdrop(draw))
         counters.backdropDraws += 1
     }
 

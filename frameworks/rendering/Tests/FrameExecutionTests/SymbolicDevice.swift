@@ -349,6 +349,7 @@ import Testing
                         op, from: Self.source(of: op, inPlace: piece.inPlace, among: sources),
                         inside: piece.area, onto: image)
                 }
+            case .filter: preconditionFailure("a graph has a pass for each step of a filter")
             case .backdrop(let backdrop):
                 guard case .backdrop(let spec) = plan.ops[backdrop.operation] else { return }
                 guard let blur = backdrop.filter.blur else {
@@ -686,22 +687,32 @@ import Testing
             lockContexts: scene.allowedContexts(on: Self.output))
         let image = Image(CompositionFormat(width: side, height: side, range: .standard))
         image.symbols = [UInt64](repeating: Self.background, count: Int(side) * Int(side))
-        for op in plan.ops {
-            if case .backdrop(let spec) = op {
-                guard let filter = BackdropDependency(spec, at: 0, in: bounds) else { continue }
-                guard let blur = filter.blur else {
-                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
-                    continue
-                }
+        /// What each material shows, filtered once all that it samples is drawn.
+        var filtered: [Int: Image] = [:]
+        for (index, op) in plan.ops.enumerated() {
+            for material in plan.resourceSummary.backdrops where material.source == index {
+                guard let blur = material.blur else { continue }
                 let half = DualKawase.halfSize(of: bounds)
-                let filtered = filled(
+                let shown = filled(
                     Image(
                         CompositionFormat(
                             width: half.width, height: half.height, range: .standard)))
                 Self.filter(
-                    blur.filtered(under: filter.writes, width: side, height: side), by: blur,
-                    from: image, into: filtered)
-                Self.glass(spec, by: blur, inside: filter.writes, from: filtered, onto: image)
+                    blur.filtered(under: material.writes, width: side, height: side), by: blur,
+                    from: image, into: shown)
+                filtered[material.operation] = shown
+            }
+            if case .backdrop(let spec) = op {
+                guard
+                    let filter = plan.resourceSummary.backdrops.first(where: {
+                        $0.operation == index
+                    })
+                else { continue }
+                if let blur = filter.blur, let shown = filtered[index] {
+                    Self.glass(spec, by: blur, inside: filter.writes, from: shown, onto: image)
+                } else {
+                    Self.blur(spec, reads: filter.reads, writes: filter.writes, in: image)
+                }
                 continue
             }
             let (shown, source) = try self.source(of: op, on: target)

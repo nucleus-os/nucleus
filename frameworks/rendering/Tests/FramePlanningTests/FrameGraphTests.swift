@@ -228,6 +228,50 @@ import Testing
         #expect(scene.levels.map(\.resources).first == [.filtered])
     }
 
+    /// Panes of one window show the same scene, so what is filtered for one is
+    /// there for the others: once where one covers another, and each pixel of
+    /// the rest for whichever lacks it.
+    @Test func panesOfAWindowShareWhatIsFiltered() {
+        /// What is filtered to draw panes at `areas` of a window that has drawn
+        /// the painting first.
+        func filtered(_ areas: [PlanRect]) -> [RegionRect] {
+            var plan = FramePlan(FrameInfo(width: 100, height: 80))
+            Self.show(.content, 1, 0, 0, 100, 80, in: &plan)
+            plan.beginWindow(of: UInt64(plan.ops.count) + 1)
+            Self.show(.paint, 2, 5, 5, 90, 70, in: &plan)
+            for (layer, area) in zip(UInt64(90)..., areas) {
+                plan.beginAppearance(of: layer)
+                plan.appendBackdropExecSpec(
+                    ExecSpec(
+                        layerId: layer, groupId: layer, region: area,
+                        shape: .rect((area.x, area.y, area.w, area.h)), mask: .none,
+                        blur: DualKawase(levels: 2, offset: 1)))
+            }
+            plan.cullOccludedOps()
+            let composition = FrameComposition(plan, output: Self.output, repair: nil)
+            #expect(composition.violation(in: plan) == nil)
+            #expect(Self.graph(plan).violation == nil)
+            // All of them have what any of them filtered.
+            let held = composition.filtered.held.values
+            #expect(held.count == areas.count && held.allSatisfy { $0.valid == held.first?.valid })
+            return composition.passes.compactMap {
+                if case .filter(let filtering) = $0 { filtering.writes } else { nil }
+            }
+        }
+        let large = PlanRect(x: 20, y: 20, w: 50, h: 40)
+        let small = PlanRect(x: 30, y: 30, w: 10, h: 10)
+        let alone = filtered([large])
+        #expect(alone.count == 1)
+        #expect(filtered([large, small]) == alone)
+        #expect(filtered([small, large]) == alone)
+        #expect(filtered([large, large]) == alone)
+        // Apart, each takes its own.
+        #expect(
+            filtered([
+                PlanRect(x: 6, y: 6, w: 10, h: 10), PlanRect(x: 80, y: 60, w: 10, h: 10),
+            ]).count == 2)
+    }
+
     /// Where the output still has all that a material shows, nothing is
     /// filtered. Where it lacks a part, that alone is.
     @Test func aMaterialFiltersOnlyWhatIsNotKept() throws {

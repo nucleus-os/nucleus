@@ -49,6 +49,15 @@ package protocol FrameResourceResolver: AnyObject {
     /// The output's pixels per logical unit.
     var scale: Double = 1
 
+    /// Filter what `surface` holds of `output` for a material by the steps of
+    /// `pyramid`. False when that could not be drawn.
+    func filter(
+        _ surface: nucleus.skia.Surface, by pyramid: DualKawase.Pyramid, of output: RegionRect
+    ) -> Bool {
+        guard let materials else { preconditionFailure("nothing to filter materials with") }
+        return unsafe materials.filter(surface, by: pyramid, into: filtered, of: output)
+    }
+
     /// Client images are the only images a retained stack can read.
     func supplies(_ prefix: FrameComposition) -> Bool {
         guard prefix.paintings.isEmpty else { return false }

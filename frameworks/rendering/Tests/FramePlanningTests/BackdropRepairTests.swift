@@ -17,6 +17,11 @@ import Testing
         var color: Double
         var isGlass = false
         var isSolid = false
+        /// The window it is part of, whose layers follow one another. Glass
+        /// samples what lies behind that.
+        var window: UInt64?
+
+        var backdrop: BackdropID { BackdropID(layer: LayerAppearance(layer: id)) }
 
         var replaced: RegionRect? {
             guard isGlass, isSolid, area.width > 2, area.height > 2 else { return nil }
@@ -33,10 +38,19 @@ import Testing
         var kept = FilteredSources()
         var layers: [Layer] = []
 
+        /// The first of `layers` that the glass at `order` does not sample.
+        static func source(of order: Int, in layers: [Layer]) -> Int {
+            guard let window = layers[order].window else { return order }
+            return layers.firstIndex { $0.window == window } ?? order
+        }
+
         static func placed(_ layers: [Layer]) -> [PlacedBackdrop] {
             layers.enumerated().filter(\.element.isGlass).map { order, layer in
-                PlacedBackdrop(
-                    id: BackdropID(layer: LayerAppearance(layer: layer.id)), order: order,
+                let source = source(of: order, in: layers)
+                return PlacedBackdrop(
+                    id: layer.backdrop, order: order,
+                    behind: source < order
+                        ? layer.window.map { (LayerAppearance(layer: $0), source) } : nil,
                     filter: .material(blur), writes: layer.area, replaces: layer.replaced)
             }
         }
@@ -81,41 +95,41 @@ import Testing
             // above replaces it, unless the glass filters that.
             var needed = plan.repair
             var drawn: [UInt64: Region] = [:]
-            for layer in next.reversed() {
+            /// What glass has to filter, from the top down.
+            var filters: [(glass: Layer, source: Int, lacking: RegionRect)] = []
+            var pending = 0
+            for (order, layer) in next.enumerated().reversed() {
+                // What samples only layers below this one has not come up yet.
+                for filter in filters[pending...] {
+                    guard filter.source > order else { break }
+                    needed.formUnion(
+                        blur.pyramid(
+                            filtering: filter.lacking, width: output.width, height: output.height
+                        ).reads)
+                    pending += 1
+                }
                 let visible = needed.intersection(Region(layer.area))
                 drawn[layer.id] = visible
                 guard layer.isGlass, !visible.isEmpty else { continue }
                 if let replaced = layer.replaced { needed.subtract(replaced) }
-                let id = BackdropID(layer: LayerAppearance(layer: layer.id))
                 if let lacking = blur.lacking(
-                    plan.usable[id] ?? Region(), for: visible, in: output)
+                    plan.usable[layer.backdrop] ?? Region(), for: visible, in: output)
                 {
-                    needed.formUnion(
-                        blur.pyramid(
-                            filtering: lacking, width: output.width, height: output.height
-                        ).reads)
+                    filters.append((layer, Self.source(of: order, in: next), lacking))
                 }
             }
             // No scene has this color, so whatever takes in a pixel that was
             // left out shows it.
             each(plan.repair) { shown[$0, $1] = SIMD4(repeating: 1000) }
             var held: [BackdropID: FilteredSources.Held] = [:]
-            for layer in next {
-                let visible = drawn[layer.id] ?? Region()
-                guard layer.isGlass else {
-                    each(visible) { x, y in
-                        shown[x, y] = SIMD4(repeating: layer.color + Double(x * 7 + y * 3) / 999)
-                    }
-                    continue
-                }
-                let id = BackdropID(layer: LayerAppearance(layer: layer.id))
-                let usable = plan.usable[id] ?? Region()
-                var valid = usable
-                guard !visible.isEmpty else {
-                    held[id] = .init(blur: blur, valid: valid)
-                    continue
-                }
-                if let lacking = blur.lacking(usable, for: visible, in: output) {
+            for backdrop in backdrops {
+                held[backdrop.id] = .init(
+                    blur: blur, behind: backdrop.window,
+                    valid: plan.usable[backdrop.id] ?? Region())
+            }
+            for (order, layer) in next.enumerated() {
+                while let (glass, source, lacking) = filters.last, source <= order {
+                    filters.removeLast()
                     let pyramid = blur.pyramid(
                         filtering: lacking, width: output.width, height: output.height)
                     var images = pyramid.grids.map {
@@ -135,10 +149,20 @@ import Testing
                         }
                     }
                     each(Region(lacking)) { half[$0, $1] = images[1][$0, $1] }
-                    valid.formUnion(lacking)
-                    for other in held.keys { held[other]?.valid.subtract(lacking) }
+                    for (other, lower) in next.enumerated()
+                    where lower.isGlass && Self.source(of: other, in: next) != source {
+                        held[lower.backdrop]?.valid.subtract(lacking)
+                    }
+                    held[glass.backdrop]?.valid.formUnion(lacking)
                 }
-                held[id] = .init(blur: blur, valid: valid)
+                let visible = drawn[layer.id] ?? Region()
+                guard layer.isGlass else {
+                    each(visible) { x, y in
+                        shown[x, y] = SIMD4(repeating: layer.color + Double(x * 7 + y * 3) / 999)
+                    }
+                    continue
+                }
+                if visible.isEmpty { continue }
                 var blurred = ReferenceImage(undrawn: 72, 56)
                 for rect in visible.rectangles {
                     KawaseReference.ascend(
@@ -233,6 +257,46 @@ import Testing
         #expect(model.shown.pixels == Model.redraw([Self.wallpaper, moved]).pixels)
     }
 
+    /// The glass of a window shows what lies behind that: none of the shadow
+    /// the window casts, which moves along with it, and none of what it draws
+    /// around the glass. So a drag filters what the glass reveals.
+    @Test func aWindowThatMovesFiltersOnlyWhatItsGlassReveals() {
+        func window(at x: Int32, shadow: Double = 0.9) -> [Layer] {
+            [
+                Layer(
+                    id: 5, area: RegionRect(x: x - 6, y: 6, width: 42, height: 40), color: shadow,
+                    window: 5),
+                Layer(
+                    id: 6, area: RegionRect(x: x, y: 24, width: 30, height: 16), color: 0.6,
+                    window: 5),
+                Layer(
+                    id: 7, area: RegionRect(x: x, y: 12, width: 30, height: 12), color: 0,
+                    isGlass: true, isSolid: true, window: 5),
+            ]
+        }
+        var model = Model()
+        let whole = model.show([Self.wallpaper] + window(at: 20)).filtered
+        let step = model.show([Self.wallpaper] + window(at: 22)).filtered
+        #expect(step > 0 && step * 2 < whole, "\(step) of \(whole)")
+        let scene = [Self.wallpaper] + window(at: 22)
+        #expect(model.shown.pixels == Model.redraw(scene).pixels)
+
+        // Another shadow filters nothing, and the glass looks as it did.
+        let before = model.shown
+        let other = [Self.wallpaper] + window(at: 22, shadow: 0.4)
+        #expect(model.show(other).filtered == 0)
+        #expect(model.shown.pixels == Model.redraw(other).pixels)
+        for y in 13..<23 { for x in 23..<51 { #expect(model.shown[x, y] == before[x, y]) } }
+
+        // What lies behind the window is still what it samples.
+        var wallpaper = Self.wallpaper
+        wallpaper.color = 0.5
+        #expect(model.show([wallpaper] + window(at: 22, shadow: 0.4)).filtered > 0)
+        #expect(
+            model.shown.pixels
+                == Model.redraw([wallpaper] + window(at: 22, shadow: 0.4)).pixels)
+    }
+
     /// A change beneath glass shows where the blur takes it and no farther,
     /// even where glass hides the change itself.
     @Test func aChangeBeneathRepairsOnlyWhatItReaches() {
@@ -267,20 +331,28 @@ import Testing
                 width: width, height: height)
         }
         var id: UInt64 = 10
-        func layer() -> Layer {
+        /// One to go right above `below`: in its window, in one that begins
+        /// there, or in none. What splits a window is part of it.
+        func layer(above below: Layer, beneath above: Layer? = nil) -> Layer {
             id += 1
+            var window = [below.window, id, nil][next(3)]
+            if let split = below.window, split == above?.window { window = split }
             return Layer(
                 id: id, area: area(), color: Double(next(1000)) / 1000, isGlass: next(5) < 2,
-                isSolid: next(2) == 0)
+                isSolid: next(2) == 0, window: window)
         }
         var model = Model()
-        var scene = [Self.wallpaper] + (0..<4).map { _ in layer() }
+        var scene = [Self.wallpaper]
+        for _ in 0..<4 { scene.append(layer(above: scene[scene.count - 1])) }
         _ = model.show(scene)
         for frame in 0..<30 {
             for _ in 0...next(2) {
                 let place = 1 + next(max(scene.count - 1, 1))
                 switch next(5) {
-                case 0 where scene.count < 8: scene.insert(layer(), at: min(place, scene.count))
+                case 0 where scene.count < 8:
+                    let place = min(place, scene.count)
+                    let above = place < scene.count ? scene[place] : nil
+                    scene.insert(layer(above: scene[place - 1], beneath: above), at: place)
                 case 1 where scene.count > 2: scene.remove(at: place)
                 case 2 where scene.count > 1:
                     let old = scene[place].area

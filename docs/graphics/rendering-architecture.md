@@ -234,7 +234,13 @@ appearance, opacity and foreground vibrancy.
 
 Identify the ordered scene prefix and isolation boundary first. A
 within-window effect reads earlier contributions in its window. A
-behind-window effect reads the authorized scene below that window.
+behind-window effect reads the authorized scene below that window, without
+the window's own shadow and content. A popup is a window of its own here, so
+its glass shows the window it opens over. A material that lies over another
+one of its window, which filtered something else, reads what is drawn by
+then instead. That is settled as the scene is recorded, so hiding or culling
+one pane never changes how another looks.
+
 The write clip and source footprint differ. Work backwards from visible
 writes through every level, including bilinear support. Read past the
 rounded clip, clamp at the true source boundary and clip the final result.
@@ -287,6 +293,12 @@ over glass costs neither the blur nor the scene below. Where two materials
 overlap, the image holds the samples of the upper one. The lower one needs
 its own there only while the upper one is filtered again, and otherwise stays
 undrawn.
+
+The materials of one window that filter what lies behind it share their
+samples. What is filtered for one is there for the others, and each pixel is
+filtered once. The filter runs before the window's first operation, so
+nothing the window draws, its shadow included, can spoil what its glass
+shows. A layer that joins or leaves a window drops the samples it had.
 
 The smaller sizes are scratch. A material is done with them before the next
 one begins. Another strength, drawing order, color range or output size drops

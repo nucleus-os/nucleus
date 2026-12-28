@@ -201,6 +201,7 @@ extension FrameDriver {
             case .scene(.clear): "clear"
             case .scene(.restore): "restore"
             case .scene(.draw(let pieces)): "draw \(pieces.map(\.operation))"
+            case .scene(.filter(let filtering)): "filter \(filtering.material.operation)"
             case .scene(.backdrop(let backdrop)): "backdrop \(backdrop.operation)"
             case .blur(let step, of: _): "blur \(step)"
             case .copy: "copy"

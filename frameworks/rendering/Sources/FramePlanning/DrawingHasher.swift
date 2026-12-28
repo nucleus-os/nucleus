@@ -33,8 +33,9 @@ struct DrawingHasher {
     }
 
     /// Mix in `op`. Which paint it draws is left out unless `paint`: a paint
-    /// replaced by one that says what it changed repairs only that.
-    mutating func combine(_ op: PlanOp, paint: Bool) {
+    /// replaced by one that says what it changed repairs only that. A material
+    /// shows something else where it samples what lies behind its window.
+    mutating func combine(_ op: PlanOp, paint: Bool, samplesBehindWindow: Bool = false) {
         switch op {
         case .textureQuad(let quad):
             combine(UInt64(1))
@@ -77,7 +78,7 @@ struct DrawingHasher {
             combine(UInt64(5))
             combine(UInt64(spec.enabled ? 1 : 0))
             combine(spec.clearBlurSigma ?? -1)
-            combine(UInt64(spec.blendingMode == .behindWindow ? 1 : 0))
+            combine(UInt64(samplesBehindWindow ? 1 : 0))
             combine(spec.region)
             switch spec.shape {
             case .rect(let rect):

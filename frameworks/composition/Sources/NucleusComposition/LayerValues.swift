@@ -70,12 +70,21 @@ package enum LayerResizing: Swift.Equatable, Swift.Sendable {
 /// Raw values are the dense indices used by `RenderImplicitActionTable`.
 public enum LayerRole: Swift.UInt8, Swift.Sendable {
     case generic = 0
+    /// The root of a window. A material inside it that blends behind the
+    /// window samples what lies below this layer, and nothing of the window.
     case windowRoot = 1
     case windowContentViewport = 2
     case notification = 3
     case hotkeyOverlay = 4
     case wallpaper = 5
     case dock = 6
+    /// The root of the popups over a window. They are a window of their own to
+    /// a material, which samples the window below them.
+    case popups = 7
+
+    /// Whether a material that blends behind its window samples what lies
+    /// below this layer.
+    package var isWindow: Bool { self == .windowRoot || self == .popups }
 }
 
 public struct BorderEdge: Swift.Equatable, Swift.Sendable {

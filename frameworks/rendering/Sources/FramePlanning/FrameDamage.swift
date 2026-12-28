@@ -101,8 +101,13 @@ package struct FrameDamage: Sendable {
             }
         }
         // What lies beneath a backdrop can be other layers than before, though
-        // none of them changed. Then nothing that was kept holds.
-        let moved = reordered(drawn, previous)
+        // none of them changed: in another order, or now part of its window or
+        // no longer. Then nothing that was kept holds.
+        var moved = reordered(drawn, previous)
+        for (id, new) in drawn {
+            guard let old = previous[id], old.window != new.window else { continue }
+            moved += [old.coverage, new.coverage]
+        }
         for area in moved { change(area, order: -1) }
         let filtered = BackdropRepair(
             changes: changes, backdrops: backdrops,

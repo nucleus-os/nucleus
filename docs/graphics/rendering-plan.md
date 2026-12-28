@@ -439,8 +439,10 @@ of random scenes with overlapping glass each repair equals a full redraw, and
 so it does in the [renderers](native-render-qualification.md#materials).
 A material replaces what lies beneath its middle, so nothing there is drawn
 unless a filter samples it, and panes that overlap do not filter each other
-again. A window's shadow lies beneath its own glass, so dragging the window
-changes what that glass samples. Resolve that before measuring drags.
+again. The glass of a window filters what lies behind that window, before the
+window draws anything. Its own shadow and content no longer reach the glass,
+so dragging the window filters only what the glass reveals. Measure that drag
+next.
 
 Extend group validity to filtered versions and compatible intermediate
 levels. The stack ends at the first backdrop, and every window with a

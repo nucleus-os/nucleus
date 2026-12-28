@@ -58,7 +58,7 @@ extension SessionTests {
                             // Pictures and panels, or text alone, not an empty
                             // window.
                             let colors = Self.colors(of: shown)
-                            #expect(colors > (part == .table ? 20 : 500), "\(colors) colors")
+                            #expect(colors > (part == .table ? 20 : 200), "\(colors) colors")
                             references[event.step] = shown
                             return
                         }

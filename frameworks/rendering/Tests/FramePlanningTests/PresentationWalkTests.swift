@@ -221,6 +221,108 @@ import Testing
         #expect(same.repair.isEmpty && same.presented.isEmpty)
     }
 
+    /// A desktop, and a window over it that casts a shadow and has glass for a
+    /// title bar and a popup of glass. The glass shows what lies behind the
+    /// window, and the popup the window as well. A window that moves, or
+    /// another shadow, thus leaves the kept samples of its glass alone.
+    @Test @MainActor func aWindowsGlassLeavesOutItsOwnShadow() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        func fill(_ id: UInt64, x: Float, y: Float, w: Float, h: Float) -> LayerCreated {
+            var layer = Self.layer(id, x: x, y: y, w: w, h: h)
+            layer.visualStyle = VisualStyle(backgroundColor: .init(0.4, 0.5, 0.6, 0.9))
+            return layer
+        }
+        func glass(_ id: UInt64, x: Float, y: Float, w: Float, h: Float) -> LayerCreated {
+            var layer = Self.layer(id, x: x, y: y, w: w, h: h)
+            layer.backdropAttachment = BackdropAttachment(
+                materialRole: .default, blendingMode: .behindWindow, state: .active,
+                appearance: .auto, emphasized: false, mask: .none, shape: .rect((0, 0, w, h)))
+            return layer
+        }
+        func shadow(_ alpha: Float) -> VisualStyle {
+            VisualStyle(
+                shadow: LayerShadow(
+                    offsetX: 0, offsetY: 4, blurRadius: 8, color: .init(0, 0, 0, alpha)))
+        }
+        var window = Self.layer(2, x: 60, y: 60, w: 120, h: 200)
+        window.role = .windowRoot
+        window.visualStyle = shadow(0.5)
+        var popups = Self.layer(5, x: 0, y: 0, w: 120, h: 200)
+        popups.role = .popups
+        var create = Transaction(contextId: compositorContextId)
+        // The popup hangs out over the shadow, clear of what the title bar
+        // filters.
+        create.created = [
+            fill(1, x: 0, y: 0, w: 400, h: 400), window, fill(3, x: 0, y: 20, w: 120, h: 180),
+            glass(4, x: 0, y: 0, w: 120, h: 20), popups, glass(6, x: 10, y: 150, w: 40, h: 80),
+        ]
+        create.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 0, index: 1),
+            LayerInserted(nodeId: 3, parentId: 2, index: 0),
+            LayerInserted(nodeId: 4, parentId: 2, index: 1),
+            LayerInserted(nodeId: 5, parentId: 2, index: 2),
+            LayerInserted(nodeId: 6, parentId: 5, index: 0),
+        ]
+        try store.ingest(create).get()
+        _ = store.publish()
+        store.markPresented()
+        func plan() throws -> FramePlan {
+            PresentationWalk.buildFramePlan(
+                tree: try #require(store.publish()).tree,
+                target: RenderTarget(
+                    outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 400, height: 400),
+                    pixelSize: PixelSize(width: 400, height: 400), scale: 1, fractionalScale: 1,
+                    overlayUsableArea: UsableArea()),
+                frame: FrameInfo(outputId: 1, width: 400, height: 400))
+        }
+        /// The layers that filter when `next` is drawn over `previous`, which
+        /// was drawn whole.
+        func filters(_ next: FramePlan, since previous: FramePlan) -> [UInt64] {
+            let output = RegionRect(x: 0, y: 0, width: 400, height: 400)
+            let damage = next.damage(
+                since: previous.drawn, preservesContents: true,
+                kept: FrameComposition(previous, output: output, repair: nil).filtered)
+            #expect(!damage.full && !damage.repair.isEmpty)
+            let composition = FrameComposition(
+                next, output: output, repair: damage.repair, usable: damage.usable)
+            #expect(composition.violation(in: next) == nil)
+            let layers = Dictionary(
+                uniqueKeysWithValues: zip(
+                    next.resourceSummary.backdrops.map(\.operation),
+                    next.placedBackdrops.map(\.id.layer.layer)))
+            return composition.passes.compactMap {
+                if case .filter(let filtering) = $0 {
+                    layers[filtering.material.operation]
+                } else {
+                    nil
+                }
+            }
+        }
+        let first = try plan()
+        #expect(first.placedBackdrops.map { $0.window?.layer } == [2, nil])
+        #expect(first.placedBackdrops.map(\.source) == [1, 4])
+
+        // The popup alone lies over the shadow.
+        var darker = LayerPropertyUpdate(nodeId: 2)
+        darker.visualStyle = .set(shadow(0.9))
+        var change = Transaction(contextId: compositorContextId)
+        change.propertyUpdates = [darker]
+        try store.ingest(change).get()
+        let shaded = try plan()
+        #expect(filters(shaded, since: first) == [6])
+
+        // A title bar that leaves its window for the desktop samples all of
+        // what it covers, and nothing it kept.
+        var leave = Transaction(contextId: compositorContextId)
+        leave.detached = [LayerDetached(nodeId: 4)]
+        leave.inserted = [LayerInserted(nodeId: 4, parentId: 0, index: .max)]
+        try store.ingest(leave).get()
+        let left = try plan()
+        #expect(left.placedBackdrops.allSatisfy { $0.window == nil })
+        #expect(filters(left, since: shaded).contains(4))
+    }
+
     @Test func walkLayerTreeIntoFramePlan() {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)

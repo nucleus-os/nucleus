@@ -407,7 +407,7 @@ package final class WindowSceneAuthor {
                 ))
             let local = GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)
             let surface = transaction.createLayer(.init(frame: local))
-            let popup = transaction.createLayer()
+            let popup = transaction.createLayer(.init(role: .popups))
             let backing = transaction.createLayer(.init(frame: local))
             try transaction.insert(root)
             try transaction.insert(content, into: root, at: 0)

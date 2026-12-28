@@ -31,7 +31,12 @@ public final class VisualEffectView: View, ~Sendable {
 
     /// Supported `NSVisualEffectView.BlendingMode`-shaped vocabulary.
     public enum BlendingMode: Sendable, Equatable {
+        /// The material blurs what lies behind its window, where the host that
+        /// draws the view also draws that. The desktop does for its own window
+        /// frames and menus. An application draws its own windows alone, so
+        /// there the material blurs the window's content below the view.
         case behindWindow
+        /// The material blurs its window's content below the view.
         case withinWindow
     }
 

@@ -137,8 +137,10 @@ import VulkanC
                 if rendered.written != nil { reused += 1 }
                 if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
                 if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
-                for case .backdrop(let backdrop) in rendered.scene.composition.passes {
-                    guard let filter = RepairPixelTests.filter(of: backdrop) else { continue }
+                let composition = rendered.scene.composition
+                for case .backdrop(let backdrop) in composition.passes {
+                    guard let filter = RepairPixelTests.filter(of: backdrop, in: composition)
+                    else { continue }
                     filters[filter, default: 0] += 1
                 }
                 let paintsInPlace = rendered.scene.composition.passes.contains {

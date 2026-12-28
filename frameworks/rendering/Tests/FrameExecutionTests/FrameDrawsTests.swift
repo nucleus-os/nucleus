@@ -28,7 +28,8 @@ import Testing
     }
 
     private static func plan(_ quads: TextureQuad...) -> FramePlan {
-        var plan = FramePlan()
+        var plan = FramePlan(
+            FrameInfo(outputId: 1, width: UInt32(output.width), height: UInt32(output.height)))
         for quad in quads { plan.appendTextureQuad(quad) }
         return plan
     }
