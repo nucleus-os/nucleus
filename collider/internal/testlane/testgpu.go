@@ -65,8 +65,14 @@ func testGPU(drm, explicit string) (chosen gpu, found bool, err error) {
 	}
 	for _, c := range candidates {
 		if c.bootDisplay {
-			return c.gpu, true, nil
+			if found {
+				return gpu{}, false, fmt.Errorf("multiple GPUs claim the console; set %s to the render node tests use", testGPUVariable)
+			}
+			chosen, found = c.gpu, true
 		}
+	}
+	if found {
+		return chosen, true, nil
 	}
 	switch len(candidates) {
 	case 0:

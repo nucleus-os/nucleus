@@ -52,7 +52,54 @@ func TestActionsGroupEachActionWithItsOutputAndSuspendChildCommands(t *testing.T
 	}
 }
 
-func TestConsoleShowsOneLinePerActionAndTheOutputOfFailures(t *testing.T) {
+func TestConsoleStreamsDistinctIssuesBeforeSlowWorkEnds(t *testing.T) {
+	var log, console bytes.Buffer
+	report := &Report{Output: &console}
+	for _, name := range []string{"slow", "compile"} {
+		if err := report.start(name, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output := &taskOutput{task: "compile", log: &log, report: report}
+	message := "View.swift:12:7: error: missing name\n"
+	issue := "✘ Test draw(seed:) recorded an issue with 1 argument seed → "
+	write(t, output, message[:6], message[6:], message, issue+"1\n", issue+"2\n")
+	if strings.Count(console.String(), message) != 1 || strings.Count(console.String(), issue) != 2 ||
+		strings.Count(log.String(), message) != 2 {
+		t.Fatalf("live diagnostics %q, log %q", console.String(), log.String())
+	}
+	write(t, output, strings.Repeat("noise\n", 100))
+	if err := report.finish(Event{Task: "compile", State: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(console.String(), "noise") || strings.Count(log.String(), "noise") != 100 {
+		t.Fatalf("unexpected tail %q", console.String())
+	}
+}
+
+func TestCrashAndCancellationKeepTheirOutcomes(t *testing.T) {
+	var log, console bytes.Buffer
+	report := &Report{Output: &console}
+	for _, task := range []string{"crash", "interrupted"} {
+		if err := report.start(task, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, &taskOutput{task: "crash", log: &log, report: report}, "*** Signal 6: aborted\nbacktrace\n")
+	if !strings.Contains(console.String(), "*** Signal 6") || !strings.Contains(log.String(), "backtrace") {
+		t.Fatalf("console %q, log %q", &console, &log)
+	}
+	for _, event := range []Event{{Task: "crash", State: "failed"}, {Task: "interrupted", State: "cancelled"}} {
+		if err := report.finish(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(console.String(), "interrupted cancelled") || !strings.Contains(console.String(), "crash failed") {
+		t.Fatal(console.String())
+	}
+}
+
+func TestConsoleShowsTheEndOfFailuresWithoutDiagnostics(t *testing.T) {
 	var console bytes.Buffer
 	report := &Report{Output: &console}
 	for _, task := range []string{"compile", "test"} {
@@ -71,12 +118,12 @@ func TestConsoleShowsOneLinePerActionAndTheOutputOfFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown := console.String()
-	for _, want := range []string{"compile passed in ", "test failed in ", "  test output\n  exit status 1\n", "link blocked by test\n"} {
+	for _, want := range []string{"test failed in ", "  test output\n  exit status 1\n", "link blocked by test\n"} {
 		if !strings.Contains(shown, want) {
 			t.Fatalf("console lacks %q:\n%s", want, shown)
 		}
 	}
-	if strings.Contains(shown, "compile output") {
+	if strings.Contains(shown, "compile") {
 		t.Fatalf("a passing action's output was shown:\n%s", shown)
 	}
 }
@@ -91,7 +138,7 @@ func TestAForegroundActionStreamsAndOthersWaitForIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, &taskOutput{task: "session", log: &bytes.Buffer{}, report: report}, "live\n")
-	if err := report.finish(Event{Task: "build", State: "passed"}); err != nil {
+	if err := report.finish(Event{Task: "build", State: "failed"}); err != nil {
 		t.Fatal(err)
 	}
 	if console.String() != "live\n" {
@@ -100,7 +147,7 @@ func TestAForegroundActionStreamsAndOthersWaitForIt(t *testing.T) {
 	if err := report.finish(Event{Task: "session", State: "passed"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(console.String(), "build passed in ") || !strings.Contains(console.String(), "session passed in ") {
+	if !strings.Contains(console.String(), "build failed in ") {
 		t.Fatalf("deferred results were not shown: %q", console.String())
 	}
 }

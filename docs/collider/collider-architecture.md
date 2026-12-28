@@ -1489,6 +1489,12 @@ are cancelled, never failed or blocked. It stops a recipe's own work
 between actions, such as a download, and a wait for another job's
 product, as it stops the actions.
 
+Local commands show active work and elapsed time, stream distinct compiler
+errors and Swift Testing issues per action, and keep the complete scrubbed
+action output in the run directory. Failures with no recognized diagnostic
+show the last twelve lines. The task counts and run ID identify the record.
+Invoke Collider directly and use `collider report` for the critical path.
+
 The run ends by naming each failed task with its reason and the
 `collider logs` command that prints its log, then counting the blocked
 tasks behind each set of failures. On Actions every failed task is an error

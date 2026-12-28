@@ -1,6 +1,6 @@
 # Local build and test iteration
 
-Status: active. Phase 1 is open. The six phases run in order, independently
+Status: active. Phase 1 is complete. Phase 2 is open. The six phases run in order, independently
 of hosted job placement and desktop qualification.
 
 ## Invariant
@@ -70,10 +70,11 @@ Use `collider runs`, `collider logs` and `collider report` for follow-up.
 Remove the need for shell filters, output truncation, status recovery or
 a separate agent mode.
 
-**Gate.** Exercise a pass, repeated diagnostic, distinct parameter failures,
-compiler error, crash and interruption with captured and interactive
-output. A failure becomes visible while an independent task is still
-running. Verify the original log and command status in each case.
+**Complete.** A direct terminal run of FrameDrawsTests passed. Collider's
+execution tests cover live diagnostics during independent work, distinct
+parameters, redaction, crash output, cancellation, foreground ownership and
+hosted annotations. Both checkouts select the active display GPU. Tests
+cover missing and conflicting devices, explicit selection and link resolution.
 
 ## Phase 2. Attribute the wait
 

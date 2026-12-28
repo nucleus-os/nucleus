@@ -55,6 +55,25 @@ func TestTestsRenderOnTheGPUThatDrivesTheConsole(t *testing.T) {
 	}
 }
 
+func TestConflictingConsoleGPUsRequireExplicitSelection(t *testing.T) {
+	drm := fakeDRM(t, map[string][2]string{
+		"renderD128": {"0x2684", "1"}, "renderD129": {"0x2782", "1"},
+	})
+	if _, _, err := testGPU(drm, ""); err == nil {
+		t.Fatal("selected an ambiguous console GPU")
+	}
+	link := filepath.Join(t.TempDir(), "display")
+	if err := os.Symlink(filepath.Join(drm, "renderD129"), link); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := testGPU(drm, link); err == nil {
+		t.Fatal("accepted a link outside /dev/dri")
+	}
+	if gpu, ok, err := testGPU(drm, "/dev/dri/renderD129"); err != nil || !ok || gpu.deviceID != 0x2782 {
+		t.Fatalf("explicit node selected %+v, %v, %v", gpu, ok, err)
+	}
+}
+
 func TestAMachineWithoutAConsoleGPUNeedsOneNamedUnlessItHasOne(t *testing.T) {
 	single := fakeDRM(t, map[string][2]string{"renderD128": {"0x2782", "0"}})
 	if chosen, found, err := testGPU(single, ""); err != nil || !found || chosen.deviceID != 0x2782 {

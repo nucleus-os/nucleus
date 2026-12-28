@@ -166,7 +166,11 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 		}
 	}()
 	go func() {
-		ticker := time.NewTicker(time.Minute)
+		interval := 10 * time.Second
+		if session.report.Actions {
+			interval = time.Minute
+		}
+		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
 			select {

@@ -261,6 +261,7 @@ type planner struct {
 	following map[string][]string
 	named     map[string]bool
 	report    *execution.Report
+	started   time.Time
 	// handoff holds what the run's other jobs shared, with Run.
 	handoff *product.Handoff
 
@@ -705,8 +706,20 @@ func (p *planner) conclude(ctx context.Context, catalog []task.Task, selected ma
 	if p.session != nil {
 		p.session.Conclude(outcomes)
 		closed = errors.Join(p.vacate(), p.record.close(), p.session.Close())
-		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
 		run = filepath.Base(p.session.Dir())
+		if p.report.Actions {
+			fmt.Fprintln(p.Log, "Run:", p.session.Dir())
+		} else {
+			counts := make(map[string]int)
+			for _, result := range p.results {
+				counts[result.State]++
+			}
+			var parts []string
+			for _, state := range slices.Sorted(maps.Keys(counts)) {
+				parts = append(parts, fmt.Sprintf("%d %s", counts[state], state))
+			}
+			fmt.Fprintf(p.Log, "Run: %s · %s · tasks: %s\n", run, time.Since(p.started).Round(time.Millisecond), strings.Join(parts, ", "))
+		}
 	}
 	if failure := p.reportOutcomes(outcomes, run); failure != nil {
 		// The report named every failure; the error only counts them.
@@ -939,7 +952,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, kept strin
 	report.Workspace = options.Workspace
 	options.Log = report.Notes()
 	p := &planner{
-		Options: options, host: host, baseline: baseline, kept: kept, report: report,
+		Options: options, host: host, baseline: baseline, kept: kept, report: report, started: time.Now(),
 		tasks:        make(map[string]task.Task),
 		named:        make(map[string]bool),
 		results:      make(map[string]*Result),
@@ -2125,9 +2138,11 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return result, err
 	}
-	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
-	for _, change := range result.Changed {
-		fmt.Fprintf(p.Log, "%-30s   %s\n", "", change)
+	if p.report.Actions {
+		fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
+		for _, change := range result.Changed {
+			fmt.Fprintf(p.Log, "%-30s   %s\n", "", change)
+		}
 	}
 	// A signal cancels the run, which ends its actions. What the recipe
 	// does itself between them, such as a download, ends with them.
@@ -2260,6 +2275,12 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 }
 
 func (p *planner) log(result *Result) {
+	if !p.report.Actions && !p.DryRun {
+		if strings.HasPrefix(result.Task, "test.") {
+			fmt.Fprintf(p.Log, "%s %s\n", result.Task, result.State)
+		}
+		return
+	}
 	detail := result.State
 	if result.Local {
 		detail += " under this host's toolchains"

@@ -18,15 +18,12 @@ import (
 )
 
 // Report shows a run on the console. Every action's output goes to its log
-// in the run directory as it arrives; the console shows each action once, when
-// it finishes. On GitHub Actions that is a collapsed group named for the
+// in the run directory as it arrives. On GitHub Actions that is a collapsed group named for the
 // action, its outcome, and its duration, holding the action's output (the end
 // of it, for a long success), with an error annotation for a failure and for
-// each compiler error it printed. Elsewhere it is one line, followed by the
-// output only when the action failed. The one exception is a foreground
-// action, whose output streams to the console as it arrives. Without a
-// terminal to hold a status line, a line marks each start and a periodic
-// line names what is still running.
+// each compiler error it printed. Locally, diagnostics stream immediately
+// and a failure without diagnostics prints the end of its log. Foreground
+// actions own the console until they finish.
 type Report struct {
 	Output  io.Writer
 	Actions bool
@@ -38,6 +35,7 @@ type Report struct {
 	terminal    *os.File
 	started     map[string]time.Time
 	buffered    map[string][]string
+	issues      map[string]map[string]bool
 	statusShown bool
 	foreground  string
 	// deferred holds what finished while a foreground action owned the
@@ -109,7 +107,7 @@ func (report *Report) start(task string, foreground bool) error {
 	if foreground {
 		report.foreground = task
 	}
-	if report.terminal == nil && report.foreground == "" {
+	if report.terminal == nil && report.foreground == "" && (report.Actions || strings.HasPrefix(task, "test.")) {
 		if _, err := fmt.Fprintf(report.writer(), "%s started\n", task); err != nil {
 			return err
 		}
@@ -121,8 +119,11 @@ func (report *Report) start(task string, foreground bool) error {
 func (report *Report) pulse() error {
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	if report.terminal != nil || report.foreground != "" || len(report.started) == 0 {
+	if report.foreground != "" || len(report.started) == 0 {
 		return nil
+	}
+	if report.terminal != nil {
+		return report.drawStatus()
 	}
 	names := make([]string, 0, len(report.started))
 	for name := range report.started {
@@ -188,7 +189,7 @@ func (report *Report) drawStatus() error {
 	}
 	slices.Sort(names)
 	first := names[0]
-	status := fmt.Sprintf("%d running | %+q (%s)", len(names), first, time.Since(report.started[first]).Round(time.Second))
+	status := fmt.Sprintf("%d running | %s %+q", len(names), time.Since(report.started[first]).Round(time.Second), first)
 	// %+q renders the task name as ASCII, so a byte is one terminal column.
 	if len(status) >= width {
 		status = status[:width-1]
@@ -212,7 +213,26 @@ func (report *Report) line(task, line string) error {
 		if report.buffered == nil {
 			report.buffered = make(map[string][]string)
 		}
-		report.buffered[task] = append(report.buffered[task], line)
+		lines := append(report.buffered[task], line)
+		report.buffered[task] = lines
+		if report.Actions {
+			return nil
+		}
+		if len(lines) > failedLines {
+			report.buffered[task] = lines[1:]
+		}
+		if isDiagnostic(line) {
+			if report.issues == nil {
+				report.issues = make(map[string]map[string]bool)
+			}
+			if report.issues[task] == nil {
+				report.issues[task] = make(map[string]bool)
+			}
+			if !report.issues[task][line] {
+				report.issues[task][line] = true
+				return report.show(task + ": " + line + "\n")
+			}
+		}
 		return nil
 	}
 	if err := report.clearStatus(); err != nil {
@@ -251,7 +271,11 @@ func (writer *notes) Write(data []byte) (int, error) {
 func (report *Report) note(line string) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()
-	line = report.scrub(line) + "\n"
+	return report.show(report.scrub(line) + "\n")
+}
+
+// show writes sanitized text while the caller holds mu.
+func (report *Report) show(line string) error {
 	if report.foreground != "" {
 		report.deferred = append(report.deferred, line)
 		return nil
@@ -282,6 +306,7 @@ func (report *Report) finish(event Event) error {
 		report.failures[event.Task] = lines[max(0, len(lines)-failedLines):]
 	}
 	rendered := report.render(event, started, ran, lines)
+	delete(report.issues, event.Task)
 	if report.foreground != "" {
 		report.deferred = append(report.deferred, rendered)
 		return nil
@@ -303,17 +328,22 @@ func (report *Report) finish(event Event) error {
 func (report *Report) render(event Event, started time.Time, ran bool, lines []string) string {
 	heading := event.Task + " " + event.State
 	if ran {
-		heading += " in " + time.Since(started).Round(100*time.Millisecond).String()
+		heading += " in " + time.Since(started).Round(time.Millisecond).String()
 	}
 	if len(event.BlockedBy) > 0 {
 		heading += " by " + strings.Join(event.BlockedBy, ", ")
 	}
 	var text strings.Builder
 	if !report.Actions {
+		if event.State == "passed" && !strings.HasPrefix(event.Task, "test.") {
+			return ""
+		}
 		text.WriteString(heading + "\n")
 		if event.State == "failed" {
-			for _, line := range lines {
-				text.WriteString("  " + line + "\n")
+			if len(report.issues[event.Task]) == 0 {
+				for _, line := range lines[max(0, len(lines)-12):] {
+					text.WriteString("  " + line + "\n")
+				}
 			}
 			if event.Error != "" {
 				text.WriteString("  " + event.Error + "\n")
@@ -348,6 +378,13 @@ func (report *Report) render(event Event, started time.Time, ran bool, lines []s
 			escapeCommandData(event.Task+": "+event.Error) + "\n")
 	}
 	return text.String()
+}
+
+func isDiagnostic(line string) bool {
+	return strings.Contains(line, "error: ") && (diagnostic.MatchString(line) ||
+		strings.HasPrefix(line, "error: ") || strings.HasPrefix(line, "fatal error: ")) ||
+		strings.HasPrefix(line, "✘ ") && strings.Contains(line, " recorded an issue") ||
+		strings.HasPrefix(line, "*** Signal ")
 }
 
 // diagnostic matches a compiler error: path:line:column: error: message. A

@@ -180,6 +180,9 @@ implementation and qualification records.
 - Language servers serve the repository to editors and agents: `collider lsp`
   runs SourceKit-LSP against Collider's frameworks, and `collider --gopls`
   runs gopls for Collider.
+- Invoke Collider directly in the checkout. Keep its output and exit status
+  intact. Use `collider runs`, `collider logs` and `collider report` for
+  follow-up instead of shell pipelines or wrapper scripts.
 - Scope test runs to what a change affects: `collider test --changed` runs the
   lanes that cover changed code and lists those it leaves out. Run a lane it
   lists when the change touches what that lane checks. Add `--debug` while
