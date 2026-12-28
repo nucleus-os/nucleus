@@ -232,6 +232,48 @@ import VulkanC
         }
     }
 
+    /// Glass that lies still is part of the stack, with the painting over it.
+    /// It is drawn into the image once, and again only when that gave way with
+    /// what was filtered.
+    @Test(arguments: [false, true])
+    func gpuHeadless_aStackWithGlassShowsWhatARedrawDoes(converts: Bool) throws {
+        var scene = Self.stack()
+        let still = RepairPixelTests.stillLayers()
+        scene.created += still
+        scene.inserted.insert(
+            contentsOf: still.map { LayerInserted(nodeId: $0.nodeId, parentId: 0, index: .max) },
+            at: 2)
+        try withNativeFrames(scene, side: 64) { frames in
+            try frames.commit(RepairPixelTests.ClientImage().rgba)
+            frames.target.materialBlur = RepairPixelTests.blur
+            frames.pipeline = converts ? FinalPassTests.sRGB8 : nil
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            let shortage = 5
+            for step in 0...8 {
+                if step > 0 {
+                    let x: Float = step.isMultiple(of: 2) ? 12 : 8
+                    try frames.edit(Self.moving(3, to: Point2D(x: x, y: 8)))
+                }
+                if step == shortage {
+                    try frames.finish()
+                    frames.renderer.relieveMemory()
+                }
+                let rendered = try frames.render(frames.prepare(), into: image, history: history)
+                frames.answer()
+                let shown = try frames.converted(frames.redraw())
+                guard try frames.compare(image, shown, "step \(step)") else { return }
+                if step == 0 {
+                    #expect(rendered.scene.group == nil)
+                } else {
+                    RepairPixelTests.checkStillLayers(
+                        try requireValue(rendered.scene.group, "no stack in step \(step)"),
+                        step: step, shortage: shortage)
+                }
+            }
+        }
+    }
+
     /// What moves over a material takes no step of its blur, and what moves
     /// beneath takes those of the part it shows in. Losing what was filtered
     /// costs a filter alone.

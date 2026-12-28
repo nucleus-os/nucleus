@@ -625,6 +625,9 @@ import Glibc
             return nil
         }
         resources.filtered = drawing.filtered
+        // The stationary stack filters into the same images, before the scene.
+        inputs.materials = resources.materials
+        inputs.filtered = drawing.filtered
 
         var work = unsafe GraphWork(
             frame: frame, drawing: drawing, target: scanout, resources: resources,
@@ -746,8 +749,13 @@ import Glibc
             if case .blur(let step, let pyramid) = pass.work {
                 guard step == 0 else { continue }
                 let output = work.drawing.scene.composition.output
-                let isComposed = pass.reads.first?.version.resource == .composition
-                guard let scene = unsafe isComposed ? composition?.surface : target,
+                let scene =
+                    switch pass.reads.first?.version.resource {
+                    case .composition: unsafe composition?.surface
+                    case .retained: unsafe work.drawing.retained?.surface
+                    default: unsafe target
+                    }
+                guard let scene = unsafe scene,
                     unsafe work.resources.filter(scene, by: pyramid, of: output)
                 else { return false }
                 continue

@@ -334,7 +334,9 @@ private let side = 256
         #expect(shown[0][middle] != shown[0][0])
     }
 
-    @Test func movingBackReusesTheStationaryStack() throws {
+    /// Also where a material and a clear blur are part of it.
+    @Test(arguments: [false, true])
+    func movingBackReusesTheStationaryStack(hasGlass: Bool) throws {
         let stage = try Stage(native: true)
         let composer = try #require(stage.core.composer as? MetalFrameComposer)
         var display = OutputColorState.sRGBDefault
@@ -347,6 +349,17 @@ private let side = 256
             var layer = Self.layer(id, nil, x: 0, y: 0, w: 256, h: 256)
             layer.visualStyle = VisualStyle(
                 backgroundColor: Color(0.2, Float(id) / 40, 0.6, 0.2))
+            if hasGlass, id == 10 || id == 20 {
+                // What they blur has edges.
+                layer = Self.layer(id, nil, x: Float(id * 3), y: 40, w: 150, h: 120)
+                layer.backdropAttachment = BackdropAttachment(
+                    materialRole: .default, clearBlurSigma: id == 20 ? 3 : nil,
+                    blendingMode: .behindWindow, state: .active, appearance: .auto,
+                    emphasized: false, mask: .none, shape: .rect((0, 0, 150, 120)))
+            } else if hasGlass, id == 5 {
+                layer = Self.layer(id, nil, x: 70, y: 60, w: 40, h: 90)
+                layer.visualStyle = VisualStyle(backgroundColor: Color(1, 1, 1, 1))
+            }
             setup.created.append(layer)
         }
         var plate = Self.layer(41, nil, x: 20, y: 24, w: 180, h: 192)

@@ -25,6 +25,12 @@ import Testing
         /// read pixels of it an earlier one drew.
         var stacked = 0
         var reused = 0
+        /// Backdrops drawn into that image, and the filters taken for them.
+        var stackedBackdrops = 0
+        var stackedFilters = 0
+        /// Frames that read pixels of a backdrop there which an earlier one
+        /// drew.
+        var spared = 0
         /// Materials drawn from what the output kept of them, all or a part of
         /// it, and those filtered whole.
         var resident = 0
@@ -71,6 +77,8 @@ import Testing
         private let keepsMaterial: Bool
         /// Whether the material is part of a window.
         private let isMaterialInWindow: Bool
+        /// One in how many edits of a layer is of another than the topmost.
+        private let stillness: UInt64
         private var showsMaterial: Bool
         private var isLocked = false
         private var lockGeneration: UInt64 = 0
@@ -83,9 +91,10 @@ import Testing
         init(
             seed: UInt64, isDirect: Bool, side: UInt32 = 64, limits: ImageStorage.Limits,
             sharesPages: Bool = false, keepsMaterial: Bool = false,
-            isMaterialInWindow: Bool = false
+            isMaterialInWindow: Bool = false, stillness: UInt64 = 4
         ) throws {
             self.isDirect = isDirect
+            self.stillness = stillness
             self.keepsMaterial = keepsMaterial
             self.isMaterialInWindow = isMaterialInWindow
             showsMaterial = keepsMaterial
@@ -242,7 +251,7 @@ import Testing
         private func editLayer() throws {
             func length(_ bound: UInt64) -> Float { Float(random.next(bound * 10)) / 10 }
             // Most often only the topmost layer moves, over a stack that stays.
-            if random.next(4) != 0 {
+            if random.next(stillness) != 0 {
                 let position = Point2D(x: length(reach), y: length(reach))
                 try publish { change in
                     var update = LayerPropertyUpdate(nodeId: Self.top)
@@ -396,6 +405,22 @@ import Testing
                 if let group = drawing.scene.group {
                     met.stacked += 1
                     if !group.read.subtracting(group.write).isEmpty { met.reused += 1 }
+                    for pass in group.materialize.passes {
+                        switch pass {
+                        case .backdrop: met.stackedBackdrops += 1
+                        case .filter: met.stackedFilters += 1
+                        case .clear, .restore, .draw: break
+                        }
+                    }
+                    let kept = group.read.subtracting(group.write)
+                    if let prefix = frame.prefix,
+                        frame.plan.resourceSummary.backdrops.contains(where: {
+                            $0.operation < prefix.end
+                                && !kept.intersection(Region($0.writes)).isEmpty
+                        })
+                    {
+                        met.spared += 1
+                    }
                     #expect(
                         frame.prefix?.clients.isDisjoint(with: device.pendingAcquires) == true,
                         "content that waits for its producer was kept")
@@ -499,6 +524,7 @@ import Testing
             #expect(sharesPages || met.refused > 0)
         } else {
             #expect(met.stacked > met.reused && met.reused > 0)
+            #expect(isDirect || met.stackedBackdrops > 0)
         }
     }
 
@@ -515,11 +541,96 @@ import Testing
         #expect(lane.met.resident > 0 && lane.met.mended > 0 && lane.met.filtered > 0)
     }
 
+    /// Where hardly anything but the topmost layer moves, the image of the
+    /// stack holds a material and a clear blur most of the time.
+    @Test func aFrameShowsItsSceneOverAStackWithGlass() throws {
+        var (backdrops, filters, spared) = (0, 0, 0)
+        for seed in 1...4 as ClosedRange<UInt64> {
+            let lane = try Lane(
+                seed: seed, isDirect: false, side: 96,
+                limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1),
+                keepsMaterial: true, isMaterialInWindow: seed.isMultiple(of: 2), stillness: 16)
+            for _ in 0..<96 { try lane.step() }
+            backdrops += lane.met.stackedBackdrops
+            filters += lane.met.stackedFilters
+            spared += lane.met.spared
+        }
+        #expect(
+            backdrops > 40 && filters > 2 && spared > 20,
+            "\(backdrops) backdrops, \(filters) filters, \(spared) frames that read a kept one")
+    }
+
+    /// Where all that a material samples stands still, the image of the stack
+    /// keeps it as drawn. What moves over it then takes no part of it, also
+    /// once what was filtered for it is gone.
+    @Test(arguments: [nil, 2] as [Float?])
+    func aStackKeepsABackdropThatStandsStill(sigma: Float?) throws {
+        let bench = try FrameBench(
+            side: 192, limits: .init(budget: 2 << 20, ceiling: 4 << 20, stackSaving: 1))
+        let device = SymbolicDevice(bench)
+        device.commit(FrameBench.client, [UInt64](1...256), width: 16)
+        try bench.publish { change in
+            var glass = FrameBench.layer(4, x: 20, y: 20, w: 120, h: 60)
+            glass.backdropAttachment = BackdropAttachment(
+                materialRole: .default, clearBlurSigma: sigma, blendingMode: .behindWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, 120, 60)))
+            // The material hides what lies beneath it. Its tint makes it cost
+            // more to draw than the image does to read.
+            var tint = FrameBench.layer(5, x: 20, y: 20, w: 120, h: 60)
+            tint.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 1, 0.25))
+            var text = FrameBench.layer(6, x: 40, y: 30, w: 20, h: 10)
+            text.visualStyle = VisualStyle(backgroundColor: Color(1, 1, 1, 0.5))
+            change.created = [glass, tint, text]
+            change.inserted = [4, 5, 6].map {
+                LayerInserted(nodeId: $0, parentId: 0, index: .max)
+            }
+        }
+        /// Move the text, show the scene and return what is drawn of its stack.
+        func move(to x: Float) throws -> FrameComposition.Group {
+            try bench.publish { change in
+                var update = LayerPropertyUpdate(nodeId: 6)
+                update.position = Point2D(x: x, y: 30)
+                change.propertyUpdates = [update]
+            }
+            let frame = try bench.prepare()
+            let drawing = try #require(try device.record(frame, slot: 0))
+            device.show(frame, drawing)
+            device.finish()
+            #expect(
+                try device.targets[0].symbols
+                    == device.redraw(bench.publication.scene, converts: false))
+            for pass in drawing.scene.composition.passes {
+                switch pass {
+                case .backdrop, .filter:
+                    Issue.record("a backdrop of the stack is drawn over it")
+                case .clear, .restore, .draw: break
+                }
+            }
+            return try #require(drawing.scene.group)
+        }
+        func drawsBackdrop(_ group: FrameComposition.Group) -> Bool {
+            group.materialize.passes.contains { if case .backdrop = $0 { true } else { false } }
+        }
+        let frame = try bench.prepare()
+        let drawing = try #require(try device.record(frame, slot: 0))
+        device.show(frame, drawing)
+        device.finish()
+
+        #expect(try drawsBackdrop(move(to: 60)))
+        // A clear blur is drawn whole, and a material where it is wanted.
+        #expect(try drawsBackdrop(move(to: 90)) == (sigma == nil))
+        for x in [60, 40, 90] as [Float] {
+            #expect(try move(to: x).write.isEmpty)
+        }
+    }
+
     /// A material is filtered again only where what lies beneath it changed.
     /// Losing what was filtered costs another filter and shows nothing else.
     @Test func aMaterialKeepsWhatItFiltered() throws {
+        // No image of the stationary stack holds the material as well.
         let bench = try FrameBench(
-            side: 192, limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1))
+            side: 192, limits: .init(budget: 1 << 20, ceiling: 2 << 20, stackSaving: 1 << 40))
         let device = SymbolicDevice(bench)
         device.commit(FrameBench.client, [UInt64](1...256), width: 16)
         let label: UInt64 = 5

@@ -58,10 +58,10 @@ package protocol FrameResourceResolver: AnyObject {
         return unsafe materials.filter(surface, by: pyramid, into: filtered, of: output)
     }
 
-    /// Client images are the only images a retained stack can read.
-    func supplies(_ prefix: FrameComposition) -> Bool {
-        guard prefix.paintings.isEmpty else { return false }
-        for reference in prefix.imports {
+    /// Whether nothing that `composition` samples is missing.
+    func supplies(_ composition: FrameComposition) -> Bool {
+        for reference in composition.imports + composition.paintings.map(\.reference)
+        where tiles[reference] == nil {
             guard let image = unsafe textures[reference], unsafe image.isValid() else {
                 return false
             }

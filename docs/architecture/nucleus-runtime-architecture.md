@@ -1303,19 +1303,29 @@ For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Keep an image of them only where it spares the
 frame at least a million drawn pixels beyond the copy it is read with,
 which is what [adding to it costs](../graphics/render-benchmarking.md#drag-over-a-retained-stack).
-Stop at the first changed appearance, backdrop or unsupported source. Fills, styles,
-shadows and client images with known revisions and settled acquires can
-participate. A backdrop samples the reconstructed scene in order. Each
-client appearance keeps its operation index through culling. Only draws
-actually sampled count as reads for submission and release, even when
-the same client appears twice.
+Stop at the first changed appearance or unsupported source. Fills, styles,
+shadows, paintings and client images with known revisions and settled
+acquires can participate. So can a backdrop, together with all that it
+samples. Where one is above the split, the split moves down to its source:
+a window whose glass samples what lies behind it is in the image with its
+glass or not at all. A backdrop above the split samples the reconstructed
+scene in order. Each client appearance keeps its operation index through
+culling. Only draws actually sampled count as reads for submission and
+release, even when the same client appears twice.
 
 The [group image](../../frameworks/rendering/Sources/FrameExecution/RetainedGroup.swift)
 holds working pixels independently of accepted output history. Its key
-includes the ordered drawings, client revisions, target, topology, color
-range, device and lock generation. Rebuild missing pixels from the bottom,
-then replace the repair from the image before drawing the foreground.
-Publish validity only on successful submission. Bound fragmentation by
+includes the ordered drawings, their backdrops and paintings, client and
+picture revisions, target, topology, color range, device and lock
+generation. Read the image only where the foreground leaves it visible or
+samples it. Rebuild missing pixels from the bottom, then replace those of the
+repair from the image before drawing the foreground. A filter samples the
+stack as it is before its backdrop, which the finished image does not show.
+Draw what it samples from the bottom again, and count those pixels as valid
+only where the whole stack was drawn over them. All materials of an output
+share one image of what they filtered. Draw the frame without the group
+image where filtering for the stack would overwrite what a material above it
+still uses. Publish validity only on successful submission. Bound fragmentation by
 redrawing the repair or forgetting coverage. Never fill gaps in the
 valid region by rounding out. Drop the image on lock transitions, output
 removal or rejected presentation. The recorder orders writes and reads

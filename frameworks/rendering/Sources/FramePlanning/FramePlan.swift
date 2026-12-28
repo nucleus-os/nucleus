@@ -655,37 +655,50 @@ package struct FramePlan: Sendable {
     package private(set) var resourceSummaryConstructionNs: UInt64 = 0
 
     /// The longest stationary bottom stack. Stop at the first operation
-    /// whose pixels depend on anything outside this key. In particular a
-    /// backdrop stays above the split, reading the restored prefix, which
-    /// holds nothing that it does not sample. The first backdrop need not
-    /// have the lowest source: glass can follow a clear blur of its window.
+    /// whose pixels depend on anything outside this key. A backdrop is part of
+    /// it with all that it samples. One above the split reads the restored
+    /// prefix, which then holds nothing that it does not sample: where the
+    /// glass of a window is above, so is all of the window.
     package func stationaryPrefix(
         since previous: [LayerAppearance: DrawnAppearance]
     ) -> FrameComposition.Prefix? {
-        var prefix = FrameComposition.Prefix()
-        var last: Int?
-        for index in 0..<(resourceSummary.backdrops.lazy.map(\.source).min() ?? ops.count) {
-            guard let owner = owners[index] else { break }
-            let id = appearances[owner].id
-            guard let layer = drawn[id], layer == previous[id], layer.content == .none
-            else { break }
-            switch ops[index] {
-            case .fillQuad, .visualStyle, .shadowQuad: break
-            case .textureQuad(let quad):
-                guard quad.role == .content, let handle = quad.texture, handle.isValid,
-                    quad.foregroundVibrancy == nil
-                else { return prefix }
-                prefix.clients.insert(handle.raw)
-            case .backdrop: return prefix
-            }
-            if last != owner {
-                prefix.layers.append(id)
-                prefix.drawings.append(layer.drawing)
-                last = owner
-            }
-            prefix.end = index + 1
+        /// Whether the operation at `index` draws what it did, from content
+        /// that the key names.
+        func isStationary(_ index: Int) -> Bool {
+            guard let owner = owners[index], case let id = appearances[owner].id,
+                let layer = drawn[id], layer == previous[id], layer.content == .none
+            else { return false }
+            // The material that vibrancy refers to is drawn before it, so it is
+            // part of the stack as well.
+            guard case .textureQuad(let quad) = ops[index] else { return true }
+            return (quad.role == .content || quad.role == .paint) && quad.texture?.isValid == true
         }
-        return prefix.end == ops.count ? nil : prefix
+        var prefix = FrameComposition.Prefix()
+        prefix.end = ops.indices.first { !isStationary($0) } ?? ops.count
+        if prefix.end == ops.count { return nil }
+        // From the last on, since what one leaves out can be another.
+        for backdrop in resourceSummary.backdrops.reversed() where backdrop.operation >= prefix.end
+        {
+            prefix.end = min(prefix.end, backdrop.source)
+        }
+        prefix.backdrops = resourceSummary.backdrops.filter { $0.operation < prefix.end }
+        var last: Int?
+        for index in 0..<prefix.end {
+            if case .textureQuad(let quad) = ops[index], let handle = quad.texture {
+                if quad.role == .paint {
+                    // How a layer draws leaves out which painting it draws.
+                    prefix.paintings.append(PaintContentHandle(raw: handle.raw))
+                } else {
+                    prefix.clients.insert(handle.raw)
+                }
+            }
+            guard let owner = owners[index], owner != last else { continue }
+            let id = appearances[owner].id
+            prefix.layers.append(id)
+            prefix.drawings.append(drawn[id]?.drawing ?? 0)
+            last = owner
+        }
+        return prefix
     }
 
     var counters = PlanCounters()

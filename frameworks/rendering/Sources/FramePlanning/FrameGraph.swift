@@ -322,7 +322,7 @@ package struct FrameGraph: Sendable {
         let scene = request.scene.composition
         let target = Region(request.target)
         var builder = Builder()
-        builder.keepsFiltered = true
+        builder.kept = scene.filtered
         /// Where an image shows the frame before anything is drawn, given
         /// what it lacks.
         func held(_ image: Region, lacking: Region?) -> Region {
@@ -411,8 +411,9 @@ package struct FrameGraph: Sendable {
     private struct Builder {
         var storage: [Resource: Storage] = [:]
         var passes: [Pass] = []
-        /// Whether the output keeps what is filtered for its materials.
-        var keepsFiltered = false
+        /// What the output keeps of what is filtered for its materials, once all
+        /// is drawn; nil for one that keeps nothing.
+        var kept: FilteredSources?
         private var written: [Resource: Int] = [:]
 
         /// Add a pass that writes `region` of `image`, unless that is empty.
@@ -548,8 +549,8 @@ package struct FrameGraph: Sendable {
             }
             storage[.filtered] = Storage(
                 bounds: DualKawase.halfSize(of: scene.output), range: range,
-                isTransient: !keepsFiltered, held: pixels(scene.usable.values),
-                root: keepsFiltered ? pixels(scene.filtered.held.values.map(\.valid)) : nil)
+                isTransient: kept == nil, held: pixels(scene.usable.values),
+                root: kept.map { pixels($0.held.values.map(\.valid)) })
         }
 
         /// Filter for a material what `image` shows by now.

@@ -332,6 +332,61 @@ import Vulkan
         return transaction
     }
 
+    /// A material, a clear blur and a painting with an image of its own, to lie
+    /// still under the window of a stack 64 pixels wide.
+    static func stillLayers() -> [LayerCreated] {
+        func backdrop(
+            _ id: UInt64, sigma: Float?, x: Float, y: Float, w: Float, h: Float
+        ) -> LayerCreated {
+            var layer = FrameDriverTests.layer(id, x: x, y: y, w: w, h: h)
+            layer.backdropAttachment = BackdropAttachment(
+                materialRole: .default, clearBlurSigma: sigma, blendingMode: .behindWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, w, h)))
+            return layer
+        }
+        var painted = FrameDriverTests.layer(13, x: 0, y: 14, w: 46, h: 40)
+        painted.initialContent = .paint(painting(of: 10))
+        painted.visualStyle = VisualStyle(cornerRadii: (12, 12, 12, 12))
+        return [
+            backdrop(11, sigma: nil, x: 10, y: 4, w: 40, h: 22),
+            backdrop(12, sigma: 2, x: 4, y: 28, w: 20, h: 20), painted,
+        ]
+    }
+
+    /// What of `stillLayers()` the image of the stack takes in a frame that
+    /// moves the window between two places, by turns. Memory runs short before
+    /// `shortage`.
+    static func checkStillLayers(
+        _ group: FrameComposition.Group, step: Int, shortage: Int
+    ) {
+        var (filters, backdrops) = (0, 0)
+        for pass in group.materialize.passes {
+            switch pass {
+            case .filter: filters += 1
+            case .backdrop: backdrops += 1
+            case .clear, .restore, .draw: break
+            }
+        }
+        for pass in group.foreground.passes {
+            switch pass {
+            case .filter, .backdrop: Issue.record("step \(step) draws glass over the stack")
+            case .clear, .restore, .draw: break
+            }
+        }
+        let kept = group.read.subtracting(group.write)
+        switch step {
+        case 1, shortage:
+            #expect(kept.isEmpty && backdrops == 2, "step \(step)")
+            #expect(group.materialize.paintings.count == 1, "step \(step)")
+            // The first frame filtered the material, and that was kept.
+            #expect(filters == (step == 1 ? 0 : 1), "step \(step)")
+        // The window started further to the left.
+        case 2: #expect(!kept.isEmpty && !group.write.isEmpty, "step \(step)")
+        default: #expect(group.write.isEmpty, "step \(step)")
+        }
+    }
+
     /// A client's surface, a translucent layer over all of it, and a small
     /// translucent window that moves over both. Two drivers draw it: one that
     /// keeps the stack beneath the window, and one that draws every frame
@@ -352,10 +407,11 @@ import Vulkan
         // No renderer owns the compiled scene, so both draw from one.
         private let scene = CompiledScene()
 
-        /// The window shows the client too where `repeatClient`.
+        /// The window shows the client too where `repeatClient`, and moves over
+        /// `stillLayers()` as well where `hasGlass`.
         init(
             device: VulkanDeviceLifetime, context: nucleus.skia.GraphiteContext, convert: Bool,
-            repeatClient: Bool = false
+            repeatClient: Bool = false, hasGlass: Bool = false
         ) throws {
             self.device = device
             unsafe self.context = context
@@ -380,9 +436,10 @@ import Vulkan
             if repeatClient {
                 window.initialContent = .external(ClientSurfaceID(raw: RepairPixelTests.client))
             }
-            setup.created = [base, middle, window]
-            setup.inserted = (1...3).map {
-                LayerInserted(nodeId: UInt64($0), parentId: 0, index: .max)
+            setup.created =
+                [base, middle] + (hasGlass ? RepairPixelTests.stillLayers() : []) + [window]
+            setup.inserted = setup.created.map {
+                LayerInserted(nodeId: $0.nodeId, parentId: 0, index: .max)
             }
             try store.ingest(setup).get()
             snapshot = try requireValue(store.publish(), "no scene")
@@ -395,10 +452,12 @@ import Vulkan
         }
 
         static func target(_ output: UInt64) -> RenderTarget {
-            RenderTargetAssembly.make(
+            var target = RenderTargetAssembly.make(
                 .init(
                     outputId: output, logicalRect: .init(width: 64, height: 64),
                     pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
+            target.materialBlur = RepairPixelTests.blur
+            return target
         }
 
         private static func content(revision: UInt64) -> nucleus.skia.RasterImage {
@@ -438,6 +497,7 @@ import Vulkan
             let serial = nextSerial()
             let isWhole = driver === whole
             let resolver = TestFrameResourceResolver()
+            resolver.paintContents = RepairPixelTests.paintings
             let id = UInt64(RepairPixelTests.client)
             if isPending { resolver.pendingAcquires.insert(id) }
             unsafe resolver.textures[.init(role: .content, handle: .init(raw: id))] =
@@ -517,6 +577,42 @@ import Vulkan
                     case 2: #expect(!work.write.isEmpty && work.write != work.read)
                     default: #expect(work.write.isEmpty)
                     }
+                }
+            }
+        }
+    }
+
+    /// Glass that lies still is part of the stack, with the painting over it.
+    /// It is drawn into the image once, and again only when that gave way with
+    /// what was filtered.
+    @Test(arguments: [false, true])
+    func gpuHeadless_aStackWithGlassMatchesReplay(convert: Bool) throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "Retained stack"
+        ) { device, context, _ in
+            let stacked = try unsafe StackedScene(
+                device: device, context: context, convert: convert, hasGlass: true)
+            defer { stacked.shutdown() }
+            let shortage = 5
+            for step in 0...8 {
+                if step > 0 { try stacked.move(step) }
+                if step == shortage {
+                    stacked.cached.stores.storage.finished(through: stacked.serial)
+                    stacked.cached.relieveMemory()
+                }
+                let expected = try stacked.draw(with: stacked.whole)
+                let drawn = try stacked.draw(with: stacked.cached)
+                stacked.whole.stores.accept(1)
+                stacked.cached.stores.accept(1)
+                try requireTrue(
+                    drawn.pixels == expected.pixels, "step \(step) differs from full replay")
+                let group = drawn.encoded.scene.group
+                if step == 0 {
+                    #expect(group == nil)
+                } else {
+                    Self.checkStillLayers(
+                        try requireValue(group, "no stack in step \(step)"), step: step,
+                        shortage: shortage)
                 }
             }
         }

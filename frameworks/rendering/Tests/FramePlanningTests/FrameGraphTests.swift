@@ -578,11 +578,14 @@ import Testing
         Self.show(.content, 1, 45, 25, 10, 10, in: &plan)
         Self.show(.content, 4, 15, 15, 10, 10, in: &plan)
         plan.cullOccludedOps()
-        let prefix = try #require(plan.stationaryPrefix(since: plan.drawn))
-        func graph(holding valid: Region) -> FrameGraph {
-            let group = FrameComposition.Group(
-                prefix, of: plan, output: Self.output, repair: Self.inner, valid: valid,
-                paints: [:])
+        // The glass is new, and so is what lies over it.
+        let prefix = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
+        func graph(holding valid: Region) throws -> FrameGraph {
+            let group = try #require(
+                FrameComposition.Group(
+                    prefix, of: plan, output: Self.output, repair: Self.inner, valid: valid,
+                    paints: [:]))
             return FrameGraph(
                 .init(
                     .retained(group), range: .standard,
@@ -592,7 +595,7 @@ import Testing
         }
 
         let half = Region(RegionRect(x: 0, y: 0, width: 50, height: 80))
-        let partial = graph(holding: half)
+        let partial = try graph(holding: half)
         #expect(partial.violation == nil)
         let built = partial.passes.filter { $0.write.version.resource == .retained }
         #expect(!built.isEmpty)
@@ -607,7 +610,7 @@ import Testing
         #expect(partial.clientSurfaceIDs == [1, 4])
         #expect(partial.storage[.retained]?.root == half.union(Self.inner))
 
-        let hit = graph(holding: half.union(Self.inner))
+        let hit = try graph(holding: half.union(Self.inner))
         #expect(hit.violation == nil)
         #expect(hit.passes.first?.reads == [.init(Version(.retained, 0), Self.inner, .sample)])
         #expect(hit.clientSurfaceIDs == [1, 4])

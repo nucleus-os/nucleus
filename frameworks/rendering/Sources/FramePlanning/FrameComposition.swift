@@ -68,56 +68,118 @@ package struct FrameComposition: Sendable {
     }
 
     /// Identity of the lowered operations below a moving foreground. The
-    /// renderer binds client revisions and the target's generation separately.
+    /// renderer binds client revisions, those of decoded pictures and the
+    /// target's generation separately.
     package struct Prefix: Equatable, Sendable {
         var layers: [LayerAppearance] = []
         var drawings: [UInt64] = []
+        /// The paintings among them, in order.
+        package internal(set) var paintings: [PaintContentHandle] = []
+        /// The backdrops among them, each with what it samples. All of that is
+        /// part of the prefix as well.
+        var backdrops: [BackdropDependency] = []
         package internal(set) var clients: Set<UInt64> = []
         package internal(set) var end = 0
     }
 
     /// Reconstruct the bottom stack only where the next read lacks it.
     package struct Group: Sendable {
+        /// The pixels of the repair that show the stack, or have it sampled.
         package let read: Region
+        /// What is drawn into the image: what `read` finds missing there, and
+        /// what filters sample for that.
         package let write: Region
         /// Where the image shows the stack before this frame writes it.
         package let held: Region
-        /// Where it does once the frame has.
+        /// Where it does once the frame has. What was drawn for filters alone
+        /// shows no more than they sample.
         package let valid: Region
         package let materialize: FrameComposition
         package let foreground: FrameComposition
 
-        package init(
+        /// Nil where the frame is to be drawn without the image: what it reads
+        /// is in too many pieces, or the stack would filter over what the
+        /// foreground counts on.
+        package init?(
             _ prefix: Prefix, of plan: FramePlan, output: RegionRect,
             repair: Region, valid: Region, usable: [BackdropID: Region] = [:],
             paints: [PaintContentHandle: PaintContentStore.Content]
         ) {
-            read = repair
+            var backdrops = FrameComposition.backdrops(of: plan, on: output, usable: usable)
+            let repair = repair.intersection(Region(output))
+            var above = Walk(showing: repair, within: repair)
+            above.visit(
+                prefix.end..<plan.ops.count, of: plan, on: output, among: backdrops, paints: paints)
+            let read = above.rest
+            guard read.rectangleCount <= FrameDamage.maximumRectangles else { return nil }
+
+            // A filter samples the stack as it is before the backdrop, which
+            // the image does not hold once it is finished. What it samples is
+            // drawn from the bottom again, and all of the stack over it where
+            // the frame reads that.
+            var missing = read.subtracting(valid)
+            var write = missing
+            var below: Walk
+            while true {
+                if missing.rectangleCount > FrameDamage.maximumRectangles {
+                    // Bound fragmentation by replaying what is read. Never
+                    // round validity outward across pixels the image lacks.
+                    missing = read
+                }
+                write.formUnion(missing)
+                below = Walk(showing: missing, within: write)
+                below.visit(
+                    0..<prefix.end, of: plan, on: output, among: backdrops, paints: paints)
+                let spoiled = missing.union(below.sampled.intersection(read))
+                let drawn = write.union(below.sampled)
+                if spoiled == missing, drawn == write { break }
+                missing = spoiled
+                write = drawn
+            }
+            for filtering in below.filters {
+                for (index, backdrop) in backdrops
+                where index >= prefix.end && backdrop.filter.blur != nil {
+                    guard backdrop.own.intersection(Region(filtering.writes)).isEmpty else {
+                        return nil
+                    }
+                }
+            }
+
+            self.read = read
+            self.write = write
             held = valid
-            let missing = repair.subtracting(valid)
-            // Bound fragmentation by replaying the repair. Never round
-            // validity outward across pixels the cache hasn't written.
-            write = missing.rectangleCount > FrameDamage.maximumRectangles ? repair : missing
-            let combined = valid.union(repair)
-            self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? repair : combined
-            // No painting is part of a stationary prefix.
+            let combined = valid.subtracting(write).union(read)
+            self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? read : combined
             materialize = FrameComposition(
-                plan, output: output, repair: write, usable: [:], paints: [:],
-                operations: 0..<prefix.end)
+                plan, output: output, repair: write, following: below, over: nil,
+                among: &backdrops, paints: paints)
             foreground = FrameComposition(
-                plan, output: output, repair: read, usable: usable, paints: paints,
-                operations: prefix.end..<plan.ops.count)
+                plan, output: output, repair: repair, following: above, over: read,
+                among: &backdrops, paints: paints)
         }
     }
 
-    /// How many pixels the operations of `prefix` draw, each as often as they
-    /// draw it.
-    package func pixelsDrawn(by prefix: Prefix) -> UInt64 {
+    /// How many pixels are drawn for the operations of `prefix`, each as often
+    /// as it is, in the images that filters go through too.
+    package func pixelsDrawn(for prefix: Prefix) -> UInt64 {
         var pixels: UInt64 = 0
-        for case .draw(let pieces) in passes {
-            for piece in pieces {
-                guard piece.operation < prefix.end else { return pixels }
-                pixels += piece.area.pixelCount
+        for pass in passes {
+            switch pass {
+            case .clear, .restore: continue
+            case .draw(let pieces):
+                for piece in pieces {
+                    guard piece.operation < prefix.end else { return pixels }
+                    pixels += piece.area.pixelCount
+                }
+            case .filter(let filtering):
+                guard filtering.material.operation < prefix.end else { return pixels }
+                pixels += filtering.pyramid.steps.reduce(0) { $0 + $1.writes.pixelCount }
+            case .backdrop(let backdrop):
+                guard backdrop.operation < prefix.end else { return pixels }
+                pixels += backdrop.draws.pixelCount
+                pixels +=
+                    backdrop.filter.clear?.steps(drawing: backdrop.filter.writes, of: output)
+                    .reduce(0) { $0 + $1.writes.pixelCount } ?? 0
             }
         }
         return pixels
@@ -283,9 +345,14 @@ package struct FrameComposition: Sendable {
         usable: [BackdropID: Region] = [:],
         paints: [PaintContentHandle: PaintContentStore.Content] = [:]
     ) {
+        let shown = repair.map { $0.intersection(Region(output)) }
+        var backdrops = Self.backdrops(of: plan, on: output, usable: usable)
+        let whole = shown ?? Region(output)
+        var walk = Walk(showing: whole, within: whole)
+        walk.visit(plan.ops.indices, of: plan, on: output, among: backdrops, paints: paints)
         self.init(
-            plan, output: output, repair: repair, usable: usable, paints: paints,
-            operations: plan.ops.indices)
+            plan, output: output, repair: shown, following: walk, over: nil, among: &backdrops,
+            paints: paints)
     }
 
     /// The same frame over `repair`, which is all an image acquired since
@@ -299,122 +366,171 @@ package struct FrameComposition: Sendable {
             ? self : FrameComposition(plan, output: output, repair: repair, paints: paints)
     }
 
-    private init(
-        _ plan: FramePlan, output: RegionRect, repair: Region?, usable: [BackdropID: Region],
-        paints: [PaintContentHandle: PaintContentStore.Content], operations: Range<Int>
-    ) {
-        let whole = Region(output)
-        let repair = repair.map { $0.intersection(whole) }
-        let started = repair ?? whole
-        /// The backdrops, by operation, with what each still has if it is a
-        /// material.
-        var backdrops: [Int: (filter: BackdropDependency, placed: PlacedBackdrop, own: Region)] =
-            [:]
-        if plan.backdropDrawCount() > 0 {
-            precondition(plan.bounds == output, "what backdrops filter follows from the output")
-            for (backdrop, placed) in zip(plan.resourceSummary.backdrops, plan.placedBackdrops) {
-                backdrops[backdrop.operation] = (backdrop, placed, usable[placed.id] ?? Region())
-            }
-        }
-        let found = backdrops.filter { $0.value.filter.blur != nil }.mapValues(\.own)
+    /// A backdrop of the plan, and if it is a material what it still has of the
+    /// filtered half size.
+    private struct KnownBackdrop {
+        let filter: BackdropDependency
+        let placed: PlacedBackdrop
+        var own: Region
+    }
 
-        // Walk back from the pixels to show. An operation nothing above needs
-        // is left out, an opaque one ends the need for what lies under it, and
-        // a backdrop needs everything it samples below its source.
+    /// The backdrops of `plan`, by operation.
+    private static func backdrops(
+        of plan: FramePlan, on output: RegionRect, usable: [BackdropID: Region]
+    ) -> [Int: KnownBackdrop] {
+        guard plan.backdropDrawCount() > 0 else { return [:] }
+        precondition(plan.bounds == output, "what backdrops filter follows from the output")
+        return zip(plan.resourceSummary.backdrops, plan.placedBackdrops).reduce(into: [:]) {
+            $0[$1.0.operation] = KnownBackdrop(
+                filter: $1.0, placed: $1.1, own: usable[$1.1.id] ?? Region())
+        }
+    }
+
+    /// Goes back through a plan's operations from the pixels to show. One that
+    /// nothing above needs is left out, an opaque one ends the need for what
+    /// lies under it, and a backdrop needs everything it samples below its
+    /// source.
+    private struct Walk {
         struct Reached {
             let operation: Int
             var visible: Region
             var covered: UInt64 = 0
             var backdrop: BackdropDependency?
         }
-        var needed = started
+
+        /// The pixels that are drawn, those that filters sample among them.
+        let started: Region
+        private var needed: Region
         /// What no material above replaces, though something opaque may hide it.
-        var open = started
-        var reached: [Reached] = []
-        /// What the materials reached have to filter, from the last on.
-        var filters: [Filtering] = []
+        private var open: Region
         /// What backdrops above sample, once the walk is below their source.
-        var sampled: [(source: Int, reads: RegionRect)] = []
-        for index in operations.reversed() {
-            sampled.removeAll {
-                guard index < $0.source else { return false }
-                needed.formUnion($0.reads)
-                return true
-            }
-            if needed.isEmpty, sampled.isEmpty { break }
-            let op = plan.ops[index]
-            let filter = backdrops[index]?.filter
-            guard op.reaches(needed) else {
-                if let replaced = filter?.replaces { open.subtract(replaced) }
-                continue
-            }
-            var use = Reached(operation: index, visible: started)
-            if case .backdrop = op, filter == nil { continue }
-            use.backdrop = filter
-            if let filter, filter.blur == nil {
-                // Skia's blur draws all of its shape.
-                use.visible = Region(filter.writes)
-                sampled.append((filter.source, filter.reads))
-            } else {
-                // A material keeps what the frame draws again of it even where
-                // something opaque hides that, or what uncovers it would filter
-                // again. Where another material replaces it, the half size
-                // holds that one's, and it has nothing to show.
-                let kept = filter.map { needed.union(open).intersection(Region($0.writes)) }
-                if let kept { use.visible = kept }
-                // One hole takes at most four rectangles. Overlapping windows
-                // take more, and each has to save the pixels it costs a draw
-                // for. A stack so fragmented that they do not keeps the
-                // ordinary repair clip, never its bounding box.
-                if needed != started, let bounds = filter?.writes ?? op.footprint {
-                    let original = started.intersection(Region(bounds))
-                    let visible = original.intersection(needed)
-                    let covered = original.pixelCount - visible.pixelCount
-                    let added = max(visible.rectangleCount - original.rectangleCount, 0)
-                    if covered > 0,
-                        visible.rectangleCount <= 4
-                            || covered >= UInt64(added) * RegionRect.leastWorthHiding
-                    {
-                        use.visible = visible
-                        use.covered = covered
-                    }
-                }
-                if let filter, let blur = filter.blur, let kept {
-                    if let replaced = filter.replaces {
-                        needed.subtract(replaced)
-                        open.subtract(replaced)
-                    }
-                    // What is filtered for one above that samples the same
-                    // scene is its own as well.
-                    var own = backdrops[index]?.own ?? Region()
-                    for other in filters where other.material.shares(with: filter) {
-                        own.formUnion(other.writes)
-                    }
-                    if let lacking = blur.lacking(own, for: kept, in: output) {
-                        let pyramid = blur.pyramid(
-                            filtering: lacking, width: output.width, height: output.height)
-                        filters.removeAll {
-                            $0.material.shares(with: filter)
-                                && $0.writes.intersection(lacking) == $0.writes
-                        }
-                        filters.append(Filtering(filter, by: pyramid, on: output))
-                        sampled.append((filter.source, pyramid.reads))
-                    }
-                } else if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
-                    needed.subtract(opaque)
-                }
-            }
-            reached.append(use)
+        private var pending: [(source: Int, reads: RegionRect)] = []
+        /// The operations that draw, from the last on.
+        private(set) var reached: [Reached] = []
+        /// What the materials reached have to filter, from the last on.
+        private(set) var filters: [Filtering] = []
+        /// All that the backdrops reached sample of the scene, with what the
+        /// clear blurs among them draw.
+        private(set) var sampled = Region()
+
+        init(showing needed: Region, within started: Region) {
+            self.started = started
+            self.needed = needed
+            open = needed
         }
 
+        /// What still shows of the operations below, or is sampled of them.
+        var rest: Region {
+            pending.reduce(into: needed) { $0.formUnion($1.reads) }
+        }
+
+        mutating func visit(
+            _ operations: Range<Int>, of plan: FramePlan, on output: RegionRect,
+            among backdrops: [Int: KnownBackdrop],
+            paints: [PaintContentHandle: PaintContentStore.Content]
+        ) {
+            for index in operations.reversed() {
+                pending.removeAll {
+                    guard index < $0.source else { return false }
+                    needed.formUnion($0.reads)
+                    return true
+                }
+                if needed.isEmpty, pending.isEmpty { break }
+                let op = plan.ops[index]
+                let filter = backdrops[index]?.filter
+                guard op.reaches(needed) else {
+                    if let replaced = filter?.replaces { open.subtract(replaced) }
+                    continue
+                }
+                var use = Reached(operation: index, visible: started)
+                if case .backdrop = op, filter == nil { continue }
+                use.backdrop = filter
+                if let filter, filter.blur == nil {
+                    // Skia's blur draws all of its shape.
+                    use.visible = Region(filter.writes)
+                    pending.append((filter.source, filter.reads))
+                    sampled.formUnion(filter.reads)
+                    sampled.formUnion(filter.writes)
+                } else {
+                    // A material keeps what the frame draws again of it even
+                    // where something opaque hides that, or what uncovers it
+                    // would filter again. Where another material replaces it,
+                    // the half size holds that one's, and it has nothing to
+                    // show.
+                    let kept = filter.map { needed.union(open).intersection(Region($0.writes)) }
+                    if let kept { use.visible = kept }
+                    // One hole takes at most four rectangles. Overlapping
+                    // windows take more, and each has to save the pixels it
+                    // costs a draw for. A stack so fragmented that they do not
+                    // keeps the ordinary repair clip, never its bounding box.
+                    if needed != started, let bounds = filter?.writes ?? op.footprint {
+                        let original = started.intersection(Region(bounds))
+                        let visible = original.intersection(needed)
+                        let covered = original.pixelCount - visible.pixelCount
+                        let added = max(visible.rectangleCount - original.rectangleCount, 0)
+                        if covered > 0,
+                            visible.rectangleCount <= 4
+                                || covered >= UInt64(added) * RegionRect.leastWorthHiding
+                        {
+                            use.visible = visible
+                            use.covered = covered
+                        }
+                    }
+                    if let filter, let blur = filter.blur, let kept {
+                        if let replaced = filter.replaces {
+                            needed.subtract(replaced)
+                            open.subtract(replaced)
+                        }
+                        // What is filtered for one above that samples the same
+                        // scene is its own as well.
+                        var own = backdrops[index]?.own ?? Region()
+                        for other in filters where other.material.shares(with: filter) {
+                            own.formUnion(other.writes)
+                        }
+                        if let lacking = blur.lacking(own, for: kept, in: output) {
+                            let pyramid = blur.pyramid(
+                                filtering: lacking, width: output.width, height: output.height)
+                            filters.removeAll {
+                                $0.material.shares(with: filter)
+                                    && $0.writes.intersection(lacking) == $0.writes
+                            }
+                            filters.append(Filtering(filter, by: pyramid, on: output))
+                            pending.append((filter.source, pyramid.reads))
+                            sampled.formUnion(pyramid.reads)
+                        }
+                    } else if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
+                        needed.subtract(opaque)
+                    }
+                }
+                reached.append(use)
+            }
+        }
+    }
+
+    /// The passes that draw what `walk` reached. They go over the pixels
+    /// `restored` of the stationary stack, or over nothing where that is nil.
+    /// `backdrops` are left with what each has once all is drawn.
+    private init(
+        _ plan: FramePlan, output: RegionRect, repair: Region?, following walk: Walk,
+        over restored: Region?, among backdrops: inout [Int: KnownBackdrop],
+        paints: [PaintContentHandle: PaintContentStore.Content]
+    ) {
+        let started = walk.started
+        var reached = walk.reached
+        var filters = walk.filters
+        let found = backdrops.filter { $0.value.filter.blur != nil }.mapValues(\.own)
         var imports: [PlanTextureReference] = []
         var clientOperations: Set<Int> = []
         var paintings: [FramePaintRequest] = []
         /// Where each is among `paintings`.
         var painted: [PlanTextureReference: Int] = [:]
         var passes: [Pass] = []
-        if operations.lowerBound > 0 {
-            passes.append(.restore(started))
+        if let restored {
+            // The stack is read only where it shows. What hides it elsewhere
+            // is drawn over the background.
+            let hidden = started.subtracting(restored)
+            if !hidden.isEmpty { passes.append(.clear(hidden)) }
+            if !restored.isEmpty { passes.append(.restore(restored)) }
         } else if let bottom = reached.last?.operation,
             // What a filter samples has to be there before it.
             filters.last.map({ $0.material.source > bottom }) ?? true,
@@ -516,8 +632,9 @@ package struct FrameComposition: Sendable {
         }
         endRun()
         var filtered = FilteredSources()
-        for (filter, placed, own) in backdrops.values {
-            guard let blur = filter.blur else { continue }
+        for backdrop in backdrops.values {
+            guard let blur = backdrop.filter.blur else { continue }
+            let (placed, own) = (backdrop.placed, backdrop.own)
             // Where it is in many pieces, following them all costs more than
             // filtering again what the largest leaves out.
             let kept =

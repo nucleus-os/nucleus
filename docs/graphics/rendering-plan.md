@@ -445,15 +445,24 @@ so [dragging the window](render-benchmarking.md#drag-over-a-retained-stack)
 filters only the strip that its title bar reveals, and nothing on the way
 back.
 
-Extend group validity to filtered versions and compatible intermediate
-levels. The stack ends at the first backdrop, and every window with a
-title bar has one, so carry it past effects whose inputs stand still.
-[Those passes](render-benchmarking.md#drag-over-a-retained-stack) took half
-the GPU time of a small window's drag. Measure the saving limit again with
-filtered content. Share reads across effects only with matching prefix and sampling
-identity. Invalidate through each level, repair only missing regions and
-reuse transient storage after the last read. Make residency independent
-of whether the application or desktop requested the effect.
+The image of the stationary stack holds glass and paintings as well. It goes
+on past every backdrop that stands still with all it samples, so windows with
+title bars no longer end it. A
+[model](../../frameworks/rendering/Tests/FrameExecutionTests/FrameStoresTests.swift)
+of random scenes over such stacks matches a full redraw, and every renderer
+matches its whole frames exactly over still glass and a clear blur.
+[Dragging a window](render-benchmarking.md#drag-over-a-retained-stack)
+over two that stand still draws no more than over a plain panel. Over pixels
+the image holds, that takes 30% fewer GPU cycles than with the stack ending
+at the first title bar's buttons.
+
+Sweep the saving limit again with filtered content near its threshold. The
+repair still grows to filter again for glass that the stack holds finished
+once what was filtered for it is gone. Measure how often that happens before
+adding a rule for it. Share reads across effects only with matching prefix
+and sampling identity. Reuse transient storage after the last read. Make
+residency independent of whether the application or desktop requested the
+effect.
 
 Compare graph improvements, encoder cost and material changes separately.
 Use the same filtering math on both sides of encoder comparisons. Include

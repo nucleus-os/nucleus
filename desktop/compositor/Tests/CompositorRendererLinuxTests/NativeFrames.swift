@@ -265,7 +265,9 @@ final class HeldProducer {
         #expect(
             rendered.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
                 == nil)
-        #expect(rendered.scene.group?.materialize.violation(in: frame.plan) == nil)
+        #expect(
+            rendered.scene.group?.materialize.violation(
+                in: frame.plan, paints: frame.content.paints) == nil)
         return rendered
     }
 

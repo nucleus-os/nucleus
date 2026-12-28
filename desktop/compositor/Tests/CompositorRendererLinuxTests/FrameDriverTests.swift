@@ -92,7 +92,9 @@ extension FrameDriver {
         #expect(
             encoded.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
                 == nil)
-        #expect(encoded.scene.group?.materialize.violation(in: frame.plan) == nil)
+        #expect(
+            encoded.scene.group?.materialize.violation(
+                in: frame.plan, paints: frame.content.paints) == nil)
         let result = unsafe self.submit(&encoded, as: frame.plan.frame.frameSerial, submit)
         return (encoded, result.isOk())
     }

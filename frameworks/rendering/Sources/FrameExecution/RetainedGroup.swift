@@ -23,10 +23,13 @@ package final class RetainedGroup<Image> {
         let device: UInt64
         let lock: UInt64
         let clients: [UInt64: UInt64]
+        /// The decoded pictures that paintings draw.
+        let images: UInt64
 
         init?(_ frame: PreparedFrame, hasPendingAcquire: (UInt64) -> Bool) {
             guard let prefix = frame.prefix, !frame.isDirect, frame.cover == nil,
-                !frame.damage.repair.isEmpty
+                !frame.damage.repair.isEmpty,
+                prefix.paintings.allSatisfy({ frame.content.paints[$0] != nil })
             else { return nil }
             var clients: [UInt64: UInt64] = [:]
             for id in prefix.clients {
@@ -41,6 +44,7 @@ package final class RetainedGroup<Image> {
             format = frame.compositionFormat
             device = frame.generations.device
             lock = frame.generations.lock
+            images = frame.generations.images
         }
     }
 
@@ -109,7 +113,7 @@ package final class RetainedGroup<Image> {
         guard held == nil || held?.output == frame.outputID, output.width > 0, output.height > 0,
             output.pixelCount <= Self.budget / format.range.bytesPerPixel,
             let next = Key(frame, hasPendingAcquire: hasPendingAcquire),
-            frame.composition.pixelsDrawn(by: next.prefix)
+            frame.composition.pixelsDrawn(for: next.prefix)
                 >= frame.damage.repair.pixelCount + storage.limits.stackSaving
         else {
             if held != nil {
@@ -136,9 +140,11 @@ package final class RetainedGroup<Image> {
             valid = Region()
         }
         self.held?.unneededFrames = 0
-        let group = FrameComposition.Group(
-            next.prefix, of: frame.plan, output: output, repair: frame.damage.repair,
-            valid: valid, usable: frame.damage.usable, paints: frame.content.paints)
+        guard
+            let group = FrameComposition.Group(
+                next.prefix, of: frame.plan, output: output, repair: frame.damage.repair,
+                valid: valid, usable: frame.damage.usable, paints: frame.content.paints)
+        else { return nil }
         pending = group.valid
         return (group, image)
     }

@@ -367,9 +367,10 @@ import Testing
         plan.cullOccludedOps()
         let below = try #require(
             plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer == 1 }))
-        let group = FrameComposition.Group(
-            below, of: plan, output: Self.output, repair: Region(Self.output), valid: Region(),
-            paints: [:])
+        let group = try #require(
+            FrameComposition.Group(
+                below, of: plan, output: Self.output, repair: Region(Self.output), valid: Region(),
+                paints: [:]))
         let graph = FrameGraph(
             .init(
                 .retained(group), range: .standard, route: .direct, target: Self.output), of: plan)

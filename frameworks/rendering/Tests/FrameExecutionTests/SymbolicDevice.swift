@@ -137,19 +137,43 @@ import Testing
         #expect(
             drawing.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
                 == nil)
-        #expect(drawing.scene.group?.materialize.violation(in: frame.plan) == nil)
+        #expect(
+            drawing.scene.group?.materialize.violation(
+                in: frame.plan, paints: frame.content.paints) == nil)
         // What the steps of the clear blurs draw.
         var levels: [FrameGraph.Resource: Image] = [:]
+        /// What a step of a blur samples.
+        func source(of pass: FrameGraph.Pass) -> Image? {
+            switch pass.reads.first?.version.resource {
+            case .composition: drawing.composition
+            case .retained: drawing.retained
+            case let level?: levels[level]
+            case nil: nil
+            }
+        }
         for pass in graph.passes {
             let region = pass.write.region
+            if case .blur(let step, of: let pyramid) = pass.work {
+                // The first step stands for all: it takes in everything that
+                // the others end in, which nothing changes between.
+                guard step == 0 else { continue }
+                let scene = try #require(source(of: pass))
+                let filtered = try #require(drawing.filtered)
+                let area = pyramid.steps[pyramid.steps.count - 1].writes
+                recording.append {
+                    Self.filter(area, by: pyramid.blur, from: scene, into: filtered)
+                }
+                continue
+            }
             switch (pass.work, pass.write.version.resource) {
             case (.scene(let part), .retained):
-                draw(part, of: frame.plan, into: try #require(drawing.retained), from: stack)
+                draw(
+                    part, of: frame.plan, into: try #require(drawing.retained), from: stack,
+                    filtered: drawing.filtered, spread: source(of: pass))
             case (.scene(let part), .composition):
                 draw(
                     part, of: frame.plan, into: try #require(drawing.composition), from: sources,
-                    over: drawing.retained, filtered: drawing.filtered,
-                    spread: pass.reads.first.flatMap { levels[$0.version.resource] })
+                    over: drawing.retained, filtered: drawing.filtered, spread: source(of: pass))
             case (.scene(let part), .target):
                 draw(part, of: frame.plan, into: target, from: sources)
             case (.copy, .target), (.convert, .target):
@@ -163,23 +187,11 @@ import Testing
                 }
             case (.spread(let step, of: _), .level):
                 let from = try #require(pass.reads.first).version.resource
-                let source = try #require(
-                    from == .composition ? drawing.composition : levels[from])
+                let source = try #require(source(of: pass))
                 let held = try #require(graph.storage[from]).bounds
                 let level = level(of: step)
                 levels[pass.write.version.resource] = level
                 recording.append { Self.spread(step, from: source, holding: held, into: level) }
-            // The step into the half size stands for all before it: it takes in
-            // everything the first one reads, which nothing changes between.
-            case (.blur, .level): continue
-            case (.blur(_, of: let pyramid), .filtered):
-                let composition = try #require(drawing.composition)
-                let filtered = try #require(drawing.filtered)
-                recording.append {
-                    for area in region.rectangles {
-                        Self.filter(area, by: pyramid.blur, from: composition, into: filtered)
-                    }
-                }
             default: Issue.record("no pass does \(pass.work) into \(pass.write.version.resource)")
             }
         }

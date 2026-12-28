@@ -20,11 +20,13 @@ import Testing
     }
 
     private static func backdrop(
-        _ region: PlanRect, sigma: Float? = nil, enabled: Bool = true
+        _ region: PlanRect, sigma: Float? = nil, enabled: Bool = true,
+        blur: DualKawase = ExecSpec.materialBlur
     ) -> ExecSpec {
         ExecSpec(
             clearBlurSigma: sigma, layerId: 90, groupId: 90, region: region,
-            shape: .rect((region.x, region.y, region.w, region.h)), mask: .none, enabled: enabled)
+            shape: .rect((region.x, region.y, region.w, region.h)), mask: .none, enabled: enabled,
+            blur: blur)
     }
 
     private static func region(_ x: Int32, _ y: Int32, _ w: Int32, _ h: Int32) -> Region {
@@ -52,14 +54,18 @@ import Testing
         // Only what the last frame drew the same way is part of the stack.
         let baseOnly = plan.drawn.filter { $0.key.layer == 1 }
         let base = try #require(plan.stationaryPrefix(since: baseOnly))
-        #expect(composition.pixelsDrawn(by: base) == 80 * 80)
-        let prefix = try #require(plan.stationaryPrefix(since: plan.drawn))
-        #expect(composition.pixelsDrawn(by: prefix) == 2 * 80 * 80)
+        #expect(composition.pixelsDrawn(for: base) == 80 * 80)
+        let prefix = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
+        #expect(composition.pixelsDrawn(for: prefix) == 2 * 80 * 80)
         #expect(prefix.clients == [1])
-        func group(_ valid: Region) -> FrameComposition.Group {
-            .init(prefix, of: plan, output: Self.output, repair: repair, valid: valid, paints: [:])
+        func group(_ valid: Region) throws -> FrameComposition.Group {
+            try #require(
+                .init(
+                    prefix, of: plan, output: Self.output, repair: repair, valid: valid,
+                    paints: [:]))
         }
-        let partial = group(Self.region(0, 0, 50, 100))
+        let partial = try group(Self.region(0, 0, 50, 100))
         #expect(partial.write == Self.region(50, 10, 40, 80))
         #expect(partial.materialize.clientSurfaceIDs == [1])
         #expect(partial.foreground.clientSurfaceIDs.isEmpty)
@@ -67,7 +73,7 @@ import Testing
         #expect(partial.foreground.violation(in: plan) == nil)
         #expect(partial.foreground.passes.first == .restore(repair))
         #expect(partial.foreground.passes.count == 2)
-        let hit = group(partial.valid)
+        let hit = try group(partial.valid)
         #expect(hit.materialize.passes.isEmpty)
         #expect(hit.materialize.imports.isEmpty)
 
@@ -75,9 +81,110 @@ import Testing
         for x in stride(from: Int32(12), through: 72, by: 4) {
             stripes.formUnion(Self.region(x, 0, 1, 100))
         }
-        let fragmented = group(stripes)
+        let fragmented = try group(stripes)
         #expect(fragmented.write == repair)
         #expect(fragmented.valid == repair)
+    }
+
+    /// A material in the stack is drawn into the image once. A filter for it
+    /// samples what lies beneath it, which the finished image no longer shows,
+    /// so that is drawn from the bottom again.
+    @Test func aStackHoldsAMaterialAndDrawsAgainWhatItsFilterSamples() throws {
+        let blur = DualKawase(levels: 1, offset: 1)
+        let half = Self.region(0, 0, 50, 50)
+        let glass = Self.region(20, 20, 40, 40)
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.beginAppearance(of: 1)
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        plan.beginAppearance(of: 2)
+        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(20, 20, 40, 40), blur: blur))
+        plan.beginAppearance(of: 3)
+        plan.appendFillQuad(FillQuad(dst: Self.rect(35, 35, 10, 10), color: (1, 0, 0, 0.5)))
+        plan.cullOccludedOps()
+        let prefix = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
+        #expect(prefix.end == 2)
+        let id = BackdropID(layer: LayerAppearance(layer: 2))
+        func group(
+            _ repair: Region, valid: Region, own: Region
+        ) throws -> FrameComposition.Group {
+            let group = try #require(
+                FrameComposition.Group(
+                    prefix, of: plan, output: Self.output, repair: repair, valid: valid,
+                    usable: [id: own], paints: [:]))
+            #expect(group.materialize.violation(in: plan) == nil)
+            #expect(group.foreground.violation(in: plan) == nil)
+            // No pixel is drawn into the image and read without showing the
+            // finished stack.
+            #expect(group.read.subtracting(group.valid).isEmpty)
+            #expect(group.foreground.filtered.held[id] != nil)
+            return group
+        }
+        func filters(_ group: FrameComposition.Group) -> Int {
+            group.materialize.passes.count { if case .filter = $0 { true } else { false } }
+        }
+        let label = Self.region(35, 35, 10, 10)
+
+        // Nothing is held: the filter samples more than the frame reads, and
+        // the rest of that shows no glass.
+        let first = try group(label, valid: Region(), own: Region())
+        #expect(filters(first) == 1)
+        #expect(first.read == label && first.valid == label)
+        #expect(label.subtracting(first.write).isEmpty)
+        #expect(!first.write.subtracting(label).isEmpty)
+
+        // What was filtered before is not filtered again.
+        let kept = try group(label, valid: Region(), own: half)
+        #expect(filters(kept) == 0)
+        #expect(kept.write == label && kept.valid == label)
+
+        // An image that holds all of it draws nothing, whatever became of what
+        // was filtered.
+        for own in [half, Region()] {
+            let hit = try group(label, valid: glass, own: own)
+            #expect(hit.write.isEmpty && hit.materialize.passes.isEmpty)
+            #expect(hit.valid == glass)
+        }
+
+        // One that lacks a part of the glass, and what is filtered for it,
+        // loses the finished pixels that the filter samples. Those the frame
+        // reads are finished again.
+        let part = try group(
+            Self.region(20, 20, 40, 10), valid: Self.region(30, 0, 70, 100), own: Region())
+        #expect(filters(part) == 1)
+        #expect(!part.write.intersection(Self.region(30, 30, 10, 10)).isEmpty)
+        #expect(part.valid == part.held.subtracting(part.write).union(part.read))
+    }
+
+    /// All materials share one image of what they filtered. A stack that would
+    /// write there over what a material above it counts on is not drawn apart.
+    @Test func aStackLeavesWhatAMaterialAboveItFiltered() throws {
+        let blur = DualKawase(levels: 1, offset: 1)
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        plan.beginAppearance(of: 1)
+        plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+        for (layer, x) in [(UInt64(2), Float(10)), (3, 40)] {
+            plan.beginAppearance(of: layer)
+            plan.appendBackdropExecSpec(Self.backdrop(Self.rect(x, 20, 40, 40), blur: blur))
+        }
+        plan.cullOccludedOps()
+        let prefix = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer < 3 }))
+        #expect(prefix.end == 2)
+        let (below, above) = (
+            BackdropID(layer: LayerAppearance(layer: 2)),
+            BackdropID(layer: LayerAppearance(layer: 3))
+        )
+        func group(_ usable: [BackdropID: Region]) -> FrameComposition.Group? {
+            FrameComposition.Group(
+                prefix, of: plan, output: Self.output, repair: Region(Self.output),
+                valid: Region(), usable: usable, paints: [:])
+        }
+        let theirs = Self.region(19, 9, 22, 22)
+        #expect(group([above: theirs]) == nil)
+        // The one above filters what the stack drew, once that is finished.
+        #expect(group([:]) != nil)
+        #expect(group([above: theirs, below: Self.region(4, 9, 15, 22)]) == nil)
     }
 
     /// Windows that overlap leave a fragmented rest of what lies beneath, and

@@ -580,8 +580,9 @@ response. Using the last flip would have reported 107.145 ms.
   Masks and Graphite's own culling can change actual work.
   `shadow_pixels` are those of `draw_pixels` whose shadow is worked out one
   by one. It leaves out the flat middle of a large shadow.
-- For a retained group, `group_read_pixels` counts the replacement area
-  and `group_write_pixels` the part rebuilt first. A zero write means
+- For a retained group, `group_read_pixels` counts the pixels taken from it
+  and `group_write_pixels` those drawn into it first, which can be more
+  where a filter samples them. A zero write means
   all requested pixels were available. A missing pair means no group
   was reported. `group_bytes` is the logical size of the selected image.
   Draw and clear counts include materialization and foreground. Count
@@ -965,10 +966,11 @@ The [panel drag](../../integration-tests/session/Tests/SessionIntegrationTests/W
 moves a translucent window 120 units over a translucent panel and back,
 two units every 16 ms. The repairs of a 480×300 window are too small to
 keep an image of what lies beneath it. Those of a 1600×1000 window are
-not. The way back covers only pixels the image already holds.
+not. The way back covers only pixels the image already holds. A second test
+drags the large window over two windows that stand still.
 
 ```sh
-collider test session-seat.linux-x86_64 --trace --trace-passes --trace-gpu-state --filter residentDragOverPanel
+collider test session-seat.linux-x86_64 --trace --trace-passes --trace-gpu-state --filter residentDragOver
 ```
 
 Join `nucleus_stages` with `nucleus_gpu` and split its frames by
@@ -1017,11 +1019,7 @@ One GPU at its idle clock sets the limit. A slower one gains from smaller
 repairs, which the limit leaves alone. Integrated GPUs, half-float
 compositions, sustained boost and power are unmeasured, as is the cost of
 drawing paintings again, which orders what gives way under
-memory pressure. How often real desktops qualify is open as well: a
-window's title bar samples what lies behind it and ends the stack there.
-In the opaque window's drag over one panel, the five passes with a title
-bar's extents took 0.18 ms of each 0.34 ms frame, more than an image of
-the stack ever spared it.
+memory pressure. How often real desktops qualify is open as well.
 
 **What the title bar filters.** On December 28 at `c59affe98`, on the same
 display, the glass of a window samples what lies behind the window, and each
@@ -1038,6 +1036,30 @@ steps of the shipping renderer, with its passes timed:
 Compare the times only within a row, as the clocks differ. At the idle clock
 each of the five steps takes at least 22 µs however little it draws. Most of
 the large window's frame draws the window itself.
+
+**What still windows cost.** `residentDragOverWindows` drags the 1600×1000
+window over two larger ones that stand still, each with the glass and the
+buttons of its title bar. Two runs on December 28, on the same display with
+Chrome, Firefox and a terminal open, differ in one rule. In the 161242 UTC run
+the buttons of a title bar still ended the stack. In the 161547 UTC run the
+image holds both windows. Means of 60 steps of the shipping renderer, with
+its passes timed:
+
+| Beneath the window | Drag | Stack ends at | Drawn, million pixels | GPU, thousand cycles |
+| --- | --- | --- | ---: | ---: |
+| Panel | New pixels | The window | 5.2 | 158 |
+| Panel | Held pixels | The window | 5.2 | 86 |
+| Two windows | New pixels | The first buttons | 11.0 | 325 |
+| Two windows | New pixels | The window | 5.2 | 239 |
+| Two windows | Held pixels | The first buttons | 11.0 | 133 |
+| Two windows | Held pixels | The window | 5.2 | 93 |
+
+A cycle is one of the graphics clock, whose reading nearest each step stands
+for the whole step. Over the panel both runs agree within 2%. Over two
+windows the clock moved between 480 and 2535 MHz where the pixels were new,
+so those rows say less than the ones over held pixels, where it stayed
+between 225 and 435 MHz. There the frame costs about the same whatever lies
+beneath. Neither still window's glass was filtered again.
 
 #### Resize and turnover
 

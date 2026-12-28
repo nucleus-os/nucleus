@@ -300,25 +300,37 @@ import Testing
         #expect(hidden.resourceSummary.backdrops.map(\.source) == [hidden.ops.count - 1])
     }
 
-    /// The stationary stack holds nothing of a window whose glass samples what
-    /// lies behind it, also where a clear blur of the window comes first.
-    @Test func theStationaryStackEndsWhereAWindowsGlassSamples() throws {
-        /// The layers below the split.
-        func stack(clear: Bool, glass: Bool) throws -> [UInt64] {
+    /// The stationary stack goes on over a backdrop that stands still with all
+    /// it samples. Where the glass of a window is not part of it, nothing of
+    /// the window is, also where a clear blur of the window comes first.
+    @Test func theStationaryStackHoldsAWindowWithItsGlassOrNotAtAll() throws {
+        /// The layers below the split when `moving` is the first that changed.
+        func stack(clear: Bool = false, moving: UInt64) throws -> [UInt64] {
             var plan = Self.windowPlan { plan in
                 Self.show(1, 0, 60, in: &plan)
                 plan.beginWindow(of: 2)
                 Self.show(2, 5, 40, in: &plan)
                 if clear { Self.glass(3, 10, clear: 2, in: &plan) }
-                if glass { Self.glass(4, 20, in: &plan) }
-                Self.show(5, 5, 40, in: &plan)
+                Self.glass(4, 20, in: &plan)
+                // What the glass holds, such as the buttons of a title bar.
+                plan.beginAppearance(of: 5)
+                plan.appendTextureQuad(
+                    TextureQuad(
+                        layerId: 5, role: .paint, texture: PlanTextureHandle(raw: 7),
+                        dst: PlanRect(x: 21, y: 2, w: 4, h: 4), src: nil, alpha: 1,
+                        foregroundVibrancy: .init(backdropGroupId: 4, variant: .light)))
+                Self.show(6, 5, 40, in: &plan)
             }
             plan.cullOccludedOps()
-            return try #require(plan.stationaryPrefix(since: plan.drawn)).layers.map(\.layer)
+            let same = plan.drawn.filter { $0.key.layer < moving }
+            return try #require(plan.stationaryPrefix(since: same)).layers.map(\.layer)
         }
-        #expect(try stack(clear: true, glass: false) == [1, 2])
-        #expect(try stack(clear: false, glass: true) == [1])
-        #expect(try stack(clear: true, glass: true) == [1])
+        #expect(try stack(moving: 6) == [1, 2, 4, 5])
+        #expect(try stack(moving: 5) == [1, 2, 4])
+        #expect(try stack(clear: true, moving: 5) == [1, 2, 3, 4])
+        #expect(try stack(moving: 4) == [1])
+        #expect(try stack(clear: true, moving: 4) == [1])
+        #expect(try stack(moving: 2) == [1])
     }
 
     /// Popups sample the window they open over.
