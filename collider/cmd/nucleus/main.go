@@ -55,7 +55,6 @@ const usage = `Usage:
   nucleus run [--platform linux|macos|windows] [--product NAME] [--check [--capture FILE]] [--json]
   nucleus doctor --platform windows --proton [--yes] [--json]
   nucleus build|run --platform windows --proton [--json]
-  nucleus run --platform windows [--proton] [--graphics vulkan|direct3d12] [--check [--capture FILE]]
   nucleus update --manifest FILE --sha256 DIGEST [--rollback] [--json]
   nucleus doctor --platform android [--device SERIAL] [--yes] [--json]
   nucleus doctor --platform web [--archive FILE] [--yes] [--json]
@@ -320,7 +319,6 @@ func execute(args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var platform, serial, capture, product string
 	proton := flags.Bool("proton", false, "build for Windows from Linux x86_64")
-	var graphics string
 	if command == "build" || command == "run" {
 		flags.StringVar(&product, "product", "", "SwiftPM desktop executable product")
 	}
@@ -347,7 +345,6 @@ func execute(args []string) error {
 	}
 	if command == "run" {
 		flags.StringVar(&capture, "capture", "", "write a focused PNG after presentation")
-		flags.StringVar(&graphics, "graphics", "", "required Windows graphics API (vulkan or direct3d12)")
 		flags.BoolVar(&check, "check", false, "verify the first presented frame (always checked on Android)")
 	}
 	machine := flags.Bool("json", false, "print the result as JSON")
@@ -356,9 +353,6 @@ func execute(args []string) error {
 	}
 	if *proton && (platform != "windows" || nucleusbuild.NativePlatform() != "linux") {
 		return fmt.Errorf("--proton requires --platform windows on Linux")
-	}
-	if graphics != "" && (platform != "windows" || graphics != "vulkan" && graphics != "direct3d12") {
-		return fmt.Errorf("--graphics requires --platform windows and vulkan or direct3d12")
 	}
 	if command != "devices" {
 		var closeSDK func()
@@ -401,7 +395,7 @@ func execute(args []string) error {
 			fmt.Println(app.Executable)
 			return nil
 		}
-		result, err := nucleusrun.Desktop(ctx, project, app, check, capture, *machine, graphics)
+		result, err := nucleusrun.Desktop(ctx, project, app, check, capture, *machine)
 		if err != nil {
 			return err
 		}

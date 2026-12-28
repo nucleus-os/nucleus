@@ -47,7 +47,7 @@ history, retained groups, image storage and completion accounting,
 generic over the images a device makes. Neither names a backend's
 handles. Keep painting, shaping, rasterization and their bridges in Skia.
 Vulkan and Metal own native encoders. The host assembles a supported
-combination under the [backend rules](graphics-backend-architecture-plan.md).
+combination under the [backend rules](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
 Keep Swift package access, generated interfaces and the SDK dependency
 boundary. Shared code contains no compositor implementation, protocol,
 kernel, vendor or backend handles. Each process gets its own device owner
@@ -266,11 +266,10 @@ content is hidden by the material itself.
 
 ## Host boundaries
 
-Linux and Android use Vulkan, macOS uses Metal. Windows qualifies Vulkan
-and Direct3D 12 through Dawn separately under its launch policy. WebGPU
+Linux, Android and Windows use Vulkan, macOS uses Metal. WebGPU
 keeps the browser's device, queue and callback rules. Share semantics
 and validate capability at assembly. Support an operation on each
-declared path before routing it there. Reject unsupported required
+API before routing it there. Reject unsupported required
 capabilities clearly. Keep presentation policy with each host.
 
 ### Browser execution

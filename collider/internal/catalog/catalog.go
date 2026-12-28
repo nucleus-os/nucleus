@@ -17,7 +17,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cef"
 	"github.com/nucleus-os/nucleus/collider/internal/cxxinterop"
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/dxil"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
@@ -65,10 +64,8 @@ var Generators = []generated.Generator{
 	{Name: "wayland", Producer: "wayland.generate", Roots: wayland.Roots},
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 	{Name: "windows", Producer: "windows.generate", Roots: windowsapi.Outputs()},
-	{Name: "d3d12-shaders", Producer: "d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.Scenes.Output}},
 	{Name: "gpu-view-shaders", Producer: "gpu-view-shaders.generate", Role: role.Linux, Roots: []string{spirv.GPUView.Output}},
 	{Name: "composition-shaders", Producer: "composition-shaders.generate", Role: role.Linux, Roots: []string{spirv.Composition.Output}},
-	{Name: "gpu-view-d3d12-shaders", Producer: "gpu-view-d3d12-shaders.generate", Role: role.Linux, Roots: []string{dxil.GPUView.Output}},
 }
 
 // StressTests identifies exhaustive cases by their runner filter. The full
@@ -110,7 +107,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	if test.Name == framework.Release.Name {
 		tasks = append(tasks, Assembly(Platforms, nil)...)
 	}
-	local := append(windispatch.Tasks(), swifttesting.Task())
+	local := []task.Task{windispatch.Task(), swifttesting.Task()}
 	// The cross-build makes Windows programs; Windows test suites build on
 	// the role's own runner, where Swift Testing is.
 	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {
@@ -127,100 +124,40 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	// button, and its window resizes live, minimizes and restores, at a
 	// scale of 1 and of 1.5, and its scenes show the user's light or dark
 	// choice and accent, and follow a change of them, and text copied in
-	// either direction arrives as the other side writes it.
-	hostRuns := []testlane.ProtonRun{
-		{Name: "press", Args: []string{"--press-check"}},
-		{Name: "presentation", Args: []string{"--presentation-check"}},
-		{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
-		{Name: "clipboard", Args: []string{"--clipboard-check"}},
-		{Name: "composition", Args: []string{"--composition-check"}},
-		{Name: "accessibility", Args: []string{"--accessibility-check"}},
-		{Name: "accessibility-144dpi", Args: []string{"--accessibility-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
-		{Name: "drop", Args: []string{"--drop-check"}},
-		{Name: "scroll", Args: []string{"--scroll-check"}},
-		{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
-			{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
-			// Settings' orange, #FF8C00, as Windows stores it.
-			{Key: `Software\Microsoft\Windows\DWM`, Name: "AccentColor", Value: 0xFF008CFF},
-		}},
-		{Name: "retained", Args: []string{"--retained-check"}},
-		{Name: "recovery", Args: []string{"--recovery-check"}},
-	}
+	// either direction arrives as the other side writes it. A view the
+	// application draws on a device of its own shows in the window, and
+	// again after the window loses its device.
 	local = append(local, testlane.ProtonLane{
 		Name: "test.windows-host.proton." + role.Linux, Build: Windows(graph),
-		Executable: "WindowsHostFixtureApp", Seconds: 120, Runs: hostRuns,
-	}.Task())
-	// The same application and checks, drawn and presented through Direct3D
-	// 12: Graphite on Dawn's device, with a DXGI swap chain.
-	var direct3D12Runs []testlane.ProtonRun
-	for _, run := range hostRuns {
-		run.Args = append(slices.Clone(run.Args), "--direct3d12")
-		direct3D12Runs = append(direct3D12Runs, run)
-	}
-	// A view the application draws with Direct3D 12, in a window on either
-	// path. The Vulkan path's own lane has no Direct3D 12 to draw it with.
-	direct3D12Runs = append(direct3D12Runs,
-		testlane.ProtonRun{Name: "gpu-view", Args: []string{"--gpu-view-check", "--direct3d12"}},
-		testlane.ProtonRun{Name: "gpu-view-vulkan", Args: []string{"--gpu-view-check"}})
-	local = append(local, testlane.ProtonLane{
-		Name: "test.windows-launch.proton." + role.Linux, Build: Windows(graph),
-		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true,
+		Executable: "WindowsHostFixtureApp", Seconds: 120,
 		Runs: []testlane.ProtonRun{
-			{Name: "missing", WithoutD3D12: true, Args: []string{"--missing-check", "--press-check"}},
-			{Name: "required", WithoutD3D12: true, Args: []string{"--required-check"}},
-			{Name: "preferred", Args: []string{"--prefer-direct3d12", "--press-check"}},
-			{Name: "fallback", Args: []string{"--fallback-check", "--press-check"}},
+			{Name: "press", Args: []string{"--press-check"}},
+			{Name: "presentation", Args: []string{"--presentation-check"}},
+			{Name: "presentation-144dpi", Args: []string{"--presentation-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
+			{Name: "clipboard", Args: []string{"--clipboard-check"}},
+			{Name: "composition", Args: []string{"--composition-check"}},
+			{Name: "accessibility", Args: []string{"--accessibility-check"}},
+			{Name: "accessibility-144dpi", Args: []string{"--accessibility-check"}, Settings: []winproton.Setting{winproton.DPI(144)}},
+			{Name: "drop", Args: []string{"--drop-check"}},
+			{Name: "scroll", Args: []string{"--scroll-check"}},
+			{Name: "appearance", Args: []string{"--appearance-check"}, Settings: []winproton.Setting{
+				{Key: `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, Name: "AppsUseLightTheme", Value: 0},
+				// Settings' orange, #FF8C00, as Windows stores it.
+				{Key: `Software\Microsoft\Windows\DWM`, Name: "AccentColor", Value: 0xFF008CFF},
+			}},
+			{Name: "retained", Args: []string{"--retained-check"}},
+			{Name: "recovery", Args: []string{"--recovery-check"}},
+			{Name: "gpu-view", Args: []string{"--gpu-view-check"}},
 		},
 	}.Task())
-	local = append(local, testlane.ProtonLane{
-		Name: "test.windows-host-d3d12.proton." + role.Linux, Build: Windows(graph),
-		Executable: "WindowsHostFixtureApp", Seconds: 120, Direct3D12: true, Runs: direct3D12Runs,
-	}.Task())
-	// GPUD3D12 on the tests' GPU under Proton's VKD3D-Proton: the triangle
-	// scene's pixels match its geometry with its front face in front and
-	// then behind, invalid shaders and configurations fail with errors,
-	// resources dropped under load are released once the GPU is done, and
-	// the scene presents to a window through a DXGI swap chain as it
-	// resizes, hides, paces and is replaced. Device removal goes
-	// unchecked: VKD3D-Proton's RemoveDevice is a stub that leaves the
-	// device running.
-	local = append(local, testlane.ProtonLane{
-		Name: "test.d3d12.proton." + role.Linux, Build: Windows(graph),
-		Executable: "D3D12FixtureApp", Seconds: 60, Direct3D12: true,
-		Runs: []testlane.ProtonRun{
-			{Name: "triangle"},
-			{Name: "invalid-shaders", Args: []string{"--invalid-shaders"}},
-			{Name: "failed-initialization", Args: []string{"--failed-initialization"}},
-			{Name: "cleanup-under-load", Args: []string{"--cleanup-under-load"}},
-			{Name: "present", Args: []string{"--present"}},
-			{Name: "resize", Args: []string{"--resize"}},
-			{Name: "hidden", Args: []string{"--hidden"}},
-			{Name: "pacing", Args: []string{"--pacing"}},
-			{Name: "teardown", Args: []string{"--teardown"}},
-		},
-	}.Task())
-	// Graphite through Dawn on the tests' GPU under VKD3D-Proton: shapes,
-	// a path and text match Skia's CPU rasterizer drawing the same scene,
-	// an uploaded image draws its pixels, submissions complete in order
-	// with no error from Dawn's validation, and a lost device fails what
-	// is drawn on it next.
-	local = append(local, testlane.ProtonLane{
-		Name: "test.dawn.proton." + role.Linux, Build: Windows(graph),
-		Executable: "DawnGraphiteFixtureApp", Seconds: 60, Direct3D12: true,
-		Runs: []testlane.ProtonRun{{Name: "scenes"}, {Name: "loss", Args: []string{"--loss"}},
-			{Name: "pipelines", Args: []string{"--pipelines"}}, {Name: "memory", Args: []string{"--memory"}},
-			{Name: "shared-frames", Args: []string{"--shared-frames"}}, {Name: "shared-fences", Args: []string{"--shared-fences"}},
-			{Name: "shared-refusals", Args: []string{"--shared-refusals"}}, {Name: "shared-cancel", Args: []string{"--shared-cancel"}},
-			{Name: "shared-loss", Args: []string{"--shared-loss"}}},
-	}.Task())
-	// GPUView on the tests' GPU: an application draws on Direct3D 12 and the
-	// window's renderer composes the images.
+	// GPUView on the tests' GPU: the window's renderer composes images an
+	// application draws on a device of its own.
 	windowsTests := Windows(graph)
 	windowsTests.Configuration = framework.WindowsTests()
 	local = Merge(local, windowsTests.Tasks([]string{"WindowsGPUViewTests"}))
 	local = append(local, testlane.ProtonLane{
 		Name: "test.gpu-view.proton." + role.Linux, Build: windowsTests,
-		Executable: "WindowsGPUViewTests", Suite: true, Seconds: 120, Direct3D12: true,
+		Executable: "WindowsGPUViewTests", Suite: true, Seconds: 120,
 		Runs: []testlane.ProtonRun{{Name: "suite"}},
 	}.Task())
 	if test.Name == framework.Release.Name {
@@ -313,7 +250,6 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		linuxPrebuilt,
 		macOSPrebuilt,
 		androidPrebuilt,
-		skia.Dawn(),
 		windowsPrebuilt,
 		swiftjava.Generator("android.generator"),
 		androidjni.Runtime("android.swift-java", "android.generator"),
@@ -340,10 +276,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		winfixture.Task(),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
 		windowsapi.Generate("windows.generate"),
-		dxil.Generate("d3d12-shaders.generate", dxil.Scenes),
 		spirv.Generate("gpu-view-shaders.generate", spirv.GPUView),
 		spirv.Generate("composition-shaders.generate", spirv.Composition),
-		dxil.Generate("gpu-view-d3d12-shaders.generate", dxil.GPUView),
 	}
 	for _, generator := range Generators {
 		tasks = append(tasks, generator.Check())

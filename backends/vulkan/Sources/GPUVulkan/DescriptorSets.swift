@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 internal import Vulkan
 internal import VulkanC
 

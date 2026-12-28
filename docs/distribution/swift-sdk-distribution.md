@@ -190,7 +190,7 @@ proved partial availability. Linux built, Android was refused and the
 tested merge remained usable after branch deletion. CLI v0.0.6 built all
 six samples against [protected main](https://github.com/nucleus-os/nucleus/actions/runs/51691661622)
 in the [five-platform and Proton matrix](https://github.com/nucleus-os/samples/actions/runs/51694222167).
-Local checks captured all six on Vulkan and D3D12 through Proton and
+Local checks captured all six on Vulkan through Proton and
 verified Web texture readback and a control transition per application.
 These checks establish neither physical presentation nor browser
 composition. Headless Chrome returned a transparent Counter screenshot
@@ -214,8 +214,10 @@ there.
 Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
 the platforms are Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
 and [Web](#web-distribution).
-[0.0.3](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.3) adds Windows x86_64
-with Vulkan and Direct3D 12 through Dawn. A platform whose checks fail holds
+[0.0.3](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.3) adds Windows x86_64.
+Versions through 0.0.14 can draw there with Direct3D 12 through Dawn as well
+as Vulkan. Later ones draw with Vulkan alone, and their `NucleusGPU` on
+Windows is `VulkanDevice` in place of `D3D12Device`. A platform whose checks fail holds
 back every version of that revision. One SwiftPM selection pins every download.
 
 Android host qualification covers two in-tree applications. The

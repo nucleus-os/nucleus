@@ -5,22 +5,6 @@ import NucleusDiagnostics
 package import Vulkan
 import VulkanC
 
-extension VulkanRenderGPU {
-    /// The identifier of the GPU this device draws on, for an application to
-    /// open. Nil when the device cannot show hardware buffers.
-    package var lentImageDeviceUUID: [UInt8]? {
-        guard showsLentImages,
-            let getProperties = unsafe device.instance.dispatch.vkGetPhysicalDeviceProperties2
-        else { return nil }
-        var identity = unsafe VkPhysicalDeviceIDProperties()
-        var properties = unsafe VkPhysicalDeviceProperties2()
-        unsafe VK.withOutput(&properties, &identity) {
-            unsafe getProperties(device.physicalDevice, $0.pointer)
-        }
-        return withUnsafeBytes(of: unsafe identity.deviceUUID) { unsafe Array($0) }
-    }
-}
-
 extension VulkanClientImage {
     /// `buffer`, once the sync file `ready` signals. The caller keeps the
     /// file open until `giveBack`.

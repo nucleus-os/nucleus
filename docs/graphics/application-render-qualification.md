@@ -64,7 +64,7 @@ changes, then repeat them together for host qualification.
 | Linux application and shell | Wayland configure, acquire, commit, presentation, release and output migration, including another compositor |
 | Android | Choreographer, window lease replacement, background and resume, swapchain retirement and mobile memory pressure |
 | macOS | Metal drawable availability, presented time, display migration and external texture ordering |
-| Windows | Vulkan and Dawn D3D12 launch selection, rejected candidate teardown, resize and recovery on the selected backend |
+| Windows | Win32 surface qualification, a device without a required capability, resize and recovery from device loss |
 | Browser | Full Swift without workers, fresh canvas, callback return, device replacement and missing presentation feedback under the [Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes) |
 
 1. Compare a repaired image with a full draw. Rotate reused images,

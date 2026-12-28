@@ -7,16 +7,13 @@
 // background's brightness, so nothing flashes on a display someone watches.
 //
 // An argument names a check of the host that the fixture runs on itself;
-// see SelfCheck. `--direct3d12` draws and presents through Direct3D 12
-// instead of Vulkan, and changes nothing else. `--frame-timing` measures
-// both instead; see FrameTiming.
+// see SelfCheck. `--frame-timing` measures frames instead; see FrameTiming.
 
 import Foundation
 import GPUViewScenes
 import Nucleus
 import NucleusApp
 import NucleusGPUView
-import NucleusSynchronization
 import WindowsHost
 import WindowsPresentation
 
@@ -27,8 +24,6 @@ enum FixtureEntry {
     @MainActor static func main() {
         if CommandLine.arguments.contains("--frame-timing") { FrameTiming.launchEach() }
         let retained = CommandLine.arguments.contains("--retained-check")
-        let path: WindowsGraphicsPath =
-            CommandLine.arguments.contains("--direct3d12") ? .direct3D12 : .vulkan
         let recovering =
             CommandLine.arguments.contains("--recovery-check") || GPUViewCheck.isRequested
         var probe = WindowsFrameProbe()
@@ -41,39 +36,11 @@ enum FixtureEntry {
         } else if FrameTiming.measures {
             probe = FrameTiming.probe
         }
-        let fallback = CommandLine.arguments.contains("--fallback-check")
-        let preferred = CommandLine.arguments.contains("--prefer-direct3d12")
-        let missing = CommandLine.arguments.contains("--missing-check")
-        let required = CommandLine.arguments.contains("--required-check")
-        let attempts = Lock<[WindowsGraphicsPath]>([])
-        if retained || recovering || FrameTiming.measures || path != .vulkan || fallback
-            || preferred
-            || missing || required
-        {
-            let request: WindowsGraphicsRequest
-            probe.attempting = { candidate in attempts.withLock { $0.append(candidate) } }
-            if preferred || fallback || missing {
-                request = .automatic(preferences: [.direct3D12, .direct3D12])
-                probe.admit = { candidate in !fallback || candidate != .direct3D12 }
-                probe.selected = { selected in
-                    precondition(selected == (preferred ? .direct3D12 : .vulkan))
-                    let expected: [WindowsGraphicsPath] =
-                        preferred ? [.direct3D12] : [.direct3D12, .vulkan]
-                    precondition(attempts.withLock { $0 } == expected)
-                }
-            } else if required {
-                request = .required(.direct3D12)
-                probe.selected = { _ in fatalError("a missing required path must fail launch") }
-            } else {
-                request = .required(path)
-                probe.selected = { precondition($0 == path) }
-            }
-            guard let host = WindowsApplicationAssembly.makeHost(graphics: request, probe: probe)
-            else { exit(1) }
+        if retained || recovering || FrameTiming.measures {
+            guard let host = WindowsApplicationAssembly.makeHost(probe: probe) else { exit(1) }
             NucleusAppRuntime.installHost(host)
         }
         WindowsHostFixtureApp.main()
-        if required { precondition(attempts.withLock { $0 } == [.direct3D12]) }
         SelfCheck.verifyExit()
     }
 }

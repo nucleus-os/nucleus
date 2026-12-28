@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -53,9 +53,9 @@ extension VulkanDeviceLifetime {
         var info = unsafe VkBufferCreateInfo()
         unsafe info.size = UInt64(size)
         unsafe info.usage =
-            VK_BUFFER_USAGE_INDEX_BUFFER_BIT.rawValue
-            | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT.rawValue
-            | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT.rawValue
+            VK.bits(VK_BUFFER_USAGE_INDEX_BUFFER_BIT)
+            | VK.bits(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT)
+            | VK.bits(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
         guard let b = unsafe gpu.createBuffer(info: info) else {
             throw .allocationFailed(label: "buffer", bytes: size)
         }
@@ -63,8 +63,8 @@ extension VulkanDeviceLifetime {
         unsafe vkGetBufferMemoryRequirements(gpu.handle, b.handle.raw, &req)
         let allocation = try gpu.allocate(
             req,
-            flags: VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT.rawValue
-                | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT.rawValue)
+            flags: VK.bits(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
+                | VK.bits(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
         try unsafe checked(
             vkBindBufferMemory(gpu.handle, b.handle.raw, allocation.handle.raw, 0),
             "vkBindBufferMemory")
@@ -111,6 +111,41 @@ typealias SharedImage = VulkanHardwareImage
         self.owner = owner
     }
 }
+#elseif os(Windows)
+let presentationFormat = TextureFormat.bgra8UnormSrgb
+let presentationVkFormat = VK_FORMAT_B8G8R8A8_SRGB
+typealias SharedImage = VulkanWindowsImage
+
+/// An image in memory a window's device imports.
+@safe final class VulkanWindowsImage {
+    /// The handles a window imports, which it keeps open. They keep neither
+    /// this device nor the image.
+    @safe final class Handles: Sendable {
+        let memory: SharedHandle
+        let timeline: SharedHandle
+
+        init(memory: SharedHandle, timeline: SharedHandle) {
+            self.memory = memory
+            self.timeline = timeline
+        }
+    }
+
+    let handles: Handles
+    private let owner: VkOwnedImageBox
+    var image: VkBorrowed<VK.Image> { owner.borrowed }
+
+    init(_ gpu: VulkanDeviceLifetime, width: UInt32, height: UInt32, timeline: SharedHandle)
+        throws(GPUError)
+    {
+        var detail = ""
+        guard
+            let (image, memory) = gpu.makeSharedImage(
+                width: Int(width), height: Int(height), report: { detail = $0 })
+        else { throw .surface(detail) }
+        owner = image
+        handles = Handles(memory: memory, timeline: timeline)
+    }
+}
 #else
 let presentationFormat = TextureFormat.bgra8UnormSrgb
 let presentationVkFormat = VK_FORMAT_B8G8R8A8_SRGB
@@ -131,9 +166,8 @@ typealias SharedImage = VulkanDmaBuf
     let range: VkImageSubresourceRange
     var layout = VK_IMAGE_LAYOUT_UNDEFINED
 
-    init(_ gpu: VulkanDeviceLifetime, _ desc: TextureDescriptor, _ modifiers: [UInt64])
-        throws(GPUError)
-    {
+    init(_ queue: Queue, _ desc: TextureDescriptor, _ modifiers: [UInt64]) throws(GPUError) {
+        let gpu = queue.gpu
         guard desc.dimension == .d2, desc.sampleCount == 1, desc.mipLevels == 1,
             desc.usage.contains(.renderTarget), !desc.usage.contains(.storage), !desc.cpuAccess,
             let width = UInt32(exactly: desc.width), let height = UInt32(exactly: desc.height),
@@ -150,6 +184,9 @@ typealias SharedImage = VulkanDmaBuf
             aspect = VK_IMAGE_ASPECT_COLOR_BIT
             #if os(Android)
             let shared = try VulkanHardwareImage(gpu, width: width, height: height)
+            #elseif os(Windows)
+            let shared = try VulkanWindowsImage(
+                gpu, width: width, height: height, timeline: queue.sharedTimeline)
             #else
             var detail = ""
             guard
@@ -177,9 +214,9 @@ typealias SharedImage = VulkanDmaBuf
             unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
             unsafe info.usage =
                 depth
-                ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT.rawValue
-                : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT.rawValue
-            if sampled { unsafe info.usage |= VK_IMAGE_USAGE_SAMPLED_BIT.rawValue }
+                ? VK.bits(VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)
+                : VK.bits(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+            if sampled { unsafe info.usage |= VK.bits(VK_IMAGE_USAGE_SAMPLED_BIT) }
             guard let d = unsafe gpu.createImage(info: info) else { throw .invalidResource }
             var req = VkMemoryRequirements()
             guard
@@ -188,7 +225,7 @@ typealias SharedImage = VulkanDmaBuf
             else { throw .deviceUnavailable("Incomplete Vulkan dispatch") }
             unsafe vkGetImageMemoryRequirements(gpu.handle, d.handle.raw, &req)
             let memory = try gpu.allocate(
-                req, flags: VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT.rawValue)
+                req, flags: VK.bits(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
             try unsafe checked(
                 vkBindImageMemory(gpu.handle, d.handle.raw, memory.handle.raw, 0),
                 "vkBindImageMemory")
@@ -199,7 +236,7 @@ typealias SharedImage = VulkanDmaBuf
         default: throw .invalidResource
         }
         range = VkImageSubresourceRange(
-            aspectMask: aspect.rawValue, baseMipLevel: 0,
+            aspectMask: VK.bits(aspect), baseMipLevel: 0,
             levelCount: 1, baseArrayLayer: 0, layerCount: 1)
         var info = unsafe VkImageViewCreateInfo()
         unsafe info.image = image

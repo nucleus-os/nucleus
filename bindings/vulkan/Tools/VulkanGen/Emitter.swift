@@ -55,6 +55,11 @@ final class Emitter {
             ["VkBufferCreateInfo", "VkExternalMemoryBufferCreateInfo"],
             ["VkSemaphoreCreateInfo", "VkExportSemaphoreCreateInfo"],
             ["VkSemaphoreCreateInfo", "VkSemaphoreTypeCreateInfo"],
+            [
+                "VkSemaphoreCreateInfo", "VkSemaphoreTypeCreateInfo", "VkExportSemaphoreCreateInfo",
+            ],
+            ["VkPhysicalDeviceExternalSemaphoreInfo", "VkSemaphoreTypeCreateInfo"],
+            ["VkPhysicalDeviceImageFormatInfo2", "VkPhysicalDeviceExternalImageFormatInfo"],
             ["VkImageMemoryRequirementsInfo2", "VkImagePlaneMemoryRequirementsInfo"],
             ["VkBindImageMemoryInfo", "VkBindImagePlaneMemoryInfo"],
             [

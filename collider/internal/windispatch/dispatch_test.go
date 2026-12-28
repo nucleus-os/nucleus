@@ -33,8 +33,7 @@ func TestDispatchInvalidation(t *testing.T) {
 	for _, dir := range read {
 		write(sdk+dir+"/input", "original")
 	}
-	write(base+"main.patch", "main queue")
-	write(base+"games.patch", "games")
+	write(patch, "main queue")
 	trees := map[string]string{}
 	for _, tree := range linuxroot.System.Trees() {
 		trees[tree] = "sha256:" + tree
@@ -46,42 +45,37 @@ func TestDispatchInvalidation(t *testing.T) {
 		}
 		return digest, nil
 	}
-	keys := func() map[string]string {
+	resolve := func() string {
 		t.Helper()
-		result := map[string]string{}
-		for _, product := range Tasks() {
-			in, err := product.Inputs(t.Context(), &task.Env{Workspace: root, Declared: declared})
-			if err != nil {
-				t.Fatal(err)
-			}
-			in.Task = product.Name
-			key, _, err := in.Key()
-			if err != nil {
-				t.Fatal(err)
-			}
-			result[product.Name] = key
+		in, err := Task().Inputs(t.Context(), &task.Env{Workspace: root, Declared: declared})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return result
+		in.Task = Desktop
+		key, _, err := in.Key()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
 	}
-	before := keys()
-	check := func(path string, games, desktop bool) {
+	before := resolve()
+	check := func(path string, rebuilds bool) {
 		t.Helper()
 		write(path, "changed")
-		after := keys()
-		if (before[Games] != after[Games]) != games || (before[Desktop] != after[Desktop]) != desktop {
-			t.Fatalf("unexpected key changes after editing %s: %v -> %v", path, before, after)
+		after := resolve()
+		if (before != after) != rebuilds {
+			t.Fatalf("unexpected key after editing %s: %s -> %s", path, before, after)
 		}
 		before = after
 	}
-	check(base+"games.patch", true, false)
-	check(base+"main.patch", true, true)
-	check(sdk+read[0]+"/input", true, true)
-	check(sdk+read[len(read)-1]+"/input", true, true)
-	check(sdk+"runtime/dispatch.dll", false, false)
-	check("collider/internal/fixture/testdata/windows/games-runtime.patch", false, false)
+	check(patch, true)
+	check(sdk+read[0]+"/input", true)
+	check(sdk+read[len(read)-1]+"/input", true)
+	check(sdk+"runtime/dispatch.dll", false)
+	check("collider/internal/fixture/testdata/windows/DispatchMain.cpp", false)
 	// The compilers and build tools are the environment's trees.
 	trees[linuxroot.LLVM] = "sha256:another LLVM"
-	if after := keys(); before[Games] == after[Games] || before[Desktop] == after[Desktop] {
-		t.Fatalf("a changed LLVM tree left a key in place: %v -> %v", before, after)
+	if after := resolve(); before == after {
+		t.Fatalf("a changed LLVM tree left the key in place: %s", before)
 	}
 }

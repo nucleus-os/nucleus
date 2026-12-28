@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 internal import Vulkan
 internal import VulkanC
 
@@ -28,7 +28,9 @@ internal import VulkanC
     let vkDeviceWaitIdle: PFN_vkDeviceWaitIdle
     let vkEndCommandBuffer: PFN_vkEndCommandBuffer
     let vkGetSemaphoreCounterValue: PFN_vkGetSemaphoreCounterValue
+    #if !os(Windows)
     let vkGetSemaphoreFdKHR: PFN_vkGetSemaphoreFdKHR
+    #endif
     let vkQueueSubmit2: PFN_vkQueueSubmit2
     let vkWaitSemaphores: PFN_vkWaitSemaphores
 
@@ -85,8 +87,10 @@ internal import VulkanC
             return nil
         }
         unsafe self.vkGetSemaphoreCounterValue = vkGetSemaphoreCounterValue
+        #if !os(Windows)
         guard let vkGetSemaphoreFdKHR = unsafe table.vkGetSemaphoreFdKHR else { return nil }
         unsafe self.vkGetSemaphoreFdKHR = vkGetSemaphoreFdKHR
+        #endif
         guard let vkQueueSubmit2 = unsafe table.vkQueueSubmit2 else { return nil }
         unsafe self.vkQueueSubmit2 = vkQueueSubmit2
         guard let vkWaitSemaphores = unsafe table.vkWaitSemaphores else { return nil }

@@ -26,6 +26,9 @@ package enum VkRequirements {
     package struct Contract: Sendable {
         package let presentation: PresentationMode
         package let minimumApiVersion: VkVersion
+        /// The version to use a device through: the minimum until one is
+        /// selected, then the newest that it and Nucleus both know.
+        package private(set) var apiVersion: VkVersion
         package let instanceExtensions: [String]
         package private(set) var deviceExtensions: [String]
 
@@ -49,6 +52,14 @@ package enum VkRequirements {
             return selected
         }
 
+        func selectingVersion(of device: VkVersion) -> Self {
+            var selected = self
+            selected.apiVersion = min(
+                VkRequirements.newestApiVersion,
+                VkVersion(major: device.major, minor: device.minor))
+            return selected
+        }
+
         /// What imports an image an application drew. The window shows no
         /// such image where they are absent.
         #if os(Windows)
@@ -56,7 +67,7 @@ package enum VkRequirements {
             VK.Ext.khrExternalMemoryWin32, VK.Ext.khrExternalSemaphoreWin32,
         ]
         private static let lentImageCommands: [VK.DeviceDispatch.Command] = [
-            .vkGetMemoryWin32HandlePropertiesKHR, .vkImportSemaphoreWin32HandleKHR,
+            .vkImportSemaphoreWin32HandleKHR
         ]
         #elseif os(Android)
         private static let lentImages = [
@@ -148,7 +159,7 @@ package enum VkRequirements {
             .vkDestroyShaderModule, .vkGetPipelineCacheData, .vkGetSemaphoreCounterValue,
             .vkMapMemory, .vkUpdateDescriptorSets, .vkWaitSemaphores,
         ]
-        let commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
+        var commonInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
             .vkGetPhysicalDeviceProperties2, .vkGetPhysicalDeviceImageFormatProperties2,
             .vkCreateDevice, .vkDestroyInstance, .vkEnumerateDeviceExtensionProperties,
             .vkEnumeratePhysicalDevices, .vkGetDeviceProcAddr, .vkGetPhysicalDeviceFeatures2,
@@ -156,6 +167,10 @@ package enum VkRequirements {
             .vkGetPhysicalDeviceProperties,
             .vkGetPhysicalDeviceQueueFamilyProperties,
         ]
+        #if os(Windows)
+        // Whether timelines can be shared, for images an application lends.
+        commonInstanceEntryPoints.append(.vkGetPhysicalDeviceExternalSemaphoreProperties)
+        #endif
         var wsiInstanceEntryPoints: [VK.InstanceDispatch.Command] = [
             .vkGetPhysicalDeviceSurfaceCapabilities2KHR,
             .vkDestroySurfaceKHR, .vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
@@ -172,14 +187,10 @@ package enum VkRequirements {
         let features: Set<Feature> = [
             .timelineSemaphore, .synchronization2, .dynamicRendering, .samplerYcbcrConversion,
         ]
-        #if os(Android)
-        let floor = requiresWSI ? VkVersion(major: 1, minor: 3) : minimumApiVersion
-        #else
-        let floor = minimumApiVersion
-        #endif
         return Contract(
             presentation: mode,
-            minimumApiVersion: floor,
+            minimumApiVersion: minimumApiVersion,
+            apiVersion: minimumApiVersion,
             instanceExtensions: instanceExtensions(for: mode),
             deviceExtensions: deviceExtensions(for: mode),
             instanceCommands: commonInstanceEntryPoints
@@ -246,9 +257,12 @@ package enum VkRequirements {
         }
     }
 
-    /// Desktop and headless floor. Android swapchains require Vulkan 1.3 plus the full WSI contract.
-    package static let minimumApiVersion = VkVersion(major: 1, minor: 4)
+    /// Every platform's floor. A device below it is refused.
+    package static let minimumApiVersion = VkVersion(major: 1, minor: 3)
 
+    /// The newest version Nucleus uses. An instance asks for it, and a device
+    /// that offers it is used through it.
+    package static let newestApiVersion = VkVersion(major: 1, minor: 4)
 }
 
 /// A packed Vulkan API version (`VK_MAKE_API_VERSION`). Stored as the raw u32 the

@@ -199,7 +199,8 @@ extension VulkanInstanceLifetime {
             var app = unsafe VkApplicationInfo()
             unsafe app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO
             unsafe app.pApplicationName = unsafe appName
-            unsafe app.apiVersion = contract.minimumApiVersion.raw
+            // The newest version used, which a loader or device may be below.
+            unsafe app.apiVersion = VkRequirements.newestApiVersion.raw
 
             unsafe withCStringArray(extensions) { extPtr, extCount in
                 unsafe withCStringArray(layers) { layerPtr, layerCount in
@@ -425,6 +426,7 @@ extension VulkanDeviceLifetime {
                 let selected = contract.selectingTiming(available: offered) {
                     unsafe supportsAbsoluteTiming(physicalDevice: device, getFeatures: getFeatures)
                 }.selectingLentImages(available: offered)
+                    .selectingVersion(of: VkVersion(raw: properties.apiVersion))
                 return unsafe PhysicalSelection(
                     instance: owner, contract: selected,
                     physicalDevice: device, graphicsQueueFamily: familyIndex,

@@ -1,6 +1,5 @@
 // SkiaGraphite exposes drawing independently of device creation.
-// The native context factories here support Metal, Vulkan and, on Windows,
-// Dawn on D3D12.
+// The native context factories here support Metal and Vulkan.
 //
 // The surface is concrete typed classes. `sk_sp`, `std::unique_ptr`, Skia templates, and
 // raw graphics headers stay private to the implementation. This header exposes
@@ -257,9 +256,6 @@ class Surface;
 class Canvas;
 class RasterImage;
 class Image;
-#if defined(_WIN32)
-class DawnSharedTexture;
-#endif
 class ColorSpace;
 
 /// The color space an image's values are interpreted in: Skia converts an
@@ -948,17 +944,6 @@ public:
     /// was ever submitted or not. Null for an image that outlives all of them.
     Surface wrapBackendSurface(const VulkanImageDescriptor &descriptor, void *owner,
                                void (*releaseOwner)(void *)) const noexcept;
-#if defined(_WIN32)
-    /// Wrap a shared texture as a render-target `Surface`, which keeps it
-    /// alive. What the surface records is submitted during the texture's
-    /// access. Invalid when the texture was imported by another Dawn device
-    /// than the recorder's, or retired.
-    Surface wrapSharedSurface(const DawnSharedTexture &texture) const noexcept;
-    /// Wrap a shared texture as a premultiplied image in the working color
-    /// space, to draw during one of Graphite's turns. Invalid when the
-    /// texture was retired or another device imported it.
-    Image wrapSharedImage(const DawnSharedTexture &texture) const noexcept;
-#endif
 #endif
     Recording snapRecording() const noexcept;
     /// Let go of the textures and buffers the recorder keeps for reuse. What
@@ -969,116 +954,6 @@ private:
     friend struct GraphiteInternalAccess;
     std::shared_ptr<Impl> impl_;
 };
-
-#if defined(_WIN32)
-/// What Dawn asked of a device's pipeline cache since the device was made.
-struct DawnPipelineCacheUse {
-    /// Compiled shaders and pipelines the cache held.
-    uint64_t found = 0;
-    /// Those it did not hold, which Dawn compiled.
-    uint64_t missed = 0;
-    /// Those Dawn gave it to keep.
-    uint64_t stored = 0;
-};
-
-/// A Dawn device on one D3D12 adapter, through which Graphite draws on
-/// D3D12. Its D3D12 device is the one D3D12 drawing beside Graphite
-/// borrows, so the two share resources. Every Graphite context made on it
-/// keeps it alive.
-class DawnDevice {
-public:
-    struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(DawnDevice)
-    explicit DawnDevice(std::shared_ptr<Impl> impl) noexcept;
-    bool isValid() const noexcept;
-    /// Let go of the device, which leaves this value invalid. The device
-    /// goes with its last user.
-    void reset() noexcept;
-    /// The device's `ID3D12Device`, borrowed for as long as this value
-    /// lives.
-    void *d3d12Device() const noexcept;
-    /// Whether the device is lost: the driver lost it, or `loseDevice` did.
-    bool isLost() const noexcept;
-    /// Lose the device as the driver would. A fault fixture calls it;
-    /// nothing else does.
-    void loseDevice() const noexcept;
-    /// Block until every submission has completed, or the device is lost.
-    void waitForIdle() const noexcept;
-    /// The errors Dawn's validation reported since the last call, which no
-    /// error scope caught.
-    std::vector<std::string> takeErrors() const noexcept;
-    DawnPipelineCacheUse pipelineCacheUse() const noexcept;
-    /// GPU memory Dawn's allocator holds for the device's textures and
-    /// buffers, in bytes.
-    uint64_t allocatedBytes() const noexcept;
-    /// Import `resource`, an `ID3D12Resource` of this device's
-    /// `ID3D12Device`, for Graphite to draw to in turns with its owner. It
-    /// must be a single-sampled BGRA8 render target with one level that
-    /// allows simultaneous access. Invalid for any other resource, one of
-    /// another device, or on a lost device: Dawn would lose the device over
-    /// some of these, so none reaches it.
-    DawnSharedTexture importTexture(void *resource) const noexcept;
-
-private:
-    friend struct GraphiteInternalAccess;
-    std::shared_ptr<Impl> impl_;
-};
-
-/// A value of an `ID3D12Fence`, which work on one queue signals and work on
-/// another waits for.
-struct DawnFencePoint {
-    /// Borrowed from whoever reports the point.
-    void *fence = nullptr;
-    uint64_t value = 0;
-};
-
-/// How Graphite's turn on a shared texture ended.
-struct DawnAccessEnd {
-    /// Whether the texture holds what was drawn before and during the turn.
-    /// False when the device was lost, which leaves its contents undefined.
-    bool intact = false;
-    /// What the next work on the texture waits for, submitted already. The
-    /// fences are borrowed while the device lives.
-    std::vector<DawnFencePoint> waits;
-};
-
-/// A D3D12 texture Graphite and its owner take turns drawing to. Graphite's
-/// turn is an access: `beginAccess`, any submissions that draw to the
-/// texture, `endAccess`.
-class DawnSharedTexture {
-public:
-    struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(DawnSharedTexture)
-    explicit DawnSharedTexture(std::shared_ptr<Impl> impl) noexcept;
-    bool isValid() const noexcept;
-    /// Begin Graphite's turn. The GPU starts it once `after`, the owner's
-    /// last work on the texture, has completed; the CPU does not wait. False,
-    /// with nothing begun, when a turn is open, the texture was retired, the
-    /// device is lost, or the fence is not of its `ID3D12Device`.
-    bool beginAccess(DawnFencePoint after) const noexcept;
-    /// End Graphite's turn, which submits what it drew. A turn that drew
-    /// nothing answers with what it waited for.
-    DawnAccessEnd endAccess() const noexcept;
-    /// Refuse every later turn: the owner replaced the texture. An open turn
-    /// ends as usual.
-    void retire() const noexcept;
-
-private:
-    friend struct GraphiteInternalAccess;
-    std::shared_ptr<Impl> impl_;
-};
-
-/// Create a Dawn device on the highest-performance hardware D3D12 adapter,
-/// never a software rasterizer, with validation, compiling shaders with
-/// FXC: no DXC ships with a Nucleus program. Invalid when no such adapter
-/// is present or Dawn cannot use it.
-///
-/// `pipelineCachePath` is the file the device loads its compiled shaders and
-/// pipelines from, and `GraphiteContext::syncPipelineData` stores them to.
-/// Its directory must exist. Null keeps nothing across devices. Read during
-/// the call only.
-DawnDevice makeDawnDevice(const char *pipelineCachePath) noexcept;
-#endif
 
 /// One render pass of a submission: the area it covered and how long the GPU
 /// spent on it once the pass before it was done.
@@ -1095,8 +970,8 @@ struct RenderPassTime {
 };
 
 /// The Graphite context bound to a borrowed render device: a Swift-owned
-/// Vulkan device, a Metal device, or on Windows a Dawn device. Owns Skia's
-/// state for the device and never destroys the device.
+/// Vulkan device or a Metal device. Owns Skia's state for the device and
+/// never destroys the device.
 class GraphiteContext {
 public:
     struct Impl;
@@ -1253,11 +1128,6 @@ GraphiteContext makeGraphiteMetalContext(
 /// is thrown.
 GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept;
-#endif
-#if defined(_WIN32)
-/// Create a Graphite context that draws through `device`, which it keeps
-/// alive. Invalid if creation failed or the device is lost.
-GraphiteContext makeGraphiteDawnContext(const DawnDevice &device) noexcept;
 #endif
 
 #undef NUCLEUS_SKIA_OWNED_VALUE

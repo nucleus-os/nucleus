@@ -126,11 +126,15 @@ The swapchain's presentation-stage clock was unavailable for physical
 device calibration. Repeat timed present on a device with a usable
 absolute presentation clock.
 
-Android swapchains use a Vulkan 1.3 minimum. Loader and device checks
+Every platform uses a Vulkan 1.3 minimum. Loader and device checks
 apply separately. The Android 17.2 x86_64 guest exposed a 1.4 loader,
 a 1.3 Gfxstream device, the required extensions and all three feature
 bits. The arm64 smoke app submitted before and after pause and process
-recreation. Linux and headless device selection still reject 1.3.
+recreation. No desktop driver that stops at 1.3 has run the renderer:
+the Linux and Proton lanes run on one that reports 1.4. The Windows
+[surface probe](../../collider/internal/fixture/testdata/windows/README.md#execution-evidence)
+requires 1.3. Repeat on a 1.3 desktop driver, such as Intel's for its
+8th to 10th generation graphics.
 
 Use fake instance and device loaders that record the requested name,
 parent and call count. Supply distinct addresses for distinct devices.

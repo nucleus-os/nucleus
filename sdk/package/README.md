@@ -18,8 +18,7 @@ Windows 10.0.26100.0 SDK. Build and launch a SwiftPM application with
 the build tools' C++ library, and 14.52 and newer refuse the Clang in Swift
 6.4.4 with error STL1000. A target that needs it builds where the newest
 build tools installed are 14.51 or older. The Win32 host
-chooses Vulkan 1.4 or Direct3D 12 through Dawn at launch. An application can
-require a path with `App.main(windowsGraphics:)`. Distribute the Swift
+requires a graphics driver with Vulkan 1.3 or later. Distribute the Swift
 runtime and `icudtl.dat` alongside the executable as required by the build.
 
 ## Web support
@@ -69,8 +68,8 @@ Products:
   `View(grid:)` with `setArrangedBody` for automatic layout. Read logical
   frames, insets, overflow and baselines from `view.layoutResult`.
 - `NucleusGPU` provides math, device interfaces, profiling, and direct drawing
-  with Metal 4, Vulkan 1.4 on Linux, Vulkan 1.3 on Android and Direct3D 12 on
-  Windows. Use `RenderDevice` for shared triangle passes.
+  with Metal 4, and Vulkan 1.3 or later on Linux, Android and Windows.
+  Use `RenderDevice` for shared triangle passes.
   The Linux `NucleusShaders` build plugin compiles annotated Slang entry
   points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.

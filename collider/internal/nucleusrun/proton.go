@@ -103,8 +103,6 @@ func protonCommand(ctx context.Context, executable string, check bool) (*exec.Cm
 		}
 	}
 	args := append(winproton.Sandbox(root, filepath.Dir(executable)), bindings...)
-	d3d, env := winproton.Direct3D12(root)
-	args = append(args, d3d...)
 	if !check {
 		if os.Getenv("DISPLAY") == "" {
 			return nil, fmt.Errorf("Proton requires X11 or XWayland, use --check for a private display")
@@ -113,8 +111,7 @@ func protonCommand(ctx context.Context, executable string, check bool) (*exec.Cm
 	}
 	cmd := exec.CommandContext(ctx, "bwrap", args...)
 	// runinprefix has no 32-bit prefix for GE's DirectDraw setup. The SDK
-	// uses only 64-bit Vulkan and Direct3D 12.
+	// uses only 64-bit Vulkan.
 	cmd.Env = append(winproton.Environment("-all"), "PROTON_NO_D7VK=1")
-	cmd.Env = append(cmd.Env, env...)
 	return cmd, nil
 }

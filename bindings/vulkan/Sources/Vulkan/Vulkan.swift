@@ -11435,6 +11435,62 @@ package enum VK {
         }
     }
     package static func withInput<R>(
+        _ n0: inout VkSemaphoreCreateInfo,
+        _ n1: inout VkSemaphoreTypeCreateInfo,
+        _ n2: inout VkExportSemaphoreCreateInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkSemaphoreCreateInfo>>) throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO
+        unsafe n2.sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
+        unsafe n2.pNext = nil
+        return try withUnsafePointer(to: &n2) { p2 in
+            unsafe n1.pNext = UnsafeRawPointer(p2)
+            defer { unsafe n1.pNext = nil }
+            return try withUnsafePointer(to: &n1) { p1 in
+                unsafe n0.pNext = UnsafeRawPointer(p1)
+                defer { unsafe n0.pNext = nil }
+                return try withUnsafePointer(to: &n0) { p0 in
+                    return try unsafe body(VulkanBorrow(p0))
+                }
+            }
+        }
+    }
+    package static func withInput<R>(
+        _ n0: inout VkPhysicalDeviceExternalSemaphoreInfo,
+        _ n1: inout VkSemaphoreTypeCreateInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkPhysicalDeviceExternalSemaphoreInfo>>)
+            throws -> R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO
+        unsafe n1.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO
+        unsafe n1.pNext = nil
+        return try withUnsafePointer(to: &n1) { p1 in
+            unsafe n0.pNext = UnsafeRawPointer(p1)
+            defer { unsafe n0.pNext = nil }
+            return try withUnsafePointer(to: &n0) { p0 in
+                return try unsafe body(VulkanBorrow(p0))
+            }
+        }
+    }
+    package static func withInput<R>(
+        _ n0: inout VkPhysicalDeviceImageFormatInfo2,
+        _ n1: inout VkPhysicalDeviceExternalImageFormatInfo,
+        _ body: (borrowing VulkanBorrow<UnsafePointer<VkPhysicalDeviceImageFormatInfo2>>) throws ->
+            R
+    ) rethrows -> R {
+        unsafe n0.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2
+        unsafe n1.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO
+        unsafe n1.pNext = nil
+        return try withUnsafePointer(to: &n1) { p1 in
+            unsafe n0.pNext = UnsafeRawPointer(p1)
+            defer { unsafe n0.pNext = nil }
+            return try withUnsafePointer(to: &n0) { p0 in
+                return try unsafe body(VulkanBorrow(p0))
+            }
+        }
+    }
+    package static func withInput<R>(
         _ n0: inout VkImageMemoryRequirementsInfo2,
         _ n1: inout VkImagePlaneMemoryRequirementsInfo,
         _ body: (borrowing VulkanBorrow<UnsafePointer<VkImageMemoryRequirementsInfo2>>) throws -> R

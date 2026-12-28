@@ -3,11 +3,12 @@ import FrameExecution
 import NucleusGraphics
 import NucleusPresentation
 import Renderer
+import RendererVulkan
 
 /// One render-thread swapchain. Revocation can race recording. Register the
 /// completion fence even when the submitted image must then be discarded.
-final class WindowsSwapchainOutput<Swapchain: WindowsSwapchain>: PresentationBackend {
-    let swapchain: Swapchain
+final class WindowsSwapchainOutput: PresentationBackend {
+    let swapchain: SwapchainPresenter
     let id: UInt64
     let bridge: WindowsRenderBridge
     var generation: UInt64 = 0
@@ -20,7 +21,7 @@ final class WindowsSwapchainOutput<Swapchain: WindowsSwapchain>: PresentationBac
     var lastSubmission: UInt64 = 0
     var next: UInt64 = 0
 
-    init(swapchain: Swapchain, id: UInt64, bridge: WindowsRenderBridge) {
+    init(swapchain: SwapchainPresenter, id: UInt64, bridge: WindowsRenderBridge) {
         self.swapchain = swapchain
         self.id = id
         self.bridge = bridge
@@ -34,7 +35,7 @@ final class WindowsSwapchainOutput<Swapchain: WindowsSwapchain>: PresentationBac
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
         swapchain.prepareTarget(outputID, contentRange: contentRange)
     }
-    func acquireTarget(_ outputID: UInt64) -> Swapchain.DrawingTarget? {
+    func acquireTarget(_ outputID: UInt64) -> SwapchainPresenter.DrawingTarget? {
         guard bridge.current(id, generation) else { return nil }
         return swapchain.acquireTarget(outputID)
     }

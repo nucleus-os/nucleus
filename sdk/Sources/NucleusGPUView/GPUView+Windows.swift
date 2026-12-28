@@ -2,74 +2,75 @@
 internal import GPUViewLifecycle
 public import NucleusGPU
 internal import NucleusUI
+internal import Synchronization
 internal import WindowsImages
 
 /// The device a `GPUView` draws with: the platform's own, so its features stay
-/// in reach. It draws on Direct3D 12 whichever path the window takes.
-public typealias GPUViewDevice = D3D12Device
+/// in reach.
+public typealias GPUViewDevice = VulkanDevice
 
-typealias GPUViewTarget = D3D12WindowDevice
+typealias GPUViewTarget = WindowsWindowDevice
 
 func openDevice(for target: GPUViewTarget, shaders: GPUViewShaders) throws -> GPUViewDevice {
-    try D3D12Device(
-        adapter: target.adapter, shaders: shaders.load(), uniformBuffers: shaders.uniformBuffers,
-        storageBuffers: shaders.storageBuffers)
+    try VulkanDevice(
+        deviceUUID: target.uuid, shaders: try shaders.load(),
+        uniformBuffers: shaders.uniformBuffers, storageBuffers: shaders.storageBuffers)
 }
 
-extension D3D12Device {
+extension VulkanDevice {
     mutating func makeLentTexture(_ descriptor: TextureDescriptor) throws -> GPUTexture {
-        try makeSharedTexture(descriptor)
+        try makeTexture(descriptor)
     }
 }
 
-/// Lends an image to the window, ordered by fences.
+/// Lends an image to the window by its memory's handle.
 @MainActor
 final class GPUViewLoan {
-    private let lender: D3D12Lender
-    /// The frame that last drew the image.
-    private var frame: UInt64 = 0
-
-    init(of texture: borrowing GPUTexture, on device: borrowing GPUViewDevice) throws {
-        lender = try D3D12Lender(texture, on: device)
+    /// The window returns an image from its render thread.
+    private final class Loan: Sendable {
+        let isOver = Atomic(false)
     }
 
+    /// The image's current or last loan.
+    private var loan: Loan?
+
+    init(of texture: borrowing GPUTexture, on device: borrowing GPUViewDevice) throws {}
+
     /// Whether the window will not sample the image again.
-    var isReturned: Bool { lender.isReturned }
+    var isReturned: Bool { loan?.isOver.load(ordering: .acquiring) ?? true }
 
     /// Whether the GPU has finished drawing the image.
     func isDrawn(_ texture: borrowing GPUTexture, on device: borrowing GPUViewDevice) -> Bool {
-        device.hasCompleted(frame: frame)
+        device.hasCompletedWork(on: texture)
     }
 
-    func didSubmit(on device: borrowing GPUViewDevice) { frame = device.submittedFrame }
+    func didSubmit(on device: borrowing GPUViewDevice) {}
 
     func present(
         _ texture: borrowing GPUTexture, from device: borrowing GPUViewDevice,
         on viewport: ExternalImageView
     ) throws {
-        guard let window = viewport.d3d12Service?.device else {
+        guard let window = viewport.sharedImageService?.device else {
             throw ExternalImageError.unavailable
         }
-        let drawn = unsafe device.submittedWork
-        let returned = unsafe lender.lend()
-        do {
+        let info = texture.info
+        let loan = Loan()
+        try unsafe device.withPresentationImage(texture) { memory, timeline, drawn, owner in
             try unsafe viewport.present(
-                D3D12ImageFrame(
-                    width: texture.info.width, height: texture.info.height,
-                    texture: lender.resource, drawn: (drawn.fence, drawn.value),
-                    returned: (returned.fence, returned.value)),
+                SharedImageFrame(
+                    width: info.width, height: info.height, memory: memory, timeline: timeline,
+                    drawn: drawn, owner: owner,
+                    onRelease: { loan.isOver.store(true, ordering: .releasing) }),
                 from: window)
-        } catch {
-            lender.takeBack()
-            throw error
         }
+        self.loan = loan
     }
 }
 
 extension ExternalImageView {
     /// Where this view's window takes frames.
     var gpuViewHost: GPUViewHost<GPUViewTarget> {
-        guard let service = d3d12Service, service.isSupported else { return .unavailable }
+        guard let service = sharedImageService, service.isSupported else { return .unavailable }
         // The render thread chooses the device once the first window shows.
         guard let device = service.device, window?.surfaceAssociation != nil else {
             return .pending

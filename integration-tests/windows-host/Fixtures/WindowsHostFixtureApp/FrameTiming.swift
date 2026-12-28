@@ -4,13 +4,12 @@ import NucleusSynchronization
 import WinSDK
 import WindowsPresentation
 
-/// What the application's frames cost on each graphics path, measured on the
-/// display the GPU drives. No lane runs it.
+/// What the application's frames cost, measured on the display the GPU
+/// drives. No lane runs it.
 ///
-/// `--frame-timing` launches the application four times in one prefix: each
-/// path with no compiled pipelines, then each again with the last run's. The
-/// window shows rows of dim text that scroll a pixel a frame, so nothing
-/// flashes.
+/// `--frame-timing` launches the application twice in one prefix: with no
+/// compiled pipelines, then with the first run's. The window shows rows of
+/// dim text that scroll a pixel a frame, so nothing flashes.
 enum FrameTiming {
     static let measures = CommandLine.arguments.contains("--frame-timing-run")
 
@@ -24,24 +23,20 @@ enum FrameTiming {
     // MARK: The launches
 
     static func launchEach() -> Never {
-        // A prefix may be older than this run; its first launches are cold.
+        // A prefix may be older than this run; its first launch is cold.
         if let local = ProcessInfo.processInfo.environment["LOCALAPPDATA"] {
             try? FileManager.default.removeItem(atPath: local + "/nucleus/pipelines")
         }
-        let paths = [("vulkan", []), ("direct3d12", ["--direct3d12"])]
-        let order = CommandLine.arguments.contains("--direct3d12") ? paths.reversed() : paths
         for cache in ["cold", "warm"] {
-            for (name, arguments) in order {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-                process.arguments = ["--frame-timing-run", "\(name) \(cache)"] + arguments
-                do { try process.run() } catch {
-                    report("cannot launch \(name): \(error)")
-                    exit(1)
-                }
-                process.waitUntilExit()
-                guard process.terminationStatus == 0 else { exit(1) }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+            process.arguments = ["--frame-timing-run", cache]
+            do { try process.run() } catch {
+                report("cannot launch \(cache): \(error)")
+                exit(1)
             }
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { exit(1) }
         }
         exit(0)
     }

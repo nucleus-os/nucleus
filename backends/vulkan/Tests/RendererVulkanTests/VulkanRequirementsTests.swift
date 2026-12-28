@@ -35,11 +35,26 @@ struct VulkanRequirementsTests {
     @Test func versionFloorExcludesOtherVariants() {
         let minimum = VkRequirements.minimumApiVersion.raw
         #expect(
-            !VK.supportsVersion(VkVersion(major: 1, minor: 3, patch: 4095).raw, minimum: minimum))
-        #expect(VK.supportsVersion(VkVersion(major: 1, minor: 4).raw, minimum: minimum))
+            !VK.supportsVersion(VkVersion(major: 1, minor: 2, patch: 4095).raw, minimum: minimum))
+        #expect(VK.supportsVersion(VkVersion(major: 1, minor: 3).raw, minimum: minimum))
         #expect(VK.supportsVersion(VkVersion(major: 1, minor: 4, patch: 1).raw, minimum: minimum))
         #expect(
             !VK.supportsVersion(VkVersion(variant: 1, major: 1, minor: 4).raw, minimum: minimum))
+    }
+
+    @Test(
+        "A device is used through the newest version it shares with Nucleus",
+        arguments: [
+            (VkVersion(major: 1, minor: 3, patch: 280), VkVersion(major: 1, minor: 3)),
+            (VkVersion(major: 1, minor: 4, patch: 321), VkVersion(major: 1, minor: 4)),
+            (VkVersion(major: 1, minor: 5), VkVersion(major: 1, minor: 4)),
+        ])
+    func deviceVersion(reported: VkVersion, used: VkVersion) {
+        for mode in VkRequirements.PresentationMode.allCases {
+            let contract = VkRequirements.contract(for: mode)
+            #expect(contract.apiVersion == contract.minimumApiVersion)
+            #expect(contract.selectingVersion(of: reported).apiVersion == used)
+        }
     }
 
     @Test func operationSpecificResults() {
@@ -121,7 +136,7 @@ struct VulkanRequirementsTests {
         let contract = VkRequirements.contract(for: .dmaBuf)
         let device = contract.deviceExtensions
 
-        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
+        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 3))
         #expect(contract.requiresTimelineSemaphore)
         #expect(contract.requiresSynchronization2)
         #expect(contract.requiresSamplerYcbcrConversion)
@@ -151,7 +166,7 @@ struct VulkanRequirementsTests {
         let contract = VkRequirements.contract(for: .headless)
 
         #expect(contract.presentation == .headless)
-        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
+        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 3))
         #expect(contract.requiresTimelineSemaphore)
         #expect(contract.requiresSynchronization2)
         #expect(contract.requiresSamplerYcbcrConversion)
@@ -183,7 +198,7 @@ struct VulkanRequirementsTests {
             VkRequirements.nativeSurface.allSatisfy(contract.instanceExtensions.contains)
                 == (swapchain || VkRequirements.nativeSurface.isEmpty))
         #expect(contract.deviceExtensions.contains("VK_KHR_swapchain") == swapchain)
-        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
+        #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 3))
         #expect(
             contract.deviceExtensions.contains("VK_EXT_external_memory_dma_buf")
                 == (mode == .dmaBuf))

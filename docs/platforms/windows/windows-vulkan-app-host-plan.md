@@ -3,10 +3,9 @@
 Status: active. Phase 1 is in progress. Phase 3 render ownership passes the
 Linux cross-build and headless Proton checks. Phase 4 is
 complete, with DirectManipulation touchpad gestures and the native menu
-bar deferred. Both paths run the application. Launch selection precedes
-Phase 5. No part of the host, its build role or the
+bar deferred. No part of the host, its build role or the
 static SDK needs the downstream engine core. Linux already cross-compiles
-and runs the [development experiments](../../graphics/native-render-qualification.md#windows-graphics-experiments)
+and runs the [development experiments](../../graphics/native-render-qualification.md#windows-runtime-experiments)
 under Proton. The [native role](#builder) builds every Windows product.
 
 The Linux cross-build already reaches a running application ahead of the
@@ -58,17 +57,20 @@ joins CI. A cross-build failure leaves the native build usable.
 
 ## Decisions
 
-- **Vulkan first, then D3D12, then the SDK.** Qualify this host on the
-  existing Vulkan backend. Keep HWND ownership, lifecycle and input
-  independent of Vulkan. After Phase 4, the [D3D12 plan](../../graphics/d3d12-backend-plan.md)
-  reuses this host for D3D12 through Dawn with DXGI presentation, and
-  [graphics Phases 2–3](../../graphics/graphics-backend-architecture-plan.md)
-  qualify both paths and select one at launch. Phase 5 follows them: the
-  first Windows SDK slice ships both paths.
-- **Vulkan requirements.** Use the shared Vulkan 1.4 floor with dynamic
+- **Vulkan alone.** Windows shares the Vulkan renderer with Linux and
+  Android. Direct3D 12 through Dawn ran the same application under Proton and
+  shipped up to SDK 0.0.14. It was removed because it needed its own device,
+  presenter, image sharing, shader compiler and Skia build, and native
+  composition would have added a third renderer. Reopen only for a class of
+  Windows PCs people use that has no Vulkan 1.3 driver. Keep HWND ownership,
+  lifecycle and input independent of Vulkan.
+- **Vulkan requirements.** Use the shared Vulkan 1.3 minimum with dynamic
   rendering, synchronization2, timeline semaphores,
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and
   `VK_KHR_external_semaphore_win32`. Device creation fails without them.
+  A minimum of 1.4 would leave out Intel's 8th to 10th generation graphics.
+  No Intel or AMD driver, Remote Desktop session or virtual machine has run
+  the host yet.
 - **C++ runtime.** Windows links the MSVC STL and the Universal CRT, because
   Swift's Windows C++ interoperability is built against the MSVC STL. This is
   the native toolchain rule in the
@@ -133,7 +135,7 @@ its own builds with either.
 
 Use one target graph and one set of fixtures. For each phase below,
 establish the hosted reference build for qualification. Linux development
-experiments can precede it. Preserve their [results and limits](../../graphics/native-render-qualification.md#windows-graphics-experiments)
+experiments can precede it. Preserve their [results and limits](../../graphics/native-render-qualification.md#windows-runtime-experiments)
 separately. Change one variable at a time.
 
 | Producer | Runner | Question |
@@ -464,10 +466,7 @@ Extend the same `NucleusWindowsHost` with desktop services.
 - **Run loop.** `run()` owns the message loop. Service Swift main queue
   wakeups, Win32 messages and frame targets on the window thread.
   Keep GPU completion and retirement on the render thread.
-  The [panel experiment](../../graphics/native-render-qualification.md#windows-swift-transfer-panel)
-  checked scripted input, main-actor suspension and cancellation on quit
-  with private Dispatch entry points. Establish a supported integration
-  boundary and verify progress during live resize, continuous input,
+  Establish a supported integration boundary and verify progress during live resize, continuous input,
   GPU waits and shutdown. Reserve `dispatch_main()` for console programs.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
 - **Input.** Touch and pen arrive through `WM_POINTER`. Each contact is
@@ -546,9 +545,7 @@ bullet names.
 ## Phase 5 — Ship the Windows SDK slice
 
 The [Swift SDK](../../distribution/swift-sdk-distribution.md) gains a Windows slice beside
-the macOS and Linux ones. It follows [graphics Phase 3](../../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
-so it carries the Vulkan and D3D12 paths in one Skia build and an
-application selects one at launch:
+the macOS and Linux ones:
 
 - Select the Windows slice by destination. The manifest runs on the
   builder, so a host `#if os(Windows)` alone cannot select a Linux
@@ -564,9 +561,8 @@ Gate: the [samples](https://github.com/nucleus-os/samples) build against
 the Windows slice on a GitHub-hosted Windows runner. On Linux build the
 same sample for Linux and Windows. Check the selected modules,
 runtime DLLs and assets and run the Windows result
-before claiming SDK cross-compilation support. Under Proton on the
-development GPU, the sample launches on each path by forced selection
-and by automatic selection.
+before claiming SDK cross-compilation support. The sample presents under
+Proton on the development GPU.
 
 ## Phase 6 — Run NitroUI on Windows
 

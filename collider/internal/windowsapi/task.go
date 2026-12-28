@@ -27,10 +27,8 @@ var Metadata = acquire.Tool{
 	SHA256: "4ed9996a959a819b6e81b86f6a394319aec0cc4d0e54c216daef12e95694c712",
 }
 
-// files are the package's metadata in precedence order. The D3D12 baseline
-// matches the Windows SDK's headers, which WinSDK imports, and so takes the
-// place of the Direct3D 12 types the general file also defines.
-var files = []string{"Microsoft.Direct3D.D3D12.winmd", "Windows.Win32.winmd"}
+// files are the package's metadata in precedence order.
+var files = []string{"Windows.Win32.winmd"}
 
 // Set is one generated module: the interfaces Swift calls and those Swift
 // objects implement, with the constants its callers need.
@@ -52,42 +50,6 @@ type Set struct {
 // Output is the set's checked-in path.
 func (s Set) Output() string {
 	return "bindings/windows/Sources/" + s.Module + "/" + s.Module + ".swift"
-}
-
-// Graphics owns Direct3D 12 and DXGI.
-var Graphics = Set{
-	Module: "WindowsGraphics",
-	Summary: "Owners of the Direct3D 12 and DXGI COM interfaces, from Microsoft's Win32\n" +
-		"metadata, over the interfaces WinSDK imports from the SDK's C headers.",
-	// DXGI's base headers come in through d3d11.h, so its module holds them.
-	Imports: []string{"WinSDK", "WinSDK.DirectX.Direct3D11", "WinSDK.DirectX.Direct3D12", "WinSDK.DirectX._DXGI", "WindowsCOM"},
-	Calls: []string{
-		"Windows.Win32.Graphics.Direct3D12.ID3D12Debug",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12InfoQueue",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12Device",
-		// RemoveDevice, which removes a device as a driver reset would.
-		"Windows.Win32.Graphics.Direct3D12.ID3D12Device5",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12CommandQueue",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12CommandAllocator",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12GraphicsCommandList",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12Fence",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12Resource",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12DescriptorHeap",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12RootSignature",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12PipelineState",
-		"Windows.Win32.Graphics.Direct3D12.ID3D12QueryHeap",
-		"Windows.Win32.Graphics.Direct3D.ID3DBlob",
-		"Windows.Win32.Graphics.Dxgi.IDXGIFactory6",
-		"Windows.Win32.Graphics.Dxgi.IDXGIAdapter4",
-		"Windows.Win32.Graphics.Dxgi.IDXGISwapChain4",
-	},
-	Constants: []string{
-		"Windows.Win32.Foundation.Apis.DXGI_STATUS_OCCLUDED",
-		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_REMOVED",
-		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_RESET",
-		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_DEVICE_HUNG",
-		"Windows.Win32.Graphics.Dxgi.Apis.DXGI_ERROR_INVALID_CALL",
-	},
 }
 
 // UI owns what a window's services exchange with other applications: UI
@@ -133,7 +95,7 @@ var UI = Set{
 }
 
 // Sets are every generated module.
-var Sets = []Set{Graphics, UI}
+var Sets = []Set{UI}
 
 // Outputs are the sets' checked-in paths.
 func Outputs() []string {

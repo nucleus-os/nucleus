@@ -197,7 +197,7 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
 
     private func observeDevice() {
         #if os(Windows)
-        guard let service = viewport.d3d12Service, service !== observed else { return }
+        guard let service = viewport.sharedImageService, service !== observed else { return }
         observed = service
         service.whenDeviceChanges { [weak self, weak service] in
             guard let self, let service, observed === service else { return false }

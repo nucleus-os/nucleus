@@ -242,22 +242,6 @@ func DPI(dpi int) Setting {
 	return Setting{Key: `Control Panel\Desktop`, Name: "LogPixels", Value: uint32(dpi)}
 }
 
-// Direct3D12 is what the sandbox adds for a program that uses Direct3D 12:
-// the runner's VKD3D-Proton and DXVK libraries, which translate Direct3D 12
-// and DXGI to Vulkan, and the override that loads them in place of Wine's
-// own. runinprefix skips the prefix setup that would install them, so they
-// are bound into the prefix's system directory, where Windows keeps its own
-// and where Dawn loads them from. Wine keeps them as it makes the prefix.
-func Direct3D12(proton string) (bindings, env []string) {
-	for _, dll := range []struct{ name, provider string }{
-		{"d3d12", "vkd3d-proton"}, {"d3d12core", "vkd3d-proton"}, {"dxgi", "dxvk"},
-	} {
-		library := filepath.Join(proton, "files/lib/wine", dll.provider, "x86_64-windows", dll.name+".dll")
-		bindings = append(bindings, "--ro-bind", library, windowsDirectory+"/system32/"+dll.name+".dll")
-	}
-	return bindings, []string{"WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n"}
-}
-
 // Run is the shell command that runs program, in AppMount, with the
 // arguments that follow it, and exits as it exits. headless starts the X
 // server it draws to; otherwise it draws to the display HostDisplay shows.

@@ -358,7 +358,7 @@ macOS and Windows with the distribution repository's verification workflow.
 | Linux Wayland, RTX 4090, Vulkan | Physical display and 1884 × 1949 PNG. The stacked layout grew the illustration while retaining three waypoints. |
 | Mac Studio, Metal | Physical display and 1600 × 1200 PNG with the side-by-side layout. |
 | Windows x86_64 | Hosted SwiftPM and CLI builds and SwiftPM tests passed. Native display capture is deferred. |
-| Proton Experimental 27263902, RTX 4090 | Private Xvfb, 792 × 566 PNGs with required Vulkan and Direct3D 12 through Dawn, each confirmed by host diagnostics. |
+| Proton Experimental 27263902, RTX 4090 | Private Xvfb, 792 × 566 PNG with Vulkan, confirmed by host diagnostics. |
 | Android 17 Google APIs 37.2 | Headless emulator, Lavapipe Vulkan, 720 × 1280 PNG. Nightfall, text entry, rotation and cold note restoration passed. |
 | Pixel 7 Pro, Android 17 arm64 | In-place update and physical presentation passed. The focused app's 1440 × 3120 screen capture showed the coastline, note field and waypoint list. |
 | WebGPU, Chrome 159 | Headless 780 × 437 canvas PNG matched the [gallery](https://nucleus-os.github.io/samples/cape-solis/) capture. |
@@ -368,8 +368,7 @@ macOS and Windows with the distribution repository's verification workflow.
 The [desktop receipt](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 joins the display outcome and optional frame copy. A new private directory
 per invocation prevents an old image satisfying a new check. The Windows
-consumer under Proton verified the receipt and copy dimensions with
-automatic selection, Vulkan and Direct3D 12. Verify Windows on a native
+consumer under Proton verified the receipt and copy dimensions. Verify Windows on a native
 display separately. SDK 0.0.4 supports ordinary desktop launch and predates
 this receipt.
 
@@ -516,11 +515,11 @@ on Linux, macOS and Windows. Starting with an empty Windows cache, the
 published Linux executable provisioned the toolchain and runner for an
 independent Cape Solis checkout on SDK 0.0.5. Doctor selected the RTX 4090
 on a two-GPU host. With that node pinned and no toolchain or runner
-overrides, each required API reported presentation and captured a
-792 × 566 PNG. Both images showed the landscape and waypoint list.
+overrides, the application reported presentation and captured a
+792 × 566 PNG that showed the landscape and waypoint list.
 The sandbox uses bubblewrap, a disposable prefix and
 XWayland or X11. Checked runs use private Xvfb. No prefix data persists.
-Exercise `--graphics vulkan` and `--graphics direct3d12` separately.
+`--graphics` ended with the Direct3D 12 path it selected.
 A Proton result cannot qualify the native Windows host.
 
 ## Web

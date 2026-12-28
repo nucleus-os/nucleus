@@ -26,11 +26,10 @@ var skiaThirdParty = []string{
 }
 
 // skiaWindowsThirdParty are the third-party libraries of the Windows
-// prebuilt, which reads raw images without the DNG SDK, and draws through
-// Dawn on D3D12 beside Vulkan.
+// prebuilt, which reads raw images without the DNG SDK.
 var skiaWindowsThirdParty = []string{
 	"harfbuzz", "icu", "libpng", "libjpeg", "libjpeg12", "libjpeg16", "libwebp", "libwebp_sse41",
-	"expat", "zlib", "wuffs", "webgpu_dawn",
+	"expat", "zlib", "wuffs",
 }
 
 func libraries(names []string) []string {
@@ -76,13 +75,9 @@ func SkiaSystemLink(platform Platform) []string {
 		for _, name := range []string{"vulkan", "dwrite", "user32", "gdi32", "ole32", "advapi32"} {
 			flags = append(flags, "-Xlinker", "/defaultlib:"+name+".lib")
 		}
-		// A combined application must reach launch selection even when one
-		// graphics runtime is absent.
-		flags = append(flags, "-Xlinker", "/defaultlib:delayimp.lib")
-		for _, dll := range []string{"vulkan-1.dll", "dxgi.dll", "d3d12.dll"} {
-			flags = append(flags, "-Xlinker", "/delayload:"+dll)
-		}
-		return flags
+		// An application must start, and report the missing API itself, on a
+		// computer without a Vulkan driver.
+		return append(flags, "-Xlinker", "/defaultlib:delayimp.lib", "-Xlinker", "/delayload:vulkan-1.dll")
 	}
 	if platform == MacOS {
 		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",

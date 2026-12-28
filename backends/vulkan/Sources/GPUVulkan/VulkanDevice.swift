@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 public import GPUCore
 internal import Vulkan
 internal import VulkanC
@@ -7,12 +7,14 @@ internal import Synchronization
 // Allocation identity must remain unique across simultaneous devices.
 private let allocationID = Atomic<UInt64>(1)
 
-/// Direct rendering to images a window shows: DMA-BUFs with Vulkan 1.4 on Linux,
-/// and hardware buffers with Vulkan 1.3 on Android. On Linux use the DRM device
-/// and ARGB8888 modifiers advertised by the destination. SPIR-V modules use
-/// the entry point main, set zero and a shared buffer namespace across stages.
+/// Direct rendering with Vulkan 1.3 to images a window shows: DMA-BUFs on
+/// Linux, hardware buffers on Android and shared images on Windows. On Linux
+/// use the DRM device and ARGB8888 modifiers advertised by the destination.
+/// Elsewhere a `GPUView` opens the device its window draws on. SPIR-V modules
+/// use the entry point main, set zero and a shared buffer namespace across
+/// stages.
 public struct VulkanDevice: RenderDevice, ~Copyable {
-    #if !os(Android)
+    #if os(Linux)
     /// DRM_FORMAT_ARGB8888 with B, G, R, A bytes on little-endian hosts.
     public static let argb8888: UInt32 = 0x34325241
     #endif
@@ -29,7 +31,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
     var targets: [TextureHandle: Target] = [:]
     var pipelines: [RenderPipelineHandle: Pipeline] = [:]
 
-    #if os(Android)
+    #if os(Android) || os(Windows)
     /// Open the window's GPU. The bindings are as on Linux.
     package init(
         deviceUUID: [UInt8], shaders: [String: [UInt32]], uniformBuffers: [Int: Int],
@@ -45,7 +47,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
     /// Open only the specified device. Each uniform binding supplies its byte
     /// count. Storage buffers extend from the bound offset to the buffer end.
     /// Use offsets aligned to the adapter's uniform and storage requirements.
-    /// A 256-byte stride satisfies both alignments on Vulkan 1.4.
+    /// A 256-byte stride satisfies both alignments on every adapter.
     public init(
         renderDevice: UInt64, modifiers: [UInt64]? = nil, shaders: [String: [UInt32]],
         uniformBuffers: [Int: Int], storageBuffers: Set<Int>
@@ -155,7 +157,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
             d.height <= limits.maxFramebufferHeight
         else { throw .invalidResource }
         let h: TextureHandle = register()
-        targets[h] = try Target(queue.gpu, d, modifiers)
+        targets[h] = try Target(queue, d, modifiers)
         return GPUTexture(
             handle: h,
             info: TextureInfo(
@@ -233,16 +235,42 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         collect()
     }
 
-    #if os(Android)
+    /// Why the driver lost this device, once it did: a GPU reset, a hang or a
+    /// driver update loses it. Frames on a lost device complete at once and
+    /// draw nothing. Open a new device to draw again.
+    public var loss: GPUError? {
+        queue.gpu.isLost ? .deviceUnavailable("Vulkan lost the device \(adapterName)") : nil
+    }
+
+    /// Throws once the driver has lost the device.
+    package func checkHealth() throws(GPUError) {
+        if let loss { throw loss }
+    }
+
+    #if os(Windows)
+    /// What a window needs to show the most recent frame: the NT handles of
+    /// the image's memory and of the timeline that reaches `drawn` once the
+    /// frame is drawn. `owner` keeps both open. The consumer tells the
+    /// producer before this texture is drawn again.
+    package borrowing func withPresentationImage<R>(
+        _ texture: borrowing GPUTexture,
+        _ body: (
+            _ memory: UnsafeMutableRawPointer, _ timeline: UnsafeMutableRawPointer,
+            _ drawn: UInt64, _ owner: any AnyObject & Sendable
+        ) throws -> R
+    ) throws -> R {
+        let (image, serial) = try latestImage(texture)
+        let handles = image.handles
+        return try unsafe body(handles.memory.raw, handles.timeline.raw, serial, handles)
+    }
+    #elseif os(Android)
     /// Borrow the most recent frame's `AHardwareBuffer` and the sync file its
     /// drawing signals, if it is still under way. The consumer takes its own
     /// references and tells the producer before this texture is drawn again.
     package borrowing func withPresentationImage<R>(
         _ texture: borrowing GPUTexture, _ body: (UnsafeMutableRawPointer, Int32?) throws -> R
     ) throws -> R {
-        guard let target = targets[texture.handle], target === queue.output,
-            let image = target.external, queue.serial > 0, queue.current.serial == queue.serial
-        else { throw GPUError.invalidResource }
+        let (image, _) = try latestImage(texture)
         return try unsafe body(image.buffer.raw, queue.fd < 0 ? nil : queue.fd)
     }
     #else
@@ -253,9 +281,7 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         _ texture: borrowing GPUTexture,
         _ body: (Int32, UInt64, [(offset: UInt32, rowPitch: UInt32)], Int32?) throws -> R
     ) throws -> R {
-        guard let target = targets[texture.handle], target === queue.output,
-            let image = target.external, queue.serial > 0, queue.current.serial == queue.serial
-        else { throw GPUError.invalidResource }
+        let (image, _) = try latestImage(texture)
         let planes = try image.planes.map { plane in
             guard let offset = UInt32(exactly: plane.offset),
                 let pitch = UInt32(exactly: plane.rowPitch)
@@ -265,5 +291,17 @@ public struct VulkanDevice: RenderDevice, ~Copyable {
         return try body(image.fileDescriptor, image.modifier, planes, queue.fd < 0 ? nil : queue.fd)
     }
     #endif
+
+    /// The image `texture` shares, when the most recent frame drew it, and
+    /// that frame's number. A lost device drew nothing.
+    private borrowing func latestImage(_ texture: borrowing GPUTexture) throws(GPUError)
+        -> (SharedImage, UInt64)
+    {
+        try checkHealth()
+        guard let target = targets[texture.handle], target === queue.output,
+            let image = target.external, queue.serial > 0, queue.current.serial == queue.serial
+        else { throw .invalidResource }
+        return (image, queue.serial)
+    }
 }
 #endif

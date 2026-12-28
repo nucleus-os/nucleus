@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -80,7 +80,7 @@ private extension BlendOperation {
                 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
             unsafe b.descriptorCount = 1
             unsafe b.stageFlags =
-                VK_SHADER_STAGE_VERTEX_BIT.rawValue | VK_SHADER_STAGE_FRAGMENT_BIT.rawValue
+                VK.bits(VK_SHADER_STAGE_VERTEX_BIT) | VK.bits(VK_SHADER_STAGE_FRAGMENT_BIT)
             unsafe slots.append(b)
         }
         for slot in sampled.sorted() {
@@ -88,7 +88,7 @@ private extension BlendOperation {
             unsafe b.binding = UInt32(slot)
             unsafe b.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
             unsafe b.descriptorCount = 1
-            unsafe b.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT.rawValue
+            unsafe b.stageFlags = VK.bits(VK_SHADER_STAGE_FRAGMENT_BIT)
             unsafe slots.append(b)
         }
         var set = unsafe VkDescriptorSetLayoutCreateInfo()
@@ -155,7 +155,7 @@ private extension BlendOperation {
         var raster = unsafe VkPipelineRasterizationStateCreateInfo()
         unsafe raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO
         unsafe raster.lineWidth = 1
-        unsafe raster.cullMode = d.cullBack ? VK_CULL_MODE_BACK_BIT.rawValue : 0
+        unsafe raster.cullMode = d.cullBack ? VK.bits(VK_CULL_MODE_BACK_BIT) : 0
         var ms = unsafe VkPipelineMultisampleStateCreateInfo()
         unsafe ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
         unsafe ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT
@@ -164,7 +164,7 @@ private extension BlendOperation {
         if let state = d.depthStencil {
             unsafe depth.depthTestEnable = 1
             unsafe depth.depthWriteEnable = state.write ? 1 : 0
-            unsafe depth.depthCompareOp = VkCompareOp(rawValue: UInt32(state.compare.rawValue))
+            unsafe depth.depthCompareOp = VkCompareOp(rawValue: .init(state.compare.rawValue))
         }
         var blend = unsafe VkPipelineColorBlendStateCreateInfo()
         unsafe blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO

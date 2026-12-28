@@ -19,11 +19,6 @@ func openDevice(for target: GPUViewTarget, shaders: GPUViewShaders) throws -> GP
 }
 
 extension VulkanDevice {
-    /// `VulkanDevice` traps when it is lost, so one that answers is healthy.
-    borrowing func checkHealth() throws {}
-}
-
-extension VulkanDevice {
     mutating func makeLentTexture(_ descriptor: TextureDescriptor) throws -> GPUTexture {
         try makeTexture(descriptor)
     }

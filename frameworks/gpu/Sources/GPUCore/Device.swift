@@ -35,8 +35,8 @@ public protocol RenderDevice: ~Copyable {
     mutating func makeRenderPipeline(_ descriptor: RenderPipelineDescriptor) throws(GPUError)
         -> RenderPipeline
     /// Compile a pipeline whose fragment stage reads the textures bound at
-    /// `sampledTextures`. Vulkan and Direct3D 12 declare those slots when they
-    /// compile. Metal ignores them.
+    /// `sampledTextures`. Vulkan declares those slots when it compiles. Metal
+    /// ignores them.
     mutating func makeRenderPipeline(
         _ descriptor: RenderPipelineDescriptor, sampledTextures: Set<Int>
     ) throws(GPUError) -> RenderPipeline

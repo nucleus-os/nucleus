@@ -103,7 +103,8 @@ verification below.
    [module rules](collider/collider-architecture.md#frameworks). The
    [GPU split](architecture/system-architecture-qualification.md#gpu-product-and-viewport)
    and [native compatibility review](architecture/system-architecture-qualification.md#baseline-review)
-   are complete. Preserve [graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md),
+   are complete. Preserve the
+   [backend rules](architecture/nucleus-runtime-architecture.md#platform-and-backend-independence),
    the [Swift Vulkan checks](graphics/swift-vulkan-qualification.md)
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
@@ -288,11 +289,8 @@ of the CLI, sample migration and NitroUI.
    from its build role to a window that draws. Hosted CI runs its tests on
    Windows. Linux workstations run the same programs under Proton during
    development.
-2. Vulkan and the [D3D12 backend](graphics/d3d12-backend-plan.md) run
-   the same application. Qualify [launch selection](graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch)
-   before packaging both paths.
-3. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
-   with Phase 5 of that plan. Its first version carries both paths.
+2. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
+   with Phase 5 of that plan. Windows draws with Vulkan alone.
 
 ### macOS application host
 
@@ -499,13 +497,9 @@ Public builds require only platform sources and independent fixtures.
 3. After those stages, complete [game input](engine/nucleus-game-input-plan.md)
    and then the [terminal](desktop/nucleus-terminal-plan.md). Their public
    interfaces support independent applications.
-4. After the [Windows host](#windows-applications) qualifies both
-   backends, follow with launch selection in graphics Phase 3. Graphics Phase 4
-   adds mixed SDK delivery after Windows Phase 7 and native SDK publication.
-   Keep the first Vulkan SDK and the Web track independent of this work.
-5. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 4, on
+4. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 4, on
    Windows. Linux and macOS are complete. It is independent of the order above.
-6. After the intervening downstream stages, extend
+5. After the intervening downstream stages, extend
    [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64
    desktops. Private product qualification stays with the consumer.
 
@@ -607,9 +601,6 @@ and the following work independent of each other.
   3. [Shell desktop widgets](desktop/shell/shell-desktop-widgets-plan.md).
 
 - [Multi-channel release promotion](distribution/multi-channel-release-promotion-plan.md)
-- [Console platform feasibility](platforms/console-platform-feasibility.md)
-  requires authorized SDK and hardware access for restricted gates.
-  Windows development trials can supply preliminary evidence only.
 
 ## Research and qualification
 

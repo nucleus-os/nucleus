@@ -7,7 +7,6 @@ var bindingsModules = []Module{
 	{Name: "Tracy", Domain: "instrumentation", Kind: Library, Path: "bindings/tracy/Sources/Tracy", Imports: Imports("TracyBridge")},
 	{Name: "WindowsCOM", Domain: "windows-binding", Kind: Library, Path: "bindings/windows/Sources/WindowsCOM", Targets: []Platform{Windows}},
 	{Name: "WindowsGraphicsLoader", Domain: "windows-binding", Kind: CLibrary, Path: "bindings/windows/Sources/WindowsGraphicsLoader", Imports: Imports("VulkanC"), Targets: []Platform{Windows}},
-	{Name: "WindowsGraphics", Domain: "windows-binding", Kind: Library, Path: "bindings/windows/Sources/WindowsGraphics", Imports: Imports("WindowsCOM"), Targets: []Platform{Windows}},
 	{Name: "WindowsUIC", Domain: "windows-binding", Kind: SystemLibrary, Path: "bindings/windows/Sources/WindowsUIC", Targets: []Platform{Windows}},
 	// Swift 6.4.4 cannot deserialize IDataObject.lpVtbl when it imports
 	// DataObject's initializer into the C++ host. Keep COM storage local.

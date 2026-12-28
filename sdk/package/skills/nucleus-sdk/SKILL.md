@@ -138,10 +138,11 @@ Windows SDK 10.0.26100.0. Error STL1000 means a target enables
 `.interoperabilityMode(.Cxx)` with build tools 14.52 or newer. Remove it
 unless the target uses C++ of its own, which needs 14.51 or older as the
 newest build tools installed.
-`App.main()` selects a graphics path automatically.
-Use `nucleus run --platform windows --graphics vulkan` or
-`--graphics direct3d12` to require one graphics path. A conflict with
-the app's required path fails launch. On Linux x86_64, add `--proton`
+Windows draws with Vulkan and needs a graphics driver with Vulkan 1.3 or
+later. SDK 0.0.14 and earlier could draw with Direct3D 12 instead: remove
+`App.main(windowsGraphics:)`, `WindowsGraphicsRequest`, `WindowsGraphicsPath`
+and `nucleus run --graphics` from code and scripts that used them.
+Run with `nucleus run --platform windows`. On Linux x86_64, add `--proton`
 and inspect prerequisites with `nucleus doctor --platform windows --proton`.
 With CLI v0.0.4 or later, add `--yes` to provision the Windows toolchain
 and verified GE-Proton runner without Steam. For ambiguous GPU selection,
@@ -149,10 +150,6 @@ set `NUCLEUS_TEST_DRM_RENDER_NODE` to the NVIDIA display GPU's render node.
 Only set `XWIN_ACCEPT_LICENSE=1` for installation after the user accepts
 the Microsoft license. A checked Proton run uses a private X server and
 disposable prefix.
-A custom entry point can call `MyApp.main(windowsGraphics: .automatic(preferences: [.direct3D12]))`
-to prefer Dawn, or `.required(.vulkan)` to disallow fallback. Parse overrides
-with `WindowsGraphicsPath(rawValue:)` and reject unknown values. This API
-requires a Windows slice and is unavailable in SDK 0.0.2.
 
 For Web, select an SDK with `NucleusWeb.json`. Check the resolved project
 with `nucleus doctor --platform web` and add `--yes` to fetch missing
@@ -374,10 +371,10 @@ final class DiscView: View {
 - `GPUViewShaders(directory:)` loads the `.spv` files the `NucleusShaders`
   plugin makes on Linux, and `default.metallib` on macOS. Process the `.metal`
   files as resources there. Give entry points the same names in both.
-- On Windows it loads `.dxil` files, and no plugin makes them yet. Compile
-  each entry with `slangc file.slang -entry NAME -target dxil -profile sm_6_0
-  -o NAME.dxil`, with DXC beside it to sign the result, and add the files as
-  resources. The view draws with Direct3D 12 in Vulkan windows too.
+- On Windows it loads the same `.spv` files, but the plugin runs only on
+  Linux. Add the files it made there as resources, or compile each entry with
+  `slangc file.slang -entry NAME -target spirv -profile spirv_1_5
+  -matrix-layout-column-major -o NAME.spv`.
 - On Android it takes the same SPIR-V as Linux. Pass the modules in memory
   with `GPUViewShaders(modules:)`, or name a directory that holds the `.spv`
   files. Name the target's format `.gpuViewOutput` in pipelines, since Android

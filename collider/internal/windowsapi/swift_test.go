@@ -12,21 +12,21 @@ func pointer(to Type) Type { return Type{Pointee: &to} }
 // through a pointer after the interface, and inherited methods call
 // through the derived interface's table.
 func TestSwiftFollowsTheHeadersCallingRules(t *testing.T) {
-	const d3d12 = "Windows.Win32.Graphics.Direct3D12"
+	const accessibility = "Windows.Win32.UI.Accessibility"
 	hresult := Type{Name: "HRESULT", Category: Typedef}
 	guid := Type{Name: "GUID", Category: Structure}
-	resource := Type{Name: "ID3D12Resource", Category: Interface}
-	description := Type{Name: "D3D12_RESOURCE_DESC", Category: Structure}
+	resource := Type{Name: "IUIResource", Category: Interface}
+	description := Type{Name: "RESOURCE_DESC", Category: Structure}
 	declarations := []Declaration{
-		{Name: "ID3D12Object", Namespace: d3d12, Methods: []Method{
+		{Name: "IUIObject", Namespace: accessibility, Methods: []Method{
 			{Name: "SetName", Result: hresult, Parameters: []Parameter{
 				{Name: "Name", Type: Type{Name: "PWSTR", Category: Typedef, Nullable: true}, In: true, Const: true},
 			}},
 		}},
-		{Name: "ID3D12Resource", Namespace: d3d12, Base: "ID3D12Object", Methods: []Method{
+		{Name: "IUIResource", Namespace: accessibility, Base: "IUIObject", Methods: []Method{
 			{Name: "GetDesc", Result: description},
 		}},
-		{Name: "ID3D12Device", Namespace: d3d12, Base: "ID3D12Object", Methods: []Method{
+		{Name: "IUIDevice", Namespace: accessibility, Base: "IUIObject", Methods: []Method{
 			{Name: "CreateCommittedResource", Result: hresult, Parameters: []Parameter{
 				{Name: "pDesc", Type: pointer(description), In: true, Const: true},
 				{Name: "riidResource", Type: pointer(guid), In: true, Const: true},
@@ -40,7 +40,7 @@ func TestSwiftFollowsTheHeadersCallingRules(t *testing.T) {
 				{Name: "Resource", Type: Type{Builtin: "UInt32"}, In: true},
 				{Name: "ppResource", Type: Type{Builtin: "UInt32"}, In: true},
 				{Name: "Enabled", Type: Type{Name: "BOOL", Category: Typedef}, In: true},
-				{Name: "Flags", Type: Type{Name: "DXGI_PRESENT", Category: Enumeration}, In: true},
+				{Name: "Flags", Type: Type{Name: "DROPEFFECT", Category: Enumeration}, In: true},
 			}},
 		}},
 	}
@@ -50,12 +50,12 @@ func TestSwiftFollowsTheHeadersCallingRules(t *testing.T) {
 	}
 	for _, want := range []string{
 		// A new reference of the caller's choosing.
-		"package func createCommittedResource<Result: ComInterface & ~Copyable>(desc: D3D12_RESOURCE_DESC) throws(WindowsError) -> Result {",
+		"package func createCommittedResource<Result: ComInterface & ~Copyable>(desc: RESOURCE_DESC) throws(WindowsError) -> Result {",
 		"CreateCommittedResource(pointer, desc, &iid, &created)",
 		// A new reference of a declared interface.
-		"package func openResource() throws(WindowsError) -> D3D12.Resource {",
+		"package func openResource() throws(WindowsError) -> UIA.Resource {",
 		// The structure result follows the interface.
-		"package func getDesc() -> D3D12_RESOURCE_DESC {",
+		"package func getDesc() -> RESOURCE_DESC {",
 		// A lent pointer gains a reference of the owner's own.
 		"package init(retaining raw: UnsafeMutableRawPointer) {",
 		"GetDesc(pointer, &result)",
@@ -66,7 +66,7 @@ func TestSwiftFollowsTheHeadersCallingRules(t *testing.T) {
 		// A label taken keeps the parameter's prefix, or gains a number
 		// when it has none; BOOL is WinSDK's own type; a #define group
 		// passes as UINT.
-		"package func placed(resource: borrowing D3D12.Resource, resource2: UInt32, ppResource: UInt32, enabled: WindowsBool, flags: UInt32) {",
+		"package func placed(resource: borrowing UIA.Resource, resource2: UInt32, ppResource: UInt32, enabled: WindowsBool, flags: UInt32) {",
 		"Placed(pointer, resource.pointer, resource2, ppResource, enabled, flags)",
 	} {
 		if !strings.Contains(swift, want) {

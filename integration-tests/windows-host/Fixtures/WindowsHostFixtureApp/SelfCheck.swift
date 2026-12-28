@@ -14,8 +14,8 @@
 // - `--recovery-check` loses the graphics device twice, and passes when
 //   the display accepts new frames after each loss, and after a resize on
 //   the replacement.
-// - `--gpu-view-check` shows a view the application draws with Direct3D 12,
-//   at rest, and loses the window's device twice. It passes when the view
+// - `--gpu-view-check` shows a view the application draws on a device of its
+//   own, at rest, and loses the window's device twice. It passes when the view
 //   drew once on each device, by itself.
 // - `--appearance-check` starts in a prefix whose user chose dark
 //   applications and an orange accent, passes when the scene shows both,

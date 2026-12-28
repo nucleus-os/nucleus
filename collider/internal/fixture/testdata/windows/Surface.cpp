@@ -37,10 +37,10 @@ int main() {
   CHECK(vkEnumerateInstanceVersion(&version));
   printf("loader %u.%u.%u\n", VK_VERSION_MAJOR(version),
          VK_VERSION_MINOR(version), VK_VERSION_PATCH(version));
-  REQUIRE(version >= VK_API_VERSION_1_4);
+  REQUIRE(version >= VK_API_VERSION_1_3);
   LOAD(vkCreateInstance);
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-  app.apiVersion = VK_API_VERSION_1_4;
+  app.apiVersion = VK_API_VERSION_1_3;
   const char *layers[] = {"VK_KHR_surface", "VK_KHR_win32_surface"};
   VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   info.pApplicationInfo = &app;
@@ -76,7 +76,7 @@ int main() {
          VK_VERSION_MAJOR(props.apiVersion),
          VK_VERSION_MINOR(props.apiVersion));
   REQUIRE(props.vendorID == 0x10de);
-  REQUIRE(props.apiVersion >= VK_API_VERSION_1_4);
+  REQUIRE(props.apiVersion >= VK_API_VERSION_1_3);
   VkPhysicalDeviceVulkan12Features f12{
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
   VkPhysicalDeviceVulkan13Features f13{

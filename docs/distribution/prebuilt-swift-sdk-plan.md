@@ -1,6 +1,6 @@
 # Prebuilt Swift SDK plan
 
-Status: active. Phases 1 to 4 are complete. Phase 5 is in progress. The Windows archive carries Vulkan and Direct3D 12 through Dawn.
+Status: active. Phases 1 to 4 are complete. Phase 5 is in progress. The Windows archive draws with Vulkan.
 The [published SDK](swift-sdk-distribution.md) ships prebuilt macOS and Linux archives in 0.0.2.
 
 ## Invariant
@@ -197,9 +197,7 @@ The public samples build and pass against it without client linker settings.
 ## Phase 5 — Add the Windows archive
 
 Follows Phases 1 to 4 of the [Windows host plan](../platforms/windows/windows-vulkan-app-host-plan.md),
-since a Windows SDK without a window host cannot run an application, and
-[graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
-since the first Windows archive carries the Vulkan and D3D12 paths.
+since a Windows SDK without a window host cannot run an application.
 This phase is the packaging half of that plan's Phase 5.
 
 The local cross-build produces `sdk.slice.windows.linux-x86_64`. The
@@ -229,15 +227,9 @@ client and interfaces compiled and linked against MSVC 14.52.37025 from
 Linux. The package carries no compiler or linker settings specific to a
 consumer’s machine.
 
-The first native Dawn reproduction differed in 162 COFF object members.
-Each held a different anonymous-namespace symbol hash. The pinned Clang
-hashes the source path’s spelling before applying file-prefix maps.
-Dawn’s CMake compiler launcher uses source paths relative to the build
-directory. A COFF regression check builds from two checkout directories
-and compares the bytes. Windows Ninja supplies `/Fd` directory arguments
-whose trailing backslash must survive CMake’s launcher. The launcher
-preserves compiler argument boundaries, and the native Dawn task compiles
-and compares the small COFF probe before its full build. Native
+The pinned Clang hashes a source path’s spelling into the symbols of
+anonymous namespaces before it applies file-prefix maps, so a native build
+that names sources by absolute path differs between checkouts. Native
 reproduction remains the release gate.
 
 Build the archive in the native Windows role with the `sdk` configuration
@@ -247,7 +239,7 @@ interfaces and archive, never Microsoft's SDK or runtime sources.
 **Gate.** On a fresh hosted Windows runner with Visual Studio's build tools
 and the swift.org installer, the consumer builds and runs its GPU-free tests
 in debug and release with no flags. Under Proton on the development GPU, the
-windowed sample it builds starts on each graphics path. Adding Windows to the
+windowed sample it builds presents. Adding Windows to the
 [set a version requires](swift-sdk-distribution.md#publication-contract)
 is then a product decision.
 

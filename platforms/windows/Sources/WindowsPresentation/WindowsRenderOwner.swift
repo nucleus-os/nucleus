@@ -5,25 +5,25 @@ import NucleusPresentation
 import NucleusRendering
 import RenderModel
 import Renderer
-import RendererD3D12
+import RendererVulkan
 import SkiaGraphiteBridge
 import WinSDK
 import WindowsImages
 
-@safe final class WindowsRenderOwner<Device: WindowsGraphicsDevice> {
+@safe final class WindowsRenderOwner {
     private let bridge: WindowsRenderBridge
     private let thread = GetCurrentThreadId()
-    private let device: Device
-    private var core: RenderCore<Device.GPU> { device.core }
+    private let device: WindowsVulkanDevice
+    private var core: RenderCore<VulkanRenderGPU> { device.core }
     private let timer: HANDLE
-    private var outputs: [UInt64: WindowsSwapchainOutput<Device.Swapchain>] = [:]
+    private var outputs: [UInt64: WindowsSwapchainOutput] = [:]
     private var latest: ScenePublication?
     /// The device applications may draw for, once windows present from it.
-    private var shared: D3D12WindowDevice?
+    private var shared: WindowsWindowDevice?
     private var generation: UInt64 = 0
     private let log = NucleusLogger(subsystem: "windows-render")
 
-    init?(bridge: WindowsRenderBridge, device: Device) {
+    init?(bridge: WindowsRenderBridge, device: WindowsVulkanDevice) {
         self.bridge = bridge
         self.device = device
         guard
@@ -57,7 +57,7 @@ import WindowsImages
 
     private func configure(
         _ id: UInt64, _ window: WindowsBatch.Window
-    ) -> WindowsSwapchainOutput<Device.Swapchain>? {
+    ) -> WindowsSwapchainOutput? {
         if outputs[id] == nil { outputs[id] = makeOutput(id, window.geometry) }
         guard let output = outputs[id] else {
             log.error("cannot create a swapchain for output \(id)")
@@ -91,7 +91,6 @@ import WindowsImages
 
     func run() {
         if let gpuFinished = bridge.probe.gpuFinished {
-            device.timeSubmissions()
             core.onFrameRecord = { record in
                 if case .completed(_, .finished(let elapsed?)) = record { gpuFinished(elapsed) }
             }
@@ -188,12 +187,12 @@ import WindowsImages
 
     /// Tell the UI which device to draw on, when windows can show its images.
     private func announceDevice() {
-        guard let adapter = device.imageAdapter else {
+        guard let uuid = core.gpu.lentImageDeviceUUID else {
             bridge.deviceChanged(.unsupported)
             return
         }
         generation += 1
-        let opened = D3D12WindowDevice(adapter: adapter, generation: generation)
+        let opened = WindowsWindowDevice(uuid: uuid, generation: generation)
         shared = opened
         bridge.deviceChanged(.opened(opened))
     }
@@ -201,10 +200,12 @@ import WindowsImages
     private func take(_ commands: [WindowsImageCommand]) {
         for command in commands {
             switch command {
-            case .show(let surface, let image, let origin):
+            case .show(let surface, let frame, let origin):
                 // An image of a lost device goes back with the rest of it.
-                if origin != shared || !device.show(image, on: surface) { image.giveBack() }
-            case .release(let surface): device.releaseImages(of: surface)
+                if origin != shared || unsafe !device.show(frame, on: surface) {
+                    unsafe frame.onRelease()
+                }
+            case .release(let surface): core.releaseSurfaceTexture(clientSurfaceID: surface)
             }
         }
     }
@@ -232,7 +233,7 @@ import WindowsImages
     }
 
     private func draw(
-        _ output: WindowsSwapchainOutput<Device.Swapchain>, publication: ScenePublication,
+        _ output: WindowsSwapchainOutput, publication: ScenePublication,
         target: FrameTarget, window: UInt
     ) {
         let sample = publication.sampled(at: target.presentationNanoseconds)
@@ -286,9 +287,7 @@ import WindowsImages
         }
     }
 
-    private func makeOutput(
-        _ id: UInt64, _ geometry: WindowsGeometry
-    ) -> WindowsSwapchainOutput<Device.Swapchain>? {
+    private func makeOutput(_ id: UInt64, _ geometry: WindowsGeometry) -> WindowsSwapchainOutput? {
         device.makeSwapchain(output: id, on: geometry, audited: bridge.probe.accepted != nil).map {
             WindowsSwapchainOutput(swapchain: $0, id: id, bridge: bridge)
         }

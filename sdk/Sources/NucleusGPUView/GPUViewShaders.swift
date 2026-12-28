@@ -19,8 +19,6 @@ public struct GPUViewShaders: Sendable {
         #endif
         #if os(macOS)
         case metal(MetalDevice.ShaderSource)
-        #elseif os(Windows)
-        case containers([String: [UInt8]])
         #elseif !arch(wasm32)
         case modules([String: [UInt32]])
         #endif
@@ -32,9 +30,9 @@ public struct GPUViewShaders: Sendable {
 
     #if !arch(wasm32)
     /// Shaders at a local directory's file URL, usually in `Bundle.module`.
-    /// Linux and Android read each `.spv` file there as the module its name
-    /// gives, Windows each `.dxil` file, and macOS `default.metallib`. The view
-    /// reads them while it prepares and reports a failure as its state.
+    /// Linux, Android and Windows read each `.spv` file there as the module its
+    /// name gives, and macOS `default.metallib`. The view reads them while it
+    /// prepares and reports a failure as its state.
     ///
     /// `uniformBuffers` holds each uniform slot's byte count. Metal needs
     /// neither set of slots and ignores them.
@@ -68,37 +66,6 @@ public struct GPUViewShaders: Sendable {
                 throw GPUError.shaderLibrary("No default.metallib in \(directory.path)")
             }
             return .library(library)
-        }
-    }
-    #elseif os(Windows)
-    /// Signed DXIL containers already in memory, by entry name.
-    public init(
-        containers: [String: [UInt8]], uniformBuffers: [Int: Int] = [:],
-        storageBuffers: Set<Int> = []
-    ) {
-        self.init(
-            .containers(containers), uniformBuffers: uniformBuffers, storageBuffers: storageBuffers)
-    }
-
-    /// Read the containers. This blocks on the file system.
-    func load() throws -> [String: [UInt8]] {
-        switch source {
-        case .containers(let containers): return containers
-        case .directory(let directory):
-            var containers: [String: [UInt8]] = [:]
-            let files = try FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil)
-            for file in files where file.pathExtension == "dxil" {
-                let data = try Data(contentsOf: file)
-                guard data.starts(with: Array("DXBC".utf8)) else {
-                    throw GPUError.shaderLibrary("\(file.lastPathComponent) is not DXIL")
-                }
-                containers[file.deletingPathExtension().lastPathComponent] = Array(data)
-            }
-            guard !containers.isEmpty else {
-                throw GPUError.shaderLibrary("No DXIL containers in \(directory.path)")
-            }
-            return containers
         }
     }
     #elseif arch(wasm32)

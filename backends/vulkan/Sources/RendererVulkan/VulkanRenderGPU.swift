@@ -1155,7 +1155,7 @@ extension VulkanDeviceLifetime {
             unsafe descriptor.device = UnsafeMutableRawPointer(handle)
             unsafe descriptor.queue = UnsafeMutableRawPointer(graphicsQueue.raw)
             unsafe descriptor.graphicsQueueIndex = graphicsQueueFamily
-            unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
+            unsafe descriptor.maxApiVersion = contract.apiVersion.raw
             unsafe descriptor.deviceExtensions = extPtr
             unsafe descriptor.deviceExtensionCount = extCount
             guard let pipelineCachePath else {

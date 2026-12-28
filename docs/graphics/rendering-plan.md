@@ -405,16 +405,16 @@ complete path with the shipping renderer. Apply the
 per backend. Resolve regressions before replacing production composition.
 Remove replaced Graphite composition, obsolete scratch warm-up, duplicate
 caches and handoff code at adoption. Keep paint producers and independent
-test controls. For Windows Dawn and browser WebGPU, lower supported
-composition operations through their own device owner. Qualify every
-shared operation they expose, preserving the browser's single callback
-and Windows launch selection. Do not make those hosts depend on Vulkan
+test controls. Windows takes the Vulkan composer with Linux and Android.
+For browser WebGPU, lower supported composition operations through its own
+device owner. Qualify every shared operation it exposes, preserving the
+browser's single callback. Do not make that host depend on Vulkan
 or Metal. Verify staged SDK clients with the same scene inputs.
 
 **Exit.** A label update over resident, unchanged glass executes no filter passes.
 Moving content underneath repairs the affected samples. Eviction changes
 cost alone. Both workloads pass pixel, lifetime and physical gates.
-Recheck every [declared graphics path](graphics-backend-architecture-plan.md)
+Recheck every [host's graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
 that consumes the changed contracts. No permanent comparison switch
 or second production frame loop remains.
 

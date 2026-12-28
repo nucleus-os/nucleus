@@ -58,9 +58,6 @@ type Platform struct {
 	// Python runs a Windows build's scripts: a Windows action's root holds
 	// none.
 	Python *acquire.Tool
-	// Dawn builds Graphite's Dawn backend over the DawnName product, whose
-	// library the tree holds with Skia's.
-	Dawn bool
 }
 
 // Directories are the paths a build reads that differ between hosts.
@@ -222,11 +219,8 @@ var Windows = Platform{
 		"expat.lib", "harfbuzz.lib", "icu.lib", "libjpeg.lib", "libjpeg12.lib", "libjpeg16.lib",
 		"libpng.lib", "libwebp.lib", "libwebp_sse41.lib", "skcms.lib", "skia.lib", "skparagraph.lib",
 		"skresources.lib", "skshaper.lib", "skunicode_core.lib", "skunicode_icu.lib", "svg.lib",
-		"wuffs.lib", "zlib.lib", dawnLibrary,
+		"wuffs.lib", "zlib.lib",
 	},
-	// Graphite draws through Vulkan or, by Dawn, through D3D12, whichever
-	// the application selects at launch.
-	Dawn: true,
 	// Skia's Windows ICU maps its data from beside the program.
 	Runtime: []string{"icudtl.dat"},
 	GN:      WindowsGN,
@@ -257,7 +251,7 @@ var Windows = Platform{
 			"skia_use_gl=false", "skia_use_direct3d=false", "skia_use_xps=false",
 			`extra_cflags=[` + strings.Join(flags, ",") + `]`,
 			"skia_use_vulkan=true", "skia_use_freetype=false",
-		}, replaced(sharedGNArguments, "skia_use_dawn=false", "skia_use_dawn=true")...)
+		}, sharedGNArguments...)
 	},
 }
 
@@ -374,19 +368,11 @@ func Prebuilt(platform Platform) task.Task {
 			if platform.Python != nil {
 				tools["python"] = platform.Python.SHA256
 			}
-			inputs := identity.Inputs{
+			return identity.Inputs{
 				Arguments: platform.KeyArguments(),
 				Sources:   sources,
 				Tools:     tools,
-			}
-			if platform.Dawn {
-				digest, err := env.Digest(DawnName, "tree")
-				if err != nil {
-					return identity.Inputs{}, err
-				}
-				inputs.Consumed = map[string]string{DawnName + ":tree": digest}
-			}
-			return inputs, nil
+			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, platform.gitlinks())
@@ -400,11 +386,6 @@ func Prebuilt(platform Platform) task.Task {
 			source := filepath.Join(directory, "source")
 			if err := StageSource(ctx, pinned, platform.Dependencies, source); err != nil {
 				return nil, fmt.Errorf("acquire Skia %s: %w", pinned, err)
-			}
-			if platform.Dawn {
-				if err := stageDawn(ctx, env, source, filepath.Join(directory, "out")); err != nil {
-					return nil, err
-				}
 			}
 			gn := filepath.Join(directory, "bin", platform.GN.Member)
 			if err := platform.GN.Install(ctx, gn); err != nil {
@@ -519,9 +500,6 @@ func Prebuilt(platform Platform) task.Task {
 			tree := filepath.Join(directory, "tree")
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)
 		},
-	}
-	if platform.Dawn {
-		prebuilt.Needs = []string{DawnName}
 	}
 	if platform.Environment != nil {
 		return platform.Environment.Reads(prebuilt)
@@ -657,17 +635,6 @@ func windowsNinja(ctx context.Context, sources []identity.Source, directory, nam
 	compile := command(filepath.Join(llvm, "bin", "clang-cl.exe"), ninja.Arguments(source, runner)...)
 	compile.Dir = objects
 	return runner, task.Action{Name: name + ".ninja-runner", Command: compile}, nil
-}
-
-// replaced is arguments with one argument replaced by another in its place.
-func replaced(arguments []string, old, new string) []string {
-	index := slices.Index(arguments, old)
-	if index < 0 {
-		panic("skia: no argument " + old)
-	}
-	arguments = slices.Clone(arguments)
-	arguments[index] = new
-	return arguments
 }
 
 func isHeader(path string) bool {

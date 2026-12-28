@@ -203,13 +203,13 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 }
 
 func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
-	hosted := Tasks(framework.Release)
-	local := Local(framework.Release, []string{"*", "dispatch.*", windispatch.Games})
-	for _, product := range windispatch.Tasks() {
-		matches := func(candidate task.Task) bool { return candidate.Name == product.Name }
-		if slices.ContainsFunc(hosted, matches) || slices.ContainsFunc(local, matches) != (product.Name == windispatch.Games) {
-			t.Errorf("unexpected selection of %s", product.Name)
-		}
+	matches := func(candidate task.Task) bool { return candidate.Name == windispatch.Desktop }
+	if slices.ContainsFunc(Tasks(framework.Release), matches) ||
+		slices.ContainsFunc(Local(framework.Release, []string{"*", "dispatch.*"}), matches) {
+		t.Errorf("%s selected without its name", windispatch.Desktop)
+	}
+	if !slices.ContainsFunc(Local(framework.Release, []string{windispatch.Desktop}), matches) {
+		t.Errorf("%s not selected by its name", windispatch.Desktop)
 	}
 }
 

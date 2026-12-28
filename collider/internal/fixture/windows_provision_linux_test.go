@@ -2,22 +2,16 @@ package fixture
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
-)
-
-const (
-	windowsSwiftTag    = "swift-" + windispatch.SwiftVersion + "-RELEASE"
-	windowsSwiftSource = "swift-" + windowsSwiftTag
 )
 
 func windowsRoot(t *testing.T) string {
@@ -30,8 +24,8 @@ func windowsRoot(t *testing.T) string {
 }
 
 // Resolve through the same planner as collider build. Retain the extracted
-// tree for the lifetime of its consumer, including the Swift CMake build.
-func windowsDispatch(t *testing.T, name string) string {
+// tree for the lifetime of its consumer.
+func windowsDispatch(t *testing.T) string {
 	t.Helper()
 	workspace, err := filepath.Abs("../../..")
 	if err != nil {
@@ -47,7 +41,7 @@ func windowsDispatch(t *testing.T, name string) string {
 	}
 	session, err := plan.Run(t.Context(), plan.Options{
 		Workspace: workspace, Log: os.Stderr, Repository: repo, Verifier: verifier,
-	}, windispatch.Tasks(), []string{name})
+	}, []task.Task{windispatch.Task()}, []string{windispatch.Desktop})
 	if session != nil {
 		t.Cleanup(func() {
 			if err := session.Close(); err != nil {
@@ -58,7 +52,7 @@ func windowsDispatch(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := session.Env().Tree(t.Context(), name)
+	tree, err := session.Env().Tree(t.Context(), windispatch.Desktop)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +79,11 @@ func TestWindowsProvision(t *testing.T) {
 	}
 	must(os.MkdirAll(filepath.Dir(root), 0700))
 	if _, err := os.Stat(root); err == nil {
-		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap", "dxc-1.10.2611/bin/dxv", windowsSwiftSource + "/Runtimes/Resync.cmake"} {
+		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap"} {
 			_, err := os.Stat(filepath.Join(root, path))
 			must(err)
 		}
-		t.Log("using previously staged SDK and runtime sources", root)
+		t.Log("using previously staged SDK", root)
 		return
 	} else if !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -97,32 +91,8 @@ func TestWindowsProvision(t *testing.T) {
 	dir, err := os.MkdirTemp(filepath.Dir(root), ".windows-stage-")
 	must(err)
 	defer os.RemoveAll(dir)
-	run := func(tool string, args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), tool, args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+dir+"/tools/usr/lib/x86_64-linux-gnu")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s %v: %v\n%s", tool, args, err, out)
-		}
-		return string(out)
-	}
-	fetch := func(url, sum, name string) {
-		t.Helper()
-		t.Log("acquire", name)
-		must(acquire.Download(t.Context(), url, strings.ToLower(sum), dir+"/"+name))
-	}
 	downloads, err := cache.Open(acquire.Section)
 	must(err)
 	must(winprovision.Stage(t.Context(), dir, downloads))
-	fetch("https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/"+windowsSwiftTag, "610eac504e85cb2d4c1137ba27354f17c61178d8769d2aa37d7e6ef2f3d8a788", "swift.tar.gz")
-	run("tar", "xf", "swift.tar.gz")
-	patch, err := filepath.Abs("testdata/windows/games-runtime.patch")
-	must(err)
-	run("patch", "-d", windowsSwiftSource, "-p1", "--batch", "-i", patch)
-	fetch("https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz", "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005", "dxc.tar.gz")
-	must(os.Mkdir(dir+"/dxc-1.10.2611", 0700))
-	run("tar", "xf", "dxc.tar.gz", "-C", "dxc-1.10.2611")
 	must(os.Rename(dir, root))
 }

@@ -16,12 +16,12 @@ content outside the platform.
 
 ### Application graphics selection
 
-Treat the [application drawing path](graphics-backend-architecture-plan.md)
-and a general GPU device as distinct choices. A renderer using Dawn
-does not by itself publish a WebGPU or D3D12 device API. Require an explicit
+Treat the [application drawing path](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+and a general GPU device as distinct. The browser's renderer
+does not by itself publish a WebGPU device API. Require an explicit
 consumer, device and adapter identity, synchronization and lifetime
 evidence before sharing resources. Preserve backend-specific features
-and reject unmet mandatory requirements during launch selection.
+and reject unmet mandatory requirements at launch.
 Keep Phase 2 scoped to Vulkan and Slang.
 
 ### WebGPU capability review
@@ -125,7 +125,7 @@ Exercise the device with an independent shader workload and no renderer
 dependency. Keep renderer imports, presentation policy and Graphite
 outside the device implementation.
 
-Implement a second GPUDevice backend on Vulkan 1.4. Require dynamic
+Implement a second GPUDevice backend on Vulkan 1.3. Require dynamic
 rendering, synchronization2, timeline semaphores, buffer device address
 and descriptor indexing. Report missing capabilities at device creation.
 Present application frames through the DMA-BUF external-image path of

@@ -1,5 +1,4 @@
 import NucleusUI
-import RendererD3D12
 import WindowsImages
 
 struct Unavailable: Error {
@@ -8,18 +7,18 @@ struct Unavailable: Error {
 
 /// The Windows host's image service without its render thread.
 @MainActor
-final class Images: D3D12ExternalImageService {
-    private let show: (UInt64, D3D12ClientImage) -> Bool
+final class Images: SharedImageService {
+    private let show: (UInt64, SharedImageFrame) -> Bool
     private let release: (UInt64) -> Void
     private var nextID: UInt64 = 1
-    let device: D3D12WindowDevice?
+    let device: WindowsWindowDevice?
     let isSupported = true
 
     init(
-        adapter: UInt64, show: @escaping (UInt64, D3D12ClientImage) -> Bool,
+        uuid: [UInt8], show: @escaping (UInt64, SharedImageFrame) -> Bool,
         release: @escaping (UInt64) -> Void
     ) {
-        device = D3D12WindowDevice(adapter: adapter, generation: 1)
+        device = WindowsWindowDevice(uuid: uuid, generation: 1)
         self.show = show
         self.release = release
     }
@@ -33,14 +32,9 @@ final class Images: D3D12ExternalImageService {
 
     func whenDeviceChanges(_ action: @escaping @MainActor () -> Bool) {}
 
-    func present(_ frame: D3D12ImageFrame, from device: D3D12WindowDevice, on surfaceID: UInt64)
+    func present(_ frame: SharedImageFrame, from device: WindowsWindowDevice, on surfaceID: UInt64)
         -> Bool
     {
-        show(
-            surfaceID,
-            unsafe D3D12ClientImage(
-                width: frame.width, height: frame.height, texture: frame.texture,
-                ready: .init(fence: frame.drawn.fence, value: frame.drawn.value),
-                returned: .init(fence: frame.returned.fence, value: frame.returned.value)))
+        unsafe show(surfaceID, frame)
     }
 }

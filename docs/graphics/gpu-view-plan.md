@@ -150,16 +150,16 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 `NucleusGPU` must stay free of UI, and `Nucleus` must not link a GPU device
 that most applications never open. The `NucleusGPUView` product sits over both
 and re-exports them, so one import is enough.
-`GPUViewDevice` names `VulkanDevice` on Linux, `MetalDevice` on macOS and
-`D3D12Device` on Windows, so backend features stay reachable.
+`GPUViewDevice` names `VulkanDevice` on Linux, Android and Windows and
+`MetalDevice` on macOS, so backend features stay reachable.
 
 `GPUViewShaders` holds what each device needs at creation: the SPIR-V modules
 and buffer slots on Linux, and the Metal library on macOS. One initializer
 takes a resource directory and the slots, and loads whichever the platform
 uses. Metal ignores the slots.
 
-Declare `makeRenderPipeline(_:sampledTextures:)` on `RenderDevice`. Vulkan and
-D3D12 already have it. Metal ignores the slots there too, which removes the
+Declare `makeRenderPipeline(_:sampledTextures:)` on `RenderDevice`. Vulkan
+already has it. Metal ignores the slots there too, which removes the
 remaining platform condition from shared renderer setup.
 
 ### Color and transparency
@@ -259,31 +259,36 @@ run `apple-gpu` suites on a Mac.
 
 ## Phase 4 — Draw on Windows
 
-Applications draw with `D3D12Device` on both
-[launch paths](graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch),
-opened on the adapter the window composites on. A Direct3D 12 window samples
-the shared texture directly. A Vulkan window imports the texture and its fence
-by NT handle. The window returns each image through a second fence. A lost
-device takes the view's own with it, because Windows opens no working one on
-that adapter while objects of the lost one remain.
+Applications draw with `VulkanDevice`, opened on the window's GPU by its device
+UUID. The view's device lends the window each image's memory and its one
+timeline semaphore, by opaque NT handles that only the driver that made them
+can read. The window waits on the GPU for the value that finishes an image, and
+gives the image back once its own work with it is done, as on Linux.
+The window imports the timeline once and not with each image, because
+[Wine can stall while it destroys one](native-render-qualification.md#windows-semaphore-destruction-under-wine).
+A lost device is replaced alone: the view reports the loss, and a new window
+device makes it prepare again.
 
-The Windows SDK carries `NucleusGPU` and `NucleusGPUView`, and an outside
-client draws with them on both paths. Without Direct3D 12 the view fails with
-the reason, and the window still shows everything else.
+The Windows SDK carries `NucleusGPU` and `NucleusGPUView`. `VulkanDevice`
+there draws only into images: it binds no window of its own.
 
 Still to do: the SDK's shader plugin runs only on Linux, so an application
-compiles its `.dxil` files with `slangc` itself. Shipping the compiler for
-Windows needs a release asset with DXC and a Windows machine to prove it.
+built on Windows compiles its `.spv` files with `slangc` itself or carries the
+ones a Linux build made. Shipping the compiler for Windows needs a release
+asset and a Windows machine to prove it.
 
-**Gate.** `GPUViewChecks` passes on both paths under Proton, and the Windows
-host's own check loses the device twice under a live view on each. A run on
-Windows itself remains.
+If the view's device alone is lost before it signals, the window's queued wait
+may never finish. No harmless way to lose only one device is known, so no
+check covers it.
+
+**Gate.** `GPUViewChecks` passes under Proton, and the Windows host's own
+check loses the device twice under a live view. A run on Windows itself
+remains.
 
 ## Phase 5 — Draw on Android
 
 Applications draw with `VulkanDevice`, opened on the window's GPU by its device
-UUID. The minimum is the Android renderer's Vulkan 1.3, not desktop Vulkan 1.4.
-Images are RGBA8 hardware buffers, lent with a sync file. Pipelines name their
+UUID. Images are RGBA8 hardware buffers, lent with a sync file. Pipelines name their
 format `gpuViewOutput`, which is BGRA8 everywhere else.
 
 The window's images belong to its channel, not to its renderer. Android

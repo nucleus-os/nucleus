@@ -54,7 +54,7 @@ func TestVulkanBorrowDiagnostics(t *testing.T) {
 		{"copy", "let other = copy owner; take(consume other)", "noncopyable"},
 		{"escape", "VK.withInput(&root, &node) { view in retain(view) }", "Escapable"},
 		{"root", "VK.withInput(&root, &wrong) { _ in }", "withInput"},
-		{"duplicate", "VK.withInput(&root, &node, &again) { _ in }", "withInput"},
+		{"duplicate", "VK.withInput(&root, &node, &again) { _ in }", "VkExportSemaphoreCreateInfo"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			source := `import Vulkan

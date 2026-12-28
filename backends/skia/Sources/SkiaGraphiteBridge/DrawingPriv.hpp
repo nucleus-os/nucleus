@@ -46,10 +46,6 @@ struct Recorder::Impl {
     std::shared_ptr<GraphiteContext::Impl> context;
     std::unique_ptr<skgpu::graphite::Recorder> recorder;
     bool warmsPipelines = false;
-#if defined(_WIN32)
-    /// The Dawn device the context draws on, null on Vulkan.
-    std::shared_ptr<DawnDevice::Impl> dawn() const;
-#endif
 };
 
 struct Surface::Impl {
@@ -103,10 +99,6 @@ struct GraphiteInternalAccess final {
     static Surface::Impl *get(const Surface &value) { return value.impl_.get(); }
     static Recording::Impl *get(const Recording &value) { return value.impl_.get(); }
     static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
-#if defined(_WIN32)
-    static std::shared_ptr<DawnDevice::Impl> shared(const DawnDevice &value) { return value.impl_; }
-    static DawnSharedTexture::Impl *get(const DawnSharedTexture &value) { return value.impl_.get(); }
-#endif
 };
 
 }  // namespace nucleus::skia

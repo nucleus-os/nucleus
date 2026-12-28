@@ -516,11 +516,11 @@ the explicit Vulkan layer. The host supplies RenderDoc at execution,
 outside every build root. Capture files stay under `.nucleus/renderdoc`
 and no product consumes them.
 
-The [Windows Dispatch experiment](../../collider/internal/fixture/testdata/windows/README.md#static-runtime-source-experiment)
+The [Windows Dispatch experiment](../../collider/internal/fixture/testdata/windows/README.md#scheduling-controls)
 uses Linux task execution with a Windows x64 target. Local `plan`,
-`build` and `explain` accept the exact names `dispatch.windows-x86_64.games`
-and `dispatch.windows-x86_64.desktop`. Wildcards alone, hosted plans and
-publication exclude them. Only these tasks require the provisioned Windows
+`build` and `explain` accept the exact name
+`dispatch.windows-x86_64.desktop`. Wildcards alone, hosted plans and
+publication exclude it. Only this task requires the provisioned Windows
 SDK. The recipe reads it through a read-only mount and packages only
 Dispatch and BlocksRuntime libraries, headers and their license.
 
@@ -620,14 +620,13 @@ edges.
 
 ## Skia build configurations
 
-Collider already creates distinct Linux, Android and macOS prebuilts.
+Collider creates distinct Linux, Android, macOS and Windows prebuilts.
 Each platform declares GN arguments, dependencies, tools and packaged
-archives. The shared recipe currently disables Dawn. The
-[graphics plan](../graphics/graphics-backend-architecture-plan.md)
-extends this model when a consumer needs another drawing path.
+archives for its [one graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
+Every one disables Dawn. Only the separate browser build enables it.
 
 Resolve a concrete configuration from the execution target and ABI,
-SDK and toolchain, required drawing paths, font provider, codecs and
+SDK and toolchain, drawing path, font provider, codecs and
 other consumed capabilities. Keep the builder role distinct from the
 target. Reuse the pinned Skia source and matching dependencies. Keep
 only genuine invariants shared. Resolve backend options once, including
@@ -637,10 +636,8 @@ Do not generate a Cartesian product or infer the backend from the OS.
 Key the resolved GN arguments, Ninja targets, dependency revisions,
 tool identities, target inputs, recipe and packaged headers and archives.
 Use the same resolved inputs for acquisition, offline builds and export.
-Canonicalize unordered sets. Keep runtime preference order out of the
-Skia key. Give coexisting configurations distinct task identities.
-A single link image needs one coherent set of Skia symbols. A combined
-artifact is a separate configuration when both paths are required.
+Canonicalize unordered sets. Give coexisting configurations distinct task
+identities. A single link image needs one coherent set of Skia symbols.
 Track host shader compilers separately from target libraries and key
 the actual shader inputs. Check [configuration changes](collider-build-qualification.md#graphics-configuration-changes).
 
@@ -1418,8 +1415,8 @@ the tree and leaves untracked files alone. Generators are portable: they
 belong to no role, and either host produces the same bytes under the same
 key. One that runs the Swift toolchain uses its host's pinned one and keys
 on both hosts' ([`hostswift`](../../collider/internal/hostswift/hostswift.go)).
-Shader generators run on the Linux role with pinned Slang and, for
-Direct3D 12, Microsoft's DXC. A Mac can fetch their trees. The compositor
+Shader generators run on the Linux role with pinned Slang. A Mac can fetch
+their trees. The compositor
 comparison embeds SPIR-V in the Linux renderer tests. The GPU view
 fixtures also embed WGSL and Metal source. Each generator automatically
 gets a check of its committed tree. The Collider skill renders from Collider's own command tree, so it

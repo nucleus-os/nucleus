@@ -1,7 +1,15 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 public import GPUCore
 internal import Vulkan
 internal import VulkanC
+
+/// The owner of an exported image between frames. Another device of the same
+/// driver takes one on Windows. A DMA-BUF or hardware buffer may go anywhere.
+#if os(Windows)
+private let borrower = VK_QUEUE_FAMILY_EXTERNAL
+#else
+private let borrower = VK_QUEUE_FAMILY_FOREIGN_EXT
+#endif
 
 extension VulkanDevice {
     /// Identifies one pass throughout a render encoder's lifetime.
@@ -10,7 +18,7 @@ extension VulkanDevice {
     private var api: QueueCommands { queue.api }
     private var cmd: VkCommandBuffer { unsafe queue.current.command }
 
-    // Exported images have foreign ownership between frames. The host release
+    // The borrower owns an exported image between frames. The host release
     // callback gates reuse. New frames always replace the entire color target.
     private func transition(_ target: Target, to layout: VkImageLayout, release: Bool = false) {
         var barrier = unsafe VkImageMemoryBarrier2()
@@ -29,11 +37,11 @@ extension VulkanDevice {
         unsafe barrier.dstQueueFamilyIndex = family
         if target.external != nil {
             if release {
-                unsafe barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT
+                unsafe barrier.dstQueueFamilyIndex = borrower
                 unsafe barrier.dstStageMask = 0
                 unsafe barrier.dstAccessMask = 0
             } else {
-                unsafe barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT
+                unsafe barrier.srcQueueFamilyIndex = borrower
                 unsafe barrier.srcStageMask = 0
                 unsafe barrier.srcAccessMask = 0
             }

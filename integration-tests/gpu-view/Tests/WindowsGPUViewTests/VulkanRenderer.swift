@@ -8,10 +8,13 @@ import Renderer
 import RendererVulkan
 import Vulkan
 import VulkanC
-import WindowsPresentation
 
-/// The Windows host's Vulkan renderer, composing offscreen the images
-/// applications draw with Direct3D 12.
+struct IgnoredWake: AsyncRenderWakeSink {
+    nonisolated func signalRenderWork() {}
+}
+
+/// The Windows host's renderer, composing offscreen the images applications
+/// draw on devices of their own.
 @MainActor
 final class VulkanRenderer: GPUViewTestRenderer {
     private let bootstrap: VulkanBootstrap
@@ -29,21 +32,25 @@ final class VulkanRenderer: GPUViewTestRenderer {
                 bootstrap: bootstrap, qualification: .none, resourceHost: host,
                 asyncRenderWakeSink: IgnoredWake())
         else { throw Unavailable(what: "Vulkan device") }
-        guard let adapter = core.gpu.lentImageAdapter else {
-            throw Unavailable(what: "import of Direct3D 12 textures")
+        guard let uuid = core.gpu.lentImageDeviceUUID else {
+            throw Unavailable(what: "import of shared images")
         }
         self.bootstrap = bootstrap
         self.core = core
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try OffscreenPresenter(device: core.gpu.device)
-        let images = VulkanD3D12Images()
+        let timelines = LentTimelines()
         service = Images(
-            adapter: adapter,
-            show: { surface, image in
-                core.registerClientSurfaceImage(
-                    clientSurfaceID: surface, image: images.client(image),
-                    width: UInt32(image.width), height: UInt32(image.height),
+            uuid: uuid,
+            show: { surface, frame in
+                let image = unsafe VulkanClientImage(
+                    width: frame.width, height: frame.height, memory: frame.memory,
+                    timeline: frame.timeline, drawn: frame.drawn, owner: frame.owner,
+                    timelines: timelines, giveBack: frame.onRelease)
+                return core.registerClientSurfaceImage(
+                    clientSurfaceID: surface, image: image, width: UInt32(image.width),
+                    height: UInt32(image.height),
                     contentGeneration: core.freshContentGeneration())
             }, release: { core.releaseSurfaceTexture(clientSurfaceID: $0) })
     }

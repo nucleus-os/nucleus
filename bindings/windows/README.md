@@ -8,7 +8,6 @@ the Windows SDK headers.
   `ComInterface`, `WindowsError`, `check` and `query` for interfaces Swift
   calls, and `ComTable`, `ComObject` and `ComIdentity` for interfaces
   Swift implements.
-- `WindowsGraphics` holds Direct3D 12 and DXGI, which `GPUD3D12` calls.
 - `WindowsUI` holds what the Windows host calls and implements: OLE data
   objects and drag and drop, and UI Automation's client and providers.
   `Variant.swift` beside it is written by hand: the `VARIANT` and
@@ -18,14 +17,14 @@ the Windows SDK headers.
 
 ## Interfaces Swift calls
 
-- Each interface has a `~Copyable` owner, such as `D3D12.Device` or
-  `UIA.Automation`. An owner holds one reference, releases it when it
-  goes, and lends its interface pointer as `pointer` or `raw`.
+- Each interface has a `~Copyable` owner, such as `UIA.Automation`. An
+  owner holds one reference, releases it when it goes, and lends its
+  interface pointer as `pointer` or `raw`.
   `init(owning:)` adopts a reference; `init(retaining:)` takes a new one.
 - A method that returns a failed `HRESULT` throws `WindowsError`. One
   with no other result returns the success code, which callers may ignore:
-  `Present` answers `DXGI_STATUS_OCCLUDED` when nothing of the window
-  shows.
+  an enumerator's `Next` answers `S_FALSE` when fewer elements remain than
+  it was asked for.
 - A method that makes an interface of the caller's choosing is generic
   over the owner it returns. One that makes a declared interface returns
   that owner.
@@ -60,8 +59,8 @@ such as `E_NOINTERFACE`, `UIA_E_ELEMENTNOTENABLED` and
 
 ## Regenerating the bindings
 
-The generated `WindowsGraphics.swift` and `WindowsUI.swift` are committed.
-The Linux role regenerates them. Collider fetches the pinned metadata
+The generated `WindowsUI.swift` is committed. The Linux role regenerates
+it. Collider fetches the pinned metadata
 package by digest, reads it and leaves it out of the repository and the
 product store.
 
@@ -69,7 +68,7 @@ product store.
 collider generate windows
 ```
 
-`windows.generated-check` proves the committed files match. Each set's
+`windows.generated-check` proves the committed file matches. Each set's
 interfaces and constants live in
 [`collider/internal/windowsapi`](../../collider/internal/windowsapi/task.go),
 which also names the few places where the metadata and the headers

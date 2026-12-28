@@ -732,8 +732,6 @@ or driver dependencies. Compare the current native
 and preserve the Wasm consumer. In Phases 5 and 6 verify that window
 creation and surface replacement stay with their respective owners.
 Use an offscreen target to exercise device work without a window.
-Keep [multi-path execution](../graphics/native-render-qualification.md#graphics-launch-and-packaging)
-as a later gate on a host with two complete implementations.
 
 ### Portable frame and native execution
 

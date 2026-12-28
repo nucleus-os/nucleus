@@ -1566,19 +1566,15 @@ job built them in.
 
 ## Graphics configuration changes
 
-Land the existing-target checks with [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md).
 Add rows for new configurations as their consumers land. Compare the
 planned work, resolved keys, materialized archive and header digests,
 actual commands and executed tests in a clean and a warm checkout.
 
 | Change | Must reach | Must remain reusable |
 | --- | --- | --- |
-| Windows Dawn-only dependency or option | Every consuming Dawn or combined build, affected links and graphics tests | Vulkan-only builds without that input, Metal and portable preparation |
+| One platform's Skia dependency or option | That platform's Skia build, affected links and graphics tests | Every other platform's Skia build and portable preparation |
 | Target ABI, SDK or compiler | All artifacts consuming that target input and their affected consumers | Unrelated targets and independent host tools |
-| DXC version, included HLSL or shader profile | Affected DXIL, consuming package or link and draw test | Skia builds that consume none of those inputs and unrelated shaders |
-| Runtime launch override | Selection and execution trials | Every compiled and packaged artifact |
-| App preference change | App configuration, affected assembly and selection tests | Identical Skia configurations and shader products |
-| Add or remove a packaged backend | Affected link, SDK contents, availability diagnostics and launch tests | Existing independent single-path artifacts |
+| Slang version, included source or shader profile | Affected shaders, consuming package or link and draw test | Skia builds that consume none of those inputs and unrelated shaders |
 
 Inspect actual compiler and loader dependencies. A shared source pin or
 recipe edit can affect all consumers. Isolate a backend-specific input
@@ -1620,31 +1616,12 @@ cases.
 
 ### Windows Skia development evidence
 
-The [translated rendering trial](../graphics/native-render-qualification.md#windows-graphite-execution-under-proton)
-built Skia for Windows in two configurations outside the product graph:
-Dawn with D3D12, and that plus Skia Vulkan. The Windows experiment has no
-production task. Windows product keys, SDK header export and cross-host
-reuse still require the [configuration trials](#graphics-configuration-changes).
-Its findings hold for the recipe that replaces it:
+A trial outside the product graph built Skia for Windows on Linux. Its
+findings hold for the native recipe that replaced it:
 
-- **Depfiles.** Ninja's `-d explain` showed a spurious rebuild when the
-  Dawn helper wrote `Windows Kits` unescaped in its depfile. Escape spaces
-  after path normalization.
-- **Paths.** Separate output paths reached Dawn through generated source
-  filenames. Mount the dependency inputs at `/windows` and each private
-  build at `/out`.
 - **Timestamps.** COFF objects carry one. Pass `/Brepro` to clang-cl
   during compilation as well as to LLD at the final link, and check each
-  object's timestamp and DLL CRT directives. Two independent builds then
-  produced identical generated include trees and the same Dawn archive.
-- **Dawn as a product.** Retain the archive and its generated include tree
-  together under one cache entry, and verify both on each lease. The
-  consumer's GN overlay removes the nested build and reads the product.
-  Finish the outer GN action before checking consumers, because its
-  generated headers are side effects of producing the archive.
-- **The local Ninja directory's key.** The host role, target and GN
-  arguments, source pins, patch digests, Visual Studio manifest, sandbox
-  layout, compiler environment and host tools.
+  object's timestamp and DLL CRT directives.
 - **Swift.** Compile NucleusGraphics as a static module: without `-static`
   the consumer imported local Swift symbols as DLL entries. Use the Swift
   toolchain's Clang and bridging headers together for the application
@@ -1657,26 +1634,18 @@ Its findings hold for the recipe that replaces it:
 - **The importer.** Importing the native layout service to inspect an
   optional text position failed Swift 6.4.3's deserialization of the MSVC
   optional operator. Recheck that case on a toolchain change.
-- **The Proton runner.** The fixture imports one restored build into a
-  separate Collider cache, and its tree digest enters the KMS lane's
-  inputs beside the executable digest. Changing the display server
-  required no relink.
 
 Each Windows trial left the Linux, Android and macOS Skia prebuilts
 reusable and reran only the lanes its shared sources reached.
 
-### Windows Dispatch products
+### Windows Dispatch product
 
 After [local provisioning](../../collider/internal/fixture/testdata/windows/README.md#provisioning-record),
-plan and build both exact names below. Repeat with a fresh absolute
+plan and build `dispatch.windows-x86_64.desktop`. Repeat with a fresh absolute
 `COLLIDER_CACHE` and then reuse that cache. Compare each run's key,
-state and tree digest. Both local builds produced identical bytes.
-The warm build reused both trees. Values are SHA-256 prefixes.
-
-| Local task | Key | Tree | Verified Windows x64 outputs |
-| --- | --- | --- | --- |
-| `dispatch.windows-x86_64.games` | `b51fb9b88a95` | `4f3e16d0d3c9` | 27 Dispatch and 2 BlocksRuntime archive members with DLL CRT and zero timestamps |
-| `dispatch.windows-x86_64.desktop` | `03807670e231` | `20e667962bf9` | 184 Dispatch and 20 BlocksRuntime DLL export names and ordinals matched the SDK |
+state and tree digest. Both local builds produced identical bytes and
+the warm build reused the tree. All 184 Dispatch and 20 BlocksRuntime DLL
+export names and ordinals matched the SDK's.
 
 The [recipe](../../collider/internal/windispatch/dispatch.go) acquired
 Swift 6.4.3 Dispatch on the host. Extraction, patching, CMake and Ninja
@@ -1684,21 +1653,13 @@ ran offline with read-only SDK inputs `a603d303447a`. LLVM 21.1.8 and
 CMake 4.3.4 differed from the declared Linux role. Keep these local
 results out of hosted qualification.
 
-The [invalidation test](../../collider/internal/windispatch/dispatch_test.go)
-changed the games patch and observed only the static input key change.
-Changing the main queue patch, an SDK header or an import library changed
-both. Swift source patches and the stock DLL used as an export reference
-changed neither. The [selection test](../../collider/internal/catalog/keys_test.go)
-keeps these tasks out of hosted builds and wildcard selection.
-
-The first static product rebuilt Swift concurrency. Subsequent builds
-reported no Ninja work. The [scheduling probes](../graphics/native-render-qualification.md#windows-graphics-experiments)
-and [Win32 panel](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
-consumed the extracted products. Both panel builds reused Dawn
-`efdddee41292` and Skia `8191be0e2dff` and `396ec75e555a`. The two
-headless lanes executed at `c43b5220a664` and `341882a27a59`. The Linux,
-Android and macOS Skia tasks remained reusable. Swift Core, concurrency
-and the Windows application remain fixture builds outside the catalog.
+In the [invalidation test](../../collider/internal/windispatch/dispatch_test.go)
+the main queue patch, an SDK header and an import library each change the
+key. The stock DLL used as an export reference does not. The
+[selection test](../../collider/internal/catalog/keys_test.go)
+keeps the task out of hosted builds and wildcard selection. The
+[scheduling probes](../graphics/native-render-qualification.md#windows-runtime-experiments)
+consume the extracted product.
 
 ## Phase 5 scheduling trials
 

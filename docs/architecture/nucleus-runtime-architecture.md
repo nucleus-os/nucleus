@@ -142,8 +142,7 @@ APIs and their structural ownership rules.
 | Android application | Vulkan and swapchain operations | Bind an `ANativeWindow`, qualify its surface and handle replacement |
 | macOS application | Metal | Acquire and present `CAMetalLayer` drawables with the window's timing |
 | Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
-| Windows application on Vulkan | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
-| Windows application on Dawn | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
+| Windows application | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
 | Browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
@@ -158,14 +157,17 @@ integration that joins them.
 Derive boundaries from existing consumers and failure cases. Prefer
 concrete types and static specialization where they suffice. Add no
 universal backend protocol, plugin registry or live switching mechanism.
-Product assembly declares the allowed graphics paths. Runtime assembly
-can select among packaged paths at launch when multiple paths qualify
-on one host. Preserve concrete construction for a single path. Keep
-device loss and recovery within the chosen API. The
-[graphics backend plan](../graphics/graphics-backend-architecture-plan.md)
-owns launch policy, eligibility, failure handling and mixed delivery.
-The [Windows host](../platforms/windows/windows-vulkan-app-host-plan.md)
-uses one Win32 event loop for both paths.
+
+Each host draws with one graphics API: Vulkan on Linux, Android and Windows,
+Metal on Apple platforms and WebGPU in the browser. Product assembly
+constructs that path concretely. A device that lacks a required capability
+fails at launch with the capability's name, because no second API stands
+behind it. A lost device is replaced on the same API: invalidate its
+generation, reject its stale completions and keep the scene. Vulkan requires
+1.3 with dynamic rendering, synchronization2 and timeline semaphores. The
+renderer opens a device at 1.4 where the driver offers it, which Graphite
+then uses. Nothing may need a 1.4 feature without a 1.3 path beside it.
+
 Use the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 to verify that the target selects Win32 on either builder. Proton belongs
 to test execution. Keep its environment out of application semantics,
@@ -1847,16 +1849,11 @@ The render looper retires its device without joining from the UI. A close
 completion runs on the UI looper after the render arena has closed.
 
 On Windows the [render thread](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderOwner.swift)
-owns the graphics device, swapchains and a high-resolution waitable timer.
-Its [graphics path](../../platforms/windows/Sources/WindowsPresentation/WindowsGraphicsPath.swift)
-is Vulkan or Direct3D 12 with Graphite on Dawn’s device. At launch the render
-thread tries preferences first, then remaining packaged paths in host order
-(Vulkan first). A required path excludes all others. Each attempt configures
-the visible windows before consuming any frame requests. A change to the
-launch geometry restarts qualification. Rejected devices and swapchains
-retire on that thread before another attempt. When the device is
-lost, the render thread releases every swapchain, replaces the device on the
-same path and draws the latest scene in full. A window stays hidden until
+owns the Vulkan device, swapchains and a high-resolution waitable timer.
+At launch it opens the device and configures the visible windows before
+consuming any frame requests. When the device is
+lost, the render thread releases every swapchain, replaces the device
+and draws the latest scene in full. A window stays hidden until
 the display accepts its first frame, so it never shows undrawn.
 The window thread reports each monitor’s refresh interval and revokes
 obsolete geometry. The [bridge](../../platforms/windows/Sources/WindowsPresentation/WindowsRenderBridge.swift)

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -38,10 +37,6 @@ type ProtonLane struct {
 	Suite bool `json:",omitempty"`
 	// Seconds bounds each run: a program that hangs fails the lane.
 	Seconds int
-	// Direct3D12 runs the program over the runner's VKD3D-Proton and DXVK,
-	// and refuses one Windows could not start without a Vulkan loader. A run
-	// cannot tell: VKD3D-Proton loads the loader itself.
-	Direct3D12 bool `json:",omitempty"`
 }
 
 // ProtonRun is one run of a ProtonLane's program, in a prefix of its own.
@@ -50,8 +45,6 @@ type ProtonRun struct {
 	Args []string
 	// Settings are the prefix's user settings the run starts with.
 	Settings []winproton.Setting `json:",omitempty"`
-	// WithoutD3D12 hides the optional runtime before process startup.
-	WithoutD3D12 bool `json:",omitempty"`
 }
 
 // Task runs the program once. Its key reads the program's tree, the runner
@@ -70,8 +63,7 @@ func (lane ProtonLane) Task() task.Task {
 			Lane, Executable, Proton string
 			Runs                     []ProtonRun
 			Seconds                  int
-			Direct3D12               bool `json:",omitempty"`
-		}{lane.Name, lane.Executable, winproton.Tree, lane.Runs, lane.Seconds, lane.Direct3D12})
+		}{lane.Name, lane.Executable, winproton.Tree, lane.Runs, lane.Seconds})
 		return []string{string(described)}, err
 	}
 	return task.Task{
@@ -122,16 +114,10 @@ func (lane ProtonLane) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			if lane.Direct3D12 {
-				libraries := []string{"vulkan-1.dll"}
-				if slices.ContainsFunc(lane.Runs, func(run ProtonRun) bool { return run.WithoutD3D12 }) {
-					libraries = append(libraries, "dxgi.dll", "d3d12.dll")
-				}
-				for _, dll := range libraries {
-					if err := startsWithout(filepath.Join(tree, "bin", lane.Executable+".exe"), dll); err != nil {
-						return nil, err
-					}
-				}
+			// A computer without a Vulkan driver has no loader either, and the
+			// program reports that itself. A run cannot tell: Wine has one.
+			if err := startsWithout(filepath.Join(tree, "bin", lane.Executable+".exe"), "vulkan-1.dll"); err != nil {
+				return nil, err
 			}
 			bwrap, err := exec.LookPath("bwrap")
 			if err != nil {
@@ -158,12 +144,6 @@ func (lane ProtonLane) Task() task.Task {
 					}
 				}
 				env := append(winproton.Environment("-all"), chosen.deviceFilter())
-				if run.WithoutD3D12 {
-					env = append(env, "WINEDLLOVERRIDES=d3d12,d3d12core=")
-				} else if lane.Direct3D12 {
-					bindings, overrides := winproton.Direct3D12(lease.Path)
-					args, env = append(args, bindings...), append(env, overrides...)
-				}
 				args = append(append(args, gpu...), winproton.Run(lane.Executable+".exe", true, run.Settings)...)
 				name := lane.Name + "." + run.Name
 				actions = append(actions, task.Action{

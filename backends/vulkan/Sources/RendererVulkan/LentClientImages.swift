@@ -1,6 +1,6 @@
 // Images an application draws on a device of its own and lends the window.
-// Android's hardware buffers and Windows' Direct3D 12 textures both arrive as
-// memory Vulkan imports, with a semaphore for when drawing completed.
+// Android's hardware buffers and Windows' shared images both arrive as memory
+// Vulkan imports, with a semaphore for when drawing completed.
 
 #if os(Android) || os(Windows)
 import NucleusRendering
@@ -231,6 +231,23 @@ package import VulkanC
 }
 
 extension VulkanRenderGPU {
+    /// The identifier of the GPU this device draws on, for an application to
+    /// open. Nil when the device cannot show the images one draws.
+    package var lentImageDeviceUUID: [UInt8]? {
+        guard showsLentImages,
+            let getProperties = unsafe device.instance.dispatch.vkGetPhysicalDeviceProperties2
+        else { return nil }
+        #if os(Windows)
+        guard device.sharesImages else { return nil }
+        #endif
+        var identity = unsafe VkPhysicalDeviceIDProperties()
+        var properties = unsafe VkPhysicalDeviceProperties2()
+        unsafe VK.withOutput(&properties, &identity) {
+            unsafe getProperties(device.physicalDevice, $0.pointer)
+        }
+        return withUnsafeBytes(of: unsafe identity.deviceUUID) { unsafe Array($0) }
+    }
+
     // MARK: For a composer
 
     /// What `clientSurfaceID` shows, for a composer to sample; nil when it

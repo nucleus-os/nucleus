@@ -18,7 +18,7 @@ import VulkanC
         #expect(v.major == 1 && v.minor == 3 && v.patch == 7, "version-decode")
         #expect(VkVersion(major: 1, minor: 2) < VkVersion(major: 1, minor: 3), "version-order")
         #expect(VkRequirements.minimumApiVersion.major == 1, "version-min-major")
-        #expect(VkRequirements.minimumApiVersion.minor == 4, "version-min-minor")
+        #expect(VkRequirements.minimumApiVersion.minor == 3, "version-min-minor")
 
         // Requirements source of truth (compositor presents through DRM/KMS = DMA-BUF).
         let deviceExtensions = VkRequirements.deviceExtensions(for: .dmaBuf)

@@ -180,17 +180,14 @@ import WinSDK
 /// Product assembly owns the device and the text and image integrations.
 @MainActor
 package enum WindowsApplicationAssembly {
-    /// Draw and present according to `graphics`, with a fixture's `probe` on the
-    /// render thread.
-    package static func makeHost(
-        graphics: WindowsGraphicsRequest, probe: WindowsFrameProbe = WindowsFrameProbe()
-    ) -> (any PlatformAppHost)? {
+    /// The host, with a fixture's `probe` on the render thread.
+    package static func makeHost(probe: WindowsFrameProbe = WindowsFrameProbe())
+        -> (any PlatformAppHost)?
+    {
         // Windows reports sizes in each monitor's own pixels, and the host
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
-        guard
-            let services = WindowsApplicationServices(graphics: graphics, probe: probe)
-        else { return nil }
+        guard let services = WindowsApplicationServices(probe: probe) else { return nil }
         return NucleusWindowsHost(services: services)
     }
 }

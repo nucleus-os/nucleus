@@ -1,4 +1,4 @@
-#if os(Linux) || os(Android)
+#if os(Linux) || os(Android) || os(Windows)
 internal import Vulkan
 internal import VulkanC
 internal import GPUCore
@@ -9,12 +9,8 @@ func checked(_ result: VkResult, _ operation: String) throws(GPUError) {
     }
 }
 
-/// Android's floor is its window renderer's.
-#if os(Android)
+/// Every platform's floor, which is also its window renderer's.
 private let minimumVersion: UInt32 = (1 << 22) | (3 << 12)
-#else
-private let minimumVersion: UInt32 = (1 << 22) | (4 << 12)
-#endif
 
 /// The process's one Vulkan instance, which every device opens on and which
 /// lives as long as the process. Destroying a process's last instance unloads
@@ -40,7 +36,7 @@ private func physicalDevices(_ instance: VulkanInstanceLifetime) throws(GPUError
     }
 }
 
-#if os(Android)
+#if os(Android) || os(Windows)
 /// Open the GPU the window draws on, by the identifier its driver gives it.
 func openAdapter(deviceUUID: [UInt8]) throws(GPUError) -> (
     VulkanDeviceLifetime, VkPhysicalDeviceProperties
@@ -90,7 +86,7 @@ func openAdapter(renderDevice: UInt64) throws(GPUError) -> (
             && UInt64(drm.primaryMajor) << 8 | UInt64(drm.primaryMinor) == renderDevice
         guard primary || number == renderDevice else { continue }
         guard unsafe VK.supportsVersion(props.properties.apiVersion, minimum: minimumVersion) else {
-            throw .deviceUnavailable("The selected DRM node requires Vulkan 1.4")
+            throw .deviceUnavailable("The selected DRM node requires Vulkan 1.3")
         }
         return (try unsafe createDevice(instance, physical), unsafe props.properties)
     }
@@ -149,16 +145,19 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     guard let handle = unsafe handle else {
         throw .deviceUnavailable("vkCreateInstance returned no instance")
     }
+    var commands: [VK.InstanceDispatch.Command] = [
+        .vkDestroyInstance, .vkCreateDevice, .vkGetDeviceProcAddr, .vkEnumeratePhysicalDevices,
+        .vkEnumerateDeviceExtensionProperties,
+        .vkGetPhysicalDeviceProperties2,
+        .vkGetPhysicalDeviceQueueFamilyProperties, .vkGetPhysicalDeviceMemoryProperties,
+        .vkGetPhysicalDeviceFeatures2, .vkGetPhysicalDeviceFormatProperties2,
+        .vkGetPhysicalDeviceImageFormatProperties2,
+    ]
+    #if os(Windows)
+    commands.append(.vkGetPhysicalDeviceExternalSemaphoreProperties)
+    #endif
     let api = unsafe VK.InstanceDispatch(
-        handle,
-        commands: [
-            .vkDestroyInstance, .vkCreateDevice, .vkGetDeviceProcAddr, .vkEnumeratePhysicalDevices,
-            .vkEnumerateDeviceExtensionProperties,
-            .vkGetPhysicalDeviceProperties2,
-            .vkGetPhysicalDeviceQueueFamilyProperties, .vkGetPhysicalDeviceMemoryProperties,
-            .vkGetPhysicalDeviceFeatures2, .vkGetPhysicalDeviceFormatProperties2,
-            .vkGetPhysicalDeviceImageFormatProperties2,
-        ], loader: base.vkGetInstanceProcAddr)
+        handle, commands: commands, loader: base.vkGetInstanceProcAddr)
     if let missing = api.firstMissing {
         unsafe (api.vkDestroyInstance ?? vkDestroyInstance)(handle, nil)
         throw .deviceUnavailable("Missing \(missing.rawValue)")
@@ -175,28 +174,13 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     var v11 = unsafe VkPhysicalDeviceVulkan11Features()
     var v12 = unsafe VkPhysicalDeviceVulkan12Features()
     var v13 = unsafe VkPhysicalDeviceVulkan13Features()
-    var v14 = unsafe VkPhysicalDeviceVulkan14Features()
 
     mutating func withChain<R>(_ body: (inout VulkanFeatureChain) -> R) -> R {
         VulkanFeatureChain.withRoot { root in
-            #if os(Android)
-            unsafe Self.withCore(&root, &v11, &v12, &v13, body)
-            #else
-            unsafe root.withNode(&v14) { chain in
-                unsafe Self.withCore(&chain, &v11, &v12, &v13, body)
-            }
-            #endif
-        }
-    }
-
-    private static func withCore<R>(
-        _ chain: inout VulkanFeatureChain, _ v11: inout VkPhysicalDeviceVulkan11Features,
-        _ v12: inout VkPhysicalDeviceVulkan12Features,
-        _ v13: inout VkPhysicalDeviceVulkan13Features, _ body: (inout VulkanFeatureChain) -> R
-    ) -> R {
-        unsafe chain.withNode(&v13) { chain in
-            unsafe chain.withNode(&v12) { chain in
-                unsafe chain.withNode(&v11, body)
+            unsafe root.withNode(&v13) { chain in
+                unsafe chain.withNode(&v12) { chain in
+                    unsafe chain.withNode(&v11, body)
+                }
             }
         }
     }
@@ -242,7 +226,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     unsafe vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, &queues)
     guard
         let family = queues.firstIndex(where: {
-            $0.queueFlags & VK_QUEUE_GRAPHICS_BIT.rawValue != 0
+            $0.queueFlags & VK.bits(VK_QUEUE_GRAPHICS_BIT) != 0
         })
     else {
         throw .deviceUnavailable("No graphics queue")
@@ -252,6 +236,8 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
         "VK_ANDROID_external_memory_android_hardware_buffer", "VK_EXT_queue_family_foreign",
         "VK_KHR_external_semaphore_fd",
     ]
+    #elseif os(Windows)
+    let names = ["VK_KHR_external_memory_win32", "VK_KHR_external_semaphore_win32"]
     #else
     let names = [
         "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier",
@@ -268,18 +254,13 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     supported.withChain { chain in
         unsafe chain.query { unsafe vkGetPhysicalDeviceFeatures2(gpu, $0) }
     }
-    var required = unsafe [
+    let required = unsafe [
         ("shaderDrawParameters", supported.v11.shaderDrawParameters),
         ("timelineSemaphore", supported.v12.timelineSemaphore),
         ("bufferDeviceAddress", supported.v12.bufferDeviceAddress),
         ("dynamicRendering", supported.v13.dynamicRendering),
         ("synchronization2", supported.v13.synchronization2),
     ]
-    #if !os(Android)
-    unsafe required += [
-        ("descriptorIndexing", supported.v12.descriptorIndexing)
-    ]
-    #endif
     for (name, value) in required where value == 0 { throw .deviceUnavailable("Missing \(name)") }
     var enabled = AdapterFeatures()
     unsafe enabled.v11.shaderDrawParameters = 1
@@ -287,9 +268,6 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     unsafe enabled.v12.bufferDeviceAddress = 1
     unsafe enabled.v13.dynamicRendering = 1
     unsafe enabled.v13.synchronization2 = 1
-    #if !os(Android)
-    unsafe enabled.v12.descriptorIndexing = 1
-    #endif
     var device: VkDevice?
     let priority: Float = 1
     let result = enabled.withChain { chain in
@@ -321,12 +299,16 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
     }
     #if os(Android)
     let sharing: [VK.DeviceDispatch.Command] = [
-        .vkGetAndroidHardwareBufferPropertiesANDROID
+        .vkGetAndroidHardwareBufferPropertiesANDROID, .vkGetSemaphoreFdKHR,
+    ]
+    #elseif os(Windows)
+    let sharing: [VK.DeviceDispatch.Command] = [
+        .vkGetMemoryWin32HandleKHR, .vkGetSemaphoreWin32HandleKHR,
     ]
     #else
     let sharing: [VK.DeviceDispatch.Command] = [
         .vkGetImageDrmFormatModifierPropertiesEXT, .vkGetImageSubresourceLayout,
-        .vkGetMemoryFdKHR,
+        .vkGetMemoryFdKHR, .vkGetSemaphoreFdKHR,
     ]
     #endif
     let dispatch = unsafe VK.DeviceDispatch(
@@ -336,7 +318,7 @@ private func makeInstance() throws(GPUError) -> VulkanInstanceLifetime {
             .vkAllocateMemory, .vkFreeMemory, .vkMapMemory, .vkUnmapMemory,
             .vkCreateBuffer, .vkDestroyBuffer, .vkGetBufferMemoryRequirements, .vkBindBufferMemory,
             .vkCreateImage, .vkDestroyImage, .vkGetImageMemoryRequirements, .vkBindImageMemory,
-            .vkCreateImageView, .vkDestroyImageView, .vkGetSemaphoreFdKHR,
+            .vkCreateImageView, .vkDestroyImageView,
             .vkCreateSemaphore, .vkDestroySemaphore, .vkGetSemaphoreCounterValue, .vkWaitSemaphores,
             .vkCreateCommandPool, .vkDestroyCommandPool, .vkAllocateCommandBuffers,
             .vkBeginCommandBuffer, .vkEndCommandBuffer, .vkCmdBeginRendering, .vkCmdEndRendering,

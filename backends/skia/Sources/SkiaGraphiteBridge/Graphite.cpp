@@ -103,10 +103,6 @@
 #include "MemoryAccess.hpp"
 #include "PassTimer.hpp"
 #endif
-#if defined(_WIN32)
-#include "DawnPriv.hpp"
-#include "include/gpu/graphite/dawn/DawnBackendContext.h"
-#endif
 
 namespace nucleus::skia {
 
@@ -355,11 +351,6 @@ struct GraphiteContext::Impl {
     // Names the context in captures and submission reports.
     static inline std::atomic<uint64_t> nextID{1};
     const uint64_t id = nextID.fetch_add(1, std::memory_order_relaxed);
-#if defined(_WIN32)
-    // Declared first, so it is destroyed last: the Dawn device outlives the
-    // context.
-    std::shared_ptr<DawnDevice::Impl> dawn;
-#endif
 #if !defined(__APPLE__)
     // Declared first, so it is destroyed last: the device outlives the
     // context, its allocator, and its interface.
@@ -469,11 +460,6 @@ VulkanImageLayout Surface::vulkanLayout() const noexcept {
 namespace {
 
 bool isLost(const GraphiteContext::Impl &impl) {
-#if defined(_WIN32)
-    // Dawn accepts and drops what a lost device is given, so Graphite never
-    // learns of the loss.
-    if (impl.dawn && impl.dawn->lost.load(std::memory_order_relaxed)) return true;
-#endif
     return impl.deviceLost.load(std::memory_order_relaxed) || impl.context->isDeviceLost();
 }
 
@@ -574,10 +560,6 @@ void countOnDemandPipelines(
 }
 
 }  // namespace
-
-#if defined(_WIN32)
-std::shared_ptr<DawnDevice::Impl> Recorder::Impl::dawn() const { return context->dawn; }
-#endif
 
 struct ColorSpace::Impl {
     sk_sp<SkColorSpace> space;
@@ -1680,23 +1662,10 @@ uint64_t GraphiteContext::warmedPipelineCount() const noexcept {
 }
 
 uint64_t GraphiteContext::loadedPipelineCacheBytes() const noexcept {
-#if defined(_WIN32)
-    if (impl_ && impl_->dawn) return impl_->dawn->pipelines.loadedBytes();
-#endif
     return impl_ && impl_->pipelineStorage ? impl_->pipelineStorage->loaded : 0;
 }
 
 void GraphiteContext::syncPipelineData() const noexcept {
-#if defined(_WIN32)
-    // Graphite keeps no pipeline cache on Dawn, which caches its own.
-    if (impl_ && impl_->dawn) {
-        interopOr(0, [&] {
-            impl_->dawn->pipelines.sync();
-            return 0;
-        });
-        return;
-    }
-#endif
     if (!impl_ || !impl_->context || !impl_->pipelineStorage) return;
     interopOr(0, [&] {
         impl_->context->syncPipelineData();
@@ -1788,9 +1757,6 @@ bool GraphiteContext::isDeviceLost() const noexcept {
 void GraphiteContext::loseDevice() const noexcept {
     if (!isValid()) return;
     impl_->deviceLost.store(true, std::memory_order_relaxed);
-#if defined(_WIN32)
-    if (impl_->dawn) DawnDevice(impl_->dawn).loseDevice();
-#endif
 }
 
 #if defined(__APPLE__)
@@ -1983,9 +1949,6 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
         const uint64_t elapsed = sample.elapsedNs;
         sample.valid = false;
         --state.timingCount;
-#if defined(_WIN32)
-        if (impl_->dawn) return impl_->dawn->nanoseconds(elapsed);
-#endif
         return elapsed;
     }
     return uint64_t{0};
@@ -2353,25 +2316,6 @@ GraphiteContext makeGraphiteVulkanContext(
         return GraphiteContext(nullptr);
     }
 
-        return GraphiteContext(std::move(impl));
-    });
-}
-#endif
-
-#if defined(_WIN32)
-GraphiteContext makeGraphiteDawnContext(const DawnDevice &device) noexcept {
-    if (!device.isValid() || device.isLost()) return GraphiteContext(nullptr);
-    return interopOr(GraphiteContext(nullptr), [&] {
-        auto impl = std::make_shared<GraphiteContext::Impl>();
-        impl->dawn = GraphiteInternalAccess::shared(device);
-        skgpu::graphite::DawnBackendContext backend;
-        backend.fInstance = wgpu::Instance(impl->dawn->instance->Get());
-        backend.fDevice = impl->dawn->device;
-        backend.fQueue = impl->dawn->device.GetQueue();
-        skgpu::graphite::ContextOptions options;
-        countOnDemandPipelines(options, *impl);
-        impl->context = skgpu::graphite::ContextFactory::MakeDawn(backend, options);
-        if (!impl->context) return GraphiteContext(nullptr);
         return GraphiteContext(std::move(impl));
     });
 }

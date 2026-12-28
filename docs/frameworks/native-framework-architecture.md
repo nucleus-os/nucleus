@@ -201,9 +201,7 @@ test access and retains resilient public interfaces.
 ## ABI and performance policy
 
 Keep driver types, Skia build choices and native handles outside
-portable application interfaces. Review any launch preferences against
-an external Swift consumer in [graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch).
-Preserve existing `import Nucleus` source without configuration.
+portable application interfaces. Preserve existing `import Nucleus` source without configuration.
 Do not freeze experimental flags or a backend enumeration into the ABI.
 
 Include the [Wasm consumer](../architecture/system-architecture-qualification.md#wasm-portability)
@@ -289,9 +287,8 @@ Verify that a shared application needs no conditional imports.
 
 [Swift SDK distribution](../distribution/swift-sdk-distribution.md)
 owns the published products, packaging and deployment contract. Require
-a [single-backend consumer](../graphics/graphics-backend-architecture-plan.md#phase-4--ship-the-selected-configurations)
-without other drivers, headers or shader tools. Qualify mixed configurations
-when two paths ship. Keep native dependencies outside the Wasm package graph.
+a consumer of each platform's [one graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+without other drivers, headers or shader tools. Keep native dependencies outside the Wasm package graph.
 
 Repeat the [native consumer checks](../collider/collider-build-qualification.md#native-sdk-delivery)
 on each release. Downstream projects verify their own pins independently.

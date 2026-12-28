@@ -1,5 +1,5 @@
-// Package windispatch builds the two experimental Windows Dispatch products
-// on Linux. The Microsoft SDK stays in the provisioned checkout.
+// Package windispatch builds the experimental Windows Dispatch product on
+// Linux. The Microsoft SDK stays in the provisioned checkout.
 package windispatch
 
 import (
@@ -21,40 +21,33 @@ import (
 )
 
 const (
-	Games   = "dispatch.windows-x86_64.games"
+	// Desktop holds Dispatch's DLLs and import libraries.
 	Desktop = "dispatch.windows-x86_64.desktop"
 
-	// SwiftVersion matches the Windows SDK and runtime sources used by the probes.
+	// SwiftVersion matches the Windows SDK used by the probes.
 	SwiftVersion = "6.4.4"
 
 	target = "x86_64-unknown-windows-msvc"
 	tag    = "swift-" + SwiftVersion + "-RELEASE"
 	url    = "https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/" + tag
 	sum    = "77cb9236fcd365f4c9c36d774e03dc0e1c4de08cb151533d4bdce93dadf6fea9"
-	base   = "collider/internal/windispatch/"
+	patch  = "collider/internal/windispatch/main.patch"
 )
 
-func Tasks() []task.Task {
-	return []task.Task{product(Games), product(Desktop)}
-}
-
-func product(name string) task.Task {
-	patches := []string{base + "main.patch"}
-	if name == Games {
-		patches = append(patches, base+"games.patch")
-	}
+// Task builds Desktop.
+func Task() task.Task {
 	// The compilers and build tools are the environment's. The Microsoft
 	// SDK is this checkout's own, and its digest a fact of this host.
 	return linuxroot.System.Reads(task.Task{
-		Name: name, Role: role.Linux, Target: target, Configuration: "release",
+		Name: Desktop, Role: role.Linux, Target: target, Configuration: "release",
 		Recipe: identity.Module + "/internal/windispatch", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, patches)
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{patch})
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			if len(sources) != len(patches) {
-				return identity.Inputs{}, fmt.Errorf("missing Dispatch patch for %s", name)
+			if len(sources) != 1 {
+				return identity.Inputs{}, fmt.Errorf("missing %s", patch)
 			}
 			sdk, err := wincross.Digest(env.Workspace)
 			if err != nil {
@@ -65,13 +58,11 @@ func product(name string) task.Task {
 				Tools: map[string]string{"windows-sdk": sdk},
 			}, nil
 		},
-		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			return buildProduct(ctx, env, dir, name, patches)
-		},
+		Run: buildProduct,
 	})
 }
 
-func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches []string) (map[string]string, error) {
+func buildProduct(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 	source := filepath.Join(dir, "source")
 	build := filepath.Join(dir, "build")
 	lease, err := acquire.Fetch(ctx, url, sum)
@@ -92,18 +83,15 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	if err != nil {
 		return nil, err
 	}
-	binds := []process.Bind{
-		{Source: dir, Target: "/work", Writable: true},
+	root = root.With(
+		process.Bind{Source: dir, Target: "/work", Writable: true},
 		wincross.Bind(env.Workspace),
-		{Source: lease.Path, Target: "/source.tar.gz"},
-	}
-	for _, patch := range patches {
-		binds = append(binds, process.Bind{Source: filepath.Join(env.Workspace, patch), Target: "/" + filepath.Base(patch)})
-	}
-	root = root.With(binds...)
+		process.Bind{Source: lease.Path, Target: "/source.tar.gz"},
+		process.Bind{Source: filepath.Join(env.Workspace, patch), Target: "/main.patch"},
+	)
 	var actions []task.Action
 	step := func(label, class, tool string, args ...string) {
-		action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
+		action := task.Action{Name: Desktop + "." + label, Class: class, Command: process.Command{
 			Path: tool, Args: args, Dir: "/work/source", Isolated: true, Root: root,
 			Env: []string{"PATH=/usr/lib/llvm-21/bin:/usr/bin", "HOME=/tmp", "LC_ALL=C"},
 		}}
@@ -113,9 +101,7 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 		actions = append(actions, action)
 	}
 	step("extract", task.Generate, "/usr/bin/tar", "xf", "/source.tar.gz", "--strip-components=1")
-	for _, patch := range patches {
-		step(filepath.Base(patch), task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-p1", "-i", "/"+filepath.Base(patch))
-	}
+	step("main.patch", task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-p1", "-i", "/main.patch")
 	layout := wincross.Layout()
 	flags, ld := "/Brepro", "/manifest:no /Brepro"
 	for _, dir := range layout.Headers() {
@@ -124,19 +110,13 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 	for _, dir := range layout.Libraries() {
 		ld += " \"/libpath:" + dir + "\""
 	}
-	shared := "OFF"
-	if name == Games {
-		flags += " /DWINAPI_FAMILY=WINAPI_FAMILY_GAMES"
-	} else {
-		shared = "ON"
-		// The upstream DLL link uses mixed-case library names.
-		for _, file := range []string{"AdvAPI32.lib", "ShLwApi.lib", "WinMM.lib"} {
-			if err := os.Symlink(path.Join(layout.Libraries()[2], strings.ToLower(file)), filepath.Join(build, file)); err != nil {
-				return nil, err
-			}
+	// The upstream DLL link uses mixed-case library names.
+	for _, file := range []string{"AdvAPI32.lib", "ShLwApi.lib", "WinMM.lib"} {
+		if err := os.Symlink(path.Join(layout.Libraries()[2], strings.ToLower(file)), filepath.Join(build, file)); err != nil {
+			return nil, err
 		}
-		ld += " /libpath:/work/build"
 	}
+	ld += " /libpath:/work/build"
 	step("configure", task.Generate, "/usr/bin/cmake", "-G", "Ninja",
 		"-S", "/work/source", "-B", "/work/build",
 		"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release", "-DCMAKE_BUILD_TYPE=Release",
@@ -148,13 +128,13 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 		"-DCMAKE_MT=/usr/bin/llvm-mt-21", "-DCMAKE_LINKER=/usr/bin/lld-link-21",
 		"-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",
 		"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags,
-		"-DBUILD_SHARED_LIBS="+shared, "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
+		"-DBUILD_SHARED_LIBS=ON", "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
 	step("compile", task.Compile, "/usr/bin/cmake", "--build", "/work/build", "--target", "dispatch", "BlocksRuntime", "--parallel", "2")
 	if err := env.Execute(ctx, actions); err != nil {
 		return nil, err
 	}
 	stage, tree := filepath.Join(dir, "stage"), filepath.Join(dir, "tree")
-	if err := stageProduct(source, build, stage, name == Desktop); err != nil {
+	if err := stageProduct(source, build, stage); err != nil {
 		return nil, err
 	}
 	return map[string]string{"tree": tree}, archive.Write(stage, tree)
@@ -163,7 +143,7 @@ func buildProduct(ctx context.Context, env *task.Env, dir, name string, patches 
 // Keep the compiler's SDK search paths, build intermediates and library
 // aliases out of the product. Private Dispatch headers include one another
 // through dispatch/ and are used only by the Windows run-loop adapter.
-func stageProduct(source, build, stage string, shared bool) error {
+func stageProduct(source, build, stage string) error {
 	add := func(path, dest string) error {
 		to := filepath.Join(stage, dest, filepath.Base(path))
 		if err := os.MkdirAll(filepath.Dir(to), 0755); err != nil {
@@ -192,11 +172,9 @@ func stageProduct(source, build, stage string, shared bool) error {
 			return err
 		}
 	}
-	if shared {
-		for _, file := range []string{"dispatch.dll", "BlocksRuntime.dll"} {
-			if err := add(filepath.Join(build, file), "bin"); err != nil {
-				return err
-			}
+	for _, file := range []string{"dispatch.dll", "BlocksRuntime.dll"} {
+		if err := add(filepath.Join(build, file), "bin"); err != nil {
+			return err
 		}
 	}
 	return nil

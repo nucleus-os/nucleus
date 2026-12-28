@@ -3,15 +3,14 @@
 // there with everything else the UI sends.
 #if os(Windows)
 import NucleusUI
-import RendererD3D12
 import WindowsImages
 
 @MainActor
-final class WindowsExternalImages: D3D12ExternalImageService {
+final class WindowsExternalImages: SharedImageService {
     private let bridge: WindowsRenderBridge
     private var nextID: UInt64 = 1
     private var observers: [@MainActor () -> Bool] = []
-    private(set) var device: D3D12WindowDevice?
+    private(set) var device: WindowsWindowDevice?
     private(set) var isSupported = true
 
     init(bridge: WindowsRenderBridge) { self.bridge = bridge }
@@ -26,15 +25,11 @@ final class WindowsExternalImages: D3D12ExternalImageService {
         _ = bridge.send(.release(surfaceID))
     }
 
-    func present(_ frame: D3D12ImageFrame, from origin: D3D12WindowDevice, on surfaceID: UInt64)
-        -> Bool
-    {
+    func present(
+        _ frame: SharedImageFrame, from origin: WindowsWindowDevice, on surfaceID: UInt64
+    ) -> Bool {
         guard surfaceID != 0, origin == device else { return false }
-        let image = unsafe D3D12ClientImage(
-            width: frame.width, height: frame.height, texture: frame.texture,
-            ready: .init(fence: frame.drawn.fence, value: frame.drawn.value),
-            returned: .init(fence: frame.returned.fence, value: frame.returned.value))
-        return bridge.send(.show(surfaceID, image, from: origin))
+        return unsafe bridge.send(.show(surfaceID, frame, from: origin))
     }
 
     func whenDeviceChanges(_ action: @escaping @MainActor () -> Bool) { observers.append(action) }

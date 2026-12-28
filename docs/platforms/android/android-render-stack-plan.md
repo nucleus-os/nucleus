@@ -9,7 +9,7 @@ deferred until its dependencies are available.
 Android uses the shared retained render core and Vulkan execution path.
 The Android swapchain contract requires Vulkan 1.3, timeline semaphores,
 sampler YCbCr conversion and swapchain maintenance. Preserve all extension,
-command and queue checks. Desktop and headless rendering require 1.4.
+command and queue checks. Desktop and headless rendering share the minimum.
 The UI owns lifecycle, input and window attachment. The render looper
 owns Choreographer and leases the native window for presentation.
 The [Android integration](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)

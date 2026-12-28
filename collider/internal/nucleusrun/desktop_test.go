@@ -25,7 +25,7 @@ func TestDesktopCandidateSupportsLaunchReporting(t *testing.T) {
 		{"0.0.4", "predates"},
 		{"0.0.13", "no Wayland display"},
 	} {
-		_, err := Desktop(t.Context(), t.TempDir(), nucleusbuild.Desktop{Platform: "linux", SDK: tc.sdk}, true, "", true, "")
+		_, err := Desktop(t.Context(), t.TempDir(), nucleusbuild.Desktop{Platform: "linux", SDK: tc.sdk}, true, "", true)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", tc.sdk, err)
 		}
