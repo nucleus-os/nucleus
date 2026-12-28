@@ -5,12 +5,13 @@ Status: active. Phases 1 to 5 are complete, and
 under way. Nobody has watched a native window resize, change displays or
 move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
-The [Vulkan composer](native-render-qualification.md#composition-encoders)
-and [Metal composer](native-render-qualification.md#painted-frames-on-metal)
-run in tests alone. Production still composes through Graphite. The
+The desktop composes through the
+[Vulkan composer](native-render-qualification.md#vulkan-composition-on-the-desktop).
+Applications still draw through Graphite, and the
+[Metal composer](native-render-qualification.md#painted-frames-on-metal)
+runs in tests alone. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
-is the display control. Neither establishes an end-to-end gain from a
-native renderer.
+is the display control.
 
 ## Invariant
 
@@ -273,7 +274,9 @@ that is copied for a display on another GPU, and a virtual output's. Each
 [slot](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutSwapchain.swift)
 keeps the image it was adopted as until another device imports its buffer.
 
-Assembly chooses the composer, and today only test fixtures do.
+The compositor's renderer makes this composer for every device it brings up.
+A test can ask for Graphite instead. Applications pass no composer outside
+test fixtures.
 
 Text and pictures with a [gain map](native-render-qualification.md#pictures-with-a-gain-map)
 stay with Graphite. A painting with
@@ -401,10 +404,9 @@ replacement in tests until the [Phase 6 decision](native-render-qualification.md
 Complete. Vulkan, Metal and Graphite each work a
 [shadow's coverage](rendering-architecture.md#shadows) out as they draw it.
 A shadow has no image to generate, retain, stretch or evict, so placement,
-size, opacity and color are all draw data. Production draws through Graphite
-and gains the same. No canonical patch is kept: a stretched one was up to
-three code values off between pixels, and small shapes would have needed a
-second path.
+size, opacity and color are all draw data. No canonical patch is kept: a
+stretched one was up to three code values off between pixels, and small
+shapes would have needed a second path.
 
 The planner marks the flat middle of a large shadow, which is drawn as a
 plain fill, and leaves out what later layers hide. An application's rounded
@@ -425,9 +427,8 @@ than Graphite on an RTX 4090 and 2% more GPU time on an M2 Ultra.
 Complete. Vulkan, Metal and Graphite each encode [Dual Kawase](rendering-architecture.md#backdrop-materials)
 from [one sequence](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
 of levels and footprints, and draw the last step with the material's look
-and clip straight into the composition. Production draws through Graphite
-and has the new material already. A clear Gaussian is no material and keeps
-its sigma. [Phase 6](#phase-6--reuse-filtered-content-and-adopt-native-composition)
+and clip straight into the composition. A clear Gaussian is no material and
+keeps its sigma. [Phase 6](#phase-6--reuse-filtered-content-and-adopt-native-composition)
 gives the native renderers theirs.
 
 **Evidence.** Every step of both native renderers, and the result of all
@@ -479,6 +480,18 @@ matches its whole frames exactly over still glass and a clear blur.
 over two that stand still draws no more than over a plain panel. Over pixels
 the image holds, that takes 30% fewer GPU cycles than with the stack ending
 at the first title bar's buttons.
+
+The desktop composes with the native renderer. In
+[window drags](native-render-qualification.md#vulkan-composition-on-the-desktop)
+on the RTX 4090 it takes 6–41% fewer GPU cycles than Graphite and about half
+the CPU time to record a frame. Each pixel used to pay for the mask or border
+its record carries, and a large window's hairline frame took a quarter of the
+time to move the window. A record now covers only the pixels its edges
+and corners reach. What lies between is drawn as a plain rectangle, or not at
+all where a border surrounds nothing.
+
+Adopt it for Linux, Android and Windows applications next, then for the Mac.
+Delete Graphite's composition from the shared renderer once no host uses it.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished

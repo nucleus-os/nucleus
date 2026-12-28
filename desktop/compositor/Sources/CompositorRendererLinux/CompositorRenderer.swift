@@ -22,6 +22,7 @@ import CompositorDrmC
 package import RenderModel
 package import NucleusRendering
 internal import NucleusSynchronization
+internal import PaintingVulkan
 package import Renderer
 package import RendererVulkan
 import Tracy
@@ -264,7 +265,9 @@ package struct RenderDeviceIdentity: Sendable {
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = {
+            VulkanFrameComposer($0, $1)
+        }
     ) -> CompositorRenderer? {
         create(
             renderNode: path, enableValidation: enableValidation, samplesLinearOnly: false,
@@ -280,7 +283,9 @@ package struct RenderDeviceIdentity: Sendable {
         samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = {
+            VulkanFrameComposer($0, $1)
+        }
     ) -> CompositorRenderer? {
         guard let device = DrmDeviceLifetime(openingNode: path) else { return nil }
         return create(

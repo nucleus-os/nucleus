@@ -146,7 +146,10 @@ APIs and their structural ownership rules.
 | Browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
-Graphite draws on Metal and Vulkan today. The [browser qualification](../platforms/web/browser-graphite-qualification.md)
+Graphite paints on Metal and Vulkan, and composes the frames of applications.
+The desktop's own are composed by the
+[Vulkan composer](../graphics/native-render-qualification.md#vulkan-composition-on-the-desktop).
+The [browser qualification](../platforms/web/browser-graphite-qualification.md)
 demonstrated shared WebGPU textures with full Swift. See the [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision).
 Keep the code that knows
 both Graphite and a device API with the backends. Keep code that also needs

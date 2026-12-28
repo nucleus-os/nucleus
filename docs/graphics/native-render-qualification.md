@@ -5484,8 +5484,9 @@ A pointer's picture can bring more pixels than it shows, and the native
 renderer used to stop at one that did. It now shows it. One that lacks pixels
 fails only the copy it was asked for.
 
-On December 28, 2026, all passed on the RTX 4090. No session has run on the
-native renderer yet, and no display has shown its frames for the compositor.
+On December 28, 2026, all passed on the RTX 4090. The sessions that run on
+this renderer, and its frames on a display, are part of its
+[adoption](#vulkan-composition-on-the-desktop).
 
 ### Applications on a Mac's display
 
@@ -5942,9 +5943,59 @@ changed the pixel path within Graphite. The
 locates a timing boundary. Neither isolates the cost of replacing a
 Graphite operation. Establish that evidence in the controlled comparison.
 
+### Vulkan composition on the desktop
+
+**Decision.** Adopted on December 28, 2026. The Vulkan composer draws every
+frame, copy and capture of the compositor. Graphite paints text and what the
+composer does not draw in place, in a submission of its own, and draws the
+black frame ahead of a mode change.
+
+**Comparison.** The [window drags](render-benchmarking.md#drag-over-a-retained-stack)
+ran once with each renderer from one tree. Graphite's was `cf50c15a0`. The
+native one added the rule that a mask or border costs only the pixels it
+reaches, and the composer. An RTX 4090 with driver 620.85.02 rendered and
+scanned out 3840×2160 at 120 Hz with automatic clocks and an 8-bit
+composition. No browser ran, and the load average was about 2. Means per
+frame, with passes timed:
+
+| Drag | Graphite, thousand cycles | Native | Clocks, MHz | Graphite records, µs | Native |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 480×300 over the desktop, after idle | 86 | 56 | 210 | 376 | 197 |
+| The same, back | 30 | 26 | 210 | 318 | 219 |
+| 480×300 over a panel, new pixels | 171 | 102 | 2535 | 383 | 185 |
+| 1600×1000 over a panel, new pixels | 158 | 126 | 210–345 | 432 | 243 |
+| 1600×1000 over a panel, held pixels | 86 | 81 | 210 | 411 | 205 |
+| 1600×1000 over two windows, new pixels | 345 | 209 | 2535 | 469 | 258 |
+| 1600×1000 over two windows, held pixels | 94 | 87 | 270–465 | 384 | 203 |
+
+The 480×300 window dragged back over the panel is left out: its clocks fell
+from 2535 to 495 MHz during Graphite's run alone. Repeated runs of either
+renderer agreed within 3% at one clock. Of 420 frames Graphite had four ready
+after their target and the native renderer three.
+
+**Correctness.** All of `session-kms.linux-x86_64` passed, with `gpu-drm` and
+`gpu-headless` beside it. In an earlier run a GTK page did not glide after a
+flick. It had failed so once under Graphite too, and ten repeats passed. The
+cause is unknown. In `session-seat.linux-x86_64` the display controller's
+checksums matched the pixels drawn. A client's buffers and video reached the
+screen in their colors, a VT switch kept the key window and the lock, and
+Night Light, direct scanout and a slow fullscreen client passed. Signaling
+HDR10 and unplugging a connector need someone at the machine and did not run.
+
+**Gates.** A frame of ready content is one submission. Composing one reads
+nothing back and waits for nothing on the CPU.
+
+**What it took.** Before the rule for masks and borders, dragging the large
+window over held pixels of the panel took 113 thousand cycles, more than
+Graphite. The border shader ran for the 1.6 million pixels inside the
+window's hairline frame, a quarter of the frame's time, and drew nothing.
+
+**Open.** Integrated GPUs, AMD and Intel drivers, half-float compositions and
+sustained boost are unmeasured. Reopen the decision if one of them loses.
+
 ### Graphite composition
 
-Graphite is the production composition control. The
+Graphite composes applications. The
 [paired captures](#recorded-commands) show the Vulkan composer doing the
 same work in as many passes, draws and submissions, conversion included.
 They establish neither physical latency nor parity for a complete native
