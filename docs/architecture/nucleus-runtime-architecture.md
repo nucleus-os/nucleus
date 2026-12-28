@@ -149,7 +149,8 @@ APIs and their structural ownership rules.
 Graphite paints on Metal and Vulkan. The
 [Vulkan composer](../graphics/native-render-qualification.md#vulkan-composition-on-the-desktop)
 composes the frames of the desktop and of applications on Linux, Android and
-Windows. Graphite still composes those of the Mac.
+Windows, and the [Metal composer](../graphics/native-render-qualification.md#metal-composition-of-applications)
+those of applications on a Mac.
 The [browser qualification](../platforms/web/browser-graphite-qualification.md)
 demonstrated shared WebGPU textures with full Swift. See the [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision).
 Keep the code that knows

@@ -5352,22 +5352,21 @@ warmup outside the wait.
 ### Mac windows on Metal
 
 Run `collider test apple-gpu.MacPresentationTests.macos-arm64` on Apple
-silicon. A test gives the [application services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
-a [window composer](../../platforms/macos/Sources/MacPresentation/WindowComposer.swift).
-Product assembly gives none, so production windows keep Graphite. The host,
-its display links and its [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+silicon. A test has the [application services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
+make the production composer with a watcher around it, which counts frames and
+can fail one. The host, its display links and its [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
 are the production ones, over layers that no window shows. The tests read the
 pixels back from each presented drawable.
 
 | Case | Required evidence |
 | --- | --- |
-| [Pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) | Draw a stroked curve, a shadow and a rounded clip whose corners an opaque child covers. Change the curve and the child. The first frame and the repaired one match whole Graphite windows within two code values. The repaired one matches a whole native window exactly, corners included |
-| Presentation | The window admits each native frame exactly once, and its commands present the drawable. Serials run without a gap |
-| Resize during recording | The gate refuses the frame. Nothing is committed and no serial is spent. The next attachment draws at its own size, under both renderers |
+| [Pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) | Draw a stroked curve, a shadow and a rounded clip whose corners an opaque child covers. Change the curve and the child. The first frame and the repaired one match those of a newly opened window exactly, corners included, and flat areas have their colors. Until the adoption both also matched whole Graphite windows within two code values |
+| Presentation | The window admits each frame exactly once, and its commands present the drawable. Serials run without a gap |
+| Resize during recording | The gate refuses the frame. Nothing is committed and no serial is spent. The next attachment draws at its own size |
 | Late completion | Hold Graphite's queue, and with it the frame that shows its painting. Submit two frames and resize after each. A third waits until one completes. All three complete at the sizes they were drawn for |
 | Closing | Detach with a frame held on the queue. Detaching does not wait, and the application hears of the frame before it ends |
 | Failed frame | Report a frame as failed, then fail the renderer at the next submission. Without a new publication the window draws the same revision again through a replacement renderer, and the pixels match a whole window |
-| Extended range | A color beyond sRGB moves the window to half-float drawables. The value above one survives and matches Graphite |
+| Extended range | A color beyond sRGB moves the window to half-float drawables, which hold it within 0.01 |
 
 The test tells the window that a frame failed although the GPU completed it.
 On the Mac Studio, Metal completed a command buffer that wrote to a
@@ -5488,17 +5487,15 @@ this renderer, and its frames on a display, are part of its
 
 ### Applications on a Mac's display
 
-The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)
-fills the Mac's display with one application window under each renderer in
-turn, Graphite first and last. It shows the
-[scenes used on Vulkan](#applications-on-the-rtx-4090) for 250 steps
-each. The suite checks which renderer drew and that the window covers the
-display. The lane runs only when named and confirmed, and nothing else that
-Collider starts runs beside it.
+The [scenes](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/ApplicationSceneTests.swift)
+[used on Vulkan](#applications-on-the-rtx-4090) each fill the Mac's display
+with one application window for 250 steps. The suite checks that the window
+covers the display and takes every step. The lane runs only when named and
+confirmed, and nothing else that Collider starts runs beside it.
 
 ```sh
-xcrun xctrace record --template "Metal System Trace" --all-processes --time-limit 45s --no-prompt --output scene.trace
-collider test mac-display.macos-arm64 --interrupt-desktop --filter RendererComparisonTests/labelsChange
+xcrun xctrace record --template "Metal System Trace" --all-processes --time-limit 15s --no-prompt --output scene.trace
+collider test mac-display.macos-arm64 --interrupt-desktop --filter ApplicationSceneTests/labelsChange
 ```
 
 Start the trace first and record one scene in each. Every `Scene` record
@@ -5510,29 +5507,43 @@ vertex, compute and fragment work before adding it up.
 An M2 Ultra on macOS 27.3 drew 5120×2880 at 120 Hz on an external display.
 The system chose the GPU's clocks. The trace reported its performance state
 for only part of each run, so the times are not normalized. The load
-average was about 3. All runs were traced. Each figure is the mean of two
-runs, per step.
+average was about 2. On December 28, 2026, while an application could still
+choose, each scene ran under each renderer in turn, Graphite first and last.
+All runs were traced. Each figure is the mean of two runs, per step.
+Instructions are the whole process's.
 
-| Scene | GPU µs, Graphite | Native | Rendering thread µs, Graphite | Native |
-| --- | ---: | ---: | ---: | ---: |
-| One card moves | 206 | 201 | 4,746 | 4,511 |
-| Everything moves | 291 | 296 | 4,849 | 4,949 |
-| Eight labels change | 215 | 180 | 4,685 | 4,875 |
-| Charts change | 253 | 244 | 4,129 | 4,519 |
-| A table of 1,920 labels changes | 97 | 112 | 16,868 | 18,528 |
+| Scene | GPU µs, Graphite | Native | Rendering thread µs, Graphite | Native | Million instructions, Graphite | Native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One card moves | 210 | 191 | 4,739 | 4,935 | 15.4 | 15.0 |
+| Everything moves | 285 | 293 | 4,919 | 5,034 | 21.2 | 23.7 |
+| Shadows resize | 321 | 306 | 4,730 | 4,897 | 20.2 | 19.9 |
+| Glass moves | 536 | 507 | 4,173 | 4,285 | 33.1 | 31.3 |
+| Text changes over glass | 194 | 179 | 4,577 | 4,742 | 19.0 | 20.1 |
+| A card moves beneath glass | 588 | 525 | 4,243 | 4,315 | 33.1 | 30.6 |
+| Eight labels change | 217 | 176 | 4,667 | 4,772 | 19.1 | 20.8 |
+| Charts change | 248 | 239 | 4,478 | 4,401 | 17.6 | 23.0 |
+| A table of 1,920 labels changes | 91 | 114 | 17,015 | 18,336 | 301.3 | 329.4 |
 
 - **Table.** Neither renderer drew a frame for every step. Graphite drew
-  117 and 114 frames, native 108 and 109. The median frame took the GPU
-  207–213 µs on Graphite and 258 µs on native, which paints the labels into
-  pages first. Native also spent 10% more time on the rendering thread.
+  115 and 117 frames, native 111 and 108. The median frame took the GPU
+  195 µs on Graphite and 262 µs on native. Its labels are painted into pages
+  first, in three passes. Its composition takes what Graphite's does.
 - **Commands.** A native frame of ready content took one command buffer with
   two passes, the composition's and the drawable's. One with fresh paint took
   one more command buffer, Graphite's. Graphite's own frames took two, and
   the second only presents the drawable.
-- **CPU.** The clocks moved a rendering thread's time threefold between
-  runs of one scene, so compare instructions. The native process ran 4%
-  fewer than Graphite's for the card and 7% more where everything moves,
-  10% more for the labels and the table, and 31% more for the charts.
+- **CPU.** The clocks move a rendering thread's time threefold between
+  runs of one scene, so compare instructions too.
+- **Planning.** A time profile of the native table spent 66% of the rendering
+  thread in planning the frame and 28% in recording it, about 27 and 11 ms for
+  each frame drawn. A third of all samples were in the Swift runtime, copying
+  values and looking up the layouts of types. Either renderer's frames are
+  planned by the same code, and so are Linux's, where the table's took 5.5 ms
+  to plan and 2.7 ms to work their damage, against 5.2 ms to record. These
+  scenes use frameworks built with library evolution, which makes such lookups
+  necessary. Measure a build
+  [without it](../collider/native-swift-deployment-plan.md#phase-1--qualify-the-compiler-on-the-full-graph)
+  before changing the planner.
 
 The first comparison put the native renderer at 2.2 to 3.8 times Graphite's
 GPU time. All of the excess was fragment work over large areas, and vertex
@@ -5681,9 +5692,8 @@ and presentation latency open.
 
 Three opaque rounded panels overlap like windows. Each casts a shadow with a
 blur of 40 points and changes size at every step, so no shadow could be
-reused. Run `shadowsResize` on either display with the commands above. The
-suite is `ApplicationSceneTests` on the RTX 4090 and
-`RendererComparisonTests` on the Mac.
+reused. Run `ApplicationSceneTests/shadowsResize` on either display with the
+commands above.
 
 On December 28, 2026, on the displays of the two comparisons above:
 
@@ -6037,10 +6047,30 @@ more than that. CPU recording fell by 14–46% in six scenes and stayed within
 Windows PC are unmeasured. Reopen the decision if one of them loses, or if an
 application that mostly edits small text runs close to its budget.
 
+### Metal composition of applications
+
+**Decision.** Adopted on December 28, 2026. A Mac's host makes the Metal
+composer for every graphics context and offers no other. It requires Metal 4.
+
+**Comparison.** Both renderers drew the same nine
+[scenes](#applications-on-a-macs-display) in turn on an M2 Ultra, at one
+revision. Native took 4–19% less GPU time in seven, 3% more where everything
+moves and 25% more for the table of 1,920 labels. That is 67 µs in one of the
+table's frames, whose rendering thread takes about 40 ms, and it is the price
+of painting labels into pages. The rendering thread took 2% less to 8% more.
+Charts ran 31% more instructions in as many cycles.
+
+**Correctness.** The host, window and GPU view suites passed under Metal's
+validation, and the nine scenes on the Mac's own display took every step.
+
+**Open.** Live resize and movement between displays have not been watched.
+Apple silicon other than an M2 Ultra is unmeasured. Reopen the decision if a
+smaller GPU loses.
+
 ### Graphite composition
 
-Graphite composes a Mac's applications. The
-[paired captures](#recorded-commands) show the Vulkan composer doing the
+No host composes with Graphite. These are the findings that led away from it.
+The [paired captures](#recorded-commands) showed the Vulkan composer doing the
 same work in as many passes, draws and submissions, conversion included.
 They establish neither physical latency nor parity for a complete native
 path.

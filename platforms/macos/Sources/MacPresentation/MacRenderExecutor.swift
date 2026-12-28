@@ -101,7 +101,10 @@ final class MacRenderExecutor: Sendable {
 
     func start(
         device: any MTLDevice, resources: SwiftResourceHost, wake: any AsyncRenderWakeSink,
-        composer: WindowComposer?
+        makeComposer:
+            @escaping @Sendable (
+                MetalRenderGPU, FrameDriver
+            ) -> (any FrameComposer<MetalFrameTarget>)?
     ) {
         Thread.detachNewThread { [self] in
             Thread.current.name = "Nucleus Metal"
@@ -109,7 +112,7 @@ final class MacRenderExecutor: Sendable {
                 guard let gpu = MetalRenderGPU(device: device),
                     let core = RenderCore(
                         gpu: gpu, resourceHost: resources, asyncRenderWakeSink: wake,
-                        makeComposer: composer?.make)
+                        makeComposer: makeComposer)
                 else { fatalError("Cannot initialize the Metal render device") }
                 run(core)
             }

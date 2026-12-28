@@ -5,9 +5,11 @@ import AppHostBundle
 import FrameExecution
 import NucleusDiagnostics
 package import Layers
+import PaintingMetal
 import RenderHost
 import RenderModel
-import RendererMetal
+package import Renderer
+package import RendererMetal
 import TextBackend
 package import NucleusUI
 package import QuartzCore
@@ -43,13 +45,24 @@ package final class MacApplicationServices {
     private let textSystem: TextSystem
     private let externalImages: MacExternalImages
 
-    /// `composer` draws the frames of the windows; without one, Graphite does.
-    package init?(wakeSink: any AsyncRenderWakeSink, composer: WindowComposer? = nil) {
+    package convenience init?(wakeSink: any AsyncRenderWakeSink) {
+        self.init(wakeSink: wakeSink) { MetalFrameComposer($0, $1) }
+    }
+
+    /// The render thread calls `makeComposer` for each graphics context it brings
+    /// up. What it returns draws the frames of the windows.
+    package init?(
+        wakeSink: any AsyncRenderWakeSink,
+        makeComposer:
+            @escaping @Sendable (
+                MetalRenderGPU, FrameDriver
+            ) -> (any FrameComposer<MetalFrameTarget>)?
+    ) {
         let log = NucleusLogger(subsystem: "mac-host")
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7),
-            device.supportsFamily(.metal3)
+            device.supportsFamily(.metal4)
         else {
-            log.error("no Metal device with Apple7 and Metal 3 support")
+            log.error("no Metal device with Apple7 and Metal 4 support")
             return nil
         }
         let textSystem = TextSystem()
@@ -66,7 +79,7 @@ package final class MacApplicationServices {
         self.textSystem = textSystem
         self.externalImages = MacExternalImages(device: device, executor: executor)
         executor.start(
-            device: device, resources: resourceHost, wake: wakeSink, composer: composer)
+            device: device, resources: resourceHost, wake: wakeSink, makeComposer: makeComposer)
     }
 
     package func makeContext() throws(PlatformAppHostError) -> Context {

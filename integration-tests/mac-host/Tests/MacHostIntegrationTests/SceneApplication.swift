@@ -92,13 +92,11 @@ final class SceneApplication: Sendable {
     var processID: Int32 { process.processIdentifier }
     var log: String { state.withLock { $0.log } }
 
-    /// Launch the fixture beside this test to show `part` with `renderer`.
-    init(part: String, renderer: String) throws {
+    /// Launch the fixture beside this test to show `part`.
+    init(part: String) throws {
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("MacHostFixtureApp")
         process.arguments = ["--scene", part]
-        process.environment = ProcessInfo.processInfo.environment.merging(
-            ["NUCLEUS_FIXTURE_RENDERER": renderer]) { $1 }
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output

@@ -155,7 +155,7 @@ verification below.
       from its coverage, with no image.
     - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
     - **Phase 6** is under way: it reuses their filtered content and adopts
-      native composition, which draws everything on Vulkan. The Mac follows.
+      native composition, which every host but the browser draws with.
     - **Phases 7–8** qualify driver observations and recovery, then
       use [one display timeline](graphics/rendering-architecture.md#one-display-timeline)
       for scheduling and feedback. Physical NVIDIA scanout requires

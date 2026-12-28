@@ -212,14 +212,14 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"backends/vulkan/Sources/RendererVulkan/NucleusVulkanDmaBuf.swift", []string{"framework.NucleusCompositor.release" + linux, "test.LinuxHostIntegrationTests" + linux}, []string{android, "android.project", "test.RendererTests" + mac}, false},
 		{"frameworks/gpu/Sources/GPUCore/Device.swift", []string{"test.GPUCoreTests" + mac, "test.apple-gpu.GPUMetalTests" + mac, "test.apple-gpu.GPUViewportTests" + mac}, []string{"sdk.surface" + linux, "sdk.surface" + mac, "test.apple-gpu.RendererMetalTests" + mac, "test.RendererTests" + mac, "framework.Renderer.release" + linux, android}, false},
 		{"backends/vulkan/Sources/RendererVulkan/NucleusVulkanRequirements.swift", []string{android, "test.RendererVulkanTests" + linux}, []string{"test.RendererTests" + mac}, false},
-		// Native composition is still in tests. Neither renderer pulls in
+		// Applications on a Mac compose with this. Neither renderer pulls in
 		// the general GPU backend, and the GPU product needs neither.
 		{"backends/metal/Sources/CompositionMetal/Composer.swift",
-			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.RendererMetalTests" + mac, "test.apple-gpu.MacPresentationTests" + mac},
-			[]string{"test.apple-gpu.GPUMetalTests" + mac, "test.MacHostTests" + mac, "sdk.slice.macos", "framework.Renderer.release" + linux, android}, false},
+			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.RendererMetalTests" + mac, "test.apple-gpu.MacPresentationTests" + mac, "test.MacHostTests" + mac, "sdk.slice.macos"},
+			[]string{"test.apple-gpu.GPUMetalTests" + mac, "framework.NucleusGPU.release" + mac, "framework.Renderer.release" + linux, android}, false},
 		{"backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift",
-			[]string{"test.apple-gpu.RendererMetalTests" + mac, "test.apple-gpu.MacPresentationTests" + mac},
-			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.GPUMetalTests" + mac, "test.MacHostTests" + mac, "sdk.slice.macos", "framework.Renderer.release" + linux, android}, false},
+			[]string{"test.apple-gpu.RendererMetalTests" + mac, "test.apple-gpu.MacPresentationTests" + mac, "test.MacHostTests" + mac, "sdk.slice.macos"},
+			[]string{"test.apple-gpu.CompositionMetalTests" + mac, "test.apple-gpu.GPUMetalTests" + mac, "framework.NucleusGPU.release" + mac, "framework.Renderer.release" + linux, android}, false},
 		{"backends/metal/Sources/RendererMetal/MetalRenderGPU.swift",
 			[]string{"test.apple-gpu.RendererMetalTests" + mac, "sdk.slice.macos"},
 			[]string{"framework.NucleusGPU.release" + mac, "test.apple-gpu.GPUMetalTests" + mac, "sdk.surface" + mac, "framework.Renderer.release" + mac, "framework.Renderer.release" + linux, android}, false},

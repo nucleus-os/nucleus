@@ -15,17 +15,17 @@ import RendererMetal
 import SkiaGraphiteBridge
 import Testing
 
-/// A window whose frames the native renderer draws shows what Graphite would,
-/// and its host hears the same of each frame. The layers are offscreen. Such a
-/// layer hands out three drawables for good, so no window here presents more.
+/// A window shows each change as one opened on it would, and its host hears of
+/// each frame. The layers are offscreen. Such a layer hands out three drawables
+/// for good, so no window here presents more.
 @MainActor
 @Suite(.serialized) struct NativeWindowTests {
     private struct Wake: AsyncRenderWakeSink {
         func signalRenderWork() {}
     }
 
-    /// What the native renderer did with the frames it was asked for, and what
-    /// a test does on their way. Frames count from one, on the render thread.
+    /// What the renderer did with the frames it was asked for, and what a test
+    /// does on their way. Frames count from one, on the render thread.
     private final class Script: Sendable {
         enum Outcome: Equatable, Sendable {
             /// The renderer had the window admit the frame this many times.
@@ -59,12 +59,12 @@ import Testing
         var composers: Int { log.withLock { $0.composers } }
         var outcomes: [Outcome] { log.withLock { $0.outcomes } }
 
-        var composer: WindowComposer {
-            WindowComposer { [self] gpu, driver in
-                guard let composer = MetalFrameComposer(gpu, driver) else { return nil }
-                log.withLock { $0.composers += 1 }
-                return WatchedComposer(composer, gpu, self)
-            }
+        func makeComposer(
+            _ gpu: MetalRenderGPU, _ driver: FrameDriver
+        ) -> (any FrameComposer<MetalFrameTarget>)? {
+            guard let composer = MetalFrameComposer(gpu, driver) else { return nil }
+            log.withLock { $0.composers += 1 }
+            return WatchedComposer(composer, gpu, self)
         }
 
         func nextFrame() -> Int {
@@ -201,6 +201,14 @@ import Testing
             return zip(bytes, other.bytes).count { abs(Int($0) - Int($1)) > tolerance }
         }
 
+        /// Whether one pixel of an sRGB image shows the opaque `color`.
+        func isNear(_ color: Color, x: Int, y: Int) -> Bool {
+            precondition(format == .bgra8Unorm)
+            let at = (y * width + x) * 4
+            return zip(bytes[at..<at + 4], [color.b, color.g, color.r, 1])
+                .allSatisfy { abs(Float($0) - $1 * 255) <= 1 }
+        }
+
         /// The channels of one pixel of a half-float image.
         func halves(x: Int, y: Int) -> [Float] {
             precondition(format == .rgba16Float)
@@ -218,7 +226,7 @@ import Testing
         let pixels: Pixels
     }
 
-    /// An application with one window, drawn by Graphite without a script.
+    /// An application with one window.
     @MainActor private final class TestWindow {
         let output: any MacWindowOutput
         let observer = Observer()
@@ -235,9 +243,11 @@ import Testing
         /// A ground, a curve that only Graphite can paint, a rounded plate with
         /// a shadow, and glass over some of each. The plate cuts the corners of
         /// the piece at its end.
-        init(_ script: Script?, step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1)) throws {
+        init(
+            _ script: Script = Script(), step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1)
+        ) throws {
             services = try #require(
-                MacApplicationServices(wakeSink: Wake(), composer: script?.composer))
+                MacApplicationServices(wakeSink: Wake(), makeComposer: script.makeComposer))
             context = try services.makeContext()
             var creation = Layers.LayerTransaction(context: context)
             root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 256, height: 256)))
@@ -402,9 +412,9 @@ import Testing
 
     /// The first frame of a window opened on `step`, which nothing kept helps.
     private func whole(
-        native: Bool, step: Int = 0, width: Double = 100, height: Double = 80, scale: Double = 2
+        step: Int = 0, width: Double = 100, height: Double = 80, scale: Double = 2
     ) async throws -> Pixels {
-        let window = try TestWindow(native ? Script() : nil, step: step)
+        let window = try TestWindow(step: step)
         window.open(width: width, height: height, scale: scale)
         let frame = try await window.nextFrame()
         await window.close()
@@ -413,7 +423,7 @@ import Testing
 
     /// A repair of the kept composition fills a fresh drawable. The renderer
     /// presents each with the commands that drew it.
-    @Test func aWindowShowsWhatGraphiteWould() async throws {
+    @Test func aWindowShowsAChangeAsANewOneWould() async throws {
         let script = Script()
         let window = try TestWindow(script)
         window.open()
@@ -429,19 +439,21 @@ import Testing
         #expect(window.usage == (2, 2, 0, 0))
 
         #expect(first.pixels.differing(from: second.pixels, beyond: 2) > 0)
-        #expect(try await second.pixels == whole(native: true, step: 1))
-        let before = try await whole(native: false)
-        let after = try await whole(native: false, step: 1)
-        #expect(first.pixels.differing(from: before, beyond: 2) == 0)
-        #expect(second.pixels.differing(from: after, beyond: 2) == 0)
+        #expect(try await first.pixels == whole())
+        #expect(try await second.pixels == whole(step: 1))
+        // The ground, and the plate's end before and after it changes color.
+        for pixels in [first.pixels, second.pixels] {
+            #expect(pixels.isNear(Color(0.1, 0.2, 0.3, 1), x: 8, y: 8))
+        }
+        #expect(first.pixels.isNear(Color(0.2, 0.7, 0.4, 1), x: 160, y: 40))
+        #expect(second.pixels.isNear(Color(0.8, 0.8, 0.3, 1), x: 160, y: 40))
     }
 
     /// The resized window declines the frame that was recorded for its old
     /// size. That frame takes no serial and shows nothing.
-    @Test(arguments: [false, true])
-    func aResizeDuringRecordingRefusesTheFrame(native: Bool) async throws {
+    @Test func aResizeDuringRecordingRefusesTheFrame() async throws {
         let script = Script()
-        let window = try TestWindow(native ? script : nil)
+        let window = try TestWindow(script)
         window.observer.whileRecording = {
             $0.resize(width: 90, height: 70, scale: 1, maximumFPS: 60)
         }
@@ -451,12 +463,9 @@ import Testing
 
         #expect(frame.serial == 1)
         #expect(window.usage == (1, 1, 0, 0))
-        if native {
-            #expect(script.outcomes == [.refused(.outdated), .drawn(presentations: 1)])
-            #expect(script.composers == 1)
-        }
-        let expected = try await whole(native: native, width: 90, height: 70, scale: 1)
-        #expect(frame.pixels == expected)
+        #expect(script.outcomes == [.refused(.outdated), .drawn(presentations: 1)])
+        #expect(script.composers == 1)
+        #expect(try await frame.pixels == whole(width: 90, height: 70, scale: 1))
     }
 
     /// Holds what Graphite paints, and so the frames that show it, until it is
@@ -499,7 +508,7 @@ import Testing
             #expect(frame.serial == UInt64(serial))
             sizes.append([frame.pixels.width, frame.pixels.height])
             if serial == 3 {
-                #expect(try await frame.pixels == whole(native: true, width: 60, height: 64))
+                #expect(try await frame.pixels == whole(width: 60, height: 64))
             }
         }
         await window.close()
@@ -550,26 +559,20 @@ import Testing
             ])
         #expect(script.composers == 2)
         #expect(window.usage == (2, 1, 1, 0))
-        #expect(try await drawn.pixels == whole(native: true))
+        #expect(try await drawn.pixels == whole())
     }
 
     /// A color beyond sRGB moves the window to drawables that hold it.
     @Test func anExtendedColorReachesAnExtendedDrawable() async throws {
-        var shown: [Pixels] = []
-        for native in [true, false] {
-            let window = try TestWindow(
-                native ? Script() : nil, ground: Color(1.5, 0.5, 0.25, 1, in: .extendedSRGB))
-            window.output.setHeadroom(2)
-            window.open()
-            let frame = try await window.nextFrame()
-            await window.close()
-            #expect(window.usage == (1, 1, 0, 0))
-            shown.append(frame.pixels)
-        }
-        try #require(shown.allSatisfy { $0.format == .rgba16Float })
-        let (native, graphite) = (shown[0].halves(x: 4, y: 4), shown[1].halves(x: 4, y: 4))
-        #expect(native[0] > 1.4)
-        #expect(zip(native, graphite).allSatisfy { abs($0 - $1) < 0.01 })
+        let window = try TestWindow(ground: Color(1.5, 0.5, 0.25, 1, in: .extendedSRGB))
+        window.output.setHeadroom(2)
+        window.open()
+        let frame = try await window.nextFrame()
+        await window.close()
+        #expect(window.usage == (1, 1, 0, 0))
+        try #require(frame.pixels.format == .rgba16Float)
+        let shown = frame.pixels.halves(x: 4, y: 4)
+        #expect(zip(shown, [1.5, 0.5, 0.25, 1]).allSatisfy { abs($0 - $1) < 0.01 }, "\(shown)")
     }
 }
 #endif

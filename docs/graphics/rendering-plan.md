@@ -7,10 +7,9 @@ move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
 The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
 and the [applications](native-render-qualification.md#vulkan-composition-of-applications)
-on Linux, Android and Windows compose through the Vulkan composer. A Mac's
-applications still draw through Graphite, and the
-[Metal composer](native-render-qualification.md#painted-frames-on-metal)
-runs in tests alone. The
+on Linux, Android and Windows compose through the Vulkan composer, and a Mac's
+through the [Metal composer](native-render-qualification.md#metal-composition-of-applications).
+Graphite's composition is left in the shared renderer for tests alone. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control.
 
@@ -361,19 +360,19 @@ serial. [Offscreen checks](native-render-qualification.md#painted-frames-on-meta
 cover page edits, queued readers, producer and consumer refusal, external
 waits and last-use release.
 
-Tests drive the [Mac host](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
-through this composer. The composition queue presents the drawable right
-after the frame's commands and reports what became of them, and the window
-admits the frame immediately before the commit. The composer repairs the composition it keeps and fills each fresh
-drawable from it. [Window checks](native-render-qualification.md#mac-windows-on-metal)
-cover pixels against Graphite, resize during recording, late completion,
-closing, a failed frame and extended range. Production windows still pass
-no composer.
+The [Mac host](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+makes this composer for each graphics context. The composition queue presents
+the drawable right after the frame's commands and reports what became of them,
+and the window admits the frame immediately before the commit. The composer
+repairs the composition it keeps and fills each fresh drawable from it.
+[Window checks](native-render-qualification.md#mac-windows-on-metal)
+cover pixels, resize during recording, late completion, closing, a failed
+frame and extended range.
 
 On a [Mac's display](native-render-qualification.md#applications-on-a-macs-display)
-the native renderer takes as much GPU time as Graphite, or less, in four of
-the five scenes used on Vulkan. The table of 1,920 labels takes 15% more,
-because its labels are painted into pages first. Large quads are
+the native renderer takes less GPU time than Graphite in seven of the nine
+scenes used on Vulkan, and 3% more where everything moves. The table of 1,920
+labels takes 25% more, because its labels are painted into pages first. Large quads are
 [divided](../../backends/metal/Sources/CompositionMetal/DrawDivision.swift)
 so that most of a window's pixels go through the cheapest shader that draws
 them exactly. A frame of ready content takes one command buffer there. The
@@ -491,9 +490,10 @@ and corners reach. What lies between is drawn as a plain rectangle, or not at
 all where a border surrounds nothing.
 
 [Applications](native-render-qualification.md#vulkan-composition-of-applications)
-on Linux, Android and Windows compose with it too. Adopt the Metal composer
-for the Mac next. Delete Graphite's composition from the shared renderer
-once no host uses it.
+on Linux, Android and Windows compose with it too, and
+[those on a Mac](native-render-qualification.md#metal-composition-of-applications)
+with the Metal composer. No host composes with Graphite. Delete its
+composition from the shared renderer next.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished

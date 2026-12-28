@@ -7,9 +7,8 @@ Status: active. Phases 1 through 5 are complete and supply the application host 
 A Nucleus application builds for macOS 27 on Apple silicon from the same
 `App`, `Scene`, and view source that runs on Linux and Android. It renders its
 self-drawn UI through the shared Metal renderer into one `CAMetalLayer` per
-window. Graphite supplies the initial implementation. Preserve drawable
-ownership and external texture ordering when the [rendering plan](../../graphics/rendering-plan.md)
-qualifies individual operations. AppKit supplies run-loop ownership, windows, input, text input,
+window. The [Metal composer](../../graphics/native-render-qualification.md#metal-composition-of-applications)
+draws its frames, and Graphite paints what they show. AppKit supplies run-loop ownership, windows, input, text input,
 pasteboard, accessibility, menus, and appearance. `@main struct MyApp: App`
 launches on the AppKit host without host-installation code.
 
