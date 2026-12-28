@@ -60,8 +60,12 @@ type Lane struct {
 	// test seat. The lane takes over the user's display while it runs, so it
 	// runs only when named and confirmed, and it brings the session that was
 	// in front back afterwards.
-	OwnSeat  bool
-	Hardware string
+	OwnSeat bool
+	// OwnDisplay runs a macOS lane's suites over the display of whoever is
+	// logged in at this Mac, which the applications they launch fill. Like an
+	// OwnSeat lane it runs only when named and confirmed.
+	OwnDisplay bool
+	Hardware   string
 	// Metal runs a macOS lane's suites against the host's GPU, whose
 	// drivers and compiler services no profile holds, so the lane runs on
 	// the host.
@@ -163,6 +167,7 @@ type execution struct {
 	RenderNode     bool     `json:"renderNode,omitempty"`
 	VirtualDisplay int      `json:"virtualDisplay,omitempty"`
 	OwnSeat        bool     `json:"ownSeat,omitempty"`
+	OwnDisplay     bool     `json:"ownDisplay,omitempty"`
 }
 
 func (lane Lane) execution() execution {
@@ -170,6 +175,7 @@ func (lane Lane) execution() execution {
 	e := execution{
 		Configuration: build.Configuration.Name, Role: build.Role, Lane: lane.Name, Libraries: build.RuntimeLibraries(lane.Roots()), Sanitizer: build.Configuration.Sanitizer,
 		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat,
+		OwnDisplay: lane.OwnDisplay,
 	}
 	for _, root := range lane.Roots() {
 		module := build.Graph.Module(root)
@@ -189,7 +195,7 @@ func (lane Lane) execution() execution {
 // host. Any other lane exercises the host it runs on.
 func (lane Lane) isolated(described execution) bool {
 	if lane.Runtime != "" || lane.RenderNode || lane.VirtualDisplay > 0 ||
-		lane.Measure || lane.OwnSeat || lane.Hardware != "" || lane.Metal {
+		lane.Measure || lane.OwnSeat || lane.OwnDisplay || lane.Hardware != "" || lane.Metal {
 		return false
 	}
 	return !slices.ContainsFunc(described.Runs, func(run run) bool { return run.StartsSessions })
@@ -230,12 +236,15 @@ func (lane Lane) Task() task.Task {
 	if lane.OwnSeat {
 		holds, interrupts = ownSeat, "the display and input of this machine's own seat"
 	}
+	if lane.OwnDisplay {
+		holds, interrupts = "this Mac's display", "the display of this Mac"
+	}
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: build.Configuration.Group, Hardware: lane.Hardware, Configuration: build.Configuration.Name,
 		Measures: lane.Measure,
 		// The machine's own display is where pacing and timing judge a
 		// change, so nothing any checkout starts runs beside it.
-		Alone: lane.OwnSeat,
+		Alone: lane.OwnSeat || lane.OwnDisplay,
 		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: identity.Module + "/internal/testlane", Outputs: outputs,
 		Tools: tools,
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {

@@ -328,9 +328,11 @@ cover pixels against Graphite, resize during recording, late completion,
 closing, a failed frame and extended range. Production windows still pass
 no composer.
 
-Next, compare the work of both renderers in a Mac window on the physical
-display, with the [scenes used on Vulkan](native-render-qualification.md#applications-on-the-rtx-4090).
-Follow the window through live resize and movement between displays there.
+On a [Mac's display](native-render-qualification.md#applications-on-a-macs-display)
+the native renderer takes 2.2 to 3.8 times Graphite's GPU time in the
+scenes used on Vulkan, nearly all of it in fragment work over large areas.
+Bring that down to Graphite's and measure it there again. Then follow the
+window through live resize and movement between displays.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

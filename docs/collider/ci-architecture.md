@@ -905,6 +905,10 @@ The desktop's tests fall in the three tiers of the
   [measurement](../graphics/render-benchmarking.md) of a session, with whole
   distributions, at the display's own resolution and refresh.
 
+On a Mac, `mac-display` is what `session-seat` is on Linux. Its suites launch
+applications that fill the display of whoever is logged in, so it runs only
+when named and confirmed with `--interrupt-desktop`, and alone.
+
 A defect that escapes to a session gets a test in the lowest tier that
 reproduces it, written to fail with the defect put back.
 

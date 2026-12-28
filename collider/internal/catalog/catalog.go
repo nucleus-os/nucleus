@@ -543,6 +543,10 @@ var appleGPUTests = []string{"CompositionMetalTests", "GPUMetalTests", "Renderer
 // software one included, so they run on the host beside its drivers.
 var metalTests = []string{"SkiaGraphiteTests"}
 
+// displayTests launch applications that fill the Mac's own display, where
+// its GPU works for a display it drives. They run in the mac-display lane.
+var displayTests = []string{"MacHostIntegrationTests"}
+
 // sessionTests run the shipped session: on the test seat in the session-kms
 // lane, on the machine's own seat in the session-seat lane. Each test
 // declares the tiers it runs on, so both lanes run the whole suite. Only the
@@ -580,6 +584,9 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 	}
 	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {
+		if slices.Contains(displayTests, suite) {
+			continue
+		}
 		lane := testlane.Lane{
 			Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite},
 			Metal: slices.Contains(metalTests, suite),
@@ -590,6 +597,10 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		}
 		lanes = append(lanes, lane)
 	}
+	lanes = append(lanes, testlane.Lane{
+		Name: "test.mac-display." + role.MacOS, Build: macOS, Suites: displayTests, OwnDisplay: true,
+		Hardware: "this Mac's own GPU and display",
+	})
 	// The suites built for Windows run on the role's own runner. Swift
 	// Testing on Windows is a DLL over the Swift runtime's, so a runner links
 	// its frameworks statically and loads the runtime's DLLs.

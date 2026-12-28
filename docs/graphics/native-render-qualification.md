@@ -5968,8 +5968,56 @@ The host now goes by the [outcome](../../frameworks/rendering/Sources/NucleusRen
 of the frame it asked for.
 
 An offscreen layer hands out three drawables and reports no presented time.
-Window movement between displays, live resize and a comparison with
-Graphite need a window on the physical display and remain open.
+Window movement between displays and live resize need a window on the
+physical display and remain open.
+
+### Applications on a Mac's display
+
+The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)
+fills the Mac's display with one application window under each renderer in
+turn, Graphite first and last. It shows the
+[five scenes used on Vulkan](#applications-on-the-rtx-4090) for 250 steps
+each. The suite checks which renderer drew and that the window covers the
+display. The lane runs only when named and confirmed, and nothing else that
+Collider starts runs beside it.
+
+```sh
+xcrun xctrace record --template "Metal System Trace" --all-processes --time-limit 45s --no-prompt --output scene.trace
+collider test mac-display.macos-arm64 --interrupt-desktop --filter RendererComparisonTests/labelsChange
+```
+
+Start the trace first and record one scene in each. Every `Scene` record
+gives the application's PID, its motion interval and the CPU time per step
+of its rendering thread and of the whole process. Take the GPU time from the
+trace's `metal-gpu-intervals` for that PID and interval. Merge overlapping
+vertex, compute and fragment work before adding it up.
+
+An M2 Ultra on macOS 27.3 drew 5120×2880 at 120 Hz on an external display.
+The system chose the GPU's clocks. The trace reported its performance state
+for only part of each run, so the times are not normalized. The load
+average was about 2. All runs were traced. Each figure is the mean of two
+runs, per step.
+
+| Scene | GPU µs, Graphite | Native | Rendering thread µs, Graphite | Native |
+| --- | ---: | ---: | ---: | ---: |
+| One card moves | 204 | 448 | 4,743 | 4,721 |
+| Everything moves | 292 | 1,118 | 4,728 | 4,880 |
+| Eight labels change | 207 | 488 | 4,720 | 4,638 |
+| Charts change | 245 | 704 | 4,465 | 3,667 |
+| A table of 1,920 labels changes | 99 | 337 | 16,817 | 18,140 |
+
+- **Table.** Neither renderer drew a frame for every step. Graphite drew
+  115 and 118 frames, native 109 and 110. The median frame took the GPU
+  213 µs on Graphite and about 756 µs on native. Native also spent 8% more
+  time on the rendering thread.
+- **Passes.** The extra GPU time is fragment work over large areas. Copying
+  the kept composition into the drawable took a median 361–435 µs on native
+  and 83–150 µs on Graphite in every scene. Repairing the composition took
+  643–685 µs against 119–122 µs where everything moves, and 170–180 µs
+  against 43 µs for the charts. Vertex work was level.
+
+The native renderer is not ready to replace Graphite in Mac windows at this
+cost.
 
 ### Applications on the RTX 4090
 
