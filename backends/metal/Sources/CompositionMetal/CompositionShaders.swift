@@ -279,16 +279,20 @@ enum CompositionShaders {
         }
 
         // The steps of a material's blur. A record's edges begin with how far the
-        // diagonal samples lie from the pixel.
+        // diagonal samples lie from the pixel. Strict math made the last step
+        // half as long again. As with shadows, one pipeline alone draws each.
         half4 spot(constant Quad& q, texture2d<half> src, float2 at) {
+            #pragma METAL fp math_mode(fast)
             return src.sample(linearFilter, clamp(at, q.texels.xy, q.texels.zw));
         }
         half4 diagonals(constant Quad& q, texture2d<half> src, float2 at) {
+            #pragma METAL fp math_mode(fast)
             float2 down = q.edges.xy, up(down.x, -down.y);
             return spot(q, src, at - down) + spot(q, src, at + down)
                  + spot(q, src, at - up) + spot(q, src, at + up);
         }
         float4 ascended(constant Quad& q, texture2d<half> src, float2 pixel) {
+            #pragma METAL fp math_mode(fast)
             float2 at = mapped(&q, pixel), across(2*q.edges.x, 0), down(0, 2*q.edges.y);
             half4 straight = spot(q, src, at - across) + spot(q, src, at + across)
                            + spot(q, src, at - down) + spot(q, src, at + down);
@@ -296,6 +300,7 @@ enum CompositionShaders {
         }
         fragment half4 descendFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
                                        texture2d<half> src [[texture(0)]]) {
+            #pragma METAL fp math_mode(fast)
             float2 at = mapped(&q, position.xy);
             return half4((4*float4(spot(q, src, at)) + float4(diagonals(q, src, at))) / 8);
         }
@@ -309,6 +314,7 @@ enum CompositionShaders {
         fragment half4 glassFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
                                      texture2d<half> src [[texture(0)]],
                                      texture2d<float> noise [[texture(4)]]) {
+            #pragma METAL fp math_mode(fast)
             float4 color = ascended(q, src, position.xy);
             float light = dot(color.rgb, float3(0.213f, 0.715f, 0.072f));
             color.rgb = light + (color.rgb - light) * q.edges.z;

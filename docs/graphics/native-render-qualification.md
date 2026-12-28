@@ -5422,10 +5422,11 @@ differently from a clear of the whole window.
 
 The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)
 shows one full-screen application window under each renderer in turn, Graphite
-first and last. Each of six scenes takes 250 steps, and every step changes
-what is shown. The one with [shadows](#overlapping-windows-with-shadows) has
-a record of its own. The fixture checks the step marker and compares captures
-before motion and at rest afterward, allowing three levels per channel.
+first and last. Each of seven scenes takes 250 steps, and every step changes
+what is shown. Those with [shadows](#overlapping-windows-with-shadows) and
+[glass](#moving-glass) have records of their own. The fixture checks the step
+marker and compares captures before motion and at rest afterward, allowing
+three levels per channel.
 On the physical display it requires at least 98 presentations per 100
 steps. The count includes settling frames and cannot identify individual
 skipped steps.
@@ -5559,6 +5560,39 @@ on the Mac:
 
 The other five scenes, repeated the same day, stayed within 5% of their
 records above, in kcycles on the RTX 4090 and in GPU time on the M2 Ultra.
+
+### Moving glass
+
+Three overlapping [materials](#materials) drift over content that stands
+still, so every step filters all three again. Use
+`--filter RendererComparisonTests/glassMoves` on either display.
+
+On December 28, 2026, on the same displays, with two levels at an offset of
+three. The Gaussian is Graphite's at the commit before the new blur, with the
+same scene:
+
+| Per step | Gaussian, Graphite | Dual Kawase, Graphite | Native |
+| --- | ---: | ---: | ---: |
+| RTX 4090, median estimated kcycles | 347.1 | 301.1 | 291.6 |
+| RTX 4090, 95th percentile kcycles | 394.6 | 365.2 | 380.2 |
+| RTX 4090, median recording µs | 812 | 783 | 428 |
+| M2 Ultra, mean GPU µs | 492 | 513 | 559 |
+| M2 Ultra, mean rendering thread µs | 4,098 | 4,121 | 4,229 |
+| M2 Ultra, mean thousands of instructions | 24,866 | 25,215 | 23,929 |
+
+On the RTX 4090 a step repaired 1.74 million pixels and drew 5.42 million.
+With the Gaussian it repaired 1.59 million and drew 5.14 million, because
+that blur read nothing past a material's edges. The clocks ranged from 225 to
+2535 MHz, so compare cycles there. On the M2 Ultra each material covered
+2048×1152 pixels.
+
+The native renderer first took 630 µs on the Mac. Relaxed arithmetic in the
+steps of the blur, as for shadows, brought the last step of each material from
+about 93 to 66 µs. Graphite's takes 24 µs. Filling the same area with one
+constant color takes the native renderer 32 µs, so the rest is its shading.
+Fewer attachment tiles, no barrier, normalized coordinates and literal inputs
+did not shorten it. Why Graphite's is that short is open. Compare the pixels
+each shades, with the GPU's counters, before working on it further.
 
 ### Changing labels and charts on Vulkan
 

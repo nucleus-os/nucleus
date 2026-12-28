@@ -414,9 +414,13 @@ whole frames exactly through motion and nested glass. The intended changes
 of appearance are recorded there. A frame with glass and conversion is one
 composition submission.
 
+With [three moving materials](native-render-qualification.md#moving-glass) on
+an RTX 4090, the new blur takes Graphite 13% less GPU work than the Gaussian
+it replaced, and the native renderer 16% less. On an M2 Ultra it takes
+Graphite 4% more GPU time and the native renderer 14% more.
+
 **Exit.** Choose the strength, and check temporal stability and
-accessibility, on a physical display. Measure the cost there against the
-Gaussian it replaces.
+accessibility, on a physical display.
 
 ## Phase 6 — Reuse filtered content and adopt native composition
 
