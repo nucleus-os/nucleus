@@ -559,6 +559,10 @@ and the following work independent of each other.
 
 ## Deferred infrastructure plans
 
+- Revisit [Collider project isolation](collider/collider-project-architecture-plan.md)
+  after [rendering Phase 9](graphics/rendering-plan.md#phase-9--qualify-display-paths-and-hosts).
+  Start with an independent SDK consumer and the current build and reuse
+  baselines. No active platform phase depends on this work.
 - Resume [product-store collection](collider/product-store-collection-plan.md)
   only once retention roots have expired and the
   [inventory](collider/collider-build-qualification.md#product-store-inventory)
