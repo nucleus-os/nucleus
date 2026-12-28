@@ -173,8 +173,8 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         }
         let isWhole = unsafe written == bytes.count && FlushFileBuffers(file)
         _ = unsafe CloseHandle(file)
-        wide(temporary) { temporary in
-            let isStored = wide(path) { path in
+        unsafe wide(temporary) { temporary in
+            let isStored = unsafe wide(path) { path in
                 unsafe isWhole
                     && MoveFileExW(
                         temporary, path,
