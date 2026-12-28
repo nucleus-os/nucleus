@@ -645,14 +645,35 @@ package struct FramePlan: Sendable {
     /// `previous` describes. A target that does not preserve its contents has
     /// no previous pixels, even if the same revision was submitted to the
     /// preceding one.
+    /// `kept` is what the target still has of the materials' blurs.
     package func damage(
         since previous: [LayerAppearance: DrawnAppearance]?, preservesContents: Bool,
-        cursorDamage: [FrameCopyRegion] = []
+        kept: FilteredSources = FilteredSources(), cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
         FrameDamage.plan(
-            drawn: drawn, previous: previous, backdrops: resourceSummary.backdrops,
+            drawn: drawn, previous: previous, backdrops: placedBackdrops, kept: kept,
             forceFull: frame.fullDamage || !preservesContents,
             width: frame.width, height: frame.height, cursorDamage: cursorDamage)
+    }
+
+    /// The backdrops that draw, in drawing order, and where each stands among
+    /// the layers. One of no layer lies above them all.
+    package var placedBackdrops: [PlacedBackdrop] {
+        var counts: [LayerAppearance: Int] = [:]
+        return resourceSummary.backdrops.compactMap { backdrop in
+            guard case .backdrop(let spec) = ops[backdrop.operation] else { return nil }
+            let owner = owners[backdrop.operation]
+            let layer = owner.map { appearances[$0].id } ?? LayerAppearance(layer: 0)
+            let index = counts[layer, default: 0]
+            counts[layer] = index + 1
+            return PlacedBackdrop(
+                id: BackdropID(layer: layer, index: index), order: drawn[layer]?.order ?? .max,
+                coversOwnLayer: backdrop.operation > 0
+                    && owners[backdrop.operation - 1] == owner,
+                filter: spec.clearBlurSigma == nil
+                    ? .material(spec.blur) : .clear(reads: backdrop.reads),
+                writes: backdrop.writes)
+        }
     }
 
     /// Attribute the operations that follow to an appearance of `layerID`.

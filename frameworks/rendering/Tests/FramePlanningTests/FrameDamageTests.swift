@@ -15,7 +15,7 @@ import Testing
 
     private static func damage(
         _ drawn: [DrawnAppearance], since previous: [DrawnAppearance]?,
-        cursor: [FrameCopyRegion] = [], backdrops: [BackdropDependency] = []
+        cursor: [FrameCopyRegion] = [], backdrops: [PlacedBackdrop] = []
     ) -> FrameDamage {
         func keyed(_ list: [DrawnAppearance]) -> [LayerAppearance: DrawnAppearance] {
             Dictionary(
@@ -89,7 +89,9 @@ import Testing
     @Test func aCursorOverABackdropRepairsNothingUnderIt() {
         let cursor = FrameCopyRegion(x: 50, y: 50, width: 24, height: 24)
         let region = RegionRect(x: 40, y: 40, width: 200, height: 200)
-        let blur = BackdropDependency(operation: 0, reads: region, writes: region)
+        let blur = PlacedBackdrop(
+            id: BackdropID(layer: LayerAppearance(layer: 9)), order: 0,
+            filter: .clear(reads: region), writes: region)
         let damage = Self.damage([], since: [], cursor: [cursor], backdrops: [blur])
         #expect(damage.repair.isEmpty)
         #expect(damage.presented == Region(RegionRect(x: 50, y: 50, width: 24, height: 24)))
@@ -97,12 +99,21 @@ import Testing
 
     @Test func aHaloEditPresentsTheEditAndBothFilterOutputs() {
         let edit = RegionRect(x: 9, y: 14, width: 1, height: 1)
-        let first = BackdropDependency(
-            operation: 1, reads: RegionRect(x: 7, y: 7, width: 16, height: 16),
+        func clear(_ layer: UInt64, reads: RegionRect, writes: RegionRect) -> PlacedBackdrop {
+            PlacedBackdrop(
+                id: BackdropID(layer: LayerAppearance(layer: layer)), order: Int(layer),
+                filter: .clear(reads: reads), writes: writes)
+        }
+        let first = clear(
+            1, reads: RegionRect(x: 7, y: 7, width: 16, height: 16),
             writes: RegionRect(x: 10, y: 10, width: 10, height: 10))
-        let second = BackdropDependency(
-            operation: 2, reads: RegionRect(x: 19, y: 10, width: 10, height: 10),
+        let second = clear(
+            2, reads: RegionRect(x: 19, y: 10, width: 10, height: 10),
             writes: RegionRect(x: 19, y: 10, width: 10, height: 10))
+        // The same edit above them both changes neither.
+        let above = Self.damage(
+            [Self.appearance(edit, order: 3)], since: [], backdrops: [first, second])
+        #expect(above.repair == Region(edit) && above.presented == Region(edit))
         let damage = Self.damage([Self.appearance(edit)], since: [], backdrops: [first, second])
         #expect(damage.repair.contains(RegionRect(x: 7, y: 7, width: 16, height: 16)))
         #expect(

@@ -85,7 +85,7 @@ package struct ShownCover: Sendable {
         let above = FrameDamage.plan(
             drawn: frame.plan.drawn.filter { $0.key != hidden },
             previous: layers.filter { $0.key != hidden },
-            backdrops: frame.plan.resourceSummary.backdrops, forceFull: false,
+            backdrops: frame.plan.placedBackdrops, forceFull: false,
             width: frame.plan.frame.width, height: frame.plan.frame.height)
         return above.repair.intersection(cover.composed).isEmpty ? damage : nil
     }
