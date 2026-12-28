@@ -42,6 +42,12 @@ extension SessionTests {
                 let opened = try await session.awaitWindow {
                     $0.title == Self.title && $0.focused && !$0.animating
                 }
+                // It asked before it had a window, which opens blurred.
+                let first = try session.capture(output.id, source: .composited)
+                let firstStep = Self.largestStep(first, in: Self.content(of: opened.frame))
+                #expect(
+                    firstStep <= Self.blurredStep,
+                    "as kitty opens, neighboring pixels behind it differ by \(firstStep)")
 
                 for direction in [TileDirection.left, .right] {
                     try session.perform(.tile(direction))

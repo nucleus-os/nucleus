@@ -283,6 +283,10 @@ import WaylandServerDispatch
     weak var viewport: WpViewport?
     /// The surface-adjacent state latched at the last commit.
     private(set) var aux = SurfaceAuxState()
+    /// What its client wants blurred behind it, if anything. A client may ask
+    /// before its window maps, and a window that unmaps loses its scene, so the
+    /// surface keeps it for the next one.
+    var blur: SurfaceBlur?
     /// At most one object of each surface-adjacent kind may attach to a surface;
     /// the factories raise the protocol's "<x>_exists" error otherwise.
     private var claimedAux: Set<SurfaceAuxKind> = []

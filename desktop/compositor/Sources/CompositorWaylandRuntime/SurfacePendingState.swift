@@ -50,6 +50,12 @@ struct SurfaceRepresentation: Equatable, Sendable {
     var alpha = SurfaceAlpha.premultiplied
 }
 
+/// The part of a surface that blurs what lies behind it.
+enum SurfaceBlur {
+    case everywhere
+    case within(RegionSnapshot)
+}
+
 enum SurfaceAuxKind: Hashable {
     case viewport
     case fractionalScale

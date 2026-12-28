@@ -291,6 +291,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                     contentSample: sample)
             }
         }
+        if let surface = compositor?.surface(id: surfaceID), surface.blur != nil {
+            publishBlur(of: surface)
+        }
         if let window = server.windows.window(bySurfaceObjectId: surfaceID),
             Self.isApplicationWindow(window)
         {
@@ -735,6 +738,12 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         damage: [GeometryRect]? = nil
     ) {
         guard clientSurfaceID != 0 else { return }
+        let attaches = author.scene(for: UInt64(surfaceID)) == nil
+        defer {
+            if attaches, let surface = compositor?.surface(id: surfaceID), surface.blur != nil {
+                publishBlur(of: surface)
+            }
+        }
         authoring("commit child surface", surfaceID: UInt64(surfaceID)) {
             try author.childSurfaceAttached(
                 surfaceID: UInt64(surfaceID), parentSurfaceID: UInt64(windowSurfaceID),
@@ -813,12 +822,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         model.traceProtocol(
             "ext-background-effect surface=\(surfaceID) "
                 + "rectangles=\(region?.rectangleCount ?? 0)")
-        authoring("update background effect", surfaceID: UInt64(surfaceID)) {
-            try author.setBackgroundEffect(
-                surfaceID: UInt64(surfaceID),
-                enabled: region != nil,
-                regions: Self.backgroundEffectRegions(from: region))
-        }
+        guard let surface = compositor?.surface(id: surfaceID) else { return }
+        surface.blur = region.map(SurfaceBlur.within)
+        publishBlur(of: surface)
     }
 
     func kdeBlurUpdated(
@@ -826,41 +832,38 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         region: RegionSnapshot?,
         wholeSurface: Bool
     ) {
-        let surfaceID = surface.objectId
         model.traceProtocol(
-            "kde-blur surface=\(surfaceID) whole=\(wholeSurface) "
+            "kde-blur surface=\(surface.objectId) whole=\(wholeSurface) "
                 + "rectangles=\(region?.rectangleCount ?? 0)")
-        authoring("update KDE blur", surfaceID: UInt64(surfaceID)) {
-            try author.setBackgroundEffect(
-                surfaceID: UInt64(surfaceID),
-                enabled: true,
-                regions: wholeSurface
-                    ? BackgroundEffectRegions(
-                        rects: [], wholeSurface: true)
-                    : Self.backgroundEffectRegions(from: region))
-        }
+        surface.blur = wholeSurface ? .everywhere : region.map(SurfaceBlur.within)
+        publishBlur(of: surface)
     }
 
     func kdeBlurCleared(_ surface: WlSurface) {
-        let surfaceID = surface.objectId
-        model.traceProtocol("kde-blur-clear surface=\(surfaceID)")
-        authoring("clear KDE blur", surfaceID: UInt64(surfaceID)) {
-            try author.setBackgroundEffect(
-                surfaceID: UInt64(surfaceID),
-                enabled: false,
-                regions: BackgroundEffectRegions())
-        }
+        model.traceProtocol("kde-blur-clear surface=\(surface.objectId)")
+        surface.blur = nil
+        publishBlur(of: surface)
     }
 
-    private static func backgroundEffectRegions(from region: RegionSnapshot?)
-        -> BackgroundEffectRegions
-    {
-        guard let region else { return BackgroundEffectRegions() }
-        let rects = region.rectangles.map { rect in
-            BackgroundEffectRect(
-                x: Float(rect.x), y: Float(rect.y),
-                width: Float(rect.width), height: Float(rect.height))
+    /// Blur behind `surface` what its client asked for. Without a scene there is
+    /// nothing to blur yet: the one the surface gets asks again.
+    private func publishBlur(of surface: WlSurface) {
+        let regions =
+            switch surface.blur {
+            case .everywhere: BackgroundEffectRegions(rects: [], wholeSurface: true)
+            case .within(let region):
+                BackgroundEffectRegions(
+                    rects: region.rectangles.map { rect in
+                        BackgroundEffectRect(
+                            x: Float(rect.x), y: Float(rect.y),
+                            width: Float(rect.width), height: Float(rect.height))
+                    }, wholeSurface: false)
+            case nil: BackgroundEffectRegions()
+            }
+        authoring("publish blur", surfaceID: UInt64(surface.objectId)) {
+            try author.setBackgroundEffect(
+                surfaceID: UInt64(surface.objectId), enabled: surface.blur != nil,
+                regions: regions)
         }
-        return BackgroundEffectRegions(rects: rects, wholeSurface: false)
     }
 }

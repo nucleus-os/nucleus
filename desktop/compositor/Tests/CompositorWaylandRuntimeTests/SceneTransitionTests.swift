@@ -106,6 +106,45 @@ struct NucleusCompositorTransitionStressTests {
         #expect(author.scene(for: UInt64(surface.objectId))?.snapshotLayer == nil)
     }
 
+    /// A client may ask for blur before its window maps. The window shows it from
+    /// its first frame, and again when it comes back, until its client is done
+    /// with it.
+    @MainActor
+    @Test func aWindowMapsWithTheBlurItsClientAskedFor() throws {
+        let session = try ClientBufferSession()
+        let fence = try ClientBufferSession.fence()
+        _ = try session.timeline(holding: fence.rawValue)
+        try session.commit(ClientBufferSession.buffers[0], acquire: 1, release: 2)
+        let surface = try #require(session.surface)
+        /// The blur published since the last call.
+        var seen = 0
+        func blurred() -> [Bool] {
+            let transactions = session.published.transactions
+            defer { seen = transactions.count }
+            return transactions[seen...].flatMap(\.propertyUpdates)
+                .compactMap(\.properties.backgroundEffect)
+        }
+
+        session.feeder.kdeBlurUpdated(surface, region: nil, wholeSurface: true)
+        #expect(blurred() == [])
+        session.feeder.windowMapped(
+            surfaceID: surface.objectId, x: 20, y: 30, width: 640, height: 480)
+        #expect(blurred() == [true])
+
+        session.feeder.windowUnmapped(surfaceID: surface.objectId)
+        #expect(blurred() == [])
+        session.feeder.windowMapped(
+            surfaceID: surface.objectId, x: 20, y: 30, width: 640, height: 480)
+        #expect(blurred() == [true])
+
+        session.feeder.kdeBlurCleared(surface)
+        #expect(blurred() == [false])
+        session.feeder.windowUnmapped(surfaceID: surface.objectId)
+        session.feeder.windowMapped(
+            surfaceID: surface.objectId, x: 20, y: 30, width: 640, height: 480)
+        #expect(blurred() == [])
+    }
+
     /// A client that draws with the GPU changes only what it damaged. The
     /// scene hears of all of it when a commit's damage named no image.
     @MainActor
