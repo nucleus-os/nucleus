@@ -287,10 +287,13 @@ A frame's time adds that of the paintings submitted before it, without the
 overlap.
 
 The [comparison](native-render-qualification.md#applications-on-the-rtx-4090)
-runs both renderers over five changing scenes. The native renderer costs less
-where a card moves. It costs more CPU time where text is repainted, above all
-in a table of 1,920 labels. Before Metal, bring that down and repeat the
-comparison with the background drawn once.
+runs both renderers over five changing scenes. With one background fill
+and reusable page locations, median recording and GPU times fell below
+Graphite's for a moving card, whole-window motion, charts and the table
+of 1,920 labels. Eight changing labels still cost more on both processors.
+Before Metal, reduce the cost of drawing a few layouts onto pages and
+submitting them, then recheck small repairs across clock states. Preserve
+the table's gains and the lifetime of pages read by earlier frames.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

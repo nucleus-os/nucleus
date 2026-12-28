@@ -5914,31 +5914,46 @@ only for nonzero work. Divide the sum over the interval by the repaint
 count for a mean cost per changed label in the table. A request for
 several tiles can repaint more than once.
 
-Both presented 252 to 254 frames for the 250 steps of each scene. Medians on
-3840×2160 with driver 620.85.02, memory at 10501 MHz, automatic GPU clocks and
-a browser in the background. The GPU ran at 210 to 2535 MHz, so its work is
-given in cycles. CPU time is that of recording a frame.
+The RTX 4090 rendered and scanned out at 3840×2160, fixed 120 Hz, with
+driver 620.85.02, automatic clocks (225–2535 MHz graphics, 10501 MHz
+memory) and Chrome and the desktop open in the background. All five
+scenes passed the capture checks. The fixture counted 252–254
+presentations per run. All 5,000 measured submissions matched a completion
+and clock sample. Medians pool the two runs of 250 steps per renderer.
 
-| Scene | GPU kcycles, Graphite | Native | CPU µs, Graphite | Native |
-| --- | ---: | ---: | ---: | ---: |
-| One card moves | 20.6 | 14.8 | 295 | 198 |
-| Everything moves | 260 | 359–377 | 896 | 762 |
-| Labels change | 19 | 23 | 398 | 475 |
-| Charts change | 185–192 | 194–203 | 439 | 422 |
-| A table of 1,920 labels changes | 171 | 242 | 6,580 | 9,256 |
+| Scene | Estimated kcycles, Graphite | Native | GPU µs, Graphite | Native | CPU µs, Graphite | Native |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One card moves | 20.0 | 14.7 | 57.0 | 37.6 | 298 | 189 |
+| Everything moves | 273.9 | 215.6 | 811.8 | 703.0 | 916 | 541 |
+| Eight labels change | 18.7 | 21.1 | 59.0 | 69.6 | 405 | 448 |
+| Charts change | 185.9 | 155.5 | 536.8 | 411.7 | 450 | 421 |
+| A table of 1,920 labels changes | 171.5 | 127.4 | 725.0 | 540.3 | 6,616 | 5,965 |
 
-- **The background was drawn twice.** A window's own background is a painting,
-  and the planner did not know that it was opaque. The native renderer filled
-  6.6 million pixels with the ground and again with the background. Graphite's
-  depth test hid that. The planner now knows, and large plain areas are
-  cleared without a shader. In a diagnostic build that did both,
-  everything-moves took 224 to 233 kcycles beside Graphite's 271 to 280.
-- **Repainted text costs more.** Graphite draws a label straight into the
-  scene for about 2.8 µs of CPU time. The native renderer first paints it onto
-  a page, for about 13.5 µs. This is what the table and labels lose.
+- **Background.** Recognizing an opaque background painting and clearing
+  large plain areas removed a second fill of 6.6 million pixels. Graphite's
+  depth test had hidden that cost. The first comparison put native
+  whole-window motion at 359–377 kcycles.
+- **Table.** Keeping page locations, sharing each open canvas and simplifying
+  one-to-one sampling brought native recording down from 9.26 ms. Its
+  95th percentile is now 7.45 ms against Graphite's 8.53 ms. Each frame
+  repainted 192 labels on average but requested 1,145. Bounded repairs
+  covered 5.39 million pixels on average. Finding reused paintings still
+  took 0.74 ms per frame on average. Each repaint averaged 11.0–11.1 µs,
+  including 6.0 µs inside the painter.
+- **Small text edits.** Both native runs lost on CPU and GPU time. All
+  eight requests per frame repainted, averaging 17.7 µs each including
+  10.9 µs inside the painter. Native resolution took a median 146 µs
+  against Graphite's 10 µs. Graphite draws these labels in composition.
+  Native composition itself took 61 µs against 117 µs, but first it
+  needed the painted pages. At the 95th percentile recording took 580 µs
+  against 466 µs and GPU time took 98 µs against 79 µs.
 
-The table predates the first of these changes. **Open:** all five scenes with
-it, the cost of a repainted label, integrated GPUs, a phone and power.
+The clock mix affects the tails. At 2535 MHz the moving card's two
+native runs had median GPU times of 25.9 and 11.2 µs (31 and 43 samples).
+Only one Graphite run reached that clock, at 12.9 µs over 65 samples.
+That subset is inconclusive. Check it separately before claiming parity.
+This comparison leaves integrated GPUs, physical Android devices, power
+and presentation latency open.
 
 ## Adoption record
 
