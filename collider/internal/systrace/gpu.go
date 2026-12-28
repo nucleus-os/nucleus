@@ -29,8 +29,8 @@ type gpuCounter struct {
 
 // gpuCounters say whether a slow stretch of GPU work ran at low clocks:
 // the graphics and memory clocks, the performance state (P0 fastest, P8
-// idle), utilization, power, temperature, and the reasons the driver is
-// holding its clocks down.
+// idle), utilization, power, temperature, the reasons the driver is
+// holding its clocks down, and the PCIe generation the link runs at.
 var gpuCounters = []gpuCounter{
 	{"clocks.gr", "graphics clock", "MHz"},
 	{"clocks.mem", "memory clock", "MHz"},
@@ -40,6 +40,7 @@ var gpuCounters = []gpuCounter{
 	{"power.draw.instant", "power", "W"},
 	{"temperature.gpu", "temperature", "°C"},
 	{"clocks_event_reasons.active", "clock event reasons", "mask"},
+	{"pcie.link.gen.current", "PCIe link generation", "gen"},
 }
 
 // gpuSample is one reading of every counter, at its wall-clock time.

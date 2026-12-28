@@ -2854,9 +2854,9 @@ to select additional observations.
   endpoint. Graphite's successful completion serial governs retirement
   in every mode.
 - **GPU state.** `--trace-gpu-state` requests the clocks, performance state,
-  utilization, power, temperature, and clock-event reasons of the GPU the
-  traced work renders on, every 20 ms through `nvidia-smi`, as counter
-  tracks on NVIDIA.
+  utilization, power, temperature, clock-event reasons and PCIe link
+  generation of the GPU the traced work renders on, every 20 ms through
+  `nvidia-smi`, as counter tracks on NVIDIA.
 - **Call stacks.** With `--trace-stacks`, `traced_perf` samples the session's processes, kitty, and
   every program in a traced lane's products at 1 kHz of CPU time, kernel
   frames included. A sample can

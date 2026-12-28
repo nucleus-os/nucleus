@@ -39,8 +39,12 @@ extension RenderFrameTelemetry {
         Trace.plot("swift.renderer.frame.blit_ns", timings.blitNs)
         Trace.plot("swift.renderer.frame.frame_snap_ns", timings.frameSnapNs)
         Trace.plot("swift.renderer.frame.submit_ns", timings.submitNs)
-        if let queueCallNs = timings.queueCallNs {
-            Trace.plot("swift.renderer.frame.queue_call_ns", queueCallNs)
+        if let submission = timings.submission {
+            Trace.plot("swift.renderer.frame.submission_resolve_ns", submission.resolveNs)
+            Trace.plot("swift.renderer.frame.submission_retire_ns", submission.retireNs)
+            Trace.plot("swift.renderer.frame.submission_write_ns", submission.writeNs)
+            Trace.plot("swift.renderer.frame.submission_encode_ns", submission.encodeNs)
+            Trace.plot("swift.renderer.frame.queue_call_ns", submission.queueCallNs)
         }
         Trace.plot("swift.renderer.frame.compiled_pipelines", compiledPipelines)
         Trace.plot("swift.renderer.frame.driver_total_ns", timings.totalNs)

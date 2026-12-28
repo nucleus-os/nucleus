@@ -295,11 +295,14 @@ runs both renderers over five changing scenes. With one background fill
 and reusable page locations, median recording and GPU times fell below
 Graphite's for a moving card, whole-window motion, charts and the table
 of 1,920 labels. For eight changing labels, [tighter rows](native-render-qualification.md#changing-labels-and-charts-on-vulkan)
-removed a second painting pass. Recording and GPU time at matching clocks
-still cost more. Keep small repairs in the comparison on both devices.
-Before effects, isolate the slow label frames outside the Vulkan queue call
-and recheck sparse edits across clock states. Preserve the table's gains
-and the lifetime of pages read by earlier frames.
+removed a second painting pass. The slow label frames at low clocks came
+from the driver waiting to release an old recording, which the composer
+now [releases before the painter submits](native-render-qualification.md#releasing-recordings-before-the-painter-submits).
+Submission then took less than Graphite's at the median and the 95th
+percentile. Recording such a frame still costs slightly more, because
+its labels are painted into pages first. Keep small repairs in the
+comparison on both devices. Preserve the table's gains and the lifetime
+of pages read by earlier frames.
 
 Step 3 is under way. The [Metal composer](../../backends/metal/Sources/CompositionMetal/Composer.swift)
 draws ready images from the same records. On the Mac Studio,
@@ -328,7 +331,6 @@ no composer.
 Next, compare the work of both renderers in a Mac window on the physical
 display, with the [scenes used on Vulkan](native-render-qualification.md#applications-on-the-rtx-4090).
 Follow the window through live resize and movement between displays there.
-Then resolve the remaining label cost on Vulkan.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

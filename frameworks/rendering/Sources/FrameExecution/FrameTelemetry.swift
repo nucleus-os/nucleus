@@ -10,12 +10,37 @@ package struct RenderFrameTimings: Sendable, Equatable {
     package var blitNs: UInt64 = 0
     package var frameSnapNs: UInt64 = 0
     package var submitNs: UInt64 = 0
-    /// Elapsed host time inside the composer's queue call, included in
-    /// `submitNs`. Nil unless the composer measured the call separately.
-    package var queueCallNs: UInt64?
+    /// What `submitNs` went to. Nil unless the composer measured it.
+    package var submission: ComposerSubmissionTimings?
     package var totalNs: UInt64 = 0
 
     package init() {}
+}
+
+/// Elapsed host time in the stages of one submission that a composer records
+/// itself.
+package struct ComposerSubmissionTimings: Sendable, Equatable {
+    /// Finding the images and pipelines it draws with.
+    package var resolveNs: UInt64
+    /// Finding room for its data, which lets go of what completed submissions
+    /// kept.
+    package var retireNs: UInt64
+    /// Writing its records and pixels to memory that the device reads.
+    package var writeNs: UInt64
+    /// Recording its commands.
+    package var encodeNs: UInt64
+    /// Inside the call that gives it to the queue.
+    package var queueCallNs: UInt64
+
+    package init(
+        resolveNs: UInt64, retireNs: UInt64, writeNs: UInt64, encodeNs: UInt64, queueCallNs: UInt64
+    ) {
+        self.resolveNs = resolveNs
+        self.retireNs = retireNs
+        self.writeNs = writeNs
+        self.encodeNs = encodeNs
+        self.queueCallNs = queueCallNs
+    }
 }
 
 /// One render pass of a frame's submission: the area it covered and how long

@@ -364,7 +364,7 @@ import VulkanC
                 let rendered = try frames.render(
                     frames.prepare(cursor: Self.arrow(20, 30), isCopied: true, isWhole: true),
                     into: image, copies: Array(copies.prefix(count)), isTimed: isTimed)
-                #expect((rendered.timings.queueCallNs != nil) == isTimed)
+                #expect((rendered.timings.submission != nil) == isTimed)
                 frames.answer()
                 #expect(frames.composer.takeTime(of: frames.serial) == nil, "not known to be done")
                 try frames.finish()

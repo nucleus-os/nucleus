@@ -6138,8 +6138,8 @@ out directly with VRR. Automatic graphics clocks ranged from 210 to
   last completion. The repeat had 23 such submissions. The 95th
   percentile outside the queue call fell from 169 to 89 µs pooled, but
   the two repeat runs differed at 59 and 165 µs. The extra poll was
-  redundant. The remaining variation needs separate attribution to
-  command recording, buffer access and retirement.
+  redundant. The remaining variation was the
+  [release of the previous recording](#releasing-recordings-before-the-painter-submits).
 - **Repeat.** Native label recording took a median 406 µs against 401 µs
   and a 95th percentile of 520 µs against 448 µs. Estimated work was
   20.3 against 19.0 kcycles. Chart recording took 423 µs against 441 µs,
@@ -6149,6 +6149,49 @@ out directly with VRR. Automatic graphics clocks ranged from 210 to
   frame. Each native process compiled one more at serial 6, when
   conversion began. Recording the entire frame took 4.55–10.76 ms.
   This was before [preparing window conversions](#preparing-window-conversions).
+
+#### Releasing recordings before the painter submits
+
+Reset a slot's command pool when its submission is seen to complete, never
+when the next recording begins. `vkBeginCommandBuffer` releases the old
+recording implicitly, and in a frame with new paint it runs right after
+the painter's submission. NVIDIA's driver 620.85.02 can wait there.
+
+Run the label comparison with `--trace --trace-gpu-state` and read the
+`submission_*` columns of [`nucleus_stages`](render-benchmarking.md#frame-attribution).
+Compare frames at equal graphics clocks. The RTX 4090 rendered and scanned
+out at 3840×2160, 120 Hz with VRR and automatic clocks. The desktop
+stayed open in the background. Each capture has 500 measured frames per
+renderer, all matched to a completion, with no trace loss.
+
+- **Where the time went.** Before the change, encoding took over 60 µs in
+  93 of 500 native frames, all at 255 MHz or less. Retirement
+  and record writes stayed below 6 µs. These frames drew the same
+  passes and pixels as the others, and their threads ran on the CPU for
+  almost all of the time.
+- **Which command.** A temporary build timed every command. In all 120
+  slow frames `vkBeginCommandBuffer` took over 15 µs, 106 µs on
+  average against 2.8 µs otherwise. The PCIe link stayed at generation 4.
+- **What avoids it.** Another build rotated three variants by frame. At
+  255 MHz or less, beginning took over 15 µs in 29 of 34 unchanged
+  frames, in 20 of 34 with an explicit reset right before it and in
+  none of 33 with the reset at the start of the frame. That early reset
+  took 36 µs on average there, and recording the whole frame still fell
+  from 583 to 421 µs.
+- **Result.** One slow encode remained in 500 frames.
+
+| 95th percentile, µs | Before | After | Graphite, after |
+| --- | ---: | ---: | ---: |
+| Encoding | 157 | 28 | |
+| Submission | 187 | 60 | 94 |
+| Submission outside the queue call | 170 | 41 | |
+| Recording the frame | 551 | 499 | 473 |
+
+The later capture spent fewer native frames at 255 MHz or less, 70 against
+183. In those alone the 95th percentile of encoding fell from 166 to
+26 µs. The rare queue call of about 1.2 ms remains on both renderers.
+Reopen this if a driver moves the wait to another command or an early
+reset costs more than it saves.
 
 #### Preparing window conversions
 

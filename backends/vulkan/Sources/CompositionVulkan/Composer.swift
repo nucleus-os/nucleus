@@ -272,6 +272,7 @@ package import VulkanC
         completed = value
         for slot in slots where slot.value <= value {
             slot.retained.removeAll()
+            slot.reset()
             guard slot.isTimed else { continue }
             slot.isTimed = false
             if times.count == Self.timeLimit { times.removeFirst() }
@@ -311,7 +312,7 @@ package import VulkanC
     /// `.image`. `conversion` is what a converting pass reads. `painted` are
     /// images that others filled on this queue, which it leaves as frames sample
     /// them, whether or not it does. With `timing`, the device notes how long it
-    /// takes, and the return value gives the CPU time in the queue call.
+    /// takes, and the return value says what the CPU time went to.
     ///
     /// When this throws, the device was given nothing: every image is as it
     /// was, and no semaphore was waited for or signaled.
@@ -321,21 +322,28 @@ package import VulkanC
         painted: [CompositionImage] = [], waits: [SemaphorePoint] = [],
         signals: [SemaphorePoint] = [], timing: Timing? = nil,
         image: (FrameDraws.Source) -> CompositionImage?
-    ) throws(CompositionError) -> UInt64? {
+    ) throws(CompositionError) -> ComposerSubmissionTimings? {
         precondition(serial > submitted, "submissions follow their serials")
         guard !device.isLost else { throw .deviceLost }
         defer { forget() }
+        // Nobody reads the clock for a submission that is not timed.
+        func now() -> ContinuousClock.Instant? { timing == nil ? nil : .now }
+        let started = now()
         // Nobody can draw with an image that only its upload still keeps.
         for index in uploads.indices.reversed()
         where isKnownUniquelyReferenced(&uploads[index].image) { uploads.remove(at: index) }
         try resolve(draws, conversion, image)
+        let resolved = now()
         let slot = try idleSlot()
+        let retired = now()
         let placement = try place(draws, in: slot)
+        let placed = now()
         let timer = timing == nil ? nil : slot.timer
+        let encoded: ContinuousClock.Instant?
         let queueCallNs: UInt64?
         let before = counted
         do throws(CompositionError) {
-            let recorded = slot.commands.record(with: commands.encoding) { recording in
+            let recorded = slot.record(with: commands.encoding) { recording in
                 if let timing {
                     timer?.begin(
                         timing, timedPasses(of: draws), takesOver: !painted.isEmpty,
@@ -346,6 +354,7 @@ package import VulkanC
                 timer?.end(in: recording.commandBuffer)
             }
             try device.check(recorded, .vkEndCommandBuffer)
+            encoded = now()
             queueCallNs = try submit(slot, as: serial, waits, signals, isTimed: timing != nil)
         } catch {
             for (image, use) in journal.reversed() { image.use = use }
@@ -364,7 +373,13 @@ package import VulkanC
         if let conversion { slot.retained.append(conversion) }
         uploads.removeAll()
         counted.submissions += 1
-        return queueCallNs
+        guard let started, let resolved, let retired, let placed, let encoded, let queueCallNs
+        else { return nil }
+        return ComposerSubmissionTimings(
+            resolveNs: elapsedNanoseconds(started, resolved),
+            retireNs: elapsedNanoseconds(resolved, retired),
+            writeNs: elapsedNanoseconds(retired, placed),
+            encodeNs: elapsedNanoseconds(placed, encoded), queueCallNs: queueCallNs)
     }
 
     private func forget() {

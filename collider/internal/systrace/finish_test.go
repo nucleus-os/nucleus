@@ -329,11 +329,11 @@ func TestFinishingPlacesMarkedIntervalsAsNestedSlices(t *testing.T) {
 // A GPU's samples become one counter track per quantity, at their
 // wall-clock times, leaving out a quantity the GPU did not report.
 func TestFinishingWritesTheGPUsSamplesAsCounters(t *testing.T) {
-	sample, err := parseGPUSample("2026/12/11 11:38:12.636, 210, 405, P8, 8, 18, 13.01, 48.18, 0x0000000000000001")
+	sample, err := parseGPUSample("2026/12/11 11:38:12.636, 210, 405, P8, 8, 18, 13.01, 48.18, 0x0000000000000001, 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	unreported, err := parseGPUSample("2026/12/11 11:38:12.656, 2730, 10501, P2, 97, 40, [N/A], 51, 0x0000000000000000")
+	unreported, err := parseGPUSample("2026/12/11 11:38:12.656, 2730, 10501, P2, 97, 40, [N/A], 51, 0x0000000000000000, 4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +367,7 @@ func TestFinishingWritesTheGPUsSamplesAsCounters(t *testing.T) {
 		"GPU 03:00.0 performance state (P)":      {8, 2},
 		"GPU 03:00.0 power (W)":                  {13.01},
 		"GPU 03:00.0 clock event reasons (mask)": {1, 0},
+		"GPU 03:00.0 PCIe link generation (gen)": {1, 4},
 	}
 	for track, want := range checks {
 		got := values[track]

@@ -504,7 +504,7 @@ package final class FrameRenderer {
             defer { timings.submitNs = elapsedNanoseconds(submitted, clock.now) }
             let painted = painter.filled()
             let timing: Composer.Timing = paintedAs == nil ? .whole : .afterPaintings
-            timings.queueCallNs = try composer.submit(
+            timings.submission = try composer.submit(
                 draws, as: serial, conversion: work.conversion, painted: painted, waits: waits,
                 signals: work.signals, timing: work.isTimed ? timing : nil
             ) { source in

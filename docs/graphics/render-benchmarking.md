@@ -504,10 +504,13 @@ response. Using the last flip would have reported 107.145 ms.
   waited for, including both the painter and the composer. Check first
   use separately from motion. For timed native Vulkan frames
   `queue_call_ns` is the elapsed host time in the composer's
-  `vkQueueSubmit2` binding, inside `submit_ns`. Subtract it once to
-  examine command preparation and bookkeeping. The painter's submission
-  is in `frame_snap_ns`. In applications the same counters are under
-  `swift.renderer.frame`. An absent queue sample means unmeasured.
+  `vkQueueSubmit2` binding, inside `submit_ns`. The rest of `submit_ns`
+  splits into `submission_resolve_ns` for finding images and pipelines,
+  `submission_retire_ns` for finding a free slot, `submission_write_ns`
+  for its records and pixels, `submission_encode_ns` for its commands and
+  unnamed bookkeeping. The painter's submission is in `frame_snap_ns`.
+  In applications the same counters are under `swift.renderer.frame`.
+  An absent sample means unmeasured.
 - For `nucleus_gpu`, require one `renderer.presented` on the process,
   output, generation, submission and composition serial. The GPU time
   comes from the submission's own `renderer.frame.completed`, so a
