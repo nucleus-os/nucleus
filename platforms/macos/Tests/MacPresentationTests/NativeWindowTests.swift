@@ -263,7 +263,7 @@ import Testing
                 services.makeOutput(id: 1, layer: CAMetalLayer(), observe: observer.observe))
             observer.output = output
             watchdog = Task { [sink = observer.retirements.continuation] in
-                try await Task.sleep(for: .seconds(10))
+                try await Task.sleep(for: patience)
                 sink.finish()
             }
         }
@@ -363,7 +363,7 @@ import Testing
 
         /// Wait for `condition`, which the render thread or the GPU brings about.
         func wait(until condition: () -> Bool) async throws {
-            let limit = ContinuousClock.now + .seconds(10)
+            let limit = ContinuousClock.now + patience
             while !condition() {
                 try #require(ContinuousClock.now < limit, "the window never got there")
                 try await Task.sleep(for: .milliseconds(5))

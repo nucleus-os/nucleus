@@ -171,6 +171,9 @@ claim.
 
 Three things stay on the host, as an application developer's Mac runs
 them. A lane that needs an Apple GPU or the window server runs natively.
+The Apple GPU lanes run under Metal's API and shader validation, where the
+first fault ends the run. Only the lane that counts allocations goes
+without, because validation allocates.
 `collider lsp` and `collider toolchain` start the declared Xcode's
 programs by path in the caller's environment, and `collider run` starts a
 built program there with that Xcode's libraries. The

@@ -1,6 +1,5 @@
-// The Metal 4 backend against a real GPU. Run with MTL_DEBUG_LAYER=1 and
-// MTL_SHADER_VALIDATION=1 (scripts/gpu-tests.sh) so API misuse and out-of-bounds shader access
-// fail the run.
+// The Metal 4 backend against a real GPU. Its lane runs under Metal's API and shader validation,
+// so misuse and out-of-bounds access fail the run.
 
 #if canImport(Metal)
 import GPUCore

@@ -70,6 +70,9 @@ type Lane struct {
 	// drivers and compiler services no profile holds, so the lane runs on
 	// the host.
 	Metal bool
+	// MetalValidation runs a macOS lane's suites under Metal's API and
+	// shader validation, where the first fault ends the run.
+	MetalValidation bool
 	// Tools are the host's own packages the runs load, for a lane that
 	// runs on the host. An isolated lane names none: its root holds the
 	// test tree.
@@ -81,6 +84,19 @@ var sanitizerOptions = map[string][]string{
 	"address":   {"ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:strict_string_checks=1"},
 	"undefined": {"UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_stacktrace=1"},
 	"thread":    {"TSAN_OPTIONS=halt_on_error=1:abort_on_error=1:history_size=7:second_deadlock_stack=1"},
+}
+
+// metalValidation checks what Metal 4 leaves to its caller: that resources
+// are resident and alive, and that shaders stay inside them. A discarded
+// attachment is filled with a color first, so a draw that counts on what it
+// held, or leaves a part of it, shows.
+var metalValidation = []string{
+	"MTL_DEBUG_LAYER=1",
+	"MTL_DEBUG_LAYER_VALIDATE_LOAD_ACTIONS=1",
+	"MTL_DEBUG_LAYER_VALIDATE_STORE_ACTIONS=1",
+	"MTL_SHADER_VALIDATION=1",
+	"MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1",
+	"MTL_SHADER_VALIDATION_ABORT_ON_FAULT=1",
 }
 
 // lsanSuppressions lists the leaks the address lanes accept, each with its
@@ -168,6 +184,8 @@ type execution struct {
 	VirtualDisplay int      `json:"virtualDisplay,omitempty"`
 	OwnSeat        bool     `json:"ownSeat,omitempty"`
 	OwnDisplay     bool     `json:"ownDisplay,omitempty"`
+	// Validation is the environment of a MetalValidation lane.
+	Validation []string `json:"validation,omitempty"`
 }
 
 func (lane Lane) execution() execution {
@@ -176,6 +194,9 @@ func (lane Lane) execution() execution {
 		Configuration: build.Configuration.Name, Role: build.Role, Lane: lane.Name, Libraries: build.RuntimeLibraries(lane.Roots()), Sanitizer: build.Configuration.Sanitizer,
 		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat,
 		OwnDisplay: lane.OwnDisplay,
+	}
+	if lane.MetalValidation {
+		e.Validation = metalValidation
 	}
 	for _, root := range lane.Roots() {
 		module := build.Graph.Module(root)
@@ -582,6 +603,9 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 		if sanitizer == "address" {
 			variables = append(variables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
 		}
+	}
+	if lane.MetalValidation {
+		variables = append(variables, metalValidation...)
 	}
 	// A root holds no device of the host: its Vulkan loader finds the test
 	// tree's software driver and nothing to be confined to.

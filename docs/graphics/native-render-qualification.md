@@ -5344,7 +5344,10 @@ no Skia dependency. Check its work separately from host integration.
 | Refusal and reuse | Refuse a conversion after encoding its producer. Neither image changes and the serial stays available. Hold the queue with a shared event and submit seven frames, more than one window has in flight. Each keeps its own records, and a later frame reuses the storage once they complete. The queue is idle, and its event reached, only after the last of them |
 | Drawable | Reject a partial frame for a fresh drawable. Decline a whole one after encoding it and require the serial and drawable to stay usable. Then present it right after the commands that draw it. Release the host reference and resize the offscreen layer with the queue held. Require one successful completion after release and refuse the old extent on the new drawable |
 
-All 14 tests passed in release and debug on the Mac Studio. This establishes
+All 14 tests passed in release and debug on the Mac Studio. The lane runs
+under Metal's API and shader validation, as the other Apple GPU lanes do.
+Leaving one texture out of a frame's residency set ended the run at the draw
+that sampled it. This establishes
 offscreen pixel and command-buffer behavior. A command buffer's completion
 alone says nothing about when a person saw the frame.
 

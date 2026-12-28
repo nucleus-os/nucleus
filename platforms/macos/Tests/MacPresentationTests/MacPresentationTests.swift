@@ -8,6 +8,11 @@ import PaintingMetal
 import QuartzCore
 import Testing
 
+/// How long a window may take before it counts as stuck. The first frame waits
+/// for every pipeline, and those that shader validation instruments compile
+/// slowly until the system has cached them.
+let patience = Duration.seconds(180)
+
 @Suite struct MacPresentationTests {
     @MainActor private final class Probe {
         weak var output: (any MacWindowOutput)?
@@ -76,7 +81,7 @@ import Testing
         probe.output = output
         let (ticks, sink) = AsyncStream<FrameTarget>.makeStream()
         let watchdog = Task {
-            try await Task.sleep(for: .seconds(10))
+            try await Task.sleep(for: patience)
             sink.finish()
             probe.markers.continuation.finish()
             completion.finish()
@@ -122,7 +127,7 @@ import Testing
         // Hold the third UI response. Multiple completed submissions must
         // come from the one retained animation published above.
         let baseline = output.gate.usage.submitted
-        let limit = ContinuousClock.now + .seconds(10)
+        let limit = ContinuousClock.now + patience
         while output.gate.usage.completed < baseline + 3 && ContinuousClock.now < limit {
             try await Task.sleep(for: .milliseconds(10))
         }

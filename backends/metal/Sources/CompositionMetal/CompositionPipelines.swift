@@ -56,6 +56,7 @@ struct CompositionPipelines {
         }
         for shader in Shader.allCases {
             let descriptor = MTL4RenderPipelineDescriptor()
+            descriptor.label = "composition \(shader.rawValue)"
             let input = shader == .copy || shader == .styled ? shader : .quad
             descriptor.vertexFunctionDescriptor = function(input.rawValue + "Vertex")
             let color = descriptor.colorAttachments[0]!

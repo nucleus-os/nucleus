@@ -528,6 +528,17 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		if slices.Contains(appleGPUTests, suite) {
 			lane.Name = "test.apple-gpu." + suite + "." + role.MacOS
 			lane.Hardware = "an Apple GPU family"
+			lane.MetalValidation = true
+		}
+		if suite == "GPUMetalTests" {
+			// Validation allocates, so what encoding allocates is counted
+			// without it.
+			allocations := lane
+			allocations.Name = "test.apple-gpu.allocations." + role.MacOS
+			allocations.MetalValidation = false
+			allocations.Selection = task.TestSelection{Filters: []string{"AllocationTests"}}
+			lanes = append(lanes, allocations)
+			lane.Selection = task.TestSelection{Skips: []string{"AllocationTests"}}
 		}
 		lanes = append(lanes, lane)
 	}
