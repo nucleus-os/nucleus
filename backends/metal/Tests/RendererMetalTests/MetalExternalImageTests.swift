@@ -34,9 +34,11 @@ private final class Producer {
         event = try #require(device.makeSharedEvent())
     }
 
-    func makeTexture(width: Int, height: Int) throws -> any MTLTexture {
+    func makeTexture(
+        width: Int, height: Int, format: MTLPixelFormat = .bgra8Unorm
+    ) throws -> any MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+            pixelFormat: format, width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .shared
         let texture = try #require(device.makeTexture(descriptor: descriptor))
@@ -177,11 +179,13 @@ private final class Producer {
     private func present(
         _ texture: any MTLTexture, ready: UInt64, release: UInt64
     ) -> Bool {
-        core.registerClientSurfaceImage(
-            clientSurfaceID: surfaceID,
-            image: MetalClientImage(
+        guard
+            let image = MetalClientImage(
                 texture: texture, event: producer.event,
-                readyValue: ready, releaseValue: release),
+                readyValue: ready, releaseValue: release)
+        else { return false }
+        return core.registerClientSurfaceImage(
+            clientSurfaceID: surfaceID, image: image,
             width: UInt32(texture.width), height: UInt32(texture.height),
             contentGeneration: core.freshContentGeneration())
     }
@@ -211,6 +215,39 @@ private final class Producer {
         #expect(bgraPixel(output, x: 44, y: 44) == Self.red, "the sibling above covers the frame")
         #expect(bgraPixel(output, x: 50, y: 50) == Self.red)
         #expect(bgraPixel(output, x: 52, y: 20) == Self.blue)
+    }
+
+    /// A frame shows the values its producer stored. Metal encodes the half
+    /// that an sRGB texture is cleared to.
+    @Test(arguments: [
+        (MTLPixelFormat.bgra8Unorm, 128), (.rgba8Unorm, 128), (.bgr10a2Unorm, 128),
+        (.rgb10a2Unorm, 128), (.rgba16Float, 128), (.bgra8Unorm_srgb, 188),
+        (.rgba8Unorm_srgb, 188),
+    ])
+    func everyFormatShowsWhatItStores(_ format: MTLPixelFormat, stored: Int) throws {
+        attachOutput(scale: 1)
+        let texture = try producer.makeTexture(width: 32, height: 32, format: format)
+        try producer.clear(
+            texture, to: MTLClearColor(red: 0.5, green: 0, blue: 1, alpha: 1), signalling: 1)
+        try #require(present(texture, ready: 1, release: 2))
+        try commitTree(external: (16, 16, 32, 32))
+
+        let output = channels(of: try renderAndWait())
+        let shown = output[((20 * Self.size + 20) * 4)...].prefix(4).map {
+            Int(($0 * 255).rounded())
+        }
+        #expect(shown[1...] == [0, 255, 255], "\(shown)")
+        #expect(abs(shown[0] - stored) <= 1, "\(shown)")
+    }
+
+    @Test func aTextureThatCannotBeSampledIsRefused() throws {
+        let wrongFormat = try producer.makeTexture(width: 32, height: 32, format: .rg16Float)
+        #expect(!present(wrongFormat, ready: 1, release: 2))
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: 32, height: 32, mipmapped: false)
+        descriptor.usage = .renderTarget
+        let unreadable = try #require(producer.device.makeTexture(descriptor: descriptor))
+        #expect(!present(unreadable, ready: 1, release: 2))
     }
 
     @Test func compositionWaitsForTheReadyValue() throws {

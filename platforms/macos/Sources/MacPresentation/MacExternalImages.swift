@@ -37,13 +37,12 @@ final class MacExternalImages: MetalExternalImageService {
 
     func present(_ frame: MetalImageFrame, on surfaceID: UInt64) -> Bool {
         guard isActive, surfaceID != 0 else { return false }
-        guard frame.texture.device.registryID == device.registryID else { return false }
-        return executor.send(
-            .image(
-                surfaceID,
-                MetalClientImage(
-                    texture: frame.texture, event: frame.event,
-                    readyValue: frame.readyValue, releaseValue: frame.releaseValue)))
+        guard frame.texture.device.registryID == device.registryID,
+            let image = MetalClientImage(
+                texture: frame.texture, event: frame.event,
+                readyValue: frame.readyValue, releaseValue: frame.releaseValue)
+        else { return false }
+        return executor.send(.image(surfaceID, image))
     }
 
     func invalidate() {

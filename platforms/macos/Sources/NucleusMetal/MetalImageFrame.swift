@@ -12,7 +12,9 @@ public import NucleusUI
 /// One frame a producer hands to an `ExternalImageView`.
 public struct MetalImageFrame {
     /// The rendered image, created on the view's `metalDevice`. Its size must
-    /// equal the view's `pixelSize`.
+    /// equal the view's `pixelSize`. It is a two-dimensional texture that
+    /// shaders can read, of 8 bits a channel in RGBA or BGRA order, sRGB or
+    /// not, of 10 bits a color channel in either order, or `rgba16Float`.
     public var texture: any MTLTexture
     /// The event that orders the frame against composition, created on the
     /// same device.

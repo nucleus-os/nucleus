@@ -48,11 +48,26 @@ package struct MetalClientImage: @unchecked Sendable {
     package let readyValue: UInt64
     package let releaseValue: UInt64
 
-    package init(
+    /// Nil when composition cannot sample `texture`. An sRGB one is sampled as
+    /// it is stored, without decoding it: composition blends encoded values.
+    package init?(
         texture: any MTLTexture, event: any MTLSharedEvent,
         readyValue: UInt64, releaseValue: UInt64
     ) {
-        self.texture = texture
+        let stored: MTLPixelFormat
+        switch texture.pixelFormat {
+        case .bgra8Unorm, .rgba8Unorm, .bgr10a2Unorm, .rgb10a2Unorm, .rgba16Float:
+            stored = texture.pixelFormat
+        case .bgra8Unorm_srgb: stored = .bgra8Unorm
+        case .rgba8Unorm_srgb: stored = .rgba8Unorm
+        default: return nil
+        }
+        guard texture.textureType == .type2D, !texture.isFramebufferOnly,
+            texture.usage.isEmpty || texture.usage.contains(.shaderRead),
+            let sampled = stored == texture.pixelFormat
+                ? texture : texture.makeTextureView(pixelFormat: stored)
+        else { return nil }
+        self.texture = sampled
         self.event = event
         self.readyValue = readyValue
         self.releaseValue = releaseValue

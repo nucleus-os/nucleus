@@ -186,6 +186,11 @@ package final class Composer {
             && (texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float)
     }
 
+    /// What a pass can read: filtered colors that sampling does not decode.
+    private static let sampledFormats: Set<MTLPixelFormat> = [
+        .bgra8Unorm, .rgba8Unorm, .bgr10a2Unorm, .rgb10a2Unorm, .rgba16Float,
+    ]
+
     private static func whole(_ area: RegionRect, _ texture: any MTLTexture) -> Bool {
         area.x == 0 && area.y == 0 && area.width == texture.width && area.height == texture.height
     }
@@ -351,8 +356,7 @@ package final class Composer {
                 guard let input = image(source) else { throw CompositionError.missingImage }
                 guard input.device.registryID == queue.device.registryID,
                     input !== texture, !input.isFramebufferOnly, input.textureType == .type2D,
-                    input.pixelFormat == .bgra8Unorm || input.pixelFormat == .rgba8Unorm
-                        || input.pixelFormat == .rgba16Float,
+                    Self.sampledFormats.contains(input.pixelFormat),
                     input.usage.isEmpty || input.usage.contains(.shaderRead)
                 else { throw CompositionError.incompatibleImage }
                 if input !== sampled {
