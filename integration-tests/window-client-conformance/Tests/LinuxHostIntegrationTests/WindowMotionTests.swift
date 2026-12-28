@@ -72,13 +72,19 @@ struct WindowMotionTests {
         var size: (width: Int32, height: Int32)?
     }
 
-    /// Run a second of frames, serving the client between them.
+    /// Run a second of frames and on until the window rests, serving the client
+    /// between them. The first frame alone can take the second: the renderer
+    /// compiles its pipelines before it, and the clock runs on.
     private func settle(_ scene: Scene) {
         let end = scene.fixture.nowNs + 1_000_000_000
-        while scene.fixture.nowNs < end {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while scene.fixture.nowNs < end
+            || author(scene).isAnimating(surfaceID: scene.surfaceID)
+                && ContinuousClock.now < deadline
+        {
             scene.client.pump(scene.fixture)
             if !scene.fixture.presentFrame() {
-                scene.fixture.run(untilNanoseconds: min(end, scene.fixture.nowNs + 16_000_000))
+                scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 16_000_000)
             }
         }
         scene.client.pump(scene.fixture)
@@ -450,6 +456,14 @@ struct WindowMotionTests {
                 scene.window.frame.width == committed.w.rounded(.up),
                 "step \(step): frame \(scene.window.frame.width) over content \(committed.w)")
             grew = grew || scene.window.frame.width > frame.width
+        }
+        // A renderer still busy with an earlier frame draws none of the steps.
+        // The size the client answered last shows once it is free.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !grew, ContinuousClock.now < deadline {
+            scene.client.pump(scene.fixture)
+            scene.fixture.presentFrame()
+            grew = scene.window.frame.width > frame.width
         }
         button(scene, down: false)
         #expect(grew)
