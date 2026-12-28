@@ -104,6 +104,45 @@ import Testing
         }
     }
 
+    @Test func onlyAColorOverEverythingMakesAPaintingOpaque() {
+        func isOpaque(_ commands: [PaintCommand]) -> Bool {
+            PaintContentStore.Content(commands: commands, width: 40, height: 20).isOpaque
+        }
+        let cover = PaintCommand(
+            kind: .rect, x: 0, y: 0, w: 40, h: 20, color: Color(r: 1, g: 0, b: 0, a: 1))
+        let spot = PaintCommand(
+            kind: .roundedRect, x: 4, y: 4, w: 9, h: 9, radius: 3,
+            color: Color(r: 1, g: 1, b: 1, a: 0.5))
+        #expect(isOpaque([cover]))
+        #expect(isOpaque([spot, cover, spot]))
+        #expect(!isOpaque([spot]))
+        #expect(!isOpaque([]))
+        func isOpaque(_ change: (inout PaintCommand) -> Void) -> Bool {
+            var changed = cover
+            change(&changed)
+            return isOpaque([changed])
+        }
+        #expect(
+            isOpaque {
+                $0.x = -1; $0.w = 41
+            })
+        #expect(!isOpaque { $0.w = 39.5 })
+        #expect(!isOpaque { $0.y = 0.5 })
+        #expect(!isOpaque { $0.color = Color(r: 1, g: 0, b: 0, a: 0.9) })
+        #expect(!isOpaque { $0.alpha = 0.9 })
+        #expect(!isOpaque { $0.stroke = true })
+        #expect(!isOpaque { $0.kind = .image })
+        #expect(!isOpaque { $0.shading = .linearGradient })
+        #expect(!isOpaque { $0.blurSigma = 1 })
+        #expect(!isOpaque { $0.transform = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 1, ty: 0) })
+        // Something can erase it, or keep it from covering everything.
+        var eraser = spot
+        eraser.blend = .dstOut
+        #expect(!isOpaque([cover, eraser]))
+        #expect(!isOpaque([PaintCommand(kind: .clipPath), cover]))
+        #expect(isOpaque([cover, PaintCommand(kind: .clipPath), spot]))
+    }
+
     /// Two commands differing only in which slice of the payload blob they
     /// reference must not compare equal — the case that would otherwise drop a
     /// repaint when a view redraws a different path at the same size.

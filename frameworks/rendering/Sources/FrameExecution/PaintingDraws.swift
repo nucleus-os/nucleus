@@ -7,10 +7,6 @@ internal import RenderModel
 /// They come out as they would from the renderer that makes its texture: the
 /// same edges move to whole pixels, and lengths scale by the same rules.
 extension FrameDraws {
-    /// A shape with fewer pixels inside is drawn whole. More of them are worth
-    /// drawing without blending, or leaving out where nothing shows.
-    fileprivate static let largeInterior: UInt64 = 64 * 64
-
     /// Append how `content` is drawn where `quad` shows it, on an output with
     /// `scale` pixels to a point.
     static func append(
@@ -59,10 +55,10 @@ extension FrameDraws {
                 setEdges(shape.outer, of: &quad)
                 setMask(mask, of: &quad)
                 var opaque: RegionRect?
-                if quad.color.w == 1, mask == nil, let whole = shape.outer.exactPixels,
-                    whole.pixelCount >= largeInterior
-                {
-                    opaque = whole.intersection(area)
+                if quad.color.w == 1, let whole = shape.outer.exactPixels {
+                    let hidden =
+                        mask.map { $0.middle(of: shape.outer)?.inwardRect } ?? whole
+                    if hidden?.isWorthHiding == true { opaque = hidden?.intersection(area) }
                 }
                 draws.append(.quad(quad, .quad, nil, clip: area, opaque: opaque))
                 return
@@ -173,7 +169,7 @@ private struct Outline {
             guard right > left, bottom > top,
                 let hollow = PlanRect(x: left, y: top, w: right - left, h: bottom - top)
                     .outwardRect,
-                hollow.pixelCount >= FrameDraws.largeInterior
+                hollow.isWorthHiding
             else { return nil }
             return hollow
         }

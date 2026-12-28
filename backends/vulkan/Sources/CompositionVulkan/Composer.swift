@@ -42,6 +42,8 @@ package import VulkanC
         package internal(set) var passes = 0
         package internal(set) var loads = 0
         package internal(set) var draws = 0
+        /// Rectangles that become one color without being drawn.
+        package internal(set) var fills = 0
         package internal(set) var pipelineBinds = 0
         package internal(set) var descriptorBinds = 0
         /// Commands that wait for images, and the images they name.
@@ -101,7 +103,8 @@ package import VulkanC
     }
 
     private struct ResolvedBatch {
-        let pipeline: VK.Pipeline
+        /// Nil for one that no shader draws.
+        let pipeline: VK.Pipeline?
         /// Nil for one that reads no image.
         let image: CompositionImage?
     }
@@ -389,12 +392,12 @@ package import VulkanC
                 }
                 let steps = batch.program == .convert ? conversion?.steps : nil
                 if batch.program == .convert, steps == nil { throw .missingImage }
-                batches.append(
-                    ResolvedBatch(
-                        pipeline: try pipelines.pipeline(
-                            batch.program, replaces: batch.replaces, into: target.format,
-                            steps: steps),
-                        image: source))
+                let pipeline =
+                    batch.program == .fill
+                    ? nil
+                    : try pipelines.pipeline(
+                        batch.program, replaces: batch.replaces, into: target.format, steps: steps)
+                batches.append(ResolvedBatch(pipeline: pipeline, image: source))
             }
         }
     }
@@ -537,8 +540,12 @@ package import VulkanC
             var constants = converts ? conversion?.constants ?? .init() : .init()
             constants.scale = SIMD2(2 / Float(target.width), 2 / Float(target.height))
             for (batch, resolved) in zip(draws.batches[run.batches], resolved) {
+                guard let pipeline = resolved.pipeline else {
+                    fill(recording, draws.quads[batch.first..<batch.first + batch.count])
+                    continue
+                }
                 draw(
-                    recording, batch, resolved.pipeline, resolved.image ?? fallback,
+                    recording, batch, pipeline, resolved.image ?? fallback,
                     batch.program == .convert ? conversion : nil, constants, slot, placement,
                     &bound)
             }
@@ -613,6 +620,30 @@ package import VulkanC
         unsafe commands.vkCmdSetViewport(buffer.raw, 0, 1, &viewport)
         var scissor = area
         unsafe commands.vkCmdSetScissor(buffer.raw, 0, 1, &scissor)
+    }
+
+    /// Clear each record's pixels to its color, which costs the device less than
+    /// shading them.
+    private func fill(
+        _ recording: borrowing VulkanRecording, _ quads: ArraySlice<FrameDraws.Quad>
+    ) {
+        for quad in quads {
+            var color = VkClearAttachment()
+            color.aspectMask = VK.ImageAspectFlags.colorBit.rawValue
+            unsafe color.clearValue.color.float32 = (
+                quad.color.x, quad.color.y, quad.color.z, quad.color.w
+            )
+            var pixels = VkClearRect(
+                rect: VkRect2D(
+                    offset: VkOffset2D(x: Int32(quad.area.x), y: Int32(quad.area.y)),
+                    extent: VkExtent2D(
+                        width: UInt32(quad.area.z - quad.area.x),
+                        height: UInt32(quad.area.w - quad.area.y))),
+                baseArrayLayer: 0, layerCount: 1)
+            unsafe commands.vkCmdClearAttachments(
+                recording.commandBuffer.raw, 1, &color, 1, &pixels)
+        }
+        counted.fills += quads.count
     }
 
     private func draw(

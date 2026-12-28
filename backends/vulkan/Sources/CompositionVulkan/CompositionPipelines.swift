@@ -152,7 +152,8 @@ package struct PipelinePreparation: Sendable {
     /// convert, whose steps follow from a display. Returns how many are made.
     func prepare(_ format: VkFormat) -> Int {
         var count = 0
-        for program in FrameDraws.Program.allCases where program != .convert {
+        for program in FrameDraws.Program.allCases
+        where program != .convert && Self.stages(of: program) != nil {
             for replaces in [true, false] {
                 let key = Key(
                     program: program, replaces: replaces, format: VK.bits(format), steps: nil)
@@ -229,10 +230,12 @@ package struct PipelinePreparation: Sendable {
         }
     }
 
+    /// Nil for a program that takes no shader.
     private static func stages(
         of program: FrameDraws.Program
-    ) -> (vertex: String, fragment: String) {
+    ) -> (vertex: String, fragment: String)? {
         switch program {
+        case .fill: nil
         case .quad: ("quadVertex", "quadFragment")
         case .shrunk: ("quadVertex", "shrunkFragment")
         case .shape: ("quadVertex", "shapeFragment")
@@ -248,10 +251,9 @@ package struct PipelinePreparation: Sendable {
     }
 
     func make(_ key: Key) throws(CompositionError) -> Pipeline {
-        let names = Self.stages(of: key.program)
-        guard let vertex = modules[names.vertex], let fragment = modules[names.fragment] else {
-            preconditionFailure("no shaders draw \(key.program)")
-        }
+        guard let names = Self.stages(of: key.program), let vertex = modules[names.vertex],
+            let fragment = modules[names.fragment]
+        else { preconditionFailure("no shaders draw \(key.program)") }
         // A record is an array of four-component vectors, one attribute each.
         let stride = UInt32(Self.stride(of: key.program))
         let attributes = (0..<stride / 16).map {

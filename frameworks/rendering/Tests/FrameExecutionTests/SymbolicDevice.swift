@@ -135,7 +135,9 @@ import Testing
         painted = recording.count
         let graph = drawing.graph(of: frame, target: bounds)
         #expect(graph.violation == nil)
-        #expect(drawing.scene.composition.violation(in: frame.plan) == nil)
+        #expect(
+            drawing.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
+                == nil)
         #expect(drawing.scene.group?.materialize.violation(in: frame.plan) == nil)
         for pass in graph.passes {
             let region = pass.write.region

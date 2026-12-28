@@ -276,7 +276,9 @@ package struct FrameComposition: Sendable {
                         use.covered = original.pixelCount - visible.pixelCount
                     }
                 }
-                if let opaque = op.opaqueArea { needed.subtract(opaque) }
+                if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
+                    needed.subtract(opaque)
+                }
             }
             reached.append(use)
         }
@@ -289,7 +291,9 @@ package struct FrameComposition: Sendable {
         var passes: [Pass] = []
         if operations.lowerBound > 0 {
             passes.append(.restore(started))
-        } else if let first = reached.last, plan.ops[first.operation].initializes(started) {
+        } else if let first = reached.last.map({ plan.ops[$0.operation] }),
+            first.initializes(started, showing: first.painting(of: paints))
+        {
             // A single solid background replaces both the clear and the
             // pieces we would otherwise draw around the foreground.
             reached[reached.count - 1].visible = started
@@ -322,9 +326,9 @@ package struct FrameComposition: Sendable {
             }
             covered += use.covered
             var inPlace = false
-            if case .textureQuad(let quad) = op, quad.role == .paint,
+            if case .textureQuad(let quad) = op, let painting = op.painting(of: paints)?.direct,
                 let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
-                let painting = paints[handle]?.direct, quad.draws(painting)
+                quad.draws(painting)
             {
                 inPlace = true
                 if imagesInPlace[handle] == nil {
@@ -445,8 +449,11 @@ package struct FrameComposition: Sendable {
         case finishedRead(Int)
     }
 
-    /// The first rule the passes break, drawing the operations of `plan`.
-    package func violation(in plan: FramePlan) -> Violation? {
+    /// The first rule the passes break, drawing the operations of `plan` and
+    /// the paintings they name of `paints`.
+    package func violation(
+        in plan: FramePlan, paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+    ) -> Violation? {
         var cleared = Region()
         var last = -1
         /// What the operation being drawn has covered.
@@ -497,7 +504,8 @@ package struct FrameComposition: Sendable {
                         else { return .misplacedPiece(index) }
                     }
                     drawn.formUnion(part)
-                    if plan.ops[index].initializes(part) {
+                    let op = plan.ops[index]
+                    if op.initializes(part, showing: op.painting(of: paints)) {
                         cleared.formUnion(part)
                     } else if !cleared.contains(piece.area) {
                         return .unclearedDraw(index)
@@ -572,18 +580,44 @@ extension RRectMask {
             || cuts(maskRight - right, maskBottom - bottom, radii.2)
             || cuts(left, maskBottom - bottom, radii.3)
     }
+
+    /// A part of `area` the mask takes nothing from: a rounded window still
+    /// hides its middle. It stays a pixel inside the antialiased edges, beyond
+    /// the corner arcs on each side.
+    package func middle(of area: PlanRect) -> PlanRect? {
+        let left = max(area.x, rect.x + max(radii.0, radii.3) + 1)
+        let right = min(area.x + area.w, rect.x + rect.w - max(radii.1, radii.2) - 1)
+        let top = max(area.y, rect.y + 1)
+        let bottom = min(area.y + area.h, rect.y + rect.h - 1)
+        return right > left && bottom > top
+            ? PlanRect(x: left, y: top, w: right - left, h: bottom - top) : nil
+    }
 }
 
 extension PlanOp {
     /// Only solid draws can start a repair without a clear. Even an opaque
-    /// client texture depends on resolving an external image successfully.
-    fileprivate func initializes(_ region: Region) -> Bool {
+    /// client texture depends on resolving an external image successfully, and
+    /// a painting's on drawing one. `painting` is the one shown.
+    fileprivate func initializes(
+        _ region: Region, showing painting: PaintContentStore.Content?
+    ) -> Bool {
         switch self {
-        case .fillQuad, .visualStyle:
-            guard let opaque = opaqueArea else { return false }
-            return region.rectangles.allSatisfy { opaque.intersection($0) == $0 }
-        case .textureQuad, .shadowQuad, .backdrop: return false
+        case .fillQuad, .visualStyle: break
+        case .textureQuad(let quad):
+            guard let direct = painting?.direct, quad.draws(direct) else { return false }
+        case .shadowQuad, .backdrop: return false
         }
+        guard let opaque = opaqueArea(showing: painting) else { return false }
+        return region.rectangles.allSatisfy { opaque.intersection($0) == $0 }
+    }
+
+    /// The painting it shows, of `paints`.
+    fileprivate func painting(
+        of paints: [PaintContentHandle: PaintContentStore.Content]
+    ) -> PaintContentStore.Content? {
+        guard case .textureQuad(let quad) = self, quad.role == .paint, let handle = quad.texture
+        else { return nil }
+        return paints[PaintContentHandle(raw: handle.raw)]
     }
 
     /// Visit what drawing the operation samples, without making a list of it.

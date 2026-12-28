@@ -152,6 +152,53 @@ import Testing
         }
     }
 
+    /// A painting that a color covers hides what lies beneath it, and drawn in
+    /// place it takes no clear. One with an image of its own may not get it.
+    @Test func anOpaquePaintingHidesWhatLiesBeneath() {
+        let color = PaintCommand(
+            kind: .rect, w: 100, h: 100, color: Color(r: 0, g: 0, b: 1, a: 1))
+        let paints: [PaintContentHandle: PaintContentStore.Content] = [
+            PaintContentHandle(raw: 2): .init(commands: [color], width: 100, height: 100),
+            // A path keeps a texture.
+            PaintContentHandle(raw: 3): .init(
+                commands: [color, PaintCommand(kind: .path)], width: 100, height: 100),
+        ]
+        func composition(
+            _ paint: UInt64, over place: PlanRect, alpha: Float = 1, mask: RRectMask? = nil,
+            repair: Region
+        ) -> (pixels: UInt64, clear: UInt64) {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: 2, role: .paint, texture: PlanTextureHandle(raw: paint), dst: place,
+                    src: nil, alpha: alpha, maskRRect: mask))
+            let composition = FrameComposition(
+                plan, output: Self.output, repair: repair, paints: paints)
+            #expect(composition.violation(in: plan, paints: paints) == nil)
+            return (composition.coverage.draw, composition.coverage.clear)
+        }
+        let whole = Self.rect(0, 0, 100, 100)
+        let islands = Self.region(0, 0, 100, 20).union(Self.region(0, 80, 100, 20))
+        #expect(composition(2, over: whole, repair: islands) == (4000, 0))
+        #expect(composition(3, over: whole, repair: islands) == (4000, 4000))
+        #expect(composition(2, over: whole, alpha: 0.5, repair: islands) == (8000, 4000))
+        // What it leaves uncovered is drawn, and started from the background.
+        let part = Self.rect(0, 0, 100, 90)
+        #expect(composition(2, over: part, repair: islands) == (4000, 4000))
+        // Off the pixels, its edges show what is beneath.
+        #expect(composition(2, over: Self.rect(0.5, 0, 100, 100), repair: islands).clear == 4000)
+        // Rounded, it hides its middle.
+        let mask = RRectMask(rect: whole, radii: (9, 9, 9, 9))
+        #expect(composition(2, over: whole, mask: mask, repair: islands).clear == 4000)
+        let middle = Self.region(10, 1, 80, 98)
+        #expect(composition(2, over: whole, mask: mask, repair: middle) == (7840, 0))
+        // One too small to be worth it goes with its neighbors.
+        #expect(
+            composition(2, over: Self.rect(0, 0, 60, 60), repair: Self.region(5, 5, 9, 9))
+                == (162, 81))
+    }
+
     @Test func fragmentedCoverageKeepsTheOriginalDisjointRepair() {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))

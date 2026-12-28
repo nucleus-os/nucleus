@@ -240,6 +240,42 @@ import Testing
         #expect(faint.draws.quads.map(\.color) == [SIMD4(0, 0.5, 0, 0.5)])
     }
 
+    /// Below what hides it the background is never drawn, since that would draw
+    /// those pixels twice. It comes before the first draw that shows it.
+    @Test func theBackgroundIsDrawnOnlyWhereItCanShow() throws {
+        let ground = SIMD4<Float>(0.25, 0.5, 0.75, 1)
+        let islands = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 100, height: 60),
+            RegionRect(x: 100, y: 80, width: 80, height: 40),
+        ])
+        func window(_ width: Float, _ height: Float) -> TextureQuad {
+            Self.window(
+                1, 0, 0, w: width, h: height, alpha: 1,
+                opaque: PlanRect(w: width, h: height))
+        }
+        let covered = try Self.draws(
+            Self.plan(window(200, 120), Self.window(2, 0, 0)), repair: islands)
+        #expect(covered.run.load == .keep)
+        #expect(!covered.draws.quads.contains { $0.color == ground })
+
+        let part = try Self.draws(
+            Self.plan(window(200, 50), Self.window(2, 0, 0)), repair: islands)
+        #expect(
+            part.draws.quads.filter { $0.color == ground }.map(\.area)
+                == [SIMD4(0, 50, 100, 60), SIMD4(100, 80, 180, 120)])
+        #expect(part.draws.quads.last?.color != ground)
+        #expect(try Self.draws(FramePlan(), repair: islands).draws.quads.count == 2)
+
+        // A painting's own background takes the place of the window's.
+        let color = Self.shape(0, 0, 100, 60, color: Color(r: 1, g: 0, b: 0, a: 1))
+        let painted = try Self.painted(
+            [color], at: PlanRect(Self.output), scale: 2, repair: islands)
+        #expect(painted.quads.map(\.color) == [SIMD4(1, 0, 0, 1), SIMD4(1, 0, 0, 1)])
+        // Only a large area is worth a command of its own.
+        #expect(painted.batches.map(\.program) == [.fill, .quad])
+        #expect(painted.batches.map(\.replaces) == [true, true])
+    }
+
     // MARK: - What the image holds before
 
     @Test func aRepairWithHolesKeepsWhatLiesInThem() throws {

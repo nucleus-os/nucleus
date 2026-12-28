@@ -13,6 +13,9 @@ package import RenderModel
 package struct FrameDraws: Sendable {
     /// What a device's shaders do with a record.
     package enum Program: Hashable, Sendable, CaseIterable {
+        /// A color that replaces all of an area large enough that a device
+        /// should clear it, which takes no shader.
+        case fill
         /// A color, or an image filtered between its nearest pixels.
         case quad
         /// An image shrunk by more than a pixel, averaged so that none of its
@@ -199,6 +202,9 @@ package struct FrameDraws: Sendable {
     private var needsBreak = true
     /// How the operation being drawn is drawn; kept for its storage.
     private var operation: [Draw] = []
+    /// Where the background is still to be drawn. It waits for the first draw
+    /// that shows it, so that none is drawn beneath what hides it.
+    private var bare = Region()
 
     package init() {}
 
@@ -217,6 +223,7 @@ package struct FrameDraws: Sendable {
         styled.removeAll(keepingCapacity: true)
         batches.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
+        bare = Region()
         let ground = Self.premultiplied(background)
         var start = 0
         while start < graph.passes.count {
@@ -259,9 +266,11 @@ package struct FrameDraws: Sendable {
                         part, of: plan, paints: paints, scale: scale, bounds: graph.storage,
                         over: ground, within: area, after: first, load: &load, shown: shown)
                 case .copy, .scale, .convert, .blendPointer:
+                    fillBare(with: ground)
                     drawImage(of: pass, in: graph, copies: copies, over: ground, shown: shown)
                 }
             }
+            fillBare(with: ground)
             runs.append(Run(image: image, area: area, load: load, batches: first..<batches.count))
             start = end
         }
@@ -281,7 +290,7 @@ package struct FrameDraws: Sendable {
             if load == .discard {
                 load = .clear(ground)
             } else {
-                fill(region, with: ground)
+                bare = region
             }
         case .restore(let region):
             guard let stack = bounds[.retained]?.bounds else {
@@ -333,6 +342,11 @@ package struct FrameDraws: Sendable {
                             continue
                         }
                         if piece.area == area { load = .discard }
+                    }
+                    if draw.isHiding(piece.area) {
+                        bare.subtract(piece.area)
+                    } else {
+                        fillBare(with: ground)
                     }
                     append(draw, in: piece.area)
                 }
@@ -558,19 +572,32 @@ package struct FrameDraws: Sendable {
 
     // MARK: - Records
 
+    /// Draw the background where it is still to be drawn.
+    private mutating func fillBare(with ground: SIMD4<Float>) {
+        guard !bare.isEmpty else { return }
+        fill(bare, with: ground)
+        bare = Region()
+    }
+
     private mutating func fill(_ region: Region, with color: SIMD4<Float>) {
-        for rect in region.rectangles {
-            append(
-                Quad(area: Self.edges(rect), color: color), by: .quad, replaces: true, source: nil)
-        }
+        for rect in region.rectangles { fill(rect, with: color) }
+    }
+
+    /// Have every pixel of `area` be `color`.
+    private mutating func fill(_ area: RegionRect, with color: SIMD4<Float>) {
+        append(
+            Quad(area: Self.edges(area), color: color), by: area.isWorthHiding ? .fill : .quad,
+            replaces: true, source: nil)
     }
 
     private mutating func append(_ draw: Draw, in area: RegionRect) {
         switch draw {
         case .quad(var quad, let program, let source, let clip, opaque: _):
             guard let area = clip.map({ $0.intersection(area) }) ?? area else { return }
+            let isHiding = draw.isHiding(area)
+            if isHiding, source == nil { return fill(area, with: quad.color) }
             quad.area = Self.edges(area)
-            append(quad, by: program, replaces: draw.isHiding(area), source: source)
+            append(quad, by: program, replaces: isHiding, source: source)
         case .styled(var record, opaque: _):
             record.area = Self.edges(area)
             join(.styled, replaces: draw.isHiding(area), source: nil, at: styled.count)

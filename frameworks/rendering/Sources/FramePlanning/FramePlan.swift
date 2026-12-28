@@ -867,11 +867,20 @@ extension PlanOp {
                     ? quad.dst : nil
             case .shadowQuad, .backdrop: nil
             }
-        return rect.flatMap {
-            RegionRect(
-                x0: $0.x.rounded(.up), y0: $0.y.rounded(.up), x1: ($0.x + $0.w).rounded(.down),
-                y1: ($0.y + $0.h).rounded(.down))
+        return rect?.inwardRect
+    }
+
+    /// The same of an operation that shows `painting`, which the plan does not
+    /// hold.
+    package func opaqueArea(showing painting: PaintContentStore.Content?) -> RegionRect? {
+        guard let painting, painting.isOpaque, case .textureQuad(let quad) = self,
+            quad.alpha == 1, quad.blendMode == .srcOver, quad.src == nil,
+            quad.foregroundVibrancy == nil, let whole = quad.dst.exactPixels
+        else { return opaqueArea }
+        guard let mask = quad.maskRRect, mask.cuts(quad.dst) else {
+            return whole.isWorthHiding ? whole : nil
         }
+        return mask.middle(of: quad.dst)?.inwardRect.flatMap { $0.isWorthHiding ? $0 : nil }
     }
 
     package func reaches(_ region: Region) -> Bool {
@@ -887,6 +896,13 @@ extension PlanRect {
         RegionRect(
             x0: x.rounded(.down), y0: y.rounded(.down), x1: (x + w).rounded(.up),
             y1: (y + h).rounded(.up))
+    }
+
+    /// The whole pixels the rectangle covers in full; nil when there are none.
+    package var inwardRect: RegionRect? {
+        RegionRect(
+            x0: x.rounded(.up), y0: y.rounded(.up), x1: (x + w).rounded(.down),
+            y1: (y + h).rounded(.down))
     }
 
     /// The whole pixels whose centers the rectangle holds; nil when it holds
@@ -928,6 +944,11 @@ extension PlanRect {
 }
 
 extension RegionRect {
+    /// Whether so many pixels of a painting are worth drawing without blending,
+    /// leaving out what lies beneath them or going around where nothing is
+    /// drawn. Fewer are drawn as they are, along with their neighbors.
+    package var isWorthHiding: Bool { pixelCount >= 64 * 64 }
+
     fileprivate init?(x0: Float, y0: Float, x1: Float, y1: Float) {
         let (dx0, dy0, dx1, dy1) = (Double(x0), Double(y0), Double(x1), Double(y1))
         let width = dx1 - dx0

@@ -10,6 +10,15 @@
 package import NucleusGraphics
 internal import NucleusSynchronization
 
+extension PaintCommand {
+    /// Whether it fills a drawing of that size with one opaque color.
+    fileprivate func isSolid(over width: Float, _ height: Float) -> Bool {
+        kind == .rect && !stroke && transform == nil && shading == .color && blurSigma == 0
+            && color.a >= 1 && alpha >= 1
+            && x <= 0 && y <= 0 && x + w >= width && y + h >= height
+    }
+}
+
 // MARK: - Store
 
 /// Refcounted registry of paint command lists keyed by `PaintContentHandle`.
@@ -57,6 +66,8 @@ package final class PaintContentStore: Sendable {
         /// reads what lies beneath it. Such a drawing can be drawn along with
         /// others, at no cost to them.
         package let isPlain: Bool
+        /// Whether a color covers all of it, so that nothing beneath it shows.
+        package let isOpaque: Bool
         /// What owns the resources the commands name by handle: whoever holds
         /// the content can draw them.
         private let resources: [any AnyObject & Sendable]
@@ -74,6 +85,12 @@ package final class PaintContentStore: Sendable {
                         && command.blend == .srcOver && command.shading != .effect
                         && command.blurSigma == 0
                 }
+            // Drawing over an opaque color keeps it opaque, where nothing
+            // replaces or erases.
+            isOpaque =
+                commands.prefix { $0.kind != .clipPath }.contains {
+                    $0.isSolid(over: width, height)
+                } && commands.allSatisfy { $0.blend == .srcOver }
             self.commands = commands
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(

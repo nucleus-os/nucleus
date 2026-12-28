@@ -140,8 +140,8 @@ package enum VkRequirements {
         // What `CompositionVulkan` draws a frame with.
         let compositionEntryPoints: [VK.DeviceDispatch.Command] = [
             .vkAllocateDescriptorSets, .vkCmdBeginRendering, .vkCmdBindDescriptorSets,
-            .vkCmdBindPipeline, .vkCmdBindVertexBuffers, .vkCmdDraw, .vkCmdEndRendering,
-            .vkCmdPushConstants, .vkCmdSetScissor, .vkCmdSetViewport,
+            .vkCmdBindPipeline, .vkCmdBindVertexBuffers, .vkCmdClearAttachments, .vkCmdDraw,
+            .vkCmdEndRendering, .vkCmdPushConstants, .vkCmdSetScissor, .vkCmdSetViewport,
             .vkCreateDescriptorSetLayout, .vkCreateGraphicsPipelines, .vkCreatePipelineCache,
             .vkCreateSampler, .vkCreateShaderModule, .vkDestroyDescriptorSetLayout,
             .vkDestroyPipeline, .vkDestroyPipelineCache, .vkDestroySampler,

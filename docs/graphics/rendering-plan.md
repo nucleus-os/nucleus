@@ -232,10 +232,17 @@ submission right before the frame's on the same queue. The composer takes
 them all over in one step of its own commands, so the handoff takes no
 semaphore, copy or host wait, and the frame's time covers it. A frame with
 nothing new to paint submits once.
-Images go back to a [pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
-within the image budget once nothing shows or reads them, so changing content
-allocates none. [Painted frames](native-render-qualification.md#painted-frames)
-hold this to a redraw.
+Small paintings share [pages](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift),
+and so an allocation, a render target and a draw. Images go back to a
+[pool](../../backends/vulkan/Sources/CompositionVulkan/PaintSurfaces.swift)
+once nothing shows or reads them, so changing content allocates none. The
+image budget limits their count as well as their bytes.
+
+The planner knows a painting that one color covers. It leaves out what lies
+beneath, and the background is drawn only where it can show. Large plain areas
+are cleared, which takes no shader.
+[Painted frames](native-render-qualification.md#painted-frames) hold all of
+this to a redraw.
 
 Linux applications run on it from their own host. A render core draws its
 frames through a [frame composer](../../backends/skia/Sources/Renderer/render/FrameComposer.swift)
@@ -275,7 +282,13 @@ The composer [times](../../backends/vulkan/Sources/CompositionVulkan/SubmissionT
 its submissions and passes between the same pipeline stages as Graphite, and
 reports them through the same [records](render-benchmarking.md#frame-attribution).
 A frame's time adds that of the paintings submitted before it, without the
-overlap. The comparison remains.
+overlap.
+
+The [comparison](native-render-qualification.md#applications-on-the-rtx-4090)
+runs both renderers over five changing scenes. The native renderer costs less
+where a card moves. It costs more CPU time where text is repainted, above all
+in a table of 1,920 labels. Before Metal, bring that down and repeat the
+comparison with the background drawn once.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

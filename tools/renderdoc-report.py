@@ -374,7 +374,7 @@ def native(controller, name, events, textures, chunks, meta):
     painted, described = paintings(controller, name, events, textures, chunks, begin, start, stop)
     outputs = {a.events[-1].chunkIndex: a.outputs[0] for a in events
                if a.events and a.flags & rd.ActionFlags.Drawcall}
-    work = dict.fromkeys(("submissions", "passes", "loads", "draws", "pipelineBinds", "descriptorBinds",
+    work = dict.fromkeys(("submissions", "passes", "loads", "draws", "fills", "pipelineBinds", "descriptorBinds",
                           "barriers", "transitions", "handovers", "uploads"), 0)
     work["submissions"] = 1
     lines = described
@@ -418,6 +418,10 @@ def native(controller, name, events, textures, chunks, meta):
             if target not in (None, outputs[index]):
                 raise ValueError(f"{name}: {text} draws into two images")
             target = outputs[index]
+        elif c.name == "vkCmdClearAttachments":
+            count = c.FindChild("rectCount").AsInt()
+            work["fills"] += count
+            instances.append(f"fill {count}")
         elif c.name == "vkCmdEndRendering":
             if target is not None and images.setdefault(label, target) != target:
                 raise ValueError(f"{name}: two images are the {label}")

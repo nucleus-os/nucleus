@@ -30,6 +30,7 @@ package enum CompositionError: Error, Equatable, Sendable {
     let vkCmdBindDescriptorSets: PFN_vkCmdBindDescriptorSets
     let vkCmdBindPipeline: PFN_vkCmdBindPipeline
     let vkCmdBindVertexBuffers: PFN_vkCmdBindVertexBuffers
+    let vkCmdClearAttachments: PFN_vkCmdClearAttachments
     let vkCmdDraw: PFN_vkCmdDraw
     let vkCmdEndRendering: PFN_vkCmdEndRendering
     let vkCmdPushConstants: PFN_vkCmdPushConstants
@@ -44,6 +45,7 @@ package enum CompositionError: Error, Equatable, Sendable {
             let vkCmdBindDescriptorSets = unsafe table.vkCmdBindDescriptorSets,
             let vkCmdBindPipeline = unsafe table.vkCmdBindPipeline,
             let vkCmdBindVertexBuffers = unsafe table.vkCmdBindVertexBuffers,
+            let vkCmdClearAttachments = unsafe table.vkCmdClearAttachments,
             let vkCmdDraw = unsafe table.vkCmdDraw,
             let vkCmdEndRendering = unsafe table.vkCmdEndRendering,
             let vkCmdPushConstants = unsafe table.vkCmdPushConstants,
@@ -57,6 +59,7 @@ package enum CompositionError: Error, Equatable, Sendable {
         unsafe self.vkCmdBindDescriptorSets = vkCmdBindDescriptorSets
         unsafe self.vkCmdBindPipeline = vkCmdBindPipeline
         unsafe self.vkCmdBindVertexBuffers = vkCmdBindVertexBuffers
+        unsafe self.vkCmdClearAttachments = vkCmdClearAttachments
         unsafe self.vkCmdDraw = vkCmdDraw
         unsafe self.vkCmdEndRendering = vkCmdEndRendering
         unsafe self.vkCmdPushConstants = vkCmdPushConstants

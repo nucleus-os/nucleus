@@ -263,7 +263,9 @@ final class HeldProducer {
         counted = composer.work.since(before)
         #expect(counted["submissions"] == 1)
         #expect(rendered.graph.violation == nil)
-        #expect(rendered.scene.composition.violation(in: frame.plan) == nil)
+        #expect(
+            rendered.scene.composition.violation(in: frame.plan, paints: frame.content.paints)
+                == nil)
         #expect(rendered.scene.group?.materialize.violation(in: frame.plan) == nil)
         return rendered
     }

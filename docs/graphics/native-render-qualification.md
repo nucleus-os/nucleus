@@ -5882,6 +5882,44 @@ Resolve regressions outside measured variation in either consumer. Record
 missing device evidence as open. The [adoption decision](#adoption-record)
 still requires a gain on the integrated path with effects.
 
+### Applications on the RTX 4090
+
+The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)
+shows one full-screen application window under each renderer in turn, Graphite
+first and last. Each of five scenes takes 250 steps, and every step changes
+what is shown. Both renderers must present every step, and show the same
+pixels before, and after a stop partway.
+
+```sh
+collider test session-seat.linux-x86_64 --interrupt-desktop --trace --trace-gpu-state --filter RendererComparisonTests
+```
+
+Both presented 252 to 254 frames for the 250 steps of each scene. Medians on
+3840×2160 with driver 620.85.02, memory at 10501 MHz, automatic GPU clocks and
+a browser in the background. The GPU ran at 210 to 2535 MHz, so its work is
+given in cycles. CPU time is that of recording a frame.
+
+| Scene | GPU kcycles, Graphite | Native | CPU µs, Graphite | Native |
+| --- | ---: | ---: | ---: | ---: |
+| One card moves | 20.6 | 14.8 | 295 | 198 |
+| Everything moves | 260 | 359–377 | 896 | 762 |
+| Labels change | 19 | 23 | 398 | 475 |
+| Charts change | 185–192 | 194–203 | 439 | 422 |
+| A table of 1,920 labels changes | 171 | 242 | 6,580 | 9,256 |
+
+- **The background was drawn twice.** A window's own background is a painting,
+  and the planner did not know that it was opaque. The native renderer filled
+  6.6 million pixels with the ground and again with the background. Graphite's
+  depth test hid that. The planner now knows, and large plain areas are
+  cleared without a shader. In a diagnostic build that did both,
+  everything-moves took 224 to 233 kcycles beside Graphite's 271 to 280.
+- **Repainted text costs more.** Graphite draws a label straight into the
+  scene for about 2.8 µs of CPU time. The native renderer first paints it onto
+  a page, for about 13.5 µs. This is what the table and labels lose.
+
+The table predates the first of these changes. **Open:** all five scenes with
+it, the cost of a repainted label, integrated GPUs, a phone and power.
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested
