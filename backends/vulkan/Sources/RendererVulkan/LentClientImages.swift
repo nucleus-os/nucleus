@@ -5,7 +5,6 @@
 #if os(Android) || os(Windows)
 package import FrameExecution
 import NucleusRendering
-package import Renderer
 package import Vulkan
 package import VulkanC
 
