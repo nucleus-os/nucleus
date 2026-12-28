@@ -67,7 +67,8 @@ func resolveCommand(mode mode) *cobra.Command {
 			"products, and selection runs no test. Filters and skips use the test tool's " +
 			"syntax and enter only the lanes' keys. With --changed, run the lanes that " +
 			"judge the checkout's changes instead, as collider affected sorts them, and " +
-			"list the lanes left out."
+			"list the lanes left out. Local --changed --debug stops on the first failed task " +
+			"and lists stress cases left to the complete named lane."
 		command.Args = func(cmd *cobra.Command, args []string) error {
 			if changed {
 				return cobra.NoArgs(cmd, args)
@@ -188,10 +189,13 @@ func resolveCommand(mode mode) *cobra.Command {
 			}
 		}
 		if changed {
+			options.FailFast = debug && !options.Publish && !options.Reproduce && !options.DeclaredKeys &&
+				!shareWithRun && options.Job == "" && os.Getenv("GITHUB_ACTIONS") != "true"
 			// The modules build as any build does; only the lanes take the
 			// test selection.
 			building := plan.Options{Workspace: options.Workspace, Repository: options.Repository, Verifier: options.Verifier, Log: options.Log}
 			building.Test = options.Test
+			building.FailFast = options.FailFast
 			report, err := findAffected(cmd.Context(), building, configuration(debug), since)
 			if err != nil {
 				return err

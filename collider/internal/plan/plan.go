@@ -117,6 +117,9 @@ type Options struct {
 	Test task.TestSelection
 	// LaneSkips narrows only the named lanes, for both identity and execution.
 	LaneSkips map[string][]string
+	// FailFast is local changed-debug iteration. The first failed task
+	// stops independent work without cancelling the run record.
+	FailFast bool
 	// Confirm asks the user before a run executes a task that interrupts
 	// them, naming it; it answers whether the user is at the machine, or
 	// an error when the task must not run. Nil refuses every such task.
@@ -233,6 +236,8 @@ const (
 	StateReproduced = "reproduced"
 	StateFailed     = "failed"
 	StateBlocked    = "blocked"
+	StateCancelled  = "cancelled"
+	StateUnstarted  = "unstarted"
 )
 
 type planner struct {
@@ -1101,12 +1106,19 @@ func (p *planner) treeFor(ctx context.Context, consumer, producer string) (strin
 	return directory, nil
 }
 
+var errFirstFailure = errors.New("stopped after the first failure")
+
 // resolveAll starts local work when its inputs are ready. Publication and
 // other jobs still depend on final success. The catalog lists producers
 // before consumers, the order in which results are reported.
-// A failure blocks its dependents. Independent
-// tasks still resolve, so one run reports every failure.
+// A failure blocks its dependents. Only local iteration cancels other work.
 func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected map[string]bool) error {
+	recordContext := ctx
+	var stop context.CancelCauseFunc
+	if p.FailFast {
+		ctx, stop = context.WithCancelCause(ctx)
+		defer stop(nil)
+	}
 	ready := make(map[string]chan struct{})
 	done := make(map[string]chan struct{})
 	var order []task.Task
@@ -1159,6 +1171,14 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		}
 	} else {
 		p.priority = downstreamDepth(order, false)
+		if p.FailFast {
+			// A ready test can already answer while deeper builds continue.
+			for _, t := range order {
+				if strings.HasPrefix(t.Name, "test.") {
+					p.priority[t.Name] += len(order)
+				}
+			}
+		}
 	}
 	// A hosted job names only unresolved tasks. Stage their direct tree
 	// inputs as each becomes trusted, overlapping other prerequisite waits.
@@ -1200,6 +1220,9 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 			waited := waiting.end(ctx, nil, trace.Event{})
 			ctx := product.WithPriority(ctx, p.priority[t.Name])
 			err := p.resolveReady(ctx, t)
+			if err != nil && stop != nil {
+				stop(errFirstFailure)
+			}
 			if ready[t.Name] != done[t.Name] {
 				p.mu.Lock()
 				result := p.results[t.Name]
@@ -1214,7 +1237,7 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 					defer close(ready[t.Name])
 				}
 			}
-			p.settle(ctx, t, waited)
+			p.settle(recordContext, t, waited)
 			if reader := readers[t.Name]; reader != "" && p.awaited(t) && err == nil {
 				p.mu.Lock()
 				_, tree := p.remote[t.Name].Outputs["tree"]
@@ -1390,6 +1413,8 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	switch {
 	case len(blocked) > 0:
 		p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateBlocked, Blocked: blocked}
+	case errors.Is(context.Cause(ctx), errFirstFailure):
+		p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateUnstarted}
 	case len(waiting) > 0:
 		// Its key reads outputs no run has produced yet.
 		p.results[t.Name] = &Result{Task: t.Name, Role: t.Role, State: StateWaiting, Blocked: waiting}
@@ -1441,6 +1466,9 @@ func (p *planner) fail(ctx context.Context, t task.Task, result *Result, err err
 		p.results[t.Name] = result
 	}
 	result.State, result.Error = StateFailed, err.Error()
+	if errors.Is(context.Cause(ctx), errFirstFailure) && errors.Is(err, context.Canceled) {
+		result.State, result.Error = StateCancelled, errFirstFailure.Error()
+	}
 	p.mu.Unlock()
 	// Never hold the planner lock across an artifact or registry write.
 	if result.Key == "" || result.Local || p.awaited(t) || ctx.Err() != nil {
@@ -1746,6 +1774,7 @@ func (p *planner) execute(ctx context.Context, owner string, actions []task.Acti
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
+			FailFast: p.FailFast,
 			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
 			Alone:    alone,
 			Priority: p.priority[owner],
@@ -1946,6 +1975,11 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				return result, err
 			}
 			result.Key, result.Local, result.Differences, result.Inputs = key, true, differences, encoded
+			return p.produce(ctx, t, env, inputs, result, nil)
+		}
+		// Protected CI never builds the debug configuration. A local debug
+		// action still checks its host and resolves every published input.
+		if t.Configuration == "debug" && !p.FetchOnly && p.Run == nil && p.Job == "" && p.Await == 0 && p.WaitForCI == 0 {
 			return p.produce(ctx, t, env, inputs, result, nil)
 		}
 	}

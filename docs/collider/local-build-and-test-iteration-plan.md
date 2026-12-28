@@ -1,6 +1,6 @@
 # Local build and test iteration
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is open.
+Status: active. Phases 1 through 5 are complete. Phase 6 is open.
 The six phases run in order, independently
 of hosted job placement and desktop qualification.
 
@@ -173,10 +173,12 @@ Reconsider incremental state only if test-only recompilation dominates.
 Require clean-build agreement after import, option and toolchain changes,
 including identical rejection of broken callers.
 
-**Gate.** Repeat the early compile and test failure scenarios. Verify
-prompt diagnostics, bounded cleanup, immediate resource reacquisition and
-correct reuse on retry. Confirm comprehensive runs still find independent
-failures. Extend the invalidation matrix for each changed build rule.
+**Complete.** The planner fixture fails a compile while another test is
+active, records blocked, cancelled and unstarted work separately, then
+reacquires the checkout and reuses the completed product. Comprehensive
+tests still report independent failures. Debug lookups on the critical
+path were avoidable. No compile recipe or input changed. The large suite
+compile remains a cost on misses. Keep the qualified compiler reuse rules.
 
 ## Phase 6. Maintain the iteration budgets
 

@@ -530,7 +530,7 @@ Flags:
 
 ## `collider test`
 
-Run each test lane whose name, after test., matches a pattern, as build resolves tasks: a lane whose passing record exists for its sources, products, and selection runs no test. Filters and skips use the test tool's syntax and enter only the lanes' keys. With --changed, run the lanes that judge the checkout's changes instead, as collider affected sorts them, and list the lanes left out.
+Run each test lane whose name, after test., matches a pattern, as build resolves tasks: a lane whose passing record exists for its sources, products, and selection runs no test. Filters and skips use the test tool's syntax and enter only the lanes' keys. With --changed, run the lanes that judge the checkout's changes instead, as collider affected sorts them, and list the lanes left out. Local --changed --debug stops on the first failed task and lists stress cases left to the complete named lane.
 
 Usage: `collider test {LANE... | --changed} [flags]`
 

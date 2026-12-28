@@ -30,6 +30,8 @@ import (
 // Action runs either a command or a Go function that writes its diagnostics
 // to log.
 type Action struct {
+	// FailFast stops this recipe's sibling actions after a failed verdict.
+	FailFast bool
 	Task     graph.Task
 	Priority int
 	// Alone runs the action beside no other of any command on the machine,
@@ -348,6 +350,9 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		}
 		if err := session.record(event); err != nil && recordErr == nil {
 			recordErr = err
+			cancel()
+		}
+		if event.State == "failed" && byName[result.Name].FailFast {
 			cancel()
 		}
 	})

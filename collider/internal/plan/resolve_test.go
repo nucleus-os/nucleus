@@ -398,6 +398,76 @@ func TestRunArtifactsCarryUnpublishedResultsBetweenJobs(t *testing.T) {
 	}
 }
 
+func TestDebugIterationStopsWorkAndKeepsCompletedProducts(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	ready := make(chan struct{})
+	var retried bool
+	build := func(name string, needs ...string) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Configuration: "debug", Outputs: []string{"out"}, Needs: needs,
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Task: name}, nil
+			},
+			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				if !retried {
+					switch name {
+					case "slow":
+						return nil, env.Execute(ctx, []task.Action{{
+							Name: "slow.test", Class: task.Test,
+							Func: func(ctx context.Context, _ io.Writer) error {
+								close(ready)
+								<-ctx.Done()
+								return ctx.Err()
+							},
+						}})
+					case "compile":
+						select {
+						case <-ready:
+							return nil, errors.New("source failed")
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+				}
+				path := filepath.Join(directory, "out")
+				return map[string]string{"out": path}, os.WriteFile(path, []byte(name), 0600)
+			},
+		}
+	}
+	catalog := []task.Task{build("kept"), build("slow"), build("compile", "kept"),
+		build("blocked", "compile"), build("later", "slow")}
+	run := func() (*planner, error) {
+		p := testPlanner(t, root, baseline, role.Linux, Options{FailFast: true})
+		p.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
+			t.Error("debug task consulted the registry")
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := recordedRun(t, ctx, p, catalog)
+		return p, err
+	}
+	p, err := run()
+	var failures *Failures
+	if !errors.As(err, &failures) || failures.Failed != 1 || failures.Blocked != 1 {
+		t.Fatalf("wrong verdict: %v", err)
+	}
+	for name, want := range map[string]string{
+		"kept": StateExecuted, "slow": StateCancelled, "compile": StateFailed,
+		"blocked": StateBlocked, "later": StateUnstarted,
+	} {
+		if got := p.results[name].State; got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	retried = true
+	p, err = run()
+	if err != nil || p.results["kept"].State != StateCached || p.results["slow"].State != StateExecuted {
+		t.Fatalf("retry: %v, %+v", err, p.results)
+	}
+}
+
 // One failure blocks only its dependents: an independent task still runs,
 // and the run reports every failure.
 func TestAFailureBlocksOnlyItsDependents(t *testing.T) {

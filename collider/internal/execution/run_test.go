@@ -117,6 +117,37 @@ func printing(text string) process.Command {
 	return process.Command{Path: "/usr/bin/printf", Args: []string{text}}
 }
 
+func TestFailFastStopsTheNextSuiteAndKeepsTheFailureLog(t *testing.T) {
+	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("test failed")
+	diagnostic := "✘ Test draw() recorded an issue at Frame.swift:10:1"
+	err = session.Run(context.Background(), "test.frame", []Action{
+		{Task: graph.Task{Name: "first"}, FailFast: true, Class: "test",
+			Func: func(_ context.Context, log io.Writer) error {
+				_, err := io.WriteString(log, diagnostic+"\n")
+				return errors.Join(failure, err)
+			}},
+		{Task: graph.Task{Name: "next", Exclusive: true}, FailFast: true, Class: "test",
+			Func: func(context.Context, io.Writer) error {
+				t.Error("started another suite")
+				return nil
+			}},
+	})
+	if !errors.Is(err, failure) {
+		t.Errorf("lost first failure: %v", err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(session.Dir(), "task-0001.log"))
+	if err != nil || string(data) != diagnostic+"\n" {
+		t.Fatalf("failure log %q, %v", data, err)
+	}
+}
+
 func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
 	if err != nil {

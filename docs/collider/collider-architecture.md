@@ -1485,11 +1485,22 @@ lanes, optimized verification and hosted jobs retain every case.
 
 ## Observation
 
-A run reports every failure its selection has. A failed task blocks its
+An explicit or hosted run reports every failure its selection has.
+A failed task blocks its
 dependents. A local consumer already working when publication fails can
 finish its recipe, but cannot publish its result. Independent tasks still
 run, and each module compiles as its own task.
-One red run therefore shows every breakage at its revision. Interruption is
+Local `test --changed --debug` prioritizes ready tests, stops sibling
+actions on failure and cancels remaining work at the first failed task.
+The failed task keeps its diagnostic and log. Its dependents are blocked,
+other running work is cancelled and work still waiting on unrelated
+inputs is unstarted. A completed verified result remains reusable.
+Local debug products use the account cache directly after the normal
+host check. Protected CI never publishes them. Release inputs, other
+roles, fetch-only requests and declared-key verification retain their
+product store rules.
+
+Interruption is
 not failure: the first interrupt stops the whole run, and its stopped tasks
 are cancelled, never failed or blocked. It stops a recipe's own work
 between actions, such as a download, and a wait for another job's

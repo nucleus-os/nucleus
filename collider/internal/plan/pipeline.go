@@ -81,7 +81,8 @@ func (p *planner) failed(name string) bool {
 	defer p.mu.Unlock()
 	result := p.results[name]
 	// A task that only failed to reproduce still has its product.
-	return (result.State == StateFailed || result.State == StateBlocked) && len(result.Diverged) == 0
+	return (result.State == StateFailed || result.State == StateBlocked ||
+		result.State == StateCancelled || result.State == StateUnstarted) && len(result.Diverged) == 0
 }
 
 // offer is a running task's Env.Offer. A repeated task hands on only what
