@@ -66,8 +66,7 @@ import VulkanC
     /// renderer on another thread has come up, shown the scene with a client
     /// image a third thread filled, and gone.
     @MainActor
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_aRendererNeedsOnlyItsOwnThread(_ composing: Composing) throws {
+    @Test func gpuDRM_aRendererNeedsOnlyItsOwnThread() throws {
         let renderNode = try requireProvisionedDrmRenderNode()
         let scene = try Scene()
         let publication = scene.publication
@@ -75,7 +74,7 @@ import VulkanC
         let outcome = try withExclusiveVulkan {
             try Self.onAnotherThread {
                 try Self.render(
-                    publication, resourceHost: resourceHost, renderNode: renderNode, composing)
+                    publication, resourceHost: resourceHost, renderNode: renderNode)
             }
         }
         #expect(outcome.center == Self.color)
@@ -93,28 +92,26 @@ import VulkanC
 
     /// Bring a renderer up on this thread, use it and release it here.
     private static func render(
-        _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String,
-        _ composing: Composing
+        _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String
     ) throws -> Outcome {
         weak var device: VulkanDeviceLifetime?
         var outcome = Outcome()
         try show(
-            publication, resourceHost: resourceHost, renderNode: renderNode, composing,
-            device: &device, outcome: &outcome)
+            publication, resourceHost: resourceHost, renderNode: renderNode, device: &device,
+            outcome: &outcome)
         outcome.released = device == nil
         return outcome
     }
 
     private static func show(
         _ publication: ScenePublication, resourceHost: SwiftResourceHost, renderNode: String,
-        _ composing: Composing, device: inout VulkanDeviceLifetime?, outcome: inout Outcome
+        device: inout VulkanDeviceLifetime?, outcome: inout Outcome
     ) throws {
         let drm = try requireValue(
             DrmDeviceLifetime(openingNode: renderNode), "could not open \(renderNode)")
         let gbm = try requireValue(GbmDeviceLifetime(drm: drm), "GBM rejected \(renderNode)")
         let core = try makeRenderCore(
-            on: drm, applicationName: "RenderOwnerTests", resourceHost: resourceHost,
-            makeComposer: composing.maker)
+            on: drm, applicationName: "RenderOwnerTests", resourceHost: resourceHost)
         device = core.gpu.device
         let target = try outputBuffer(gbm: gbm, core: core)
         defer { core.waitForGpuIdle() }

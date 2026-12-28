@@ -40,35 +40,24 @@ import Vulkan
     // Vulkan instances in a process without an X display, and the suites of
     // a lane share one process. Each case runs in its own, which also gives
     // it a clean descriptor table.
-    @Test(
-        arguments: Stage.allCases,
-        Composing.allCases.flatMap { composing in Order.allCases.map { (composing, $0) } })
-    func gpuDRM_releasesFromEveryStage(
-        _ stage: Stage, _ how: (composing: Composing, order: Order)
-    ) async throws {
+    @Test(arguments: Stage.allCases, Order.allCases)
+    func gpuDRM_releasesFromEveryStage(_ stage: Stage, _ order: Order) async throws {
         let renderPath = try requireProvisionedDrmRenderNode()
-        let (composing, order) = how
         await #expect(processExitsWith: .success) {
-            [
-                renderPath = renderPath as String, stage = stage as Stage,
-                composing = composing as Composing, order = order as Order
-            ] in
+            [renderPath = renderPath as String, stage = stage as Stage, order = order as Order] in
             try await MainActor.run {
-                try Self.releaseCase(
-                    renderPath: renderPath, composing, stage: stage, order: order)
+                try Self.releaseCase(renderPath: renderPath, stage: stage, order: order)
             }
         }
     }
 
-    private static func releaseCase(
-        renderPath: String, _ composing: Composing, stage: Stage, order: Order
-    ) throws {
+    private static func releaseCase(renderPath: String, stage: Stage, order: Order) throws {
         // The driver opens process-wide descriptors the first time it is
         // loaded; count from after one bring-up.
-        try release(bringUp(renderPath, composing, to: .renderer), in: .presenterFirst)
+        try release(bringUp(renderPath, to: .renderer), in: .presenterFirst)
         let before = openDescriptorCount()
 
-        let built = try bringUp(renderPath, composing, to: stage)
+        let built = try bringUp(renderPath, to: stage)
         weak let renderer = built.renderer
         weak let vulkan = built.renderer?.core.gpu.device
         weak let instance = built.renderer?.core.gpu.device.instance
@@ -93,16 +82,13 @@ import Vulkan
         init() {}
     }
 
-    private static func bringUp(
-        _ renderPath: String, _ composing: Composing, to stage: Stage
-    ) throws -> Built {
+    private static func bringUp(_ renderPath: String, to stage: Stage) throws -> Built {
         let built = Built()
         let resourceHost = SwiftResourceHost()
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderPath, enableValidation: true,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
-                makeComposer: composing.maker),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer on the provisioned render node")
         built.renderer = renderer
         if stage == .renderer { return built }

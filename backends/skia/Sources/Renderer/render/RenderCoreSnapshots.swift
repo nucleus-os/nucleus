@@ -1,8 +1,6 @@
 internal import FrameExecution
 internal import FramePlanning
-internal import NucleusGraphics
 package import RenderModel
-import SkiaGraphiteBridge
 import Tracy
 
 extension RenderCore {
@@ -37,29 +35,19 @@ extension RenderCore {
             // resolving the transition boundary.
             clientContentSource?.provideClientContent([clientSurfaceID], forOutput: nil)
             guard submitPendingClientUploads(for: [clientSurfaceID]), clientSurfaceID != 0,
-                hasQueueRoom, let driver = frameDriver,
-                let source = unsafe driver.clients.image(of: clientSurfaceID)
+                hasQueueRoom, let driver = frameDriver, let composer,
+                let format = driver.clients.format(of: clientSurfaceID),
+                // Submit as standalone ordered GPU work. A closing client can
+                // destroy its surface immediately after capture while serial
+                // retirement keeps the source backing alive until this copy
+                // finishes.
+                let copy = composed(
+                    clientSurfaceID, format, into: driver.snapshots, by: composer)
             else { return false }
-            // Submit as standalone ordered GPU work. A closing client can destroy
-            // its surface immediately after capture while serial retirement keeps
-            // the source backing alive until this copy finishes.
-            // Its buffer's format does not say what colors it declares.
-            let range: ContentRange =
-                driver.clients.isExtendedRange(clientSurfaceID) ? .extended : .standard
-            let copied: UInt64?
-            if let composer {
-                copied = unsafe composed(
-                    clientSurfaceID,
-                    CompositionFormat(width: source.width(), height: source.height(), range: range),
-                    into: driver.snapshots, by: composer)
-            } else {
-                copied = unsafe draw(source, range, of: clientSurfaceID, with: driver)
-            }
-            guard let copy = copied else { return false }
 
             snapshots.fill(
                 snapshot, with: RenderModel.TextureHandle(raw: copy),
-                size: Bounds(w: Float(unsafe source.width()), h: Float(unsafe source.height())),
+                size: Bounds(w: Float(format.width), h: Float(format.height)),
                 provenance: .renderTexture, retiringInto: driver.retiredSnapshots)
             Trace.plot(
                 "swift.nucleus.renderer.live_snapshots",
@@ -71,26 +59,6 @@ extension RenderCore {
                 snapshotTelemetry.capturesSucceeded)
             return true
         }
-    }
-
-    /// Have Graphite copy `source`, which `client` shows in colors of `range`.
-    /// Returns the copy's name, or nil when nothing was submitted.
-    private func draw(
-        _ source: nucleus.skia.Image, _ range: ContentRange, of client: UInt64,
-        with driver: FrameDriver
-    ) -> UInt64? {
-        guard
-            let copy = unsafe driver.snapshots.copy(
-                source, range: range, recorder: driver.recorder)
-        else { return nil }
-        let submitted = unsafe submitRecording(of: driver) { recording, serial in
-            unsafe gpu.submitOffscreen(
-                recording, waitingOnClientSurfaces: [client], submissionSerial: serial)
-        }
-        guard submitted == nil else { return copy }
-        // The copy never ran: the texture holds nothing.
-        driver.snapshots.release(copy)
-        return nil
     }
 
     /// Have `composer` copy what `client` shows into an image of `format` that

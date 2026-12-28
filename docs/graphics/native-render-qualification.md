@@ -104,9 +104,10 @@ WHERE c.evidence='producer';
 
 ## Materials
 
-Every renderer blurs what lies beneath a [material](rendering-architecture.md#backdrop-materials)
+Both composers blur what lies beneath a [material](rendering-architecture.md#backdrop-materials)
 in the same steps, whose footprints come from [one place](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift).
-Check each against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/KawaseReference.swift),
+So does Graphite, which draws them for tests alone, as a control. Check each
+against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/KawaseReference.swift),
 which works every step out over the whole output in double precision and
 follows the rules in the architecture, not the shaders. Its
 [cases](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/MaterialReference.swift)
@@ -123,8 +124,8 @@ by as much as it widens a color's distance from its lightness.
 | --- | --- |
 | [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/MaterialPixelTests.swift) in `gpu-headless.linux-x86_64` | Both lie within the bound for every case, and so does what each native step leaves behind. One flat color stays exactly that color. The grain belongs to the output's pixels. Rounded and fading materials differ by at most two between the renderers. A material that glides over still content by quarter pixels changes at its rim alone, and shows exactly the same on its way back |
 | [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same cases, steps and bounds |
-| [Mac window](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) in `apple-gpu.MacPresentationTests.macos-arm64` | A window with glass over a painting and a shadow lies within two of Graphite, also after a repair |
-| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [Graphite repairs](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials and the glass of a moving window, also in extended color |
+| [Mac window](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) in `apple-gpu.MacPresentationTests.macos-arm64` | A repaired window with glass over a painting and a shadow equals a newly opened one |
+| [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) and [random ones](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift) | A repaired frame equals a whole redraw byte for byte, with nested and moving materials and the glass of a moving window, also in extended color |
 | [Pyramid](../../frameworks/rendering/Tests/FramePlanningTests/DualKawaseTests.swift) | Drawing a part gives the pixels of drawing everything. Its reads hold all it samples. The strength stays the same across scales |
 
 **Appearance.** These changes are intended and are no part of encoder parity:
@@ -157,8 +158,8 @@ they halve the source until the sigma is at most four pixels, blur along rows
 and then columns, and enlarge the result with a cubic B-spline. Halving and
 enlarging spread the source by a known variance, which the two passes leave
 out. Every size is a grid that begins where the output does, so a repair and a
-whole redraw take the same samples. Skia lays its smaller images out from what
-one draw samples. Graphite blurs with Skia's filter until adoption.
+whole redraw take the same samples. Skia, whose filter the control uses, lays
+its smaller images out from what one draw samples.
 
 Check the steps in double precision first, then each renderer against the
 [Gaussian itself](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/GaussianReference.swift).
@@ -180,8 +181,9 @@ an M2 Ultra.
 
 ## Shadows
 
-Every renderer works a [shadow](rendering-architecture.md#shadows) out pixel
-by pixel. Check each against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/ShadowReference.swift),
+Both composers, and Graphite as their control, work a
+[shadow](rendering-architecture.md#shadows) out pixel by pixel. Check each
+against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/ShadowReference.swift),
 which follows the outline of the shape in thin rows and blurs each exactly in
 double precision. It shares no formula with the shaders. Its cases cover
 fractional positions, unequal and overlapping corners, a blur wider than the
@@ -192,9 +194,8 @@ edges of the output and one shadow over another.
 | --- | --- |
 | [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ShadowPixelTests.swift) in `gpu-headless.linux-x86_64` | White shadows over black show the coverage alone and lie within 0.75 code values of the unrounded reference. Colored ones lie within 1.75 for each shadow, since a GPU can round color and alpha before it blends them. A repair gives exactly the pixels of the whole, wherever it cuts |
 | [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same bounds. Random shadows over random quads give the same pixels whole and in pieces |
-| [Graphite on Metal](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) in `apple-gpu.RendererMetalTests.macos-arm64` | It lies within one code value of the native renderer |
 | [Planner](../../frameworks/rendering/Tests/FramePlanningTests/PresentationWalkTests.swift) | A transform scales offset, spread, corners and blur together. A resize moves the edges alone. A shadow with no blur is planned as a rounded rectangle |
-| [Warm-up](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PipelineCompileTests.swift) | A first frame with a shadow compiles no pipeline |
+| [Warm-up](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeWindowTests.swift) | A first frame with a shadow waits for no pipeline |
 | [Display writeback](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VirtualDisplayTests.swift), `gpu-drm.linux-x86_64 --filter gpuDRM_aShadowFollows` | A shadow that moves, changes color or shrinks with its layer leaves no old pixels |
 
 Until December 28, 2026, Graphite drew each shadow into an image of its own,
@@ -437,7 +438,7 @@ it when the capture closes and leaves a `.ngfx-capture` under
 for RenderDoc or Perfetto.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --filter RepairPixelTests --nsight repair-composed-6-partial
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_aRetainedStackShows --nsight native-stack-read
 ```
 
 Open the captures offline in Nsight Graphics. With the native
@@ -447,12 +448,9 @@ submitted commands under each queue submission. Compare render areas
 and shader hashes across files. Handles and event indices are local
 to one capture. Close each file before opening the next.
 
-For a `repair-composed` capture, count the first submission alone. Nsight
-and RenderDoc agree on its passes, draws and barriers. The two later
-submissions each convert and read back one output. The [fixture's wait loop](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GraphiteAsyncTestSupport.swift)
-polls completion before readback. Exclude that polling when reasoning
-about compositor scheduling. Use the physical display and a separate
-profiling run to attribute cost.
+A capture ends with the submissions that read its pixels back. Leave those
+and the wait for them out of what the frame cost. Use the physical display
+and a separate profiling run to attribute cost.
 
 ### RenderDoc captures
 
@@ -465,7 +463,7 @@ and set `RENDERDOC` to its root. Select the display GPU through
 `NUCLEUS_TEST_DRM_RENDER_NODE` as for the ordinary GPU lanes.
 
 ```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter RepairPixelTests
+collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuHeadless_aRetainedStackShows
 collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt
 ```
 
@@ -475,10 +473,12 @@ manifest. A filter that records nothing fails. Open the `.rdc` files in
 RenderDoc or export the commands with
 `"$RENDERDOC/bin/renderdoccmd" convert -f "$CAPTURE" -c xml -o "$CAPTURE.xml"`.
 
-Run `python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings` on
-the directory. A material must sample the composition into an image of its
-own before it writes back. Use `--baseline` for the encoder, painting and
-repair readbacks below.
+Run the [report](../../tools/renderdoc-report.py) on the directory, with
+`python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings`. It checks
+each replay against the pixels the test read. A material must sample the
+composition into an image of its own before it writes back. Add
+`--baseline "$EARLIER_CAPTURES"` to require byte equality with an earlier run
+of the same cases.
 
 With `--passes`, require one capture label enclosing each rendering
 pass. Check its context, recording, pass index and render extent and
@@ -486,25 +486,18 @@ inspect the attached color resource. Use the reporter from the recording
 revision for captures made before labeling. An extent cannot identify a
 resource or a pass.
 
-Capture the retained stack and a full replay of the same scene at first
-use, at reuse, on a second output while the first keeps the stack, and
-once the stack gave way. Run the reporter on the printed directory.
-
-```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuHeadless_retainedStackMatchesReplay|gpuHeadless_aSecondOutputAndAnEvictionLeaveTheStackRight'
-python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
-```
-
+The retained stack has two captures, one that draws it and one that reads it.
 Follow the bound image from the retained write into composition, then
 into the output conversion and display readback. The foreground draws
 after the retained sample. On reuse, require the scene to sample an
-image outside the frame's render and copy destinations. The second
-output's scene samples no FP16 image and writes no retained one. Compare
-the sampled FP16 pixels in the intersection of the repairs.
+image outside the frame's render and copy destinations.
 
-RenderDoc 1.47 on the RTX 4090 confirmed all four. Each repaired 784
-pixels and matched full replay exactly. The 672 pixels that each pair of
-stack images shares matched byte for byte.
+While the desktop composed with Graphite, captures also covered a second
+output while the first kept the stack, and a stack that gave way. RenderDoc
+1.47 on the RTX 4090 confirmed all four. Each repaired 784 pixels and matched
+full replay exactly. The 672 pixels that each pair of stack images shares
+matched byte for byte. The [group tests](../../frameworks/rendering/Tests/FrameExecutionTests/RetainedGroupTests.swift)
+cover the other output and the eviction without a GPU.
 
 | Capture | Passes | Draws | Stack image |
 | --- | ---: | ---: | --- |
@@ -616,28 +609,26 @@ Require zero validation errors to the end of the Graphite context, and that:
 - When the device refuses what Graphite drew, it gets no frame either, and
   the next one draws it again. A context that failed for good is named.
 
-This found damage that was too small in the shared planner, which the desktop's
-Graphite renderer follows too. A view names what it draws, and antialiasing and
-filtering reach past that, so a moved shape could leave a faint edge behind.
-The [damage rule](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+This found damage that was too small in the shared planner. A view names what
+it draws, and antialiasing and filtering reach past that, so a moved shape
+could leave a faint edge behind. The [damage rule](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 now adds both margins.
 
 ##### Native windows
 
 The [window tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeWindowTests.swift)
-give the same edits to two render cores, one that Graphite draws for and one
-with the native composer. Each draws into three GBM buffers in turn, as a
-window's presenter has them. Read each buffer through a second import.
+give the same edits to two windows. One draws into three GBM buffers in turn,
+as a window's presenter has them. The other gets new buffers for each frame
+and so is drawn whole. Read each buffer through a second import.
 Require zero validation errors, and that:
 
 - Pictures, curves, a shadowed plate and client buffers that arrive with new
-  fences look the same in both, within 2 of 255. Both write the same
-  pixels of each buffer and let go of the same client buffers after each
-  frame.
-- Each native frame is one submission of the composer's. It takes and gives
+  fences look the same in both. The first writes only what its buffer lacks,
+  and lets go of the client buffers that later frames no longer show.
+- Each frame is one submission of the composer's. It takes and gives
   back every client buffer it samples, takes the window's buffer unless it
   draws all of it, and gives that back.
-- A window that shows what the composer cannot sample gets no frame, and
+- A window that shows what the composer cannot draw gets no frame, and
   keeps the one before. The first frame it can draw is whole.
 - After a refused submission, a failed context or a lost device, a later
   frame equals that of a window that lost nothing. A composer that was
@@ -713,72 +704,54 @@ submission for the frame, the pixels that the test read back and no write
 outside the planned region. A lent image must pass between the foreign queue
 family and ours in the general layout. Only the painted frame may have a
 submission before its own, and just one. No wait on the host or image copy may
-stand between the two, and the composer must sample what Graphite drew without
-a barrier of its own on it.
+stand between the two. The composer must take what Graphite drew over before
+its first pass, and move each image once.
 
-RenderDoc 1.47 on the RTX 4090 replayed 54 encoder pairs and five native
-frames. All of it agreed. Counts leave out the readback.
+RenderDoc 1.47 on the RTX 4090 replayed 56 encoder pairs and eight native
+frames on December 28, 2026. All of it agreed. Counts leave out the readback.
 
 | Native frame | Passes | Draws | Pixels in passes | What it shows |
 | --- | ---: | ---: | ---: | --- |
 | Pointer moved, with a scaled copy | 3 | 5 | 6,736 | The scene is not drawn again. The display takes 192 pixels, and the copy samples the scene without the pointer |
-| Retained stack drawn | 3 | 5 | 2,352 | Each pass covers the 784 repaired pixels |
+| Retained stack drawn | 3 | 4 | 2,352 | Each pass covers the 784 repaired pixels |
 | Retained stack read | 2 | 3 | 1,568 | The scene samples a stack that no pass of the frame writes |
-| Lent buffers | 3 | 9 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
+| Lent buffers | 3 | 8 | 42,526 | The client's and the display's buffers are taken, and those two and the capture given back. The submission waits for the client at the fragment shader and signals the display |
 | Painted label | 1 | 2 | 25,600 | Graphite first takes one pass and five draws. It copies the older label by sampling it, and its curve makes the pass multisampled, resolving into the label's 60×38 image |
+| [Closing window](#closing-snapshot-command-replay), foreground moved | 6 | 6 | 243,528 | The window goes onto a retained image. A clear blur takes two passes through images of its own, and a third back into the scene |
+| Closing window, faded and shrunk | 5 | 5 | 2,210,432 | The scene and the display are drawn whole, and the same blur in between |
 
-Only the frame with lent buffers loads what its images held, because its seven repaired
-rectangles leave gaps. Every other pass draws all of its area and begins
-with a clear or a discard. No frame binds the same pipeline or image twice in
-a row.
+A pass loads what its image held only where it draws a part: the seven
+repaired rectangles of the frame with lent buffers, which leave gaps, and a
+blur's way back into the scene. Every other pass draws all of its area and
+begins with a clear or a discard. No frame binds the same pipeline or image
+twice in a row.
 
 Both encoders submit each comparison once, with as many passes. They record
-equal draws in all but five cases. The composer takes one draw fewer for the
-bordered shape and for a painting's plain shapes, images and faded shapes. It
-takes one more for a painting under a corner, whose rounded shape needs a
-pipeline of its own there. An opaque fill between blended images splits a
-batch in both, because it replaces what it covers. The composer binds one
+equal draws in all but six cases. The composer takes one draw fewer for the
+two bordered shapes and for a painting's plain shapes, images and faded
+shapes. It takes one more for a painting under a corner, whose rounded shape
+needs a pipeline of its own there. An opaque fill between blended images splits
+a batch in both, because it replaces what it covers. The composer binds one
 pipeline more than Graphite in the stacked cases. Conversion records three
-barriers natively and four through Graphite. The fixture gives Graphite new
+barriers natively and six through Graphite. The fixture gives Graphite new
 conversion tables each time, so do not compare uploads.
 
 These counts say nothing about time. Cold pipeline cost and physical
-presentation performance remain open. Keep the comparison out of the desktop
-until the [native adoption gate](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
+presentation performance are measured on a [display](#adoption-record).
 
 #### Paired painting and repair
 
-Export `RENDERDOC` and `NUCLEUS_TEST_DRM_RENDER_NODE` as above. Replay
-with the distribution's embedded Python module on a private Xvfb
-display. Supply the directory Collider printed as `CAPTURES`.
-
-```sh
-collider test gpu-headless.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'DirectPaintingPixelTests|RepairPixelTests'
-python3 tools/renderdoc-report.py "$CAPTURES" --passes --history --bindings
-```
-
-The [report](../../tools/renderdoc-report.py) checks each replay against
-its original RGBA readback. Add `--baseline "$EARLIER_CAPTURES"` to
-require byte equality with an earlier run of the same cases. Keep both
-directories local. Each readback can draw a conversion pass into a
-padded texture. Inspect the copied region at that copy event and exclude
-the readback command buffers from the work counts.
+Two tests in `gpu-headless.linux-x86_64` compare two ways to the same pixels:
 
 - [Painting](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DirectPaintingPixelTests.swift)
-  compares direct drawing with forcing the same tiles through textures
-  at scales 1 and 1.25. Allow two levels per channel between paths.
+  draws the same tiles in place and through textures at scales 1 and 1.25.
+  Graphite and the composer each smooth the pixel where two edges meet in
+  their own way. Allow 16 levels per channel there, on fewer than 100 pixels,
+  and two everywhere else.
 - [Repair](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift)
-  captures seed 1's sparse client edits through the first reused target
-  on each path. Compare against drawing whole, including the cursor-free
-  copy when requested. Allow one level between paths. Check unchanged
-  pixels outside the target's planned writes against its initial content.
-  Follow the cursor-free copy to the retained scene. Check every copied
-  pixel against that scene and check that the scene itself changed only
-  inside repair, even when the display image needed a full redraw.
-  On the first visible pointer during output conversion, follow the
-  composition through the separate pointer blend into the display.
-  Every run also compares with a
-  [redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/WholeRedraw.swift)
+  edits a scene at random for 18 seeds and draws it into display images used
+  in any order. Hold every image and every copy, byte for byte, to a
+  [redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeFrames.swift)
   that culls, cuts and keeps nothing, since a planner's mistake shows alike
   in both of its own frames. The redraw shares the lowering of layers, so
   the [mapping tests](../../frameworks/rendering/Tests/FramePlanningTests/TextureMappingTests.swift)
@@ -786,27 +759,21 @@ the readback command buffers from the work counts.
   with whole 8-bit levels: a color halfway between two rounds by where its
   draw is cut.
 
-Use `--bindings` to trace fragment texture inputs and color outputs.
-Fail a draw that samples its own color attachment. Use `--passes` for
-instance counts and scissors. Use `--history` to catch
-writes that leave the same bytes behind on reused display images. Require
-a passing event at each write rectangle's center. Partition the bounding
-box at every rectangle edge and probe the centers of the 16 largest
-uncovered cells, or all if fewer. A passing event there fails the check.
-This samples gaps and cannot rule out writes elsewhere or count shader
-invocations.
+In a [capture](#recorded-commands), use the report's `--bindings` to trace
+fragment texture inputs and color outputs. It fails a draw that samples its
+own color attachment. Use `--history` to catch writes that leave the same
+bytes behind on reused display images. It requires a passing event at each
+write rectangle's center, partitions the bounding box at every rectangle edge
+and probes the centers of the 16 largest uncovered cells, or all if fewer. A
+passing event there fails the check. This samples gaps and cannot rule out
+writes elsewhere or count shader invocations. A scissor bounds possible
+fragments and does not measure shading.
 
-`repair` counts scene repair pixels. `written` counts planned target
-coverage including image history and cursor damage. `area_px` sums
-render areas with overlap. A scissor bounds possible fragments and
-does not measure shading. `temps` and `temp_bytes` count distinct color
-attachments and image copy destinations excluding the shown and copied
-outputs, using RenderDoc's reported texture sizes. These include retained
-images and omit depth, uploads and allocation lifetimes. Measure peak
-memory and physical traffic separately.
-
-On the RTX 4090 with RenderDoc 1.47, publishing immutable image views
-removed all painting image copies. At 1× the direct and forced-texture
+The findings below come from captures of both tests while the desktop composed
+with Graphite. There, scene repair is what the frame redraws of the scene, and
+target coverage adds image history and cursor damage. On the RTX 4090 with
+RenderDoc 1.47, publishing immutable image views removed all painting image
+copies. At 1× the direct and forced-texture
 cases previously copied 4,608 and 77,056 pixels. At 1.25× they copied
 7,200 and 120,400. The forced path's barrier commands fell from 16 to
 10 and its intermediate images from 13 to 7 at both scales. All 16
@@ -2088,8 +2055,8 @@ and the first SHM upload separately before changing global render lead.
 ##### Closing snapshot command replay
 
 The [departure fixture](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DeparturePixelTests.swift)
-steps a 3840×2160 client and header through a close beneath a 480×300
-blurred foreground. It compares retained rendering with a separate full
+steps a 1024×1024 client and header through a close beneath a 240×150
+foreground with a clear blur. It compares repaired frames with a separate full
 redraw at creation, a 16 px foreground move, snapshot substitution at
 99.5% scale and 90% opacity, a second step at 97.5% and 50%, and removal.
 The live and snapshot handles resolve to the same immutable test texture.
@@ -2101,11 +2068,13 @@ and [Nsight Graphics captures](#nsight-graphics-captures).
 ```sh
 collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --renderdoc "$RENDERDOC"
 python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings
-collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --nsight repair-depart-3-partial
+collider test gpu-headless.linux-x86_64 --filter gpuHeadless_departureMatchesFullRedraw --nsight native-departure-3
 ```
 
-On the RTX 4090 all five comparisons matched. RenderDoc 1.47 verified
-36 labeled passes across six captures. Replay matched the readbacks and
+What follows was captured with a 3840×2160 client and a 480×300 foreground,
+while the desktop composed with Graphite. On the RTX 4090 all five
+comparisons matched. RenderDoc 1.47 verified 36 labeled passes across six
+captures. Replay matched the readbacks and
 all three pairs agreed byte for byte. Each full redraw covered 8,294,400
 pixels in both the scene and output passes and took nine draws across
 six passes. The incremental frames also used six passes each.
@@ -2629,9 +2598,9 @@ with only 35 flips versus 59. Keep the shipped
 an energy advantage.
 
 Isolate output conversion first. Each sweep repair covered
-402,480–846,720 of 8,294,400 pixels. The [frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
-limits accumulator repair, then the [final pass](../../backends/skia/Sources/Renderer/render/FinalPass.swift)
-shades the entire scanout target. Measure that pass separately on
+402,480–846,720 of 8,294,400 pixels. The renderer of that time limited
+accumulator repair, then shaded the entire scanout target in its final pass.
+Measure that pass separately on
 the GPU before attributing the cold cost to it. Any partial conversion
 must repair each rotating target since its own last valid contents
 and preserve color, dithering, cursor and capture correctness.
@@ -2642,8 +2611,8 @@ The December 20 runs at 025511 and 025614 UTC repeated only the sweep
 and replacement above without Shift, one physical session per draw.
 Keep the same installed shell, FP16 accumulator, damage, AB30 scanout,
 automatic clocks and NVIDIA plane bypass. For the second diagnostic
-only, replace the final shader draw in the frame driver with
-`FramePlanRenderer.present` of the same input over the entire target.
+only, a plain copy of the same input over the entire target replaced the
+final shader draw.
 This skips conversion and dithering. The plan still reports conversion.
 The diagnostic cannot certify colors or measure actual plane conversion.
 
@@ -2722,10 +2691,8 @@ repaired frame missed the 8.33 ms budget.
 #### Physical resize with a shared accumulator image
 
 The December 20 run at 033429 UTC repeated the 032353 workload with
-the same automatic clocks, physical output and conversion. The
-[frame driver](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
-sampled the finished accumulator directly. The
-[render-node test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionSurfaceTests.swift)
+the same automatic clocks, physical output and conversion. The renderer now
+sampled the finished accumulator directly. A render-node test
 queued three successive colors without waiting between submissions and
 verified their separate results and a copy saved before all three.
 
@@ -2843,8 +2810,7 @@ coalesces pending uploads. Earlier submission could overlap some transfers
 with the wait but cannot recover the entire gap. A trial must preserve
 coalescing, last-reader retirement and the committed texture on failure.
 
-The [accumulator](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
-recorded two `renderer.backdrop_snapshot` slices per resize and 95 across
+The accumulator recorded two `renderer.backdrop_snapshot` slices per resize and 95 across
 32 replacement frames. Each requested an independent full-image copy.
 At 3840 × 2160 in RGBA16F the two requests cover 126.56 MiB of source
 pixels per resize. Slice duration measures CPU recording only.
@@ -3131,9 +3097,9 @@ action had an interval over 12.5 ms. Recheck cleanup when new work
 arrives during a release and distinguish the timing of the first
 request from the cost of that frame.
 
-Separate a direct composition trial from client direct scanout. The current
-[composition](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
-supplies cursor-free snapshots for captures and for sampling earlier
+Separate a direct composition trial from client direct scanout. The
+[composition](../../frameworks/rendering/Sources/FrameExecution/CompositionStore.swift)
+supplies cursor-free pixels for captures and for sampling earlier
 layers under backdrop effects. A rotating scanout slot cannot replace
 that image without valid history, equivalent working-space precision
 and sampling support. Include slot reuse, missed presentations, color
@@ -5327,27 +5293,25 @@ alone says nothing about when a person saw the frame.
 ### Painted frames on Metal
 
 Run `collider test apple-gpu.RendererMetalTests.macos-arm64` on Apple silicon.
-The fixture selects [PaintingMetal](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
-at render core creation. Its stores share the driver's image budget. Only
-fresh content needs a Graphite submission. The native reader waits for it
-on the GPU, from a Metal 4 queue of its own, without copying the painted
-textures or waiting on the CPU. An external producer's shared event gates
-the reader.
+The [composer](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
+shares the driver's image budget. Only fresh content needs a Graphite
+submission. The composer waits for it on the GPU, from a Metal 4 queue of its
+own, without copying the painted textures or waiting on the CPU. An external
+producer's shared event gates it too.
 
 | Case | Required evidence |
 | --- | --- |
-| [Painted layers](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) | Compare a four-tile painting and a moving illustration with whole Graphite redraws within two code values. Sample one decoded picture directly and inside a painting and require the original pixels in both |
+| [Painted layers](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) | Compare a four-tile painting, a scrolled list and a moving illustration with a new renderer's whole frames within two code values. Sample one decoded picture directly and inside a painting and require the original pixels in both |
 | Page reuse | Change one label under Display P3 conversion. Its neighbor must survive. Move the edited label without another Graphite submission and check both the exposed and covered pixels |
 | Retained layers | Move a translucent panel with a shadow over enough stationary layers to justify retaining them. On return require a read, no new writes to the stack, nothing painted and the original pixels within two code values |
 | Queued edits | Hold Graphite's queue and record three colors of one label into separate targets. Release the queue and check each target against its own color. Repeat with the composition queue held instead, where an edit that did not wait would paint over what an earlier frame has yet to read |
-| Refusal | Reject a Graphite recording and require repaint on retry. Refuse a target after Graphite submits and require the producer alone to retire. Keep the painting for retry and leave the composition invalid. Both retries must match Graphite |
+| Refusal | Reject a Graphite recording and require repaint on retry. Refuse a target after Graphite submits and require the producer alone to retire. Keep the painting for retry and leave the composition invalid. Both retries must match a new renderer's frame |
 | [External image](../../backends/metal/Tests/RendererMetalTests/MetalExternalImageTests.swift) | Hold the producer of an imported texture, submit fresh paint and replace the import. Even a paint completion for that serial must leave the import held. Release the gate and check the painted sibling, the new pixels and the release value |
 
-The Mac Studio passed all 21 renderer tests offscreen in release and debug.
-Finish pipeline warmup before holding the queue. In one debug run that
-included warmup inside the wait, the producer advanced before the test
-opened the gate. The gated cases passed a separate debug repeat run with
-warmup outside the wait.
+The renderer tests pass offscreen on the Mac Studio. Finish pipeline warmup
+before holding the queue. In one debug run that included warmup inside the
+wait, the producer advanced before the test opened the gate. The gated cases
+passed a separate debug repeat run with warmup outside the wait.
 
 ### Mac windows on Metal
 
@@ -5386,11 +5350,13 @@ taken to work, and neither has been observed.
 
 ### Clients' colors
 
-A client's image holds eight colors at eight alphas. Show it from Graphite
-and from the native renderer under every alpha mode, in sRGB, Display P3,
-linear light, BT.2020 with its camera curve, PQ, HLG and the numbers of an
-Adobe RGB profile. Enlarge it, shrink it, and declare its colors anew without
-another buffer. Run `NativeWindowTests` in `gpu-drm.linux-x86_64` and
+A client's image holds eight colors at eight alphas. Show it under every alpha
+mode, in sRGB, Display P3, linear light, BT.2020 with its camera curve, PQ,
+HLG and the numbers of an Adobe RGB profile. Enlarge it, shrink it, and
+declare its colors anew without another buffer. Compare the middle of each
+patch with a [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/ColorReference.swift)
+that works each color out from the standards in double precision, apart from
+any renderer. Run `NativeWindowTests` in `gpu-drm.linux-x86_64` and
 `MetalExternalImageTests` in `apple-gpu.RendererMetalTests.macos-arm64`.
 
 No channel may differ by more than two steps of 255. Above white, which the
@@ -5399,19 +5365,20 @@ client that declares its display's whole ICC profile must look as if it
 declared the space that profile describes. On December 28, 2026, both passed
 on the RTX 4090 and the M2 Ultra.
 
-The first run found the renderers averaging a shrunk image in different
-orders. Both now decode each sample before they average, so the hidden color
-of a transparent pixel takes no part in it. Graphite had divided light by
-its alpha after the average.
+A comparison with Graphite, before this reference, found the renderers
+averaging a shrunk image in different orders. Each sample is decoded before
+the average, so the hidden color of a transparent pixel takes no part in it.
+Graphite had divided light by its alpha after the average.
 
 ### Clients' video
 
-`gpuDRM_aClientsVideoLooksTheSameFromEitherRenderer` lends each renderer one
-linear buffer of 64×16 pixels, in NV12 and then in P010, whose chroma changes
-along both axes. It declares every matrix and range, then every chroma
-location with the video enlarged, shrunk and on as many pixels as it has,
-and last PQ and HLG over BT.2020. No channel may differ by more than two
-steps of 255, and the validation layers may report nothing. Three further
+`gpuDRM_aClientsVideoLooksAsItDeclares` lends the renderer a linear buffer of
+64×16 pixels, in NV12 and then in P010, with eight patches of color. It
+declares every matrix and range, then every chroma location with the video
+enlarged, shrunk and on as many pixels as it has, and last PQ and HLG over
+BT.2020. The middle of each patch may differ from the same reference by at
+most two steps of 255, and the validation layers may report nothing. Each
+declaration has to change some pixel. Three further
 frames of one encoding must make no pipeline and write no descriptor.
 
 On December 28, 2026, both formats passed on the RTX 4090. A device whose
@@ -5423,63 +5390,59 @@ memory, remain untested in the native renderer.
 Show an Ultra HDR picture of one gray, whose right half may get four times
 the light, by itself and inside a longer painting. Set the display's headroom
 to one, two, eight and one again without painting anew. The right half must
-get as much more light as the headroom allows, within two steps of 255, and
-no channel may differ by more than that between the renderers. Run
-`gpuDRM_aGainMapIsAsBrightFromEitherRenderer` in `gpu-drm.linux-x86_64` and
-`aGainMapIsAsBrightFromEitherRenderer` in
+get as much more light as the headroom allows, within two steps of 255. Run
+`gpuDRM_aGainMapIsAsBrightAsTheDisplayCanShow` in `gpu-drm.linux-x86_64` and
+`aGainMapIsAsBrightAsTheDisplayCanShow` in
 `apple-gpu.RendererMetalTests.macos-arm64`. On December 28, 2026, both passed
 on the RTX 4090 and the M2 Ultra.
 
 ### What is taken of a window
 
-Take the same of a window from either renderer: its next frame and the one it
-shows, whole, a part of it enlarged, and shrunk; some of its layers over
-nothing; what its client shows; and the snapshot that stands in for the
-client once that is gone. Do it with an sRGB client and with a PQ client
-brighter than white. On Linux also draw a pointer over the copies, and draw
-the layers into a buffer that a client lends. No channel may differ by more
-than two steps of 255. A snapshot must look as its client did, and keep what
-is brighter than white. Run
-`gpuDRM_whatIsTakenOfAWindowLooksTheSameFromEitherRenderer` in
-`gpu-drm.linux-x86_64` and `whatIsTakenLooksTheSameFromEitherRenderer` in
+Take of a window its next frame and the one it shows, whole, a part of it
+enlarged, and shrunk; some of its layers over nothing; what its client shows;
+and the snapshot that stands in for the client once that is gone. Do it with
+an sRGB client and with a PQ client brighter than white. On Linux also draw a
+pointer over the copies, and draw the layers into a buffer that a client
+lends. Hold each copy of a frame to the pixels the window shows through a
+[reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/CopyReference.swift)
+that scales them and blends the pointer, and the rest to colors worked out by
+hand. A snapshot must look as its client did, and keep what is brighter than
+white. Run `gpuDRM_whatIsTakenOfAWindowLooksAsItDoes` in
+`gpu-drm.linux-x86_64` and `whatIsTakenLooksAsTheOutputDoes` in
 `apple-gpu.RendererMetalTests.macos-arm64`.
 
-The compositor's own copy tests run with either renderer: a late copy of a
-buffer scanned out by itself, a 4K frame, a destination that lacks only a
-part, and a frame copied on the renderer's own thread. The Mac hosts neither
-draw a pointer over a copy nor scan a client out, so the Metal composer
-refuses both.
+The compositor's own tests cover a late copy of a buffer scanned out by
+itself, a 4K frame, a destination that lacks only a part, and a frame copied
+on the renderer's own thread. The Mac hosts neither draw a pointer over a copy
+nor scan a client out, so the Metal composer refuses both.
 
 On December 28, 2026, all passed on the RTX 4090 and the M2 Ultra. The first
-run found that Graphite kept the snapshot of an HDR client in an 8-bit image,
-and that a frame showing any HDR snapshot was composed in standard range. An
-HDR window therefore lost its highlights as soon as a snapshot replaced it.
-Both renderers now keep them.
+comparison with Graphite found that the snapshot of an HDR client was kept in
+an 8-bit image, and that a frame showing any HDR snapshot was composed in
+standard range. An HDR window therefore lost its highlights as soon as a
+snapshot replaced it. It keeps them now.
 
 ### The compositor's outputs
 
 `ScanoutRendererTests` and `RendererRecoveryTests` in `gpu-drm.linux-x86_64`
-play the display for the compositor's renderer, and run with either composer.
-They cover two outputs of which one is slow, refuses its frame or leaves, a
-client's buffer on a plane with and without a cover over it, a session that
-locks during preparation, buffers that rotate, move and are evicted, and a
-Graphite context or a device lost three times over. A display on another GPU
+play the display for the compositor's renderer. They cover two outputs of
+which one is slow, refuses its frame or leaves, a client's buffer on a plane
+with and without a cover over it, a session that locks during preparation,
+buffers that rotate, move and are evicted, and a Graphite context or a device
+lost three times over. A display on another GPU
 must read every frame from the linear buffers it read before the loss. The
-validation layers may report nothing. What decides only where a frame goes,
-and copies that Graphite submits apart from their frame, run with Graphite.
+validation layers may report nothing.
 
 `PreparedFrameTests`, `RoomTests` and `DRMReleaseTests` do the same for a
 virtual output: what makes a prepared frame stale, how each attempt and copy
 ends, a renderer without room or with a full queue, and teardown from every
-stage. A client's image reaches them as clients send it. The renderers differ
-in two ways. The native one keeps the images it drew captures and pointers
-in, until sixty submissions did without them or memory is short. It also
-takes a painting that Graphite refuses, but can go on after, for one without
-memory, and asks for the frame again.
+stage. A client's image reaches them as clients send it. The composer keeps
+the images it drew captures and pointers in, until sixty submissions did
+without them or memory is short. It takes a painting that Graphite refuses,
+but can go on after, for one without memory, and asks for the frame again.
 
-A pointer's picture can bring more pixels than it shows, and the native
-renderer used to stop at one that did. It now shows it. One that lacks pixels
-fails only the copy it was asked for.
+A pointer's picture can bring more pixels than it shows, and is shown all the
+same. One that lacks pixels fails only the copy it was asked for.
 
 On December 28, 2026, all passed on the RTX 4090. The sessions that run on
 this renderer, and its frames on a display, are part of its
@@ -6069,7 +6032,11 @@ smaller GPU loses.
 
 ### Graphite composition
 
-No host composes with Graphite. These are the findings that led away from it.
+The shared renderer no longer composes with Graphite. Tests keep its
+[drawing of a plan](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FramePlanRenderer.swift)
+as a control for the encoders, and the browser draws through it until it has
+[a composer](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition).
+These are the findings that led away from it.
 The [paired captures](#recorded-commands) showed the Vulkan composer doing the
 same work in as many passes, draws and submissions, conversion included.
 They establish neither physical latency nor parity for a complete native

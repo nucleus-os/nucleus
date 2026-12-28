@@ -766,11 +766,8 @@ internal import VulkanC
         return VulkanFrameTarget(
             frame.drawing.image,
             keeping: [completion],
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: frame.drawing.hasSubmitted ? held : VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: swapchain.queueFamily,
-            hasAlpha: false,
             kind: slot.destination == nil ? .drmScanout : .copySource,
             measureGPU: Trace.enabled,
             signalSemaphore: completion.semaphore)

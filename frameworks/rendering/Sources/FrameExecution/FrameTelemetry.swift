@@ -146,7 +146,6 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var oldestCommitToRenderNs: UInt64 = 0
     package var clientCommitToRenderNs: [UInt64] = []
     package var acquireTargetNs: UInt64 = 0
-    package var targetWrapNs: UInt64 = 0
     package var treeSnapshotNs: UInt64 = 0
     package var recordNs: UInt64 = 0
     package var backendFinalizeNs: UInt64 = 0

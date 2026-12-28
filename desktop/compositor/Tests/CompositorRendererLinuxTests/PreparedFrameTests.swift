@@ -52,16 +52,13 @@ import Testing
     }
 
     /// One output, or two, over a gray window whose client shows an image.
-    private func makeLane(
-        _ composing: Composing, outputs: ClosedRange<UInt64> = 1...1
-    ) throws -> Lane {
+    private func makeLane(outputs: ClosedRange<UInt64> = 1...1) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
-                makeComposer: composing.maker),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer")
         let lane = Lane(
             renderer: renderer,
@@ -91,11 +88,11 @@ import Testing
         try lane.scene.store.ingest(transaction).get()
     }
 
-    @Test(arguments: Composing.allCases, FrameGenerations.Staleness.allCases)
+    @Test(arguments: FrameGenerations.Staleness.allCases)
     func gpuDRM_aFrameIsDiscardedOnceAGenerationMovesOn(
-        _ composing: Composing, _ staleness: FrameGenerations.Staleness
+        _ staleness: FrameGenerations.Staleness
     ) throws {
-        let lane = try makeLane(composing)
+        let lane = try makeLane()
         let core = lane.core
         func prepare() throws -> PreparedFrame {
             let published = try requireValue(lane.scene.publish(), "no room for the scene")
@@ -163,11 +160,9 @@ import Testing
     /// scene it was asked for, and the next one shows the later scene whole.
     /// Where a client's content moved on as well, the frame would mix the two,
     /// so it comes to nothing and leaves its damage.
-    @Test(arguments: Composing.allCases, [false, true])
-    func gpuDRM_whatChangesDuringPreparationIsLeftForTheNextFrame(
-        _ composing: Composing, content: Bool
-    ) throws {
-        let lane = try makeLane(composing)
+    @Test(arguments: [false, true])
+    func gpuDRM_whatChangesDuringPreparationIsLeftForTheNextFrame(content: Bool) throws {
+        let lane = try makeLane()
         let core = lane.core
         let display = ConvertingPresenter(lane.presenter, converts: false)
         #expect(lane.scene.renderReady(backend: display))
@@ -204,11 +199,9 @@ import Testing
     /// A frame draws each of its copies into a destination of its own. One
     /// that cannot be drawn costs neither the frame nor the others, and each
     /// hears one outcome, whichever way the frame ends.
-    @Test(arguments: Composing.allCases, CopiedFrame.allCases)
-    func gpuDRM_everyCopyOfAFrameHearsOneOutcome(
-        _ composing: Composing, _ ending: CopiedFrame
-    ) throws {
-        let lane = try makeLane(composing)
+    @Test(arguments: CopiedFrame.allCases)
+    func gpuDRM_everyCopyOfAFrameHearsOneOutcome(_ ending: CopiedFrame) throws {
+        let lane = try makeLane()
         let core = lane.core
         let display = ConvertingPresenter(lane.presenter, converts: false)
         var outcomes: [UInt64: [[UInt8]?]] = [:]
@@ -283,9 +276,8 @@ import Testing
 
     /// A copy the GPU still reads back when the renderer is replaced arrives
     /// all the same, and holds back none drawn by the next renderer.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_aCopyBeingReadOutlivesItsRenderer(_ composing: Composing) throws {
-        let lane = try makeLane(composing)
+    @Test func gpuDRM_aCopyBeingReadOutlivesItsRenderer() throws {
+        let lane = try makeLane()
         let core = lane.core
         let display = ConvertingPresenter(lane.presenter, converts: false)
         #expect(lane.scene.renderReady(backend: display))
@@ -348,7 +340,9 @@ import Testing
             case .blocked: .blocked
             case .withdrawn, .lost: .withdrawn
             case .notAcquired: .failed(.acquisition)
-            case .notRecorded: .failed(.recording)
+            // The composer takes a painting that Graphite refuses for one
+            // without memory.
+            case .notRecorded: .failed(.exhausted)
             case .notFinalized: .failed(.finalization)
             }
         }
@@ -364,9 +358,9 @@ import Testing
     /// Every attempt can be followed from the revision it was to show to its
     /// one ending, and its submission to the GPU's being done with it, also
     /// where the display saw nothing of either.
-    @Test(arguments: Composing.allCases, Fate.allCases)
-    func gpuDRM_everyAttemptIsRecordedToItsEnd(_ composing: Composing, _ fate: Fate) throws {
-        let lane = try makeLane(composing)
+    @Test(arguments: Fate.allCases)
+    func gpuDRM_everyAttemptIsRecordedToItsEnd(_ fate: Fate) throws {
+        let lane = try makeLane()
         let core = lane.core
         let display = ConvertingPresenter(lane.presenter, converts: false)
         // A frame from before anything listened leaves no record behind.
@@ -418,23 +412,18 @@ import Testing
             }
         }
         #expect(completions == (fate.submits ? 1 : 0))
-        // The composer takes a painting that Graphite refuses for one without
-        // memory.
-        let ending: FrameEnding =
-            composing == .native && fate == .notRecorded ? .failed(.exhausted) : fate.ending
         #expect(
             others == (fate.submits ? [.submitted(attempt, submission)] : [])
-                + [.ended(attempt, ending, submitted: fate.submits ? submission : nil)])
+                + [.ended(attempt, fate.ending, submitted: fate.submits ? submission : nil)])
     }
 
     /// A frame that is recorded draws the same work, takes the same serial and
     /// comes to the same outcome as one that is not. Whether a process traces
     /// is settled as it starts, so the frames are written out here: a lane run
     /// with `--trace` has to draw them too.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_recordingAFrameChangesNothingOfIt(_ composing: Composing) throws {
+    @Test func gpuDRM_recordingAFrameChangesNothingOfIt() throws {
         func frames(recorded: Bool) throws -> [[UInt64]] {
-            let lane = try makeLane(composing)
+            let lane = try makeLane()
             let display = ConvertingPresenter(lane.presenter, converts: false)
             var records = 0
             if recorded { lane.core.onFrameRecord = { _ in records += 1 } }
@@ -475,10 +464,9 @@ import Testing
     /// outstanding after each, and the order they and their copies retire in.
     /// The test decides when the GPU finishes each. The steps are written out
     /// for the same reason as above.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_recordingAFrameChangesNothingOfTheQueue(_ composing: Composing) throws {
+    @Test func gpuDRM_recordingAFrameChangesNothingOfTheQueue() throws {
         func steps(recorded: Bool) throws -> [String] {
-            let lane = try makeLane(composing)
+            let lane = try makeLane()
             let core = lane.core
             let display = ConvertingPresenter(lane.presenter, converts: false)
             // Settles the client's image, which the first frame uploads.
@@ -583,11 +571,9 @@ import Testing
 
     /// A display that converts the colors itself skips a revision that changes
     /// nothing it shows, as one the renderer converts for does.
-    @Test(arguments: Composing.allCases, [false, true])
-    func gpuDRM_anOutputWithItsOwnColorsSkipsAnUnchangedFrame(
-        _ composing: Composing, displayConverts: Bool
-    ) throws {
-        let lane = try makeLane(composing)
+    @Test(arguments: [false, true])
+    func gpuDRM_anOutputWithItsOwnColorsSkipsAnUnchangedFrame(displayConverts: Bool) throws {
+        let lane = try makeLane()
         lane.core.setColorAdjustment(
             outputID: 1, OutputColorAdjustment(nightLightKelvin: 4000))
         try requireTrue(lane.core.colorPipeline(outputID: 1) != nil, "nothing to convert")
@@ -609,9 +595,8 @@ import Testing
 
     /// Outputs prepare apart: what one draws neither cancels nor changes the
     /// frame another prepared before it.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_anotherOutputsFrameDoesNotCancelThisOne(_ composing: Composing) throws {
-        let lane = try makeLane(composing, outputs: 1...2)
+    @Test func gpuDRM_anotherOutputsFrameDoesNotCancelThisOne() throws {
+        let lane = try makeLane(outputs: 1...2)
         let published = try requireValue(lane.scene.publish(), "no room for the scene")
         let frames = try (1...2).map { output in
             try requireValue(

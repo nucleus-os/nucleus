@@ -738,21 +738,10 @@ Shader RuntimeEffect::makeShaderWithChildren(
     });
 }
 
-// Retained for `Backdrop.swift`, which compiles and binds in one step because
-// it holds no handle. Expressed through the split so there is one code path.
 Shader makeRuntimeShader(
     std::span<const uint8_t> sksl [[clang::noescape]],
     std::span<const float> uniforms [[clang::noescape]]) noexcept {
     return makeRuntimeEffect(sksl).makeShader(uniforms);
-}
-
-// Retained for `Backdrop.swift`. Expressed through the compile/bind split so
-// there is one code path.
-Shader makeRuntimeShaderWithImage(
-    std::span<const uint8_t> sksl [[clang::noescape]],
-    std::span<const float> uniforms [[clang::noescape]],
-    const Image &child) noexcept {
-    return makeRuntimeEffect(sksl).makeShaderWithImage(uniforms, child);
 }
 
 // MARK: - Canvas
@@ -1214,11 +1203,6 @@ void Canvas::setHeadroom(float headroom) const noexcept {
 
 void Canvas::drawImage(const Image &image, RectF dst, float alpha) const noexcept {
     drawImage(image, dst, Paint{Color{}, alpha, BlendMode::srcOver, true, 0, 1});
-}
-
-void Canvas::drawRoundRect(RectF rect, float radius, Color color) const noexcept {
-    drawRRect(rect, RRectRadii{radius, radius, radius, radius},
-              Paint{color, 1, BlendMode::srcOver, true, 0, 1});
 }
 
 // MARK: - Surface

@@ -26,7 +26,7 @@ package protocol MetalPresentation: AnyObject {
     typealias Admission = (drawable: any MTLDrawable, completed: @Sendable (Bool) -> Void)
 
     /// Keeps every drawable of the window in memory for the commands that use
-    /// it. Graphite's queue does so itself.
+    /// it.
     var residency: any MTLResidencySet { get }
 
     /// Take the frame, whose commands are complete and committed right after.
@@ -89,8 +89,7 @@ package final class MetalRenderGPU:
     package typealias ClientImage = MetalClientImage
 
     package let device: any MTLDevice
-    /// The queue Graphite submits on. What follows Graphite's own frames, such
-    /// as presenting them, commits here to order behind them.
+    /// The queue Graphite submits what it paints on.
     package let graphiteQueue: any MTLCommandQueue
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
 
@@ -164,65 +163,16 @@ package final class MetalRenderGPU:
         return unsafe descriptor
     }
 
-    // MARK: - Frame targets and submission
+    // MARK: - Paintings for a composer
 
+    /// `texture` for Graphite to paint into; nil when it cannot. The caller
+    /// keeps the texture until nothing painted into it runs any more.
     package func makeSurface(
-        for target: MetalFrameTarget,
-        recorder: nucleus.skia.Recorder
+        for texture: any MTLTexture, recorder: nucleus.skia.Recorder
     ) -> nucleus.skia.Surface? {
-        let surface = unsafe recorder.wrapBackendSurface(
-            Self.describe(target.texture, hasAlpha: true))
+        let surface = unsafe recorder.wrapBackendSurface(Self.describe(texture, hasAlpha: true))
         return unsafe surface.isValid() ? surface : nil
     }
-
-    package func submit(
-        _ recording: nucleus.skia.Recording,
-        into target: MetalFrameTarget,
-        surface: nucleus.skia.Surface,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        unsafe submitWaiting(
-            recording, onClientSurfaces: clientSurfaceIDs, submissionSerial: submissionSerial)
-    }
-
-    package static var handsOverCopies: Bool { false }
-
-    package func handOver(
-        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        nucleus.skia.SubmissionResult()
-    }
-
-    package func submitOffscreen(
-        _ recording: nucleus.skia.Recording,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        unsafe submitWaiting(
-            recording, onClientSurfaces: clientSurfaceIDs, submissionSerial: submissionSerial)
-    }
-
-    /// Submit `recording` so its GPU work starts only after the frames of
-    /// `clientSurfaceIDs`, the sampled surfaces still pending, are ready.
-    private func submitWaiting(
-        _ recording: nucleus.skia.Recording,
-        onClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        var waits: [nucleus.skia.MetalEventPoint] = unsafe []
-        unsafe waits.reserveCapacity(clientSurfaceIDs.count)
-        for id in clientSurfaceIDs {
-            guard let image = clientImages[id] else { continue }
-            unsafe waits.append(Self.describe(image.event, image.readyValue))
-        }
-        // The borrowed events stay alive in `clientImages` across the call.
-        return unsafe graphiteContext.submitWithEvents(
-            recording, waits.span, nucleus.skia.MetalEventPoint(), submissionSerial)
-    }
-
-    // MARK: - Paintings for a composer
 
     private static func describe(
         _ event: any MTLSharedEvent, _ value: UInt64

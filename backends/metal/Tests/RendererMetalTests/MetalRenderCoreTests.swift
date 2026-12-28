@@ -3,6 +3,7 @@ import FrameExecution
 import Metal
 import NucleusGraphics
 import NucleusRendering
+import PaintingMetal
 import PresentationBackendContractTestSupport
 import RenderModel
 import Renderer
@@ -14,9 +15,8 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
 }
 
-/// The render core over the Metal GPU: a retained tree recorded through
-/// Graphite into offscreen Metal targets, and the offscreen presentation
-/// backend's lifecycle.
+/// The render core over the Metal GPU: a retained tree composed into offscreen
+/// Metal targets, and the offscreen presentation backend's lifecycle.
 @MainActor
 @Suite struct MetalRenderCoreTests {
     static let outputID: UInt64 = 1
@@ -32,7 +32,8 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         let resourceHost = SwiftResourceHost()
         core = try #require(
             RenderCore(
-                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink()))
+                gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink(),
+                makeComposer: { MetalFrameComposer($0, $1) }))
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: resourceHost), core: core,
             wake: IgnoredWakeSink())

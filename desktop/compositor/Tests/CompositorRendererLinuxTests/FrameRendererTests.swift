@@ -30,176 +30,21 @@ import VulkanC
         return scene
     }
 
-    private static func arrow(_ x: Int32, _ y: Int32, side: Int32 = 12) -> OutputCursor {
-        OutputCursor(
-            pixels: [[UInt8]](repeating: [16, 96, 32, 128], count: Int(side * side))
-                .flatMap { $0 },
-            width: side, height: side, x: x, y: y, generation: 1)
-    }
-
     // MARK: - What a frame shows
-
-    @Test(arguments: 1...12 as ClosedRange<UInt64>)
-    func gpuHeadless_aRepairedFrameShowsWhatARedrawDoes(seed: UInt64) throws {
-        try compareWithRedraws(seed: seed, steps: 40, isDirect: false)
-    }
-
-    /// The display's images take the scene themselves until a copy or a
-    /// conversion needs a composition, which then stays a while.
-    @Test(arguments: 1...6 as ClosedRange<UInt64>)
-    func gpuHeadless_aFrameDrawnIntoTheDisplaysImageShowsWhatARedrawDoes(seed: UInt64) throws {
-        try compareWithRedraws(seed: seed, steps: 170, isDirect: true)
-    }
-
-    private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
-        let copied = 12
-        let converted = 82..<88
-        // They take the scene from the display's images while they show.
-        let backdrops = isDirect ? 40..<70 : 8..<38
-        try withNativeFrames(
-            RepairPixelTests.scene(), side: RepairPixelTests.side, scale: 1.25
-        ) { frames in
-            try frames.edit(RepairPixelTests.show(false))
-            frames.isDirect = isDirect
-            frames.target.materialBlur = RepairPixelTests.blur
-            let half = frames.output.width / 2
-            // The images one display cycles through, and those of two copies:
-            // one that takes only what changed, and a scaled one with a
-            // pointer of its own.
-            let images = [
-                try frames.makeImage(), try frames.makeImage(), try frames.makeImage(),
-            ]
-            let whole = try frames.makeImage()
-            let scaled = try frames.makeImage(width: half, height: half)
-            let history = FinalPassHistory()
-            frames.pipeline = !isDirect && seed % 2 == 0 ? FinalPassTests.sRGB8 : nil
-            var random = RepairPixelTests.Random(state: seed)
-            // When the system runs short of memory, apart from the edits.
-            var pressure = RepairPixelTests.Random(state: seed + 100)
-            var client = RepairPixelTests.ClientImage()
-            try frames.commit(client.rgba)
-            var sizes: [UInt64: Bounds] = [:]
-            var holdsCopy = false
-            var direct = 0
-            var reused = 0
-            var disjoint = 0
-            var blended = 0
-            var painted = 0
-            var filters: [RepairPixelTests.Filter: Int] = [:]
-            var spread = 0
-            for step in 0..<steps {
-                if isDirect {
-                    frames.pipeline = converted.contains(step) ? FinalPassTests.sRGB8 : nil
-                }
-                if step == backdrops.lowerBound || step == backdrops.upperBound {
-                    try frames.edit(RepairPixelTests.show(backdrops.contains(step)))
-                }
-                if step > 0 {
-                    let absent = backdrops.contains(step) ? [] : RepairPixelTests.backdrops
-                    let edit =
-                        step % 3 == 0
-                        ? RepairPixelTests.editCells(
-                            &client, sizes: sizes, step: step, &random)
-                        : RepairPixelTests.edit(step, &random, absent: absent, scalesMasks: true)
-                    if step % 3 == 0 { try frames.commit(client.rgba) }
-                    for update in edit.propertyUpdates {
-                        if let bounds = update.bounds { sizes[update.nodeId] = bounds }
-                    }
-                    try frames.edit(edit)
-                }
-                let cursor =
-                    random.next(4) == 0
-                    ? nil : Self.arrow(Int32(random.next(170)) - 10, Int32(random.next(170)) - 10)
-                let isCopied = !isDirect || step == copied
-                let frame = frames.prepare(cursor: cursor, isCopied: isCopied)
-                let copies = [
-                    FrameRenderer.CopyTarget(
-                        .init(
-                            id: 1, source: frames.output, width: frames.output.width,
-                            height: frames.output.height,
-                            repair: holdsCopy && !frame.damage.full ? frame.damage.repair : nil),
-                        into: whole),
-                    FrameRenderer.CopyTarget(
-                        .init(
-                            id: 2, source: frames.output, width: half, height: half,
-                            pointer: cursor.map {
-                                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                            }), into: scaled, cursor: cursor),
-                    // The same again, for the CPU to read.
-                    FrameRenderer.CopyTarget(
-                        .init(
-                            id: 3, source: frames.output, width: half, height: half,
-                            pointer: cursor.map {
-                                RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                            }, readsBack: true), into: nil, cursor: cursor),
-                ]
-                let slot = Int(random.next(3))
-                let rendered = try frames.render(
-                    frame, into: images[slot], history: history, copies: isCopied ? copies : [])
-                #expect(rendered.copies.failed.isEmpty)
-                holdsCopy = isCopied
-                if frame.isDirect { direct += 1 }
-                if rendered.written != nil { reused += 1 }
-                if frame.damage.repair.rectangleCount > 1 { disjoint += 1 }
-                if rendered.graph.storage[.pointerBlend] != nil { blended += 1 }
-                let composition = rendered.scene.composition
-                for case .backdrop(let backdrop) in composition.passes {
-                    guard let filter = RepairPixelTests.filter(of: backdrop, in: composition)
-                    else {
-                        spread += 1
-                        continue
-                    }
-                    filters[filter, default: 0] += 1
-                }
-                let paintsInPlace = rendered.scene.composition.passes.contains {
-                    if case .draw(let pieces) = $0 {
-                        pieces.contains(where: \.inPlace)
-                    } else {
-                        false
-                    }
-                }
-                if paintsInPlace { painted += 1 }
-
-                let name = "seed \(seed) step \(step), \(frame.isDirect ? "direct" : "kept")"
-                let shown = try frames.converted(frames.redraw(with: cursor))
-                guard try frames.compare(images[slot], shown, name) else { return }
-                if isCopied {
-                    let redrawn = try frames.redraw()
-                    guard try frames.compare(whole, redrawn, "\(name), copied") else { return }
-                    let expected = try frames.makeImage(width: half, height: half)
-                    try frames.scale(redrawn, copies[1].copy, into: expected, cursor)
-                    guard try frames.compare(scaled, expected, "\(name), scaled") else { return }
-                    let rows = try requireValue(rendered.copies.rows[3], "no rows")
-                    let isRead = try frames.pixels(of: rows) == frames.pixels(of: expected)
-                    #expect(isRead, "\(name), read")
-                    guard isRead else { return }
-                }
-                let isAccepted = random.next(10) != 0
-                frames.answer(isAccepted: isAccepted)
-                if !isAccepted { holdsCopy = false }
-                if pressure.next(8) == 0 {
-                    // Every submission has finished, so all that can be made
-                    // again goes. The next repair must not show that.
-                    try frames.finish()
-                    frames.renderer.relieveMemory()
-                }
-            }
-            #expect(reused > 10, "only \(reused) frames repaired an image shown before")
-            #expect(disjoint > 5, "only \(disjoint) frames repaired separate areas")
-            #expect(painted > 3, "only \(painted) frames drew a painting's commands")
-            #expect(filters[.whole] != nil && filters[.mended] != nil, "materials were \(filters)")
-            #expect(spread > 2, "only \(spread) frames drew a clear blur")
-            #expect(isDirect ? direct > 20 : direct == 0, "\(direct) frames were drawn directly")
-            if frames.pipeline != nil || isDirect { #expect(blended > 0) }
-        }
-    }
 
     /// A stack that lies still beneath a moving window is drawn once, and
     /// again only when its client changes, its output shows something else or
-    /// its image gave way.
-    @Test(arguments: [false, true])
-    func gpuHeadless_aRetainedStackShowsWhatARedrawDoes(converts: Bool) throws {
-        try withNativeFrames(Self.stack(), side: 64) { frames in
+    /// its image gave way. The window can show the same client.
+    @Test(arguments: [false, true], [false, true])
+    func gpuHeadless_aRetainedStackShowsWhatARedrawDoes(
+        converts: Bool, repeatsClient: Bool
+    ) throws {
+        var scene = Self.stack()
+        if repeatsClient {
+            scene.created[2].initialContent = .external(
+                ClientSurfaceID(raw: RepairPixelTests.client))
+        }
+        try withNativeFrames(scene, side: 64) { frames in
             var client = RepairPixelTests.ClientImage()
             try frames.commit(client.rgba)
             frames.pipeline = converts ? FinalPassTests.sRGB8 : nil
@@ -223,7 +68,7 @@ import VulkanC
                 let names = [1: "native-stack-drawn", 3: "native-stack-read"]
                 let rendered = try frames.render(
                     frames.prepare(), into: image, history: history,
-                    named: converts ? names[step] : nil)
+                    named: converts && !repeatsClient ? names[step] : nil)
                 frames.answer(isAccepted: step != 6)
                 let shown = try frames.converted(frames.redraw())
                 guard try frames.compare(image, shown, "step \(step)") else { return }
@@ -239,6 +84,9 @@ import VulkanC
                 case 2: #expect(!group.write.isEmpty && group.write != group.read)
                 default: #expect(group.write.isEmpty, "step \(step)")
                 }
+                // A frame that reads the stack alone leaves its client be.
+                let samples = repeatsClient || !group.write.isEmpty
+                #expect(rendered.clients.sampled.isEmpty != samples, "step \(step)")
             }
         }
     }
@@ -344,27 +192,36 @@ import VulkanC
         }
     }
 
-    /// How much of a pixel a rounded mask covers depends on where the pixel
-    /// lies and on the mask alone, whatever is cut from what it masks.
-    @Test(arguments: RoundedMaskPixelTests.Cut.allCases, RoundedMaskPixelTests.Content.allCases)
-    func gpuHeadless_aCornerIsTheSameHoweverItsDrawIsCut(
-        _ cut: RoundedMaskPixelTests.Cut, _ content: RoundedMaskPixelTests.Content
-    ) throws {
-        try withNativeFrames(RoundedMaskPixelTests.scene(cut, content), side: 64) { frames in
-            frames.isDirect = true
-            try frames.commit(
-                [[UInt8]](repeating: [200, 120, 40, 255], count: 16 * 16).flatMap { $0 })
+    /// A frame that fails shows nothing, and leaves its pointer to the next.
+    @Test func gpuHeadless_aPointerSurvivesTheFrameThatFails() throws {
+        try withNativeFrames(Self.stack(), side: 64) { frames in
+            let client = RepairPixelTests.ClientImage().rgba
+            try frames.commit(client)
             let image = try frames.makeImage()
             let history = FinalPassHistory()
             _ = try frames.render(frames.prepare(), into: image, history: history)
             frames.answer()
-            #expect(try frames.compare(image, frames.redraw(), "whole"))
-            if cut == .repair {
-                try frames.edit(Self.moving(3, to: Point2D(x: 10, y: 8)))
-                let rendered = try frames.render(frames.prepare(), into: image, history: history)
-                #expect(rendered.written != nil)
-                #expect(try frames.compare(image, frames.redraw(), "repaired"))
+
+            let arrow = RepairPixelTests.arrow(20, 30)
+            let lent = try ComparisonImage(
+                frames.gpu, extent: VkExtent2D(width: 16, height: 16),
+                format: VK_FORMAT_B8G8R8A8_UNORM)
+            frames.commit(
+                try frames.composer.adopt(
+                    lent.image.borrowed, of: lent, width: 16, height: 16, format: lent.format,
+                    use: .untouched, isSampled: false))
+            let work = frames.composer.work
+            #expect(throws: FrameRenderer.Failure.device(.missingImage)) {
+                // Drawn whole, or the client is not read again.
+                try frames.render(
+                    frames.prepare(cursor: arrow, isWhole: true), into: image, history: history)
             }
+            #expect(frames.composer.work.submissions == work.submissions)
+
+            try frames.commit(client)
+            _ = try frames.render(frames.prepare(cursor: arrow), into: image, history: history)
+            frames.answer()
+            #expect(try frames.compare(image, frames.redraw(with: arrow), "the next frame"))
         }
     }
 
@@ -475,7 +332,8 @@ import VulkanC
             func frame(_ x: Int32, named name: String? = nil) throws -> Composer.Work {
                 let copy = FrameGraph.Copy(id: 1, source: frames.output, width: 80, height: 80)
                 _ = try frames.render(
-                    frames.prepare(cursor: Self.arrow(x, 40), isCopied: true), into: image,
+                    frames.prepare(cursor: RepairPixelTests.arrow(x, 40), isCopied: true),
+                    into: image,
                     history: history, copies: [.init(copy, into: copied)], named: name)
                 frames.answer()
                 try frames.finish()
@@ -505,7 +363,8 @@ import VulkanC
             #expect(frames.composer.work.allocations == after.allocations + 2)
             #expect(
                 try frames.compare(
-                    image, frames.converted(frames.redraw(with: Self.arrow(32, 40))), "again"))
+                    image, frames.converted(frames.redraw(with: RepairPixelTests.arrow(32, 40))),
+                    "again"))
         }
     }
 
@@ -527,7 +386,8 @@ import VulkanC
                 _ count: Int, isTimed: Bool = true
             ) throws -> (FrameAttachments, Composer.Time?) {
                 let rendered = try frames.render(
-                    frames.prepare(cursor: Self.arrow(20, 30), isCopied: true, isWhole: true),
+                    frames.prepare(
+                        cursor: RepairPixelTests.arrow(20, 30), isCopied: true, isWhole: true),
                     into: image, copies: Array(copies.prefix(count)), isTimed: isTimed)
                 #expect((rendered.timings.submission != nil) == isTimed)
                 frames.answer()
@@ -582,7 +442,8 @@ import VulkanC
             let work = frames.composer.work
             #expect(throws: FrameRenderer.Failure.unavailable) {
                 try frames.render(
-                    frames.prepare(cursor: Self.arrow(40, 40)), into: image, history: history)
+                    frames.prepare(cursor: RepairPixelTests.arrow(40, 40)), into: image,
+                    history: history)
             }
             #expect(frames.composer.work.submissions == work.submissions)
             #expect(frames.renderer.stores.storage.shortages == 1)
@@ -591,7 +452,7 @@ import VulkanC
             // pointer larger than the room left takes only its copy along.
             let copied = [try frames.makeImage(), try frames.makeImage()]
             let copies = [1, 2].map { (id: UInt64) in
-                let cursor = id == 2 ? Self.arrow(40, 40, side: 40) : nil
+                let cursor = id == 2 ? RepairPixelTests.arrow(40, 40, side: 40) : nil
                 return FrameRenderer.CopyTarget(
                     .init(
                         id: id, source: frames.output, width: Int32(side), height: Int32(side),

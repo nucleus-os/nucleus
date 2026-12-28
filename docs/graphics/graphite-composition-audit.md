@@ -24,8 +24,8 @@ images and eligible text layouts totaling up to 65,536 square points.
 checks the placement too. Text and overlapping commands need isolation
 when the group fades or a rounded mask cuts it. For an accepted `inPlace`
 piece it resolves the embedded images and skips the paint producer.
-[The renderer](../../backends/skia/Sources/Renderer/render/Renderer.swift)
-replays the commands into the surrounding canvas. The quad's handle
+[Painting draws](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift)
+turn the commands into draws of the pass around them. The quad's handle
 can therefore refer to commands alone. Shapes with jagged edges, a stroke
 without width or beveled square corners keep a texture, so every encoder
 draws the same paintings in place.
@@ -120,12 +120,13 @@ image needs an ordered handoff. A ready image needs no paint submission.
 
   The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
   shares the composer's queue, so submission order replaces the semaphore. The
-  [mutable state](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/Context.h)
-  it sets after the recording leaves each image ready to sample, with a
-  barrier whose second scope covers later submissions to that queue. Graphite
-  keeps a wrapped image's owner until no command buffer has it. A context
-  that fails still ends the command buffer it never submitted, so tie the
-  image to that rather than to the last submission known to complete.
+  composer has every painted image ready to sample first thing in its own
+  submission, where the frame's time covers it. Each side follows the layouts
+  of the images the two share, and learns what the other's submission did once
+  the queue has it. Graphite keeps a wrapped image's owner until no command
+  buffer has it. A context that fails still ends the command buffer it never
+  submitted, so tie the image to that rather than to the last submission known
+  to complete.
 - **Metal.** Graphite takes a classic `MTLCommandQueue` alone, and native
   composition runs on a Metal 4 queue. Neither orders or tracks the other's
   work. [MetalRenderGPU](../../backends/metal/Sources/RendererMetal/MetalRenderGPU.swift)

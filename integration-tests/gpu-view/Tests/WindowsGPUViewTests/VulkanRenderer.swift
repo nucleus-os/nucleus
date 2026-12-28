@@ -115,8 +115,8 @@ private final class OffscreenPresenter: @MainActor PresentationBackend {
 
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         VulkanFrameTarget(
-            image, tiling: VK_IMAGE_TILING_OPTIMAL, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: Self.usage, queueFamily: queueFamily, hasAlpha: true, kind: .offscreen)
+            image, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED, queueFamily: queueFamily,
+            kind: .offscreen)
     }
 
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool { true }

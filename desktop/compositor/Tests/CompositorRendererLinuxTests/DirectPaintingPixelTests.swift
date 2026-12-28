@@ -1,6 +1,5 @@
 import CxxStdlib
 import FrameExecution
-import FramePlanning
 import NucleusGraphics
 internal import NucleusRendering
 import NucleusTypography
@@ -12,10 +11,10 @@ import TextBackend
 @testable import Renderer
 
 /// Paintings drawn where they are shown hold what drawing each through a
-/// texture gives: their order, seams, glyphs, fades and rounded clips.
+/// texture gives: their order, seams, fades and rounded clips.
 @MainActor
 @Suite struct DirectPaintingPixelTests {
-    private nonisolated static let side: UInt32 = 320
+    private static let picture: UInt64 = 77
 
     private nonisolated static func fill(
         _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: Color,
@@ -58,7 +57,7 @@ import TextBackend
     }
 
     /// The tiles' drawings: neighbors, overlaps, an image and text.
-    private nonisolated static func paintings(text: UInt64) -> [UInt64: [PaintCommand]] {
+    private static func paintings(text: UInt64) -> [UInt64: [PaintCommand]] {
         var label = PaintCommand(kind: .textLayout, x: 4, y: 28, w: 40, h: 16)
         label.color = Color(r: 0.9, g: 0.8, b: 0.4, a: 1)
         label.textLayoutHandle = text
@@ -81,7 +80,7 @@ import TextBackend
             ],
             12: [
                 fill(0, 0, 48, 48, Color(r: 0.5, g: 0.4, b: 0.2, a: 1)),
-                PaintCommand(kind: .image, x: 8, y: 6, w: 32, h: 32, imageHandle: 77), ring,
+                PaintCommand(kind: .image, x: 8, y: 6, w: 32, h: 32, imageHandle: picture), ring,
             ],
             13: [turned],
             14: [
@@ -91,106 +90,94 @@ import TextBackend
         ]
     }
 
-    @Test(arguments: [1, 1.25])
-    func gpuHeadless_paintingsInPlaceMatchThoseThroughTextures(scale: Double) throws {
+    /// The scene's pixels at `scale`, how its paintings were drawn and how many
+    /// were kept. Unseen commands make each painting too long to draw in place
+    /// where `isTextured`. Graphite compiles nothing for them that its warm-up
+    /// left out where `isWarm`.
+    private func show(
+        scale: Double, isTextured: Bool, isWarm: Bool = false
+    ) throws -> (pixels: [UInt8], work: PaintWork, kept: Int) {
         let texts = TextSystem()
         try requireTrue(SkiaTextLayoutBackend.install(in: texts), "no text backend")
         let layout = try requireValue(
             SkiaTextLayoutBackend().createLayout(
                 AttributedText(runs: [TextRun(text: "Agfy", font: Font(pointSize: 12))]),
                 containerWidth: 40, paragraphStyle: ParagraphStyle(), scale: 1), "no layout")
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        try store.ingest(Self.scene()).get()
-        let snapshot = try requireValue(store.publish(), "no room for the scene")
-        let pixelSide = UInt32(256 * scale)
-        let target = RenderTargetAssembly.make(
-            .init(
-                outputId: 1, logicalRect: .init(width: 256, height: 256),
-                pixelSize: .init(width: pixelSide, height: pixelSide), fractionalScale: scale))
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "DirectPaintingPixelTests"
-        ) { device, context, _ in
-            let texels: [UInt8] = (0..<64).flatMap {
-                [UInt8($0 * 4), 90, UInt8(255 - $0 * 4), 255]
+        defer { SkiaTextLayoutBackend().releaseLayout(layout.handle) }
+        var shown: (pixels: [UInt8], work: PaintWork, kept: Int)?
+        try withNativeFrames(Self.scene(), side: UInt32(256 * scale), scale: scale) { frames in
+            try frames.show(
+                Self.picture, width: 8,
+                (0..<64).flatMap { [UInt8($0 * 4), 90, UInt8(255 - $0 * 4), 255] })
+            let unseen = Self.fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
+            let padding = Array(
+                repeating: unseen, count: isTextured ? DirectPainting.maximumCommands : 0)
+            for (id, commands) in Self.paintings(text: layout.handle.rawValue) {
+                let size: Float = id == 1 ? 256 : 48
+                frames.inputs.paints[PaintContentHandle(raw: id)] = .init(
+                    commands: commands + padding, width: size, height: size)
             }
-            let decoded = nucleus.skia.makeRasterImageRGBA(8, 8, texels.span)
-            var serial: UInt64 = 0
-            func draw(padding: Int) throws -> (pixels: [UInt8], work: PaintWork, kept: Int) {
-                let driver = try requireValue(
-                    unsafe FrameDriver(
-                        context: context, resourceHost: SwiftResourceHost(),
-                        wakeSink: RendererTestWakeSink()), "no frame driver")
-                defer { driver.shutdown() }
-                let resolver = TestFrameResourceResolver()
-                unsafe resolver.paintImages[77] = unsafe driver.recorder.makeTextureImage(decoded)
-                let unseen = Self.fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
-                for (id, commands) in Self.paintings(text: layout.handle.rawValue) {
-                    let size: Float = id == 1 ? 256 : 48
-                    resolver.paintContents[PaintContentHandle(raw: id)] = .init(
-                        commands: commands + Array(repeating: unseen, count: padding),
-                        width: size, height: size)
+            if isWarm {
+                let warmup = try requireValue(
+                    unsafe PipelineWarmup(context: frames.context), "could not start the warm-up")
+                warmup.wait()
+                // Graphite's pipeline cache holds 512. The warm set leaves half
+                // of it for whatever else a process draws, so nothing warmed is
+                // evicted before a painting uses it.
+                let warmed = unsafe frames.context.warmedPipelineCount()
+                #expect(warmed > 0 && warmed <= 256, "the warm-up compiled \(warmed) pipelines")
+            }
+            let image = try frames.makeImage()
+            let before = unsafe frames.context.onDemandPipelineCount()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            if isWarm {
+                let compiled = unsafe frames.context.onDemandPipelineCount() - before
+                let labels = unsafe frames.context.takeOnDemandPipelineLabels().map {
+                    String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self)
                 }
-                serial += 1
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(pixelSide), Int32(pixelSide), .standard)
-                let frame = driver.prepare(
-                    FramePlanRequest(
-                        snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-                    content: resolver)
-                let variant = padding == 0 ? "direct" : "textured"
-                let name = "paint-\(pixelSide)-\(variant)"
-                return try VulkanFrameCapture.record(name, device: device) {
-                    let result = try unsafe requireValue(
-                        driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                            unsafe context.submitAsync(recording, serial)
-                        }, "frame \(serial) failed")
-                    try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                    try requireTrue(
-                        unsafe waitForGraphiteSerial(context: context, serial: serial),
-                        "frame \(serial) did not complete")
-                    let pixels = try requireValue(
-                        unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                        "no readback")
-                    try VulkanFrameCapture.save(
-                        name, shown: pixels, repair: frame.damage.repair,
-                        written: result.encoded.written)
-                    let paintings = driver.stores.paintings
-                    return (pixels, paintings.takeWork(), paintings.count)
-                }
+                #expect(
+                    compiled == 0,
+                    "the paintings compiled \(compiled):\n\(labels.joined(separator: "\n"))")
             }
-
-            // The warm-up knows every draw these make.
-            let warmup = try requireValue(
-                unsafe PipelineWarmup(context: context), "could not start the warm-up")
-            warmup.wait()
-            #expect(unsafe context.warmedPipelineCount() <= 256)
-            let compiledBefore = unsafe context.onDemandPipelineCount()
-            let inPlace = try draw(padding: 0)
-            let compiled = unsafe context.onDemandPipelineCount() - compiledBefore
-            let labels = unsafe context.takeOnDemandPipelineLabels().map {
-                String(decoding: $0.map(UInt8.init(bitPattern:)), as: UTF8.self)
-            }
-            #expect(
-                compiled == 0,
-                "the frame compiled \(compiled):\n\(labels.joined(separator: "\n"))")
-            let textured = try draw(padding: DirectPainting.maximumCommands)
-            #expect(textured.work.inPlace == 0)
-            #expect(textured.kept == 6)
-            // Only drawings that cover themselves are composed on their own,
-            // for the tiles that fade or cross a corner of the window.
-            #expect(inPlace.work.inPlace >= 20)
-            #expect(inPlace.kept == 2)
-
-            var worst = 0
-            var differing = 0
-            for (a, b) in zip(inPlace.pixels, textured.pixels) {
-                let difference = abs(Int(a) - Int(b))
-                worst = max(worst, difference)
-                if difference > 2 { differing += 1 }
-            }
-            #expect(differing == 0, "\(differing) channels differ, by up to \(worst)")
+            let paintings = frames.renderer.stores.paintings
+            shown = (try frames.pixels(of: image), paintings.takeWork(), paintings.count)
         }
-        SkiaTextLayoutBackend().releaseLayout(layout.handle)
+        return try requireValue(shown, "nothing was shown")
+    }
+
+    @Test(arguments: [1, 1.25])
+    func gpuHeadless_paintingsInPlaceMatchThoseThroughTextures(scale: Double) throws {
+        let inPlace = try show(scale: scale, isTextured: false)
+        let textured = try show(scale: scale, isTextured: true)
+        #expect(textured.work.inPlace == 0)
+        #expect(textured.kept == 6)
+        // Those with text, and those that cover themselves where a tile fades
+        // or crosses a corner of the window, are composed on their own.
+        #expect(inPlace.work.inPlace >= 15)
+        #expect(inPlace.kept == 3)
+
+        // Graphite and the composer each smooth the pixel where two edges meet
+        // in their own way, a few to a tile.
+        var smoothed = 0
+        var differing: [String] = []
+        for at in stride(from: 0, to: inPlace.pixels.count, by: 4) {
+            let one = Array(inPlace.pixels[at..<at + 4])
+            let other = Array(textured.pixels[at..<at + 4])
+            let difference = zip(one, other).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            if difference > 2 { smoothed += 1 }
+            guard difference > 16 else { continue }
+            let (x, y) = (at / 4 % Int(256 * scale), at / 4 / Int(256 * scale))
+            differing.append("(\(x), \(y)): \(one), \(other) through a texture")
+        }
+        #expect(
+            differing.isEmpty,
+            "\(differing.count) pixels differ:\n\(differing.prefix(20).joined(separator: "\n"))")
+        #expect(smoothed < 100)
+    }
+
+    /// The warm-up knows every draw that common paintings make.
+    @Test func gpuHeadless_aWarmedPaintingCompilesNoPipelines() throws {
+        _ = try show(scale: 1.25, isTextured: true, isWarm: true)
     }
 }

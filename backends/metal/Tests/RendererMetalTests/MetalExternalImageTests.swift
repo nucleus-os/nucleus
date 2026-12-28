@@ -1,5 +1,6 @@
 #if canImport(Metal)
 import FramePlanning
+import FramePlanningTestSupport
 import Metal
 import NucleusGraphics
 import NucleusRendering
@@ -95,17 +96,13 @@ private final class Producer {
     let surfaceID: UInt64
 
     init() throws {
-        try self.init(native: false)
-    }
-
-    private init(native: Bool) throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: device))
         let resourceHost = SwiftResourceHost()
         core = try #require(
             RenderCore(
                 gpu: gpu, resourceHost: resourceHost, asyncRenderWakeSink: IgnoredWakeSink(),
-                makeComposer: native ? { MetalFrameComposer($0, $1) } : nil))
+                makeComposer: { MetalFrameComposer($0, $1) }))
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: resourceHost), core: core,
             wake: IgnoredWakeSink())
@@ -249,11 +246,7 @@ private final class Producer {
         #expect(bgraPixel(output, x: 20, y: 20) == Self.green)
     }
 
-    @Test static func paintCompletionCannotReleaseAnImageWhileCompositionWaits() throws {
-        try Self(native: true).checkReleaseAfterPainting()
-    }
-
-    private func checkReleaseAfterPainting() throws {
+    @Test func paintCompletionCannotReleaseAnImageWhileCompositionWaits() throws {
         let composer = try #require(core.composer as? MetalFrameComposer)
         attachOutput(scale: 1)
         core.finishPipelineWarmup()
@@ -394,10 +387,12 @@ private final class Producer {
         #expect(mismatches == 0, "every backing pixel is the producer's pixel")
     }
 
-    /// A client's colors look the same from either renderer, whatever space and
+    /// A client's colors look as the standards define them, whatever space and
     /// alpha it declares for them, shown at their size, enlarged and shrunk.
     @Test(arguments: SurfaceAlpha.allCases)
-    static func aClientsColorsLookTheSameFromEitherRenderer(_ alpha: SurfaceAlpha) throws {
+    func aClientsColorsLookAsItDeclaresThem(_ alpha: SurfaceAlpha) throws {
+        let patches = ColorPatches(alpha)
+        try show(patches)
         let spaces: [(name: String, space: SurfaceColorSpace)] = [
             ("sRGB", .sRGB),
             ("Display P3", .parametric(primaries: .displayP3, transfer: .curve(.sRGB))),
@@ -414,114 +409,180 @@ private final class Producer {
                     transfer: .hybridLogGamma(referenceWhite: 203, peak: 1000, systemGamma: 1.2))
             ),
         ]
-        for side: Float in [32, 50, 20] {
-            let stages = try [Self(native: false), Self(native: true)]
-            for stage in stages { try stage.showColors(alpha, side: side) }
+        for side: Float in [32, 48, 24] {
+            var update = LayerPropertyUpdate(nodeId: 2)
+            update.bounds = Bounds(w: side, h: side)
+            var transaction = Transaction(contextId: compositorContextId)
+            transaction.propertyUpdates = [update]
+            try scene.store.ingest(transaction).get()
+            var seen: [[Float]] = []
             for (name, space) in spaces {
-                let shown = try stages.map { stage in
-                    stage.core.setClientSurfaceColor(
-                        clientSurfaceID: stage.surfaceID, SurfaceColor(space: space, alpha: alpha))
-                    try stage.damageExternalLayer()
-                    return channels(of: try stage.renderAndWait())
-                }
-                // Two steps of 255, or as large a part of what is brighter than
-                // white.
-                try #require(shown[0].count == shown[1].count)
-                let largest = zip(shown[0], shown[1]).map { abs($0 - $1) / max($0, 1) }.max()
-                #expect(try #require(largest) <= 2 / 255, "\(name) at \(side)")
-                if name == "PQ" { #expect(shown[1].contains { $0 > 2 }) }
+                core.setClientSurfaceColor(
+                    clientSurfaceID: surfaceID, SurfaceColor(space: space, alpha: alpha))
+                try damageExternalLayer()
+                let shown = channels(of: try renderAndWait())
+                expect(shown, toShow: patches, as: space, side: Int(side), "\(name) at \(side)")
+                #expect(!seen.contains(shown), "\(name) changed nothing at \(side)")
+                seen.append(shown)
             }
         }
     }
 
-    /// What is taken of an output looks the same from either renderer: its next
-    /// frame, the one it shows, some of its layers over nothing, what its
-    /// client shows, and the snapshot that stands in for the client afterwards.
-    /// The second client is brighter and more saturated than the pixels taken
-    /// can say.
+    /// Checks the middle of each patch where the output shows the client's
+    /// image, `side` pixels wide.
+    private func expect(
+        _ shown: [Float], toShow patches: ColorPatches, as space: SurfaceColorSpace, side: Int,
+        _ what: String
+    ) {
+        var (compared, wrong, first) = (0, 0, "")
+        for row in 0..<ColorPatches.count {
+            for column in 0..<ColorPatches.count {
+                let x = 6 + (2 * column + 1) * side / (2 * ColorPatches.count)
+                let y = 6 + (2 * row + 1) * side / (2 * ColorPatches.count)
+                // The red square covers the rest.
+                if x >= 40, y >= 40 { continue }
+                let color = patches.shown(column: column, row: row, as: space)
+                let expected = color + SIMD4(0, 0, 1, 1) * (1 - color.w)
+                let at = (y * Self.size + x) * 4
+                compared += 1
+                // Two steps of 255, or as large a part of what is brighter than
+                // white.
+                let isRight = (0..<4).allSatisfy {
+                    abs(Double(shown[at + $0]) - expected[$0])
+                        <= 2 / 255 * max(abs(expected[$0]), 1)
+                }
+                guard !isRight else { continue }
+                if wrong == 0 {
+                    first =
+                        "color \(row), alpha \(column): \(shown[at..<at + 4]), expected \(expected)"
+                }
+                wrong += 1
+            }
+        }
+        #expect(wrong == 0, "\(what): \(wrong) of \(compared) patches are wrong: \(first)")
+    }
+
+    /// What is taken of an output looks as the output does: its next frame, the
+    /// one it shows, some of its layers over nothing, what its client shows,
+    /// and the snapshot that stands in for the client afterwards. The second
+    /// client is brighter and more saturated than the pixels taken can say.
     @Test(arguments: [
         SurfaceColorSpace.sRGB,
         .parametric(primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203)),
     ])
-    static func whatIsTakenLooksTheSameFromEitherRenderer(_ space: SurfaceColorSpace) throws {
-        let stages = try [Self(native: false), Self(native: true)]
-        for stage in stages {
-            try stage.showColors(.premultiplied, side: 40)
-            stage.core.setClientSurfaceColor(
-                clientSurfaceID: stage.surfaceID, SurfaceColor(space: space, alpha: .premultiplied))
-            try stage.damageExternalLayer()
-            _ = try stage.renderAndWait()
-        }
-        func compare(_ what: String, _ take: (Self) throws -> [[UInt8]]) throws {
-            let taken = try stages.map(take)
-            for (index, (one, other)) in zip(taken[0], taken[1]).enumerated() {
-                try #require(one.count == other.count && !one.isEmpty)
-                #expect(Set(other).count > 8, "\(what) \(index) shows nothing")
-                let largest = zip(one, other).map { abs(Int($0) - Int($1)) }.max()
-                #expect(try #require(largest) <= 2, "\(what) \(index)")
-            }
-        }
+    func whatIsTakenLooksAsTheOutputDoes(_ space: SurfaceColorSpace) throws {
+        let patches = ColorPatches(.premultiplied)
+        try show(patches)
+        core.setClientSurfaceColor(
+            clientSurfaceID: surfaceID, SurfaceColor(space: space, alpha: .premultiplied))
+        var update = LayerPropertyUpdate(nodeId: 2)
+        update.bounds = Bounds(w: 40, h: 40)
+        var resized = Transaction(contextId: compositorContextId)
+        resized.propertyUpdates = [update]
+        try scene.store.ingest(resized).get()
+        try damageExternalLayer()
+        let output = channels(of: try renderAndWait())
+        expect(output, toShow: patches, as: space, side: 40, "the output")
+
         // Several from one frame: whole, a part enlarged, and shrunk.
         let requests: [FrameCopyRequest<MetalFrameTarget>] = [
-            .init(outputID: outputID, width: 64, height: 64, destination: .pixels),
+            .init(outputID: Self.outputID, width: 64, height: 64, destination: .pixels),
             .init(
-                outputID: outputID, source: FrameCopyRegion(x: 4, y: 7, width: 20, height: 30),
-                width: 50, height: 75, destination: .pixels),
-            .init(outputID: outputID, width: 32, height: 32, destination: .pixels),
+                outputID: Self.outputID,
+                source: FrameCopyRegion(x: 28, y: 28, width: 36, height: 36),
+                width: 54, height: 54, destination: .pixels),
+            .init(outputID: Self.outputID, width: 32, height: 32, destination: .pixels),
         ]
+        // Blue first, and what they have no room for cut off.
+        let bytes = stride(from: 0, to: output.count, by: 4).flatMap { at in
+            [2, 1, 0, 3].map { UInt8((min(max(output[at + $0], 0), 1) * 255).rounded()) }
+        }
+        let reference = CopyReference(bytes, width: Self.size)
+        func check(_ copies: [[UInt8]], _ what: String) {
+            for (copy, request) in zip(copies, requests) {
+                let (width, height) = (Int(request.width), Int(request.height))
+                let result = reference.check(
+                    copy, width: width, height: height, of: request.source)
+                #expect(result.wrong == 0, "\(what), \(width) wide: \(result)")
+                #expect(result.compared * 5 > width * height, "\(what), \(width) wide: \(result)")
+            }
+        }
         for step in 0..<3 {
-            try compare("the next frame, step \(step),") { stage in
-                try stage.damageExternalLayer()
-                return try stage.taken(requests.count) { id, done in
-                    stage.core.requestFrameCopy(id, requests[Int(id)], completion: done)
-                } then: {
-                    _ = try stage.renderAndWait()
+            try damageExternalLayer()
+            let next = try taken(requests.count) { id, done in
+                core.requestFrameCopy(id, requests[Int(id)], completion: done)
+            } then: {
+                _ = try renderAndWait()
+            }
+            check(next, "the next frame, step \(step)")
+        }
+        let shown = try taken(requests.count) { id, done in
+            core.copyShownFrame(id, requests[Int(id)], completion: done)
+        }
+        check(shown, "the shown frame")
+
+        /// Checks the middle of each patch in `pixels`, the first of which
+        /// starts at `start`, where they have room for its color.
+        func check(_ pixels: [UInt8], width: Int, from start: Double, side: Double, _ what: String)
+        {
+            var (compared, wrong, first) = (0, 0, "")
+            for row in 0..<ColorPatches.count {
+                for column in 0..<ColorPatches.count {
+                    let color = patches.shown(column: column, row: row, as: space)
+                    guard (0..<3).allSatisfy({ (0...color.w).contains(color[$0]) }) else {
+                        continue
+                    }
+                    compared += 1
+                    let x = Int(start + (Double(column) + 0.5) * side)
+                    let y = Int(start + (Double(row) + 0.5) * side)
+                    let pixel = Array(pixels[(y * width + x) * 4..<(y * width + x + 1) * 4])
+                    let expected = [color.z, color.y, color.x, color.w].map {
+                        Int(($0 * 255).rounded())
+                    }
+                    let isRight = zip(pixel, expected).allSatisfy { abs(Int($0) - $1) <= 2 }
+                    guard !isRight else { continue }
+                    if wrong == 0 {
+                        first = "color \(row), alpha \(column): \(pixel), expected \(expected)"
+                    }
+                    wrong += 1
                 }
             }
+            #expect(wrong == 0, "\(what): \(wrong) of \(compared) patches are wrong: \(first)")
+            #expect(compared >= 16, "\(what): only \(compared) patches compared")
         }
-        try compare("the shown frame") { stage in
-            try stage.taken(requests.count) { id, done in
-                stage.core.copyShownFrame(id, requests[Int(id)], completion: done)
-            }
+        let publication = try #require(scene.publish())
+        let alone = try taken(1) { id, done in
+            core.copyLayers(
+                id,
+                LayerCopyRequest(
+                    contextID: compositorContextId.raw, rootLayerID: 2, outputID: Self.outputID,
+                    logicalX: 0, logicalY: 0, scale: 1.5, width: 80, height: 80,
+                    destination: .pixels), adopted: publication, completion: done)
         }
-        try compare("the client over nothing") { stage in
-            let publication = try #require(stage.scene.publish())
-            return try stage.taken(1) { id, done in
-                stage.core.copyLayers(
-                    id,
-                    LayerCopyRequest(
-                        contextID: compositorContextId.raw, rootLayerID: 2, outputID: outputID,
-                        logicalX: 0, logicalY: 0, scale: 1.5, width: 80, height: 80,
-                        destination: .pixels), adopted: publication, completion: done)
-            }
-        }
-        try compare("the client") { stage in
-            var read: RenderCorePixelCapture?
-            try #require(
-                stage.core.beginReadSurfaceTextureBGRA(9, clientSurfaceID: stage.surfaceID) {
-                    read = $0
-                })
-            try stage.poll { !stage.core.hasPendingCaptureWork }
-            return [try #require(read).pixels]
-        }
+        // At 6 points, and 40 wide.
+        check(alone[0], width: 80, from: 9, side: 7.5, "the client over nothing")
+        #expect(Array(alone[0].prefix(4)) == [0, 0, 0, 0])
+        var read: RenderCorePixelCapture?
+        try #require(
+            core.beginReadSurfaceTextureBGRA(9, clientSurfaceID: surfaceID) { read = $0 })
+        try poll { !core.hasPendingCaptureWork }
+        try check(
+            #require(read).pixels, width: ColorPatches.side, from: 0,
+            side: Double(ColorPatches.size), "the client")
 
-        // The client goes once it is in the snapshot.
-        for stage in stages {
-            let snapshot = stage.core.resourceHost.snapshots.reserve()
-            try #require(stage.core.captureSurfaceSnapshot(snapshot, of: stage.surfaceID))
-            var update = LayerPropertyUpdate(nodeId: 2)
-            update.content = .snapshot(snapshot)
-            var transaction = Transaction(contextId: compositorContextId)
-            transaction.propertyUpdates = [update]
-            try stage.scene.store.ingest(transaction).get()
-            stage.core.releaseSurfaceTexture(clientSurfaceID: stage.surfaceID)
-        }
-        let shown = try stages.map { channels(of: try $0.renderAndWait()) }
-        try #require(shown[0].count == shown[1].count)
-        let largest = zip(shown[0], shown[1]).map { abs($0 - $1) / max($0, 1) }.max()
-        #expect(try #require(largest) <= 2 / 255, "a snapshot")
-        // It keeps what is brighter than white.
-        for shown in shown where !space.isSRGB { #expect(shown.contains { $0 > 2 }) }
+        // The client goes once it is in the snapshot, which keeps what is
+        // brighter than white.
+        let snapshot = core.resourceHost.snapshots.reserve()
+        try #require(core.captureSurfaceSnapshot(snapshot, of: surfaceID))
+        var frozen = LayerPropertyUpdate(nodeId: 2)
+        frozen.content = .snapshot(snapshot)
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.propertyUpdates = [frozen]
+        try scene.store.ingest(transaction).get()
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
+        let after = channels(of: try renderAndWait())
+        expect(after, toShow: patches, as: space, side: 40, "the snapshot")
+        #expect(after.contains { $0 > 2 } == !space.isSRGB)
     }
 
     /// The pixels of `count` copies that `ask` asks for, each by its number,
@@ -551,29 +612,14 @@ private final class Producer {
         try #require(isDone())
     }
 
-    /// Show a client's image of eight colors at eight alphas, stored as `alpha`
-    /// allows, `side` pixels wide and high.
-    private func showColors(_ alpha: SurfaceAlpha, side: Float) throws {
+    /// Show a client's image of `patches` from (6, 6).
+    private func show(_ patches: ColorPatches) throws {
         attachOutput(scale: 1)
-        let alphas = [255, 200, 128, 64, 255, 230, 90, 0]
-        let colors: [[Int]] = [
-            [255, 255, 255], [128, 128, 128], [230, 40, 20], [30, 200, 60], [20, 60, 240],
-            [250, 210, 30], [12, 8, 4], [180, 90, 200],
-        ]
-        var pixels: [UInt8] = []
-        for y in 0..<32 {
-            for x in 0..<32 {
-                let share = alphas[x / 4]
-                pixels += colors[y / 4].map {
-                    UInt8(alpha == .straight ? $0 : $0 * share / 255)
-                }
-                pixels.append(UInt8(share))
-            }
-        }
-        let texture = try producer.makeTexture(width: 32, height: 32)
-        producer.upload(pixels, to: texture, signalling: 1)
+        let side = ColorPatches.side
+        let texture = try producer.makeTexture(width: side, height: side)
+        producer.upload(patches.pixels, to: texture, signalling: 1)
         try #require(present(texture, ready: 1, release: 2))
-        try commitTree(external: (6, 6, side, side))
+        try commitTree(external: (6, 6, Float(side), Float(side)))
         _ = try renderAndWait()
     }
 

@@ -18,13 +18,13 @@ package import NucleusGraphics
 extension RenderCore where GPU == VulkanRenderGPU {
     /// Bring up the render core over `bootstrap`'s instance and the device
     /// `qualification` admits, then finalize the bootstrap. What `makeComposer`
-    /// makes draws its frames; without that, Graphite does.
+    /// makes draws its frames.
     package static func create(
         bootstrap: VulkanBootstrap,
         qualification: VulkanPresentationQualification,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: ComposerMaker? = nil
+        makeComposer: @escaping ComposerMaker
     ) -> RenderCore? {
         guard
             let gpu = VulkanRenderGPU.create(

@@ -265,7 +265,7 @@ package struct RenderDeviceIdentity: Sendable {
         enableValidation: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = {
+        makeComposer: @escaping RenderCore<VulkanRenderGPU>.ComposerMaker = {
             VulkanFrameComposer($0, $1)
         }
     ) -> CompositorRenderer? {
@@ -283,7 +283,7 @@ package struct RenderDeviceIdentity: Sendable {
         samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = {
+        makeComposer: @escaping RenderCore<VulkanRenderGPU>.ComposerMaker = {
             VulkanFrameComposer($0, $1)
         }
     ) -> CompositorRenderer? {
@@ -301,7 +301,7 @@ package struct RenderDeviceIdentity: Sendable {
         samplesLinearOnly: Bool,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker?
+        makeComposer: @escaping RenderCore<VulkanRenderGPU>.ComposerMaker
     ) -> CompositorRenderer? {
         var deviceStat = stat()
         guard unsafe fstat(device.fileDescriptor, &deviceStat) == 0

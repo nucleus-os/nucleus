@@ -44,16 +44,8 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     }
 
     func capture() throws -> GPUViewTestPixels {
-        let target = VulkanFrameTarget(
-            image: output.imageHandle, width: 64, height: 64,
-            format: vulkanFormatForDrm(output.drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: node.core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-            kind: .clientBackingStore)
         let image = try ExternalImageDmaBufTests().captureComposition(
-            scene: node.scene, target: target)
+            scene: node.scene, target: output.frameTarget(on: node.core.gpu))
         node.core.waitForGpuIdle()
         node.core.releaseRetiredGpuResources()
         return .init(bytes: image.pixels, width: image.width)

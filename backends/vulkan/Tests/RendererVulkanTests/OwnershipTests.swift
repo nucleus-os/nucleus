@@ -245,15 +245,12 @@ private final class Driver {
             #expect(current.presentationComplete)
             func frame(_ signal: SwapchainImage) -> VulkanFrameTarget {
                 VulkanFrameTarget(
-                    image: current.shared.image, width: 8, height: 8,
-                    format: VK_FORMAT_B8G8R8A8_UNORM, tiling: VK_IMAGE_TILING_OPTIMAL,
-                    initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                    usageFlags: [.colorAttachmentBit], queueFamily: 0, hasAlpha: false,
+                    current.shared, initialLayout: VK_IMAGE_LAYOUT_UNDEFINED, queueFamily: 0,
                     kind: .swapchainColor, signalSemaphore: signal.ready.borrowed)
             }
-            #expect(frame(current).belongs(to: replacement))
-            #expect(!frame(current).belongs(to: device))
-            #expect(!frame(old).belongs(to: replacement))
+            #expect(frame(current).canBeDrawn(on: replacement))
+            #expect(!frame(current).canBeDrawn(on: device))
+            #expect(!frame(old).canBeDrawn(on: replacement))
             driver.status = VK_SUCCESS
             #expect(old.presentationComplete)
             old.retirePresentation()

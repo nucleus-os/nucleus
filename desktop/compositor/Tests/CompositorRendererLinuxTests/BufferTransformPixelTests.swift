@@ -1,26 +1,27 @@
-import FrameExecution
+@testable import CompositionVulkan
+@testable import FrameExecution
 @testable import FramePlanning
 import NucleusGraphics
 import RenderModel
-import SkiaGraphiteBridge
 import Testing
-
-@testable import Renderer
+import VulkanC
 
 /// A picture shows the same whichever way its client stored it.
+@MainActor
 @Suite struct BufferTransformPixelTests {
-    private static let surface: UInt32 = 5
+    private static let surface = RepairPixelTests.client
     private static let picture = (width: 48, height: 32)
-    private static let output = (width: 80, height: 60)
+    private static let side = 80
 
     /// The picture's color at a pixel: every 8 × 8 block has its own.
     private static func color(_ x: Int, _ y: Int) -> [UInt8] {
         [UInt8(40 + x / 8 * 30), UInt8(40 + y / 8 * 50), 90, 255]
     }
 
+    /// The picture as its client stores it, which `frames` samples.
     private static func stored(
-        _ transform: BufferTransform
-    ) -> (pixels: [UInt8], width: Int, height: Int) {
+        _ transform: BufferTransform, for frames: NativeFrames
+    ) throws -> CompositionImage {
         let (width, height) = picture
         let size = transform.swapsAxes ? (height, width) : (width, height)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
@@ -33,23 +34,17 @@ import Testing
                 pixels.replaceSubrange(offset..<offset + 4, with: color(x, y))
             }
         }
-        return (pixels, size.0, size.1)
+        return try frames.composer.makeImage(
+            width: Int32(size.0), height: Int32(size.1), format: VK_FORMAT_R8G8B8A8_UNORM,
+            pixels: pixels)
     }
 
-    /// The picture's `crop` at (10, 7), `zoom` times its size, inside a
-    /// parent that cuts its left and lower edges.
-    private static func scene(
-        _ transform: BufferTransform, crop: BufferPixelRect, zoom: Float
-    ) -> Transaction {
-        var parent = LayerCreated(
-            nodeId: 1, kind: .container, position: Point2D(x: 13, y: 7),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 60, h: 21))
+    /// The picture inside a parent that cuts its left and lower edges.
+    private static func scene() -> Transaction {
+        var parent = FrameDriverTests.layer(1, x: 13, y: 7, w: 60, h: 21)
         parent.clip = RenderClip(
             rect: (0, 0, 60, 21), radii: (0, 0, 0, 0), antiAlias: false, transform: .identity)
-        let size = Bounds(w: Float(crop.width) * zoom, h: Float(crop.height) * zoom)
-        var content = LayerCreated(
-            nodeId: 2, kind: .container, position: Point2D(x: -3, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: size)
+        var content = FrameDriverTests.layer(2, x: -3, y: 0, w: 48, h: 32)
         content.initialContent = .external(ClientSurfaceID(raw: surface))
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [parent, content]
@@ -57,177 +52,93 @@ import Testing
             LayerInserted(nodeId: 1, parentId: 0, index: 0),
             LayerInserted(nodeId: 2, parentId: 1, index: 0),
         ]
-        let source = transform.apply(
-            to: crop, width: Double(picture.width), height: Double(picture.height))
-        var sample = LayerPropertyUpdate(nodeId: 2)
-        sample.contentSample = ContentSample(
-            sourceSurfaceId: UInt64(surface), srcOrigin: (Float(source.x), Float(source.y)),
-            srcSize: (Float(source.width), Float(source.height)), transform: transform,
-            logicalSize: size, opaqueFullSurface: true)
-        transaction.propertyUpdates = [sample]
         return transaction
     }
 
-    /// Compare the planned scissors with drawing every layer over a clear.
-    /// A rounded window exposes both the picture and the fill at its corners.
-    @Test @MainActor
-    func gpuHeadless_opaqueInteriorPreservesThePictureAtRoundedEdges() throws {
-        let output = RegionRect(x: 0, y: 0, width: 80, height: 60)
-        let full = PlanRect(x: 0, y: 0, w: 80, h: 60)
-        let rect = LogicalRect(x: 16, y: 14, width: 48, height: 32)
-        let input = LayerInput(
-            layerId: 2, layer: Layer(id: 2, kind: .container), bounds: Bounds(w: 48, h: 32),
-            parentMatrix: M44.identity, worldMatrix: M44.identity,
-            clip: .rect(RoundedClip(rect: rect, radii: (8, 5, 6, 9))),
-            layerRect: rect, visibleRect: rect, combinedOpacity: 1)
-        let target = RenderTarget(
-            outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 80, height: 60),
-            pixelSize: PixelSize(width: 80, height: 60), scale: 1, fractionalScale: 1,
-            overlayUsableArea: UsableArea())
-        let handle = PlanTextureHandle(raw: 7)
-        let client = try #require(
-            lowerTextureQuad(
-                target, input,
-                TextureContent(
-                    texture: handle, kind: .waylandExternal, role: .content,
-                    srcWidth: 48, srcHeight: 32, logicalSize: input.bounds, opaqueFullSurface: true)
-            )
-        )
-        var plan = FramePlan(FrameInfo(width: 80, height: 60))
-        plan.appendFillQuad(FillQuad(dst: full, color: (0.8, 0.2, 0.1, 1)))
-        plan.appendTextureQuad(
-            TextureQuad(
-                layerId: 1, role: .content, texture: handle, dst: full, src: client.src,
-                alpha: 0.5))
-        plan.appendTextureQuad(client)
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "Coverage"
-        ) { _, context, recorder in
-            let pixels = Self.stored(.none).pixels
-            let image = nucleus.skia.makeRasterImageRGBA(48, 32, pixels.span)
-            var resources = FrameResources()
-            unsafe resources.textures[.init(role: .content, handle: handle)] =
-                recorder.makeTextureImage(image)
-            var serial: UInt64 = 0
-            func rendered(_ draw: (nucleus.skia.Surface) -> Void) throws -> [UInt8] {
-                let surface = unsafe recorder.makeOffscreenSurface(80, 60, .standard)
-                var green = nucleus.skia.Color()
-                green.g = 1
-                green.a = 1
-                unsafe surface.getCanvas().clear(green)
-                unsafe draw(surface)
-                serial += 1
-                try requireTrue(
-                    unsafe submitGraphiteAndWait(
-                        context: context, recording: recorder.snapRecording(), serial: serial),
-                    "coverage submission failed")
-                return try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "coverage readback failed")
+    /// Have it show `crop` of the picture, `zoom` times its size.
+    private static func edit(
+        _ transform: BufferTransform, crop: BufferPixelRect, zoom: Float
+    ) -> Transaction {
+        let source = transform.apply(
+            to: crop, width: Double(picture.width), height: Double(picture.height))
+        let size = Bounds(w: Float(crop.width) * zoom, h: Float(crop.height) * zoom)
+        var update = LayerPropertyUpdate(nodeId: 2)
+        update.bounds = size
+        update.contentSample = ContentSample(
+            sourceSurfaceId: UInt64(surface), srcOrigin: (Float(source.x), Float(source.y)),
+            srcSize: (Float(source.width), Float(source.height)), transform: transform,
+            logicalSize: size, opaqueFullSurface: true)
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.propertyUpdates = [update]
+        return transaction
+    }
+
+    /// A client that fills its rounded window hides what lies beneath its
+    /// middle, which is not drawn, and shows it at the corners. Both layers
+    /// beneath it show there, one of them translucent.
+    @Test func gpuHeadless_opaqueInteriorPreservesThePictureAtRoundedEdges() throws {
+        var ground = FrameDriverTests.layer(1, x: 0, y: 0, w: 80, h: 80)
+        ground.visualStyle = VisualStyle(backgroundColor: Color(0.8, 0.2, 0.1, 1))
+        var veil = FrameDriverTests.layer(2, x: 0, y: 0, w: 80, h: 80)
+        veil.initialContent = .external(ClientSurfaceID(raw: Self.surface))
+        var window = FrameDriverTests.layer(3, x: 16, y: 14, w: 48, h: 32)
+        window.initialContent = .external(ClientSurfaceID(raw: Self.surface))
+        var scene = Transaction(contextId: compositorContextId)
+        scene.created = [ground, veil, window]
+        scene.inserted = (1...3).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
+        scene.propertyUpdates = scene.created.dropFirst().map { layer in
+            var update = LayerPropertyUpdate(nodeId: layer.nodeId)
+            update.contentSample = ContentSample(
+                sourceSurfaceId: UInt64(Self.surface), srcSize: (48, 32),
+                logicalSize: layer.bounds, opaqueFullSurface: true)
+            if layer.nodeId == 2 { update.opacity = 0.5 }
+            if layer.nodeId == 3 { update.cornerRadii = (8, 5, 6, 9) }
+            return update
+        }
+        try withNativeFrames(scene, side: UInt32(Self.side)) { frames in
+            frames.isDirect = true
+            frames.commit(try Self.stored(.none, for: frames))
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            let rendered = try frames.render(frames.prepare(), into: image, history: history)
+            frames.answer()
+            let composition = rendered.scene.composition
+            guard case .draw(let pieces) = composition.passes.first else {
+                Issue.record("the opaque ground did not begin the frame")
+                return
             }
-            for repair: Region? in [nil, Region(RegionRect(x: 7, y: 8, width: 62, height: 45))] {
-                let composition = FrameComposition(plan, output: output, repair: repair)
-                guard case .draw(let pieces) = composition.passes.first else {
-                    Issue.record("the solid first draw did not initialize the repair")
-                    return
-                }
-                try #require(pieces.map(\.operation) == [0, 1, 1, 1, 1, 2])
-                #expect(composition.coverage.clear == 0)
-                #expect(Region(pieces[0].area) == composition.area)
-                let actual = try unsafe rendered { surface in
-                    _ = unsafe FramePlanRenderer.draw(
-                        composition, of: plan, onto: surface, background: .init(),
-                        resources: resources)
-                }
-                // Every operation whole, under the repair's clip and nothing
-                // the planner decided.
-                let expected = try unsafe rendered { surface in
-                    let canvas = unsafe surface.getCanvas()
-                    for rect in (repair ?? Region(output)).rectangles {
-                        unsafe FramePlanRenderer.clipped(canvas, to: rect) {
-                            unsafe canvas.clear(.init())
-                            let drawn = unsafe FramePlanRenderer.composite(
-                                plan: plan, onto: canvas,
-                                resolveTexture: { unsafe resources.textures[$0] })
-                            #expect(drawn == 3)
-                        }
-                    }
-                }
-                try requireTrue(actual == expected, "clipped draws changed the picture")
-            }
+            #expect(pieces.map(\.operation) == [0, 1, 1, 1, 1, 2])
+            #expect(composition.coverage.clear == 0)
+            #expect(Region(pieces[0].area) == composition.area)
+            #expect(try frames.compare(image, frames.redraw(), "whole"))
+
+            var move = LayerPropertyUpdate(nodeId: 3)
+            move.position = Point2D(x: 18, y: 15)
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [move]
+            try frames.edit(change)
+            let repaired = try frames.render(frames.prepare(), into: image, history: history)
+            #expect(repaired.written != nil)
+            #expect(try frames.compare(image, frames.redraw(), "repaired"))
         }
     }
 
-    @Test @MainActor
-    func gpuHeadless_aTurnedBufferShowsTheUprightPicture() throws {
-        let (width, height) = Self.output
-        let target = RenderTarget(
-            outputId: 1,
-            logicalRect: LogicalRect(x: 0, y: 0, width: Double(width), height: Double(height)),
-            pixelSize: PixelSize(width: UInt32(width), height: UInt32(height)),
-            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "BufferTransformPixelTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context, resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()),
-                "could not create the frame driver")
-            defer { driver.shutdown() }
-            var serial: UInt64 = 0
-            @MainActor func render(
+    @Test func gpuHeadless_aTurnedBufferShowsTheUprightPicture() throws {
+        try withNativeFrames(Self.scene(), side: UInt32(Self.side)) { frames in
+            @MainActor func show(
                 _ transform: BufferTransform, crop: BufferPixelRect, zoom: Float
             ) throws -> [UInt8] {
-                serial += 1
-                let stored = Self.stored(transform)
-                let decoded = nucleus.skia.makeRasterImageRGBA(
-                    Int32(stored.width), Int32(stored.height), stored.pixels.span)
-                let image = unsafe driver.recorder.makeTextureImage(decoded)
-                let resolver = TestFrameResourceResolver()
-                unsafe resolver.textures[
-                    PlanTextureReference(
-                        role: .content, handle: PlanTextureHandle(raw: UInt64(Self.surface)))] =
-                    image
-                var tree = LayerTree()
-                guard
-                    case .success = TransactionApplier.apply(
-                        Self.scene(transform, crop: crop, zoom: zoom), to: &tree)
-                else {
-                    Issue.record("scene setup was rejected")
-                    return []
-                }
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(width), Int32(height), .standard)
-                var publication = RenderPublication()
-                let snapshot = publication.publish(&tree, revision: serial)
-                let request = FramePlanRequest(
-                    snapshot: snapshot, damage: snapshot.damage, target: target,
-                    frame: FrameInfo(outputId: 1, frameSerial: serial))
-                let frame = serial
-                let result = try unsafe requireValue(
-                    driver.render(
-                        driver.prepare(request, content: resolver), into: surface,
-                        resolver: resolver
-                    ) { recording, _ in
-                        unsafe context.submitAsync(recording, frame)
-                    },
-                    "frame \(frame) failed")
-                #expect(result.submitted)
-                let completed = unsafe waitForGraphiteSerial(context: context, serial: frame)
-                try requireTrue(completed, "frame \(frame) did not complete")
-                return try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "frame \(frame) readback failed")
+                frames.commit(try Self.stored(transform, for: frames))
+                try frames.edit(Self.edit(transform, crop: crop, zoom: zoom))
+                return try frames.show()
             }
-
             let whole = BufferPixelRect(
                 width: Double(Self.picture.width), height: Double(Self.picture.height))
             let crop = BufferPixelRect(x: 8, y: 8, width: 24, height: 16)
             for (crop, zoom) in [(whole, Float(1)), (crop, 1), (crop, 2)] {
-                let upright = try render(.none, crop: crop, zoom: zoom)
+                let upright = try show(.none, crop: crop, zoom: zoom)
                 // The picture itself, from the first column its parent shows.
-                let at = (9 * width + 14) * 4
+                let at = (9 * Self.side + 14) * 4
                 let from = (
                     Int(crop.x + 4.5 / Double(zoom)), Int(crop.y + 2.5 / Double(zoom))
                 )
@@ -236,7 +147,7 @@ import Testing
                         .allSatisfy { abs(Int($0) - Int($1)) <= 1 })
                 for raw in UInt8(1)...7 {
                     let transform = try #require(BufferTransform(rawValue: raw))
-                    let turned = try render(transform, crop: crop, zoom: zoom)
+                    let turned = try show(transform, crop: crop, zoom: zoom)
                     let differing = zip(turned, upright).filter { abs(Int($0) - Int($1)) > 1 }
                     #expect(
                         differing.isEmpty,

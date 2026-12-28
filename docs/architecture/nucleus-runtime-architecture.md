@@ -690,8 +690,8 @@ draws what it asks for.
 
 A shadow has no image. The planner resolves its shape, radii, blur and
 color at output density (`ShadowQuad`), with the layer's scale applied to
-the whole decoration, consistent with its damage footprint. Graphite and the
-native renderers work its [coverage](../graphics/rendering-architecture.md#shadows)
+the whole decoration, consistent with its damage footprint. The composers
+work its [coverage](../graphics/rendering-architecture.md#shadows)
 out in a shader for the pixels a frame repairs. A large shadow is one color
 but for a band along its edges, and its middle is drawn as a plain fill
 (`ShadowQuad.flatMiddle`). One with no blur is planned as a borderless
@@ -1054,17 +1054,15 @@ presentation or copy. On the NVIDIA observation path it records receipt
 and advances commit order alone. The cursor channel has no image
 notifier. Only independent retrace evidence can renew the grid there.
 
-Where the plane cannot take the image, or refused it, the
-[output pass](../../backends/skia/Sources/Renderer/render/FrameDriver.swift)
+Where the plane cannot take the image, or refused it, the output's frame
 repairs both cursor bounds and blends the image before color conversion,
 and the desktop asks for frames until the image holds the cursor it
 authorized. Image generations never repeat, so a refused image never
 returns to the plane. The retained scene stays
 cursor-free. A capture that includes the pointer takes the latched image
 once and freezes it with the copy.
-Composition and capture draw the pointer from one
-[texture](../../backends/skia/Sources/Renderer/render/CursorTexture.swift),
-converted and uploaded when the image changes and never per frame.
+Composition and capture draw the pointer from one texture, converted and
+uploaded when the image changes and never per frame.
 Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor-plane)
 requires a validated replacement of the primary image.
 
@@ -1162,11 +1160,10 @@ carries the upload or the drawing is submitted. The
 alone turns recorded work into a recording, and tells every owner of
 recorded content whether it was submitted. An owner keeps no texture from
 a recording that was not: decoded images return to awaiting upload and
-are uploaded again within the frame's budget without another decode,
-paint textures leave the producer's cache and are rasterized
-again, the final pass and the pointer texture are rebuilt, and the
-accumulators the recording drew into take full repair. Client buffers
-upload through their own transfer queue and are unaffected.
+are uploaded again within the frame's budget without another decode, and
+paintings are drawn again. A frame that is not submitted leaves its
+composition to take full repair. Client buffers upload through their own
+transfer queue and are unaffected.
 
 A submission that leaves its Graphite context unusable
 [replaces](../../backends/skia/Sources/Renderer/render/RenderCoreBringup.swift)
@@ -1282,13 +1279,11 @@ draw is a solid fill or style background that covers the entire repair
 unconditionally. Keep the clear for external images even with opaque
 coverage, since a texture lookup can fail.
 
-Graphite antialiases a rounded mask as a shape where what a draw fills of
-it is itself a rounded rectangle, and in the shader once an edge of the
-draw crosses a corner's curve. The two were up to 17 of 255 levels
-apart on a corner. A cut can change which applies, so a repair could
-leave a corner unlike the whole frame's. The least shortfall lets an edge
-cross where content fills its mask, so the
-[lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
+How much a rounded mask covers of a pixel follows from the mask and the
+pixel [alone](../graphics/rendering-architecture.md#pixel-contract), so no
+repair, cover or content edge changes a
+[corner](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift).
+The [lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
 clears float error from two places: the mask of a layer at rest, and the
 edges of a client's source rectangle where its content is not cut. Such an
 edge is exactly the buffer's. Judge whether the two edges meet in display
@@ -1296,13 +1291,8 @@ pixels, never in the buffer's: under magnification a hundredth of a buffer
 pixel can be all a clip shows. Every other source coordinate stays where the
 clip or the client's crop put it. The
 [mapping tests](../../frameworks/rendering/Tests/FramePlanningTests/TextureMappingTests.swift)
-state what each part of the display samples by hand, since the independent
-redraw shares this lowering. Content that does end across a corner of its
-mask, such as a child inside its rounded parent, still differs this way on
-the corners it covers. A
-[known failure](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
-of the [coverage contract](../graphics/rendering-architecture.md#pixel-contract)
-reproduces it.
+state what each part of the display samples by hand, since the control
+redraw shares this lowering.
 
 For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Keep an image of them only where it spares the
@@ -1420,12 +1410,9 @@ frame, and its destination stays alive until the GPU is done with it.
 follows a copy from request to retirement and gives its consumer one
 outcome, or none once cancelled.
 
-A copy drawn into a client's own image reaches the client once the display
-has taken the frame. On Linux that takes a submission of its own, which
-hands the image to the client's queue. A copy succeeds only if that
-submission was accepted or none was needed. One that is refused fails its
-copy, never the frame, which is on screen. If it costs the renderer its
-context or its device, every copy not yet handed over fails with it. The
+A copy drawn into a client's own image is given to the client's queue by
+the frame's own submission, and reported once the display has taken the
+frame. A device that is lost fails every copy it had not finished. The
 copies the GPU finished complete in the order they were drawn. Writes into
 clients' memory run side by side and complete as they finish.
 
@@ -1466,32 +1453,28 @@ one-to-one correspondence with a Vulkan pass. Keep elapsed query results
 on the [completion report](../graphics/render-benchmarking.md#frame-inspector)
 until an independent clock reference establishes execution times.
 
-At snap the renderer binds the frame's composition, display target,
-pointer blend and retained group to their instantiated Vulkan attachment
-views when observing passes. A resource number follows a surface over
-its lifetime. Its role belongs to the recording. The bridge remembers
-only a framebuffer's immutable views until destruction. At pass begin
-exactly one matching view identifies the destination. Unobserved,
-ambiguous and backend-private targets stay unknown. These bindings
-neither own images nor establish what a shader sampled.
+A frame names the images that serve as its composition, display target,
+pointer blend, retained group and filtered source. A resource number follows
+an image over its lifetime. Its role belongs to the frame. The composer
+numbers its images apart from Graphite's surfaces. These names neither own
+images nor establish what a shader sampled.
 
-An output's [composition](../../backends/skia/Sources/Renderer/render/CompositionSurface.swift)
-stays on one Graphite recorder. After composition, presentation samples
-its backing directly with `SkSurfaces::AsImage`. Record the read into a
-different target and submit it before the next frame writes the source.
-A software cursor blends onto a separate surface whose finished pixels
-the shader reads under the same rule. The image handle retains the surface
-but does not freeze its pixels. Capture copies the full output into an
-independent `SkSurfaces::AsImageCopy` image. A
-[material](../../backends/skia/Sources/Renderer/render/MaterialPass.swift)
-samples the backing in the first of its steps, which end in the
-[half size the output keeps](../graphics/rendering-architecture.md#backdrop-materials),
-and only the last step writes the composition again. Its reads
-include pixels outside the damage clip. A frame runs the steps for what that
-image lacks, and none where it lacks nothing. The images of the smaller
+A [frame composer](../../backends/skia/Sources/Renderer/render/FrameComposer.swift)
+draws every frame, on [Vulkan](../../backends/vulkan/Sources/PaintingVulkan/VulkanFrameComposer.swift)
+or [Metal](../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift).
+Graphite draws what frames sample: text, curves and the pictures and effects
+in a painting. Each device orders those paintings before the frame that reads
+them, without a wait on the CPU. An output's
+composition is sampled where it lies, by the conversion for its display, the
+copies and the blend of a software cursor, which goes onto an image of its
+own. All of these belong to the frame's one submission. A
+[material](../graphics/rendering-architecture.md#backdrop-materials)
+samples the composition in the first of its steps, which end in the half size
+that the output keeps, and only the last step writes the composition again.
+Its reads include pixels outside the damage. A frame runs the steps for what
+that image lacks, and none where it lacks nothing. The images of the smaller
 sizes stay for later frames, and every material of a frame goes through the
-same ones in turn. Clear blur uses the canvas backdrop filter directly.
-Keep legacy cached snapshots off these surfaces.
+same ones in turn.
 
 An application window keeps no composition while its frames need none.
 Each frame draws into the buffer the compositor will read and
@@ -1542,9 +1525,9 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   standard output or an encoded SDR preference, `ABGR16161616F` for
   extended output. Refuse an unsupported range. Import a duplicate of
   the single backing descriptor once per slot and retain the GBM device,
-  buffer and original descriptor alongside the image. Graphite draws
-  the scene or the final pass into that image. Private producer images retain their
-  own allocation and release contracts.
+  buffer and original descriptor alongside the image. The composer draws
+  the scene or its conversion into that image. Private producer images
+  retain their own allocation and release contracts.
 - **Opaque coverage follows the rendered frame.** A managed application
   root declares its logical viewport only with full surface opacity and
   a guaranteed opaque result. Source-over preserves the accumulator's
@@ -1561,12 +1544,11 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   held release points' eventfds. Prefer `linux-drm-syncobj-v1` whenever
   the compositor advertises it. Eventfd callbacks wake the host from a
   worker even when the main actor is busy.
-- **Wayland Vulkan lifetime.** Graphite releases the fully redrawn
+- **Wayland Vulkan lifetime.** The frame's submission releases the
   DMA-BUF to the foreign queue family in GENERAL layout before signaling
-  the export semaphore. Reuse discards the previous pixels. Compositor
-  release governs reuse. Independently, each submission retains its image
-  and semaphore until Graphite reports completion, even when a resize
-  retires the entire pool.
+  the export semaphore. Compositor release governs reuse. Independently,
+  each submission retains its image and semaphore until the device reports
+  completion, even when a resize retires the entire pool.
 - **DMA-BUF reservations on other compositors.** Without the Wayland
   syncobj protocol, keep the per-buffer timeline local. Import the
   producer sync_file into the DMA-BUF as a write before commit.
@@ -1740,29 +1722,28 @@ sRGB carries wide-gamut and EDR values.
 
 No frame waits on a GPU pipeline compile:
 
-- **Warmed by recording.** Whenever a render core creates or recreates its
-  Graphite context, in the compositor, the shell, and every app, it records
-  `PipelineWarmup`'s catalog of the frame path's draws on a worker recorder
-  and snaps it unsubmitted, which compiles their pipelines into the
-  context's cache. A frame that finds the warm-up running waits for it.
+- **Made on a worker.** Whenever a render core brings up a device, in the
+  compositor, the shell, and every app,
+  [`PipelineWarmup`](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
+  makes the composer's pipelines on a worker thread. It then draws a catalog
+  of what paintings commonly draw on a Graphite recorder of its own and snaps
+  it unsubmitted, which compiles those pipelines into the context's cache. A
+  frame that finds the warm-up running waits for it.
 - **Material storage.** The images a material blurs through are rounded up to
-  steps of 256 pixels in Graphite and 64 in the native renderers, so one that
-  grows or moves by fractions of a pixel allocates nothing new most of the
-  time. [Images that later frames reuse](../../frameworks/rendering/Sources/FrameExecution/KeptImages.swift)
+  steps of 64 pixels, so one that grows or moves by fractions of a pixel
+  allocates nothing new most of the time.
+  [Images that later frames reuse](../../frameworks/rendering/Sources/FrameExecution/KeptImages.swift)
   go once 60 frames in a row do without them, or when memory is short.
-- **Coverage.** A change that adds a draw to the frame path (a paint, blend,
-  shader, mask, or effect shape) adds its catalog entry in the same change.
-  Client buffers in a declared SDR color space are catalogued too: Graphite
-  keys their conversion by transfer kind alone. The HDR transfers (PQ and
-  HLG) cost some eighty pipelines each of Graphite's 512 and compile on an
-  HDR surface's first frame, into the persisted cache. The shader that
-  averages shrunk client content is keyed by each step of the conversion and
-  by whether the buffer has an alpha channel. The catalog snaps one
-  recording per source image, so no recording outgrows what the warm-up can
-  allocate. The renderer's warmed-frame tests and the session tier's kitty
-  pacing test fail on any compile a frame waited on.
-- **Single-sampled composition.** Borders are one analytic shader draw, so
-  the composite pass never turns MSAA.
+- **Coverage.** The composer has few pipelines, since geometry, opacity, radii
+  and color conversions are draw data. A client's video adds some of its own
+  when the first frame shows it. A common draw that paintings gain gets a
+  catalog entry in the same change. A painting with a curve in it is
+  multisampled, which gives every draw in it another pipeline, so the catalog
+  is drawn with curves and without. Blends other than source-over, blurs,
+  effects and pictures with a gain map are left out and compile into the
+  persisted cache when a painting first draws them. The renderer's
+  warmed-frame tests and the session tier's kitty pacing test fail on any
+  compile a frame waited on.
 - **Persisted.** A Vulkan renderer keeps its pipeline cache in
   `nucleus/pipelines/<program>-<vendor>-<device>.vkpipelines` under the
   user's cache directory (`$XDG_CACHE_HOME`, or the app's cache directory on
@@ -1892,10 +1873,8 @@ the next configuration enters the render inbox. The delegate checks link
 identity and texture dimensions and format. It consumes only the update's
 drawable. The frame reserves a serial on the current attachment immediately
 before the commands that present it are committed, so a window that was
-resized, hidden or closed during recording refuses the frame. Native
-composition presents on its Metal 4 queue, right after the frame's own
-commands. Graphite's frame is followed on Graphite's queue by a marker that
-presents it.
+resized, hidden or closed during recording refuses the frame. The
+composition queue presents it right after the frame's own commands.
 
 Each window allows two outstanding frames across attachment changes. A
 completion returns its serial. The first failure of a row also asks the
@@ -2453,15 +2432,17 @@ SDK.
 Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
 products: each builds once per key and every machine fetches it.
 
-Skia and CEF are unmodified upstream releases. `third-party/skia` is a
-commit on Skia's newest `chrome/mNNN` milestone branch, fetched from Skia's
-canonical repository, and tracks Skia's milestones on its own. CEF is the
-official minimal distribution `cef-builds.spotifycdn.com` publishes for a
+`third-party/skia` is a commit on the `nucleus` branch of the
+[Skia fork](https://github.com/nucleus-os/skia), which carries the
+[fix](../graphics/graphite-composition-audit.md#where-producer-ordering-can-fail)
+that Metal needs on top of Skia's newest `chrome/mNNN` milestone branch, and
+tracks Skia's milestones on its own. CEF is an unmodified upstream release,
+the official minimal distribution `cef-builds.spotifycdn.com` publishes for a
 stable release on CEF's newest release branch: `bindings/cef/distribution.json` pins
 its CEF and Chromium commits and each target's SHA-256, Collider acquires it
 on the host and packages it, and Nucleus builds no Chromium. A need upstream
 does not meet is met through configuration or in Nucleus's own code, never by
-changing Skia, Chromium, or CEF.
+changing Chromium or CEF. The Skia fork changes only what is broken upstream.
 [Collider's architecture](../collider/collider-architecture.md) owns keys, the product
 store, local storage, and execution; underlying build systems keep their own
 incremental state, and Collider validates source submodules but never mutates
@@ -2866,12 +2847,11 @@ to select additional observations.
   `--trace-markers=false` to omit both these writes and the print source.
 - **Kernel.** Scheduling, DRM vblank, dma-fence, and CPU frequency and idle
   events, on the same clock.
-- **GPU work.** The scanout presenter requests aggregate Graphite elapsed
+- **GPU work.** The scanout presenter requests a frame's aggregate elapsed
   time only while tracing. `--trace-passes` additionally requests Vulkan
   timestamps around each render pass. Neither duration locates execution
   on the CPU timeline. The kernel fence signal cannot supply a missing
-  endpoint. Graphite's successful completion serial governs retirement
-  in every mode.
+  endpoint. The device's completion serial governs retirement in every mode.
 - **GPU state.** `--trace-gpu-state` requests the clocks, performance state,
   utilization, power, temperature, clock-event reasons and PCIe link
   generation of the GPU the traced work renders on, every 20 ms through

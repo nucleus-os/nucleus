@@ -1,4 +1,3 @@
-import CxxStdlib
 import FrameExecution
 import FramePlanning
 import NucleusGraphics
@@ -21,6 +20,7 @@ import TextBackend
     private nonisolated static let board = PlanRect(x: 7, y: 5, w: 101, h: 101)
     private nonisolated static let label = PlanRect(x: 108, y: 5, w: 81, h: 43)
     private nonisolated static let base = Color(r: 0.1, g: 0.2, b: 0.3, a: 1)
+    private nonisolated static let picture: UInt64 = 77
 
     private nonisolated static func fill(
         _ x: Float, _ y: Float, _ w: Float, _ h: Float, _ color: Color
@@ -81,22 +81,12 @@ import TextBackend
                 AttributedText(runs: [TextRun(text: "Agfy", font: Font(pointSize: 13))]),
                 containerWidth: 70, paragraphStyle: ParagraphStyle(), scale: 1), "no layout")
         defer { SkiaTextLayoutBackend().releaseLayout(layout.handle) }
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        try store.ingest(Self.scene()).get()
-
         let board = Self.pixels(of: Self.board, at: scale)
         let label = Self.pixels(of: Self.label, at: scale)
         #expect(board.x + board.width == label.x)
+        let side = Int(Double(Self.side) * scale)
 
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "ScaledPaintingPixelTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context, resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()), "no frame driver")
-            defer { driver.shutdown() }
-            let resolver = TestFrameResourceResolver()
+        try withNativeFrames(Self.scene(), side: UInt32(side), scale: scale) { frames in
             // One black or white texel for each pixel the board covers.
             let texels: [UInt8] = (0..<board.height).flatMap { y in
                 (0..<board.width).flatMap { x -> [UInt8] in
@@ -104,8 +94,7 @@ import TextBackend
                     return [shade, shade, shade, 255]
                 }
             }
-            let decoded = nucleus.skia.makeRasterImageRGBA(board.width, board.height, texels.span)
-            unsafe resolver.paintImages[77] = unsafe driver.recorder.makeTextureImage(decoded)
+            try frames.show(Self.picture, width: board.width, texels)
             // Too many commands to draw in place.
             let unseen = Self.fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
             let padding = Array(
@@ -120,59 +109,24 @@ import TextBackend
                     [
                         PaintCommand(
                             kind: .image, x: 0, y: 0, w: Self.board.w, h: Self.board.h,
-                            imageHandle: 77)
+                            imageHandle: Self.picture)
                     ]
                 ),
                 (Self.label, Self.labelCommands(text: layout.handle.rawValue)),
             ]
             for (index, painting) in paintings.enumerated() {
-                resolver.paintContents[PaintContentHandle(raw: UInt64(index + 1))] = .init(
+                frames.inputs.paints[PaintContentHandle(raw: UInt64(index + 1))] = .init(
                     commands: painting.1 + padding, width: painting.0.w, height: painting.0.h)
             }
 
-            var serial: UInt64 = 0
-            func finish(_ surface: nucleus.skia.Surface) throws -> [UInt8] {
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "\(serial) did not complete")
-                return try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "no readback")
-            }
-            @MainActor func show(at scale: Double) throws -> [UInt8] {
-                let snapshot = try requireValue(store.publish(), "no room for the scene")
-                store.markPresented()
-                serial += 1
-                let pixelSide = UInt32(Double(Self.side) * scale)
-                let target = RenderTargetAssembly.make(
-                    .init(
-                        outputId: 1,
-                        logicalRect: .init(width: Double(Self.side), height: Double(Self.side)),
-                        pixelSize: .init(width: pixelSide, height: pixelSide),
-                        fractionalScale: scale))
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(pixelSide), Int32(pixelSide), .standard)
-                let frame = driver.prepare(
-                    FramePlanRequest(
-                        snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-                    content: resolver)
-                let result = try unsafe requireValue(
-                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    }, "frame \(serial) failed")
-                try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.stores.accept(1)
-                return try unsafe finish(surface)
-            }
+            let kept = frames.renderer.stores.paintings
+            let shown = try frames.show()
+            let work = kept.takeWork()
+            // Text is always drawn apart.
+            #expect(work.inPlace == (textured ? 0 : 2))
+            #expect(work.paintings == (textured ? 3 : 1))
 
-            let shown = try show(at: scale)
-            let work = driver.stores.paintings.takeWork()
-            #expect(work.inPlace == (textured ? 0 : 3))
-            #expect(work.paintings == (textured ? 3 : 0))
-
-            let row = Int(Double(Self.side) * scale)
-            func offset(_ x: Int32, _ y: Int32) -> Int { (Int(y) * row + Int(x)) * 4 }
+            func offset(_ x: Int32, _ y: Int32) -> Int { (Int(y) * side + Int(x)) * 4 }
             var blended = 0
             for y in 0..<board.height {
                 for x in 0..<board.width {
@@ -193,17 +147,19 @@ import TextBackend
             let rule = PlanRect(
                 x: Float(left / scale), y: Float((bottom - thickness) / scale),
                 w: Float((right - left) / scale), h: Float(thickness / scale))
-            serial += 1
-            let recorder = unsafe context.makeRecorder()
+            let recorder = unsafe frames.recorder
             let surface = unsafe recorder.makeOffscreenSurface(label.width, label.height, .standard)
             unsafe PaintRasterizer.draw(
                 commands: Self.labelCommands(text: layout.handle.rawValue, beyond: 2, rule: rule),
                 payload: [], onto: surface.getCanvas(), scaleX: Float(scale), scaleY: Float(scale),
                 resolveImage: { _ in nil }, resolveEffect: { _ in nil })
-            let recording = unsafe recorder.snapRecording()
             try requireTrue(
-                unsafe context.submitAsync(recording, serial).isOk(), "no reference")
-            let reference = try unsafe finish(surface)
+                unsafe submitGraphiteAndWait(
+                    context: frames.context, recording: recorder.snapRecording(),
+                    serial: frames.nextSerial()), "no reference")
+            let reference = try requireValue(
+                unsafe readGraphiteSurfaceRGBA(context: frames.context, surface: surface),
+                "no readback")
             var worst = 0
             var differing = 0
             for y in 0..<label.height {
@@ -226,12 +182,13 @@ import TextBackend
             var update = LayerPropertyUpdate(nodeId: 2)
             update.position = Point2D(x: Self.board.x + 4, y: Self.board.y + 4)
             moved.propertyUpdates = [update]
-            try store.ingest(moved).get()
-            _ = try show(at: scale)
-            #expect(driver.stores.paintings.takeWork().paintings == 0)
+            try frames.edit(moved)
+            _ = try frames.show()
+            #expect(kept.takeWork().paintings == 0)
 
-            _ = try show(at: 2)
-            #expect(driver.stores.paintings.takeWork().paintings == 3)
+            frames.resize(to: UInt32(Self.side * 2), scale: 2)
+            _ = try frames.show()
+            #expect(kept.takeWork().paintings == 3)
         }
     }
 }

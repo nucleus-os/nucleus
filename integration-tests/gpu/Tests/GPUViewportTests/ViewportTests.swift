@@ -3,6 +3,7 @@ import NucleusGPU
 import NucleusGraphics
 import NucleusMetal
 import NucleusRendering
+import PaintingMetal
 import RenderModel
 import Renderer
 import RendererMetal
@@ -21,7 +22,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     let gpu = try #require(MetalRenderGPU(device: metal))
     let host = SwiftResourceHost()
     let core = try #require(
-        RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake()))
+        RenderCore(
+            gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake(),
+            makeComposer: { MetalFrameComposer($0, $1) }))
     let scene = ScenePublisher(
         store: RetainedTreeStore(resourceHost: host), core: core, wake: OffscreenWake())
     let presenter = try #require(
@@ -96,7 +99,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     let gpu = try #require(MetalRenderGPU(device: metal))
     let host = SwiftResourceHost()
     let core = try #require(
-        RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake()))
+        RenderCore(
+            gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake(),
+            makeComposer: { MetalFrameComposer($0, $1) }))
     let executor = MacRenderExecutor()
     let session = MacRenderExecutor.Session(core: core, executor: executor)
     let images = MacExternalImages(device: metal, executor: executor)

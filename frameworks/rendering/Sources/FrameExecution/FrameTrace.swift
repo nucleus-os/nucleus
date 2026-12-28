@@ -30,7 +30,6 @@ extension RenderFrameTelemetry {
                 ("bytes", groupBytes))
         }
         Trace.plot("swift.renderer.frame.acquire_target_ns", acquireTargetNs)
-        Trace.plot("swift.renderer.frame.target_wrap_ns", targetWrapNs)
         Trace.plot("swift.renderer.frame.tree_snapshot_ns", treeSnapshotNs)
         Trace.plot("swift.renderer.frame.plan_ns", timings.planNs)
         Trace.plot("swift.renderer.frame.resolve_ns", timings.resolveNs)
@@ -61,7 +60,7 @@ extension RenderFrameTelemetry {
         Trace.plot("swift.renderer.frame.record_total_ns", recordNs)
         Trace.plot(
             "swift.renderer.frame.record_residual_ns",
-            residual(of: recordNs, phases: [targetWrapNs, treeSnapshotNs, timings.totalNs]))
+            residual(of: recordNs, phases: [treeSnapshotNs, timings.totalNs]))
         Trace.plot("swift.renderer.frame.fence_export_ns", backendFinalizeNs)
         Trace.plot("swift.renderer.frame.record_to_offer_ns", recordToOfferNs)
         Trace.plot("swift.renderer.frame.referenced_surfaces", referencedSurfaceCount)

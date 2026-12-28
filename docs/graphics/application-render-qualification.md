@@ -211,10 +211,9 @@ Require main-actor rearming inside each hold. A detached offscreen layer
 stopped returning drawables after three presentations, including after
 resize. Replace the layer and output, then require a completed frame
 for the newer revision. Match every serial exactly once per output and
-require zero outstanding frames after shutdown. The test runs under
-Graphite, whose frames end with a marker, and under
-[native composition](native-render-qualification.md#mac-windows-on-metal),
-whose own commands present.
+require zero outstanding frames after shutdown. The
+[frame's own commands](native-render-qualification.md#mac-windows-on-metal)
+present the drawable.
 The [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
 replaced a pending target across 1,000 offers and delivered failed,
 duplicate and out-of-order completions across revocation. Only the first

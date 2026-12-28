@@ -19,12 +19,6 @@ import VulkanC
 /// a client's, a display's and those a capture is taken into.
 @MainActor
 @Suite struct NativeTargetTests {
-    private static func arrow(_ x: Int32, _ y: Int32) -> OutputCursor {
-        OutputCursor(
-            pixels: [[UInt8]](repeating: [16, 96, 32, 128], count: 12 * 12).flatMap { $0 },
-            width: 12, height: 12, x: x, y: y, generation: 1)
-    }
-
     /// A buffer two users of it import apart, as two processes do: one draws
     /// into it, and the other samples it.
     @MainActor private final class LentBuffer {
@@ -117,7 +111,7 @@ import VulkanC
                         isCommitted
                         ? RepairPixelTests.editCells(&client, sizes: sizes, step: step, &random)
                         : RepairPixelTests.edit(
-                            step, &random, absent: RepairPixelTests.backdrops, scalesMasks: true)
+                            step, &random, absent: RepairPixelTests.backdrops)
                     for update in edit.propertyUpdates {
                         if let bounds = update.bounds { sizes[update.nodeId] = bounds }
                     }
@@ -147,7 +141,8 @@ import VulkanC
 
                 let screen = screens[step % 2]
                 let captured = screens[2]
-                let cursor = Self.arrow(Int32(random.next(140)), Int32(random.next(140)))
+                let cursor = RepairPixelTests.arrow(
+                    Int32(random.next(140)), Int32(random.next(140)))
                 let drawn = try signal(gpu)
                 if step == 7 {
                     // An image that no frame can sample stops this one late.

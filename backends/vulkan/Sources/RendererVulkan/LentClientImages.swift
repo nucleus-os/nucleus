@@ -155,16 +155,7 @@ package import VulkanC
 
     // MARK: Submission
 
-    /// The opaque bit patterns of what a submission sampling
-    /// `clientSurfaceIDs` waits for.
-    func waits(for clientSurfaceIDs: [UInt64]) -> [UInt64] {
-        clientSurfaceIDs.compactMap { id in
-            guard let acquire = shown[id]?.acquire else { return nil }
-            return unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore.raw)))
-        }
-    }
-
-    /// A submission consumed those waits.
+    /// A submission waited for what those surfaces' producers signal.
     func didSubmit(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
         for id in clientSurfaceIDs {
             guard let acquire = shown[id]?.acquire else { continue }

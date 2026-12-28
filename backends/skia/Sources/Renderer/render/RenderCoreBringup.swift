@@ -4,18 +4,17 @@ internal import RenderModel
 import SkiaGraphiteBridge
 
 extension RenderCore {
-    /// What draws in `gpu`'s Graphite context: a driver and, with
-    /// `makeComposer`, the composer over it. Nil when either cannot be made.
+    /// What draws on `gpu`: the driver over its Graphite context, and the
+    /// composer that `makeComposer` makes. Nil when either cannot be made.
     static func makeRenderer(
         on gpu: GPU, resourceHost: SwiftResourceHost, wakeSink: any AsyncRenderWakeSink,
-        makeComposer: ComposerMaker?
-    ) -> (driver: FrameDriver, composer: (any FrameComposer<GPU.FrameTarget>)?)? {
+        makeComposer: ComposerMaker
+    ) -> (driver: FrameDriver, composer: any FrameComposer<GPU.FrameTarget>)? {
         guard
             let driver = unsafe FrameDriver(
                 context: gpu.graphiteContext, resourceHost: resourceHost, wakeSink: wakeSink,
                 limits: .init(deviceBytes: gpu.memoryBytes, allocations: gpu.memoryAllocations))
         else { return nil }
-        guard let makeComposer else { return (driver, nil) }
         guard let composer = makeComposer(gpu, driver) else {
             NucleusLogger(subsystem: "render-bringup").error("no composer for the render device")
             driver.shutdown()
@@ -37,7 +36,6 @@ extension RenderCore {
     func recreateGraphiteRenderer() -> Bool {
         // Uploads still waiting for a frame stay queued for the replacement
         // renderer, and update the textures the device keeps.
-        frameDriver?.discardRecording()
         pipelineWarmup = nil
         waitForGpuIdle()
         // A context can fail because its device was lost.
@@ -48,9 +46,9 @@ extension RenderCore {
         // Everything the old context submitted is finished, and nobody asks
         // it again. A read it still made would otherwise never arrive.
         _ = pollCompletedSubmissionSerial()
-        // What an undecided frame would settle goes with the old context.
+        // What an undecided frame would settle goes with the old context, and
+        // no display will say that the copies drawn with it were shown.
         withdrawEveryFrame()
-        // Only the context that drew a copy can give it to its reader.
         abandonFrameCopies(drawnFrameCopies.map(\.id))
         dropRenderer()
         snapshots.releaseAll()
@@ -72,7 +70,7 @@ extension RenderCore {
         frameDriver = driver
         restoreClientSurfaces(into: driver)
         pipelineWarmup = unsafe PipelineWarmup(
-            context: driver.context, after: composer?.warmup())
+            context: driver.context, after: composer.warmup())
         admission.oweEveryOutput()
         return true
     }
@@ -98,26 +96,6 @@ extension RenderCore {
         }
     }
 
-    func acceptGraphiteSubmission(
-        _ result: nucleus.skia.SubmissionResult
-    ) -> Bool {
-        guard !result.isOk() else { return true }
-        #if canImport(Glibc)
-        let line =
-            "graphite-submit: status=\(result.status.rawValue) "
-            + "insert=\(result.insertStatus.rawValue) "
-            + "context_usable=\(result.contextUsable) "
-            + "diagnostic=\(String(result.diagnostic))"
-        NucleusLogger(subsystem: "render-bringup").info(line)
-        #endif
-        if result.status == .deviceLost || gpu.isDeviceLost {
-            loseDevice()
-        } else if !result.contextUsable {
-            _ = recreateGraphiteRenderer()
-        }
-        return false
-    }
-
     /// Carry the core over to `replacement`, a device brought up in place of
     /// the one it lost. What the lost device retired is released, and the
     /// rest goes with that device once its last user lets go. The content
@@ -140,7 +118,7 @@ extension RenderCore {
         frameDriver = driver
         submissions.contextReplaced()
         pipelineWarmup = unsafe PipelineWarmup(
-            context: driver.context, after: composer?.warmup())
+            context: driver.context, after: composer.warmup())
         admission.oweEveryOutput()
         isDeviceLost = false
         NucleusLogger(subsystem: "render-bringup").info("render device replaced")
@@ -156,16 +134,14 @@ extension RenderCore {
         return isDeviceLost
     }
 
-    /// Stop every use of a lost device. The frame being recorded is
-    /// discarded, the queue is waited on, undecided offers are withdrawn and
-    /// every copy fails. The frame driver goes, so nothing is admitted until
-    /// the owner replaces the device. Client content stays with the lost
-    /// device: no client buffer is released here.
+    /// Stop every use of a lost device. The queue is waited on, undecided
+    /// offers are withdrawn and every copy fails. The renderer goes, so nothing
+    /// is admitted until the owner replaces the device. Client content stays
+    /// with the lost device: no client buffer is released here.
     func loseDevice() {
         guard !isDeviceLost else { return }
         isDeviceLost = true
         NucleusLogger(subsystem: "render-bringup").error("render device lost")
-        frameDriver?.discardRecording()
         pipelineWarmup = nil
         // A wait on a lost device returns once the driver has finished or
         // abandoned what was submitted, so a failed copy's destination is

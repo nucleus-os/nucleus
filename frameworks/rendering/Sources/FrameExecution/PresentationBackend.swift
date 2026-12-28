@@ -5,9 +5,9 @@ package import NucleusGraphics
 // swapchain, Metal targets) supplies the frame target for its drawing backend.
 //
 // The render core drives the loop: for each presentable output it asks the
-// backend to acquire the GPU image to record into, records the retained tree into
-// it through Graphite, and asks the backend to scan out / queue-present it. The
-// backend owns the per-output ring/slot or swapchain.
+// backend to acquire the GPU image to record into, has its frame composer record
+// the retained tree into it, and asks the backend to scan out / queue-present it.
+// The backend owns the per-output ring/slot or swapchain.
 
 /// The platform presentation backend the agnostic render core drives. Outputs are
 /// identified by a stable `UInt64` id (the connector id on Linux, a single id on
@@ -62,7 +62,7 @@ package protocol PresentationBackend: AnyObject {
 
     /// Close the backend's frame slot after the renderer successfully submitted
     /// `frame` into the acquired target. WSI uses this to enqueue a fence-bearing
-    /// completion marker after Graphite's opaque queue submission.
+    /// completion marker after the frame's own submission.
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool
 
     /// Hand `frame`, recorded into the image last acquired for its output, to

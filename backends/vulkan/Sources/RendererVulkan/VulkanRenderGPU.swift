@@ -259,9 +259,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         var releaseID: UInt64
     }
     private var retiredSurfaceImages: [RetiredSurfaceImage] = []
-    // A compositor release and a Vulkan submission completion are distinct
-    // lifetime boundaries. Retain only the device resources, not the window.
-    private var submittedBackings: [(serial: UInt64, backing: FrameTargetBacking)] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     /// The transfers of staged client images into their textures, made with
@@ -384,179 +381,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         return unsafe graphiteContext.isValid()
     }
 
-    // MARK: - Frame targets and submission
-
-    package func makeSurface(
-        for target: VulkanFrameTarget,
-        recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Surface? {
-        guard target.belongs(to: device) else { return nil }
-        // A DRM target without its required exportable signal semaphore is
-        // invalid; it must never degrade into an ordinary submit.
-        if target.kind == .drmScanout || target.kind == .copySource,
-            target.signalSemaphore == nil
-        {
-            return nil
-        }
-        let params = unsafe ScanoutImageParams(
-            image: target.image.handle.raw, memory: nil, allocSize: 0,
-            width: target.width, height: target.height, format: target.format,
-            tiling: target.tiling, initialLayout: target.initialLayout,
-            usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
-            hasAlpha: target.hasAlpha)
-        let surface = unsafe ScanoutSurface.wrap(recorder: recorder, params: params)
-        return unsafe surface.isValid() ? surface : nil
-    }
-
-    /// The swapchain path submits for presentation (acquire/present semaphores
-    /// and the PRESENT_SRC transition). DRM signals an exportable semaphore that
-    /// KMS waits on via IN_FENCE_FD; a copy source ends ready for its copy and
-    /// signals the semaphore the copy waits on; a client backing store signals the one its
-    /// presenter attaches as the buffer's acquire point, when it carries one.
-    /// An offscreen target signals nothing.
-    package func submit(
-        _ recording: nucleus.skia.Recording,
-        into target: VulkanFrameTarget,
-        surface: nucleus.skia.Surface,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        guard target.belongs(to: device) else { return nucleus.skia.SubmissionResult() }
-        #if os(Linux)
-        var waits = clientAcquireWaits(clientSurfaceIDs)
-        #else
-        var waits = lentImages.waits(for: clientSurfaceIDs)
-        #endif
-        let result: nucleus.skia.SubmissionResult
-        switch target.kind {
-        case .swapchainColor:
-            if let wait = target.waitSemaphore {
-                unsafe waits.append(
-                    UInt64(UInt(bitPattern: UnsafeMutableRawPointer(wait.handle.raw))))
-            }
-            let signal =
-                target.signalSemaphore.map {
-                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw)))
-                } ?? 0
-            result = unsafe graphiteContext.submitTransitioningTarget(
-                surface, recording, waits.span, signal,
-                VK.bits(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR), target.queueFamily,
-                submissionSerial, target.measureGPU)
-        case .copySource:
-            guard let signalSemaphore = target.signalSemaphore else {
-                return nucleus.skia.SubmissionResult()
-            }
-            let signal = unsafe UInt64(
-                UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw)))
-            result = unsafe graphiteContext.submitTransitioningTarget(
-                surface, recording, waits.span, signal,
-                VK.bits(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), target.queueFamily,
-                submissionSerial, target.measureGPU)
-        case .drmScanout:
-            guard let signalSemaphore = target.signalSemaphore else {
-                return nucleus.skia.SubmissionResult()
-            }
-            let signal = unsafe UInt64(
-                UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore.handle.raw)))
-            // The next reservation rewraps this image with the same layout.
-            result = unsafe graphiteContext.submitTransitioningTarget(
-                surface, recording, waits.span, signal,
-                VK.bits(VK_IMAGE_LAYOUT_GENERAL), target.queueFamily, submissionSerial,
-                target.measureGPU)
-        case .clientBackingStore:
-            let signal =
-                target.signalSemaphore.map {
-                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer($0.handle.raw)))
-                } ?? 0
-            #if os(Linux)
-            // The compositor can sample or scan out the exclusive DMA-BUF.
-            // Release ownership before signaling the exported sync file.
-            // A reuse that keeps the pixels acquires it back from there.
-            if let backing = target.backing {
-                result = unsafe graphiteContext.submitTransitioningTarget(
-                    surface, recording, waits.span, signal,
-                    VK.bits(VK_IMAGE_LAYOUT_GENERAL), VK_QUEUE_FAMILY_FOREIGN_EXT,
-                    submissionSerial, target.measureGPU)
-                if result.isOk() { submittedBackings.append((submissionSerial, backing)) }
-                break
-            }
-            #endif
-            result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, signal, submissionSerial, target.measureGPU)
-        case .offscreen:
-            result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, 0, submissionSerial, target.measureGPU)
-        }
-        if result.isOk() {
-            #if os(Linux)
-            retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
-            #else
-            lentImages.didSubmit(clientSurfaceIDs, at: submissionSerial)
-            #endif
-        }
-        return result
-    }
-
-    package func submitOffscreen(
-        _ recording: nucleus.skia.Recording,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        #if os(Linux)
-        let waits = clientAcquireWaits(clientSurfaceIDs)
-        #else
-        let waits = lentImages.waits(for: clientSurfaceIDs)
-        #endif
-        let result = unsafe graphiteContext.submitWithSemaphores(
-            recording, waits.span, 0, submissionSerial, false)
-        if result.isOk() {
-            #if os(Linux)
-            retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
-            #else
-            lentImages.didSubmit(clientSurfaceIDs, at: submissionSerial)
-            #endif
-        }
-        return result
-    }
-
     #if os(Linux)
-    package static var handsOverCopies: Bool { true }
-    #else
-    package static var handsOverCopies: Bool { false }
-    #endif
-
-    /// The client reads the DMA-BUF on a queue, or a device, of its own. A
-    /// capture that keeps the pixels acquires it back from there.
-    package func handOver(
-        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult {
-        unsafe graphiteContext.submitTransitioningTarget(
-            copy, recording, [UInt64]().span, 0, VK.bits(VK_IMAGE_LAYOUT_GENERAL),
-            VK_QUEUE_FAMILY_FOREIGN_EXT, submissionSerial, false)
-    }
-
-    #if os(Linux)
-    /// The opaque bit patterns of the pending acquire semaphores of
-    /// `clientSurfaceIDs`, borrowed for one submission.
-    private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt64] {
-        clientSurfaceIDs.compactMap { id in
-            guard let acquire = importedSurfaceImages[id]?.acquire else { return nil }
-            return unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore.raw)))
-        }
-    }
-
-    /// A submission consumed these acquires; their semaphores stay alive until
-    /// it completes.
-    private func retireClientAcquires(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
-        for id in clientSurfaceIDs {
-            if let backing = importedSurfaceImages[id], let semaphore = backing.acquire {
-                backing.acquire = nil
-                retiredClientAcquireSemaphores.append((serial, semaphore))
-            }
-        }
-    }
-
     // MARK: - For a composer
 
     /// What `clientSurfaceID` shows, for a composer to sample; nil when it
@@ -611,9 +436,14 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     }
 
     /// A composer's submission of `serial` waited for those semaphores of
-    /// `clientSurfaceIDs`.
+    /// `clientSurfaceIDs`, which stay alive until it completes.
     package func composerDidAcquire(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
-        retireClientAcquires(clientSurfaceIDs, at: serial)
+        for id in clientSurfaceIDs {
+            if let backing = importedSurfaceImages[id], let semaphore = backing.acquire {
+                backing.acquire = nil
+                retiredClientAcquireSemaphores.append((serial, semaphore))
+            }
+        }
     }
 
     // MARK: - Client surfaces
@@ -916,11 +746,8 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         // needs nothing back from the client's last read.
         let target = VulkanFrameTarget(
             storage.shared,
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: holdingFrame ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: holdingFrame ? VK_QUEUE_FAMILY_FOREIGN_EXT : device.graphicsQueueFamily,
-            hasAlpha: false,
             kind: .clientBackingStore)
         return (target, CaptureLease(storage, gpu: self))
     }
@@ -941,20 +768,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource? {
         guard let backing = importedSurfaceImages[clientSurfaceID] else { return nil }
         if let source = backing.source { return source }
-        // The import keeps its source, so the source must not keep the GPU:
-        // a lost GPU keeps its imports, and would never go.
-        let source = unsafe ScanoutSource(of: backing) { [weak self, backing] recording, serial in
-            guard let self else { return nucleus.skia.SubmissionResult() }
-            var waits: [UInt64] = []
-            if let acquire = backing.acquire {
-                waits.append(
-                    unsafe UInt64(UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore.raw))))
-            }
-            let result = unsafe graphiteContext.submitWithSemaphores(
-                recording, waits.span, 0, serial, false)
-            if result.isOk() { didSample(backing, at: serial) }
-            return result
-        }
+        let source = ScanoutSource(of: backing)
         backing.source = source
         return source
     }
@@ -1025,7 +839,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             keepIdle(retired.image.storage)
         }
         let releasedIDs = completed.map(\.releaseID)
-        submittedBackings.removeAll { $0.serial <= completedSerial }
         retiredClientAcquireSemaphores.removeAll {
             ClientResourceRetirement(
                 submissionSerial: $0.serial
@@ -1039,7 +852,6 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     package func releaseAllClientResources() -> [UInt64] {
         clientTransfers?.releaseAll()
         carries.removeAll()
-        submittedBackings.removeAll()
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()
         idleImports.removeAll()

@@ -1825,75 +1825,6 @@ SubmissionResult GraphiteContext::submitWithSemaphores(
     });
 }
 
-SubmissionResult GraphiteContext::submitTransitioningTarget(
-    const Surface &targetSurface, const Recording &recording,
-    std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
-    SemaphoreHandle signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
-    uint64_t submissionSerial, bool requestGpuTiming) const noexcept {
-    return interopOr(SubmissionResult{
-        .status = Status::submitFailed,
-        .contextUsable = false,
-    }, [&] {
-    if (!isValid()) {
-        return invalidSubmission(
-            Status::submitFailed,
-            "present submission requires a valid context");
-    }
-    Recording::Impl *rec = GraphiteInternalAccess::get(recording);
-    if (!rec || !rec->recording) {
-        return invalidSubmission(
-            Status::invalidArgument,
-            "present submission requires one valid recording");
-    }
-    Surface::Impl *surf = GraphiteInternalAccess::get(targetSurface);
-    if (!surf || !surf->surface) {
-        return invalidSubmission(
-            Status::invalidArgument,
-            "present submission requires a valid target surface");
-    }
-
-    skgpu::graphite::InsertRecordingInfo info;
-    info.fRecording = rec->recording.get();
-
-    // The swapchain acquire semaphore gates the GPU work; the present-wait
-    // semaphore is signaled when it completes. BackendSemaphore wraps the borrowed
-    // VkSemaphore handles (Skia never owns them).
-    std::vector<skgpu::graphite::BackendSemaphore> waits;
-    skgpu::graphite::BackendSemaphore signalSem;
-    waits.reserve(waitSemaphores.size());
-    for (SemaphoreHandle waitSemaphore : waitSemaphores) {
-        if (waitSemaphore != 0) waits.push_back(
-            skgpu::graphite::BackendSemaphores::MakeVulkan(
-                reinterpret_cast<VkSemaphore>(waitSemaphore)));
-    }
-    info.fNumWaitSemaphores = waits.size();
-    info.fWaitSemaphores = waits.data();
-    if (signalSemaphore != 0) {
-        signalSem = skgpu::graphite::BackendSemaphores::MakeVulkan(
-            reinterpret_cast<VkSemaphore>(signalSemaphore));
-        info.fNumSignalSemaphores = 1;
-        info.fSignalSemaphores = &signalSem;
-    }
-
-    // Transition the image to its consumer's layout on `queueFamily` as part
-    // of this submit, so it is ready when the signal semaphore fires.
-    skgpu::MutableTextureState finalState = skgpu::MutableTextureStates::MakeVulkan(
-        static_cast<VkImageLayout>(finalLayout), queueFamily);
-    info.fTargetSurface = surf->surface.get();
-    info.fTargetTextureState = &finalState;
-    attachSubmissionCompletion(
-        info, impl_->submissionCompletion, submissionSerial, requestGpuTiming);
-
-    auto result = insert(*impl_, info, *rec);
-    if (!result.isOk()) return result;
-    returnLentImages(*impl_);
-    // Async: do NOT sync to CPU — the image's consumer orders against the
-    // signal semaphore, so a CPU stall here would only hurt frame pacing.
-    return submitInserted(
-        *impl_, std::move(result), "Graphite rejected the queued present submission");
-    });
-}
-
 #endif
 
 uint64_t GraphiteContext::pollCompletedSubmissionSerial() const noexcept {
@@ -1924,14 +1855,6 @@ uint64_t GraphiteContext::takeCompletedSubmissionGpuElapsedNs(
 
 uint64_t GraphiteContext::contextID() const noexcept {
     return impl_ ? impl_->id : 0;
-}
-
-bool GraphiteContext::observesRenderPasses() const noexcept {
-#if defined(__APPLE__)
-    return false;
-#else
-    return impl_ && (impl_->passes.begin || impl_->submissionCompletion->passTimer);
-#endif
 }
 
 bool GraphiteContext::labelRenderPasses() const noexcept {
@@ -2100,30 +2023,19 @@ Status SurfaceReadback::copyPixels(
     });
 }
 
-namespace {
-SurfaceReadback beginSurfaceReadback(
-    const std::shared_ptr<GraphiteContext::Impl> &ownerContext,
-    const Surface &surface,
-    SkColorType colorType,
-    int32_t x = 0,
-    int32_t y = 0,
-    int32_t requestedWidth = 0,
-    int32_t requestedHeight = 0) {
-    auto *context = ownerContext ? ownerContext->context.get() : nullptr;
+SurfaceReadback GraphiteContext::beginSurfaceReadbackRGBA(
+    const Surface &surface) const noexcept {
+    return interopOr(SurfaceReadback(nullptr), [&] {
+    auto *context = impl_ ? impl_->context.get() : nullptr;
     if (!context) return SurfaceReadback(nullptr);
     Surface::Impl *s = GraphiteInternalAccess::get(surface);
     if (s == nullptr || !s->surface) return SurfaceReadback(nullptr);
 
-    const int surfaceWidth = s->surface->width();
-    const int surfaceHeight = s->surface->height();
-    const int w = requestedWidth > 0 ? requestedWidth : surfaceWidth;
-    const int h = requestedHeight > 0 ? requestedHeight : surfaceHeight;
-    if (surfaceWidth <= 0 || surfaceHeight <= 0 || x < 0 || y < 0 ||
-        w <= 0 || h <= 0 || x > surfaceWidth - w || y > surfaceHeight - h) {
-        return SurfaceReadback(nullptr);
-    }
+    const int w = s->surface->width();
+    const int h = s->surface->height();
+    if (w <= 0 || h <= 0) return SurfaceReadback(nullptr);
     const SkImageInfo info = SkImageInfo::Make(
-        w, h, colorType, kPremul_SkAlphaType, workingColorSpace());
+        w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
     auto state = std::make_shared<ReadbackResult>();
     state->width = w;
     state->height = h;
@@ -2140,45 +2052,13 @@ SurfaceReadback beginSurfaceReadback(
         });
     };
     context->asyncRescaleAndReadPixels(
-        s->surface.get(), info, SkIRect::MakeXYWH(x, y, w, h),
+        s->surface.get(), info, SkIRect::MakeWH(w, h),
         SkImage::RescaleGamma::kSrc, SkImage::RescaleMode::kNearest,
         callback, box);
     if (!context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return SurfaceReadback(nullptr);
     }
-    return SurfaceReadback(std::make_shared<SurfaceReadback::Impl>(ownerContext, std::move(state)));
-}
-}  // namespace
-
-SurfaceReadback GraphiteContext::beginSurfaceReadbackRGBA(
-    const Surface &surface) const noexcept {
-    return interopOr(SurfaceReadback(nullptr), [&] {
-        return beginSurfaceReadback(
-            impl_,
-            surface,
-            kRGBA_8888_SkColorType);
-    });
-}
-
-SurfaceReadback GraphiteContext::beginSurfaceReadbackBGRA(
-    const Surface &surface) const noexcept {
-    return interopOr(SurfaceReadback(nullptr), [&] {
-        return beginSurfaceReadback(
-            impl_,
-            surface,
-            kBGRA_8888_SkColorType);
-    });
-}
-
-SurfaceReadback GraphiteContext::beginSurfaceReadbackBGRARegion(
-    const Surface &surface, int32_t x, int32_t y,
-    int32_t width, int32_t height) const noexcept {
-    return interopOr(SurfaceReadback(nullptr), [&] {
-        return beginSurfaceReadback(
-            impl_,
-            surface,
-            kBGRA_8888_SkColorType,
-            x, y, width, height);
+    return SurfaceReadback(std::make_shared<SurfaceReadback::Impl>(impl_, std::move(state)));
     });
 }
 

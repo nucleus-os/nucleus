@@ -1,3 +1,4 @@
+import NucleusGraphics
 import RenderModel
 import Testing
 
@@ -107,6 +108,63 @@ import Testing
             #expect(scene.view.clips.count == 1)
         }
         #expect(scene.affected(by: .material(.sidebar)).isEmpty)
+    }
+
+    /// Styled layers that move, fade and change places plan what a fresh walk
+    /// does, whether the scene followed every publication, missed some, or
+    /// starts at one that describes only a change.
+    @Test func styledLayersReplayAgainstAFreshWalk() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        let paints = store.resourceHost.paintContents
+        let scene = CompiledScene()
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: 1, logicalRect: .init(width: 64, height: 64),
+                pixelSize: .init(width: 96, height: 96), fractionalScale: 1.5))
+        var layers = Transaction(contextId: compositorContextId)
+        for id in UInt64(1)...12 {
+            layers.created.append(
+                PresentationWalkTests.layer(id, x: Float(id * 2), y: Float(id), w: 22, h: 20))
+            layers.inserted.append(
+                LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: .max))
+            var style = LayerPropertyUpdate(nodeId: id)
+            style.backgroundColor = Color(r: Float(id) / 12, g: 0.5, b: 0.4, a: 0.7)
+            style.cornerRadii = (2, 4, 3, 1)
+            layers.propertyUpdates.append(style)
+        }
+        try store.ingest(layers).get()
+        var shown: [[LayerAppearance: DrawnAppearance]] = []
+        var seed: UInt64 = 123
+        for step in 0..<48 {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1
+            let id = 2 + (seed >> 20) % 11
+            var edit = Transaction(contextId: compositorContextId)
+            var change = LayerPropertyUpdate(nodeId: step.isMultiple(of: 4) ? 1 : id)
+            change.opacity = Float(seed % 8 + 1) / 8
+            change.position = Point2D(x: Float(seed % 21) + 0.25, y: Float(step % 17))
+            edit.propertyUpdates = [change]
+            if step.isMultiple(of: 3) {
+                edit.detached = [LayerDetached(nodeId: id)]
+                edit.inserted = [LayerInserted(nodeId: id, parentId: 1, index: 0)]
+            }
+            try store.ingest(edit).get()
+            let snapshot = try #require(store.publish())
+            if step % 5 == 1 { continue }
+            scene.update(snapshot, paints: paints)
+            let late = CompiledScene()
+            late.update(snapshot, paints: paints)
+            let frame = FrameInfo(outputId: 1)
+            let expected = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, target: target, frame: frame)
+            #expect(expected.drawn.count == 12)
+            for replayed in [scene, late] {
+                let plan = replayed.view.buildFramePlan(target: target, frame: frame)
+                #expect(plan.drawn == expected.drawn, "step \(step)")
+                #expect(plan.ops.count == expected.ops.count, "step \(step)")
+            }
+            #expect(!shown.contains(expected.drawn), "step \(step) changed nothing")
+            shown.append(expected.drawn)
+        }
     }
 
     @Test func replayAgainstFreshWalk() throws {

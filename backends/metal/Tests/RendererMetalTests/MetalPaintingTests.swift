@@ -50,13 +50,13 @@ private let side = 256
         let scene: ScenePublisher<MetalRenderGPU>
         let presenter: MetalOffscreenPresenter
 
-        init(native: Bool = false) throws {
+        init() throws {
             let device = try #require(MTLCreateSystemDefaultDevice())
             let gpu = try #require(MetalRenderGPU(device: device))
             core = try #require(
                 RenderCore(
                     gpu: gpu, resourceHost: host, asyncRenderWakeSink: IgnoredWakeSink(),
-                    makeComposer: native ? { MetalFrameComposer($0, $1) } : nil))
+                    makeComposer: { MetalFrameComposer($0, $1) }))
             scene = ScenePublisher(
                 store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWakeSink())
             presenter = try #require(
@@ -93,10 +93,7 @@ private let side = 256
         /// How many textures the paintings hold.
         var textures: Int {
             get throws {
-                if let composer = core.composer as? MetalFrameComposer {
-                    return composer.stores.paintings.count
-                }
-                return try #require(core.frameDriver).stores.paintings.count
+                try #require(core.composer as? MetalFrameComposer).stores.paintings.count
             }
         }
     }
@@ -113,9 +110,9 @@ private let side = 256
 
     /// Draw `layers` on a stage of their own.
     private func draw(
-        _ layers: [Layer], painting contents: [UInt64: [PaintCommand]], native: Bool = false
+        _ layers: [Layer], painting contents: [UInt64: [PaintCommand]]
     ) throws -> (pixels: [UInt8], textures: Int) {
-        let stage = try Stage(native: native)
+        let stage = try Stage()
         var transaction = Transaction(contextId: compositorContextId)
         for (index, layer) in layers.enumerated() {
             let id = UInt64(index + 1)
@@ -135,8 +132,12 @@ private let side = 256
         return (try stage.show(transaction), try stage.textures)
     }
 
-    private func differing(_ a: [UInt8], _ b: [UInt8]) -> Int {
-        zip(a, b).count { abs(Int($0) - Int($1)) > 2 }
+    /// Graphite and the composer each smooth the pixel where two edges meet in
+    /// their own way, by this much at most.
+    private static let corner = 16
+
+    private func differing(_ a: [UInt8], _ b: [UInt8], beyond tolerance: Int = 2) -> Int {
+        zip(a, b).count { abs(Int($0) - Int($1)) > tolerance }
     }
 
     private func withLabel(_ body: (PaintCommand) throws -> Void) throws {
@@ -182,7 +183,7 @@ private let side = 256
     }
 
     private func checkLabels(_ label: PaintCommand) throws {
-        let stage = try Stage(native: true)
+        let stage = try Stage()
         let composer = try #require(stage.core.composer as? MetalFrameComposer)
         var display = OutputColorState.sRGBDefault
         display.primaries = .displayP3
@@ -227,7 +228,7 @@ private let side = 256
     }
 
     private func checkQueuedEdits(_ label: PaintCommand, holdsPainting: Bool) throws {
-        let stage = try Stage(native: true)
+        let stage = try Stage()
         let core = stage.core
         let composer = try #require(core.composer as? MetalFrameComposer)
         core.finishPipelineWarmup()
@@ -306,40 +307,17 @@ private let side = 256
             painting: contents.mapValues {
                 $0 + Array(repeating: unseen, count: DirectPainting.maximumCommands)
             })
-        // The faded and the rounded tile that cover themselves.
-        #expect(inPlace.textures == 2)
+        // Every tile with a label.
+        #expect(inPlace.textures == 13)
         #expect(textured.textures == 26)
-        #expect(differing(inPlace.pixels, textured.pixels) == 0)
-    }
-
-    /// Neither renderer has an image of a shadow. Graphite's shader and the
-    /// native one do the same arithmetic.
-    @Test func aShadowLooksTheSameFromEitherRenderer() throws {
-        let shown = try [false, true].map { native in
-            let stage = try Stage(native: native)
-            var scene = Transaction(contextId: compositorContextId)
-            var ground = Self.layer(1, nil, x: 0, y: 0, w: 256, h: 256)
-            ground.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.8, 0.7, 1))
-            var card = Self.layer(2, nil, x: 60.5, y: 48.25, w: 120, h: 90)
-            card.visualStyle = VisualStyle(
-                cornerRadii: (4, 12, 20, 40),
-                shadow: LayerShadow(
-                    offsetX: 6, offsetY: 14, blurRadius: 24, spreadRadius: 3,
-                    color: Color(0, 0, 0.2, 0.7)))
-            scene.created = [ground, card]
-            scene.inserted = (1...2).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
-            return try stage.show(scene)
-        }
-        #expect(zip(shown[0], shown[1]).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
-        // The card is clear, so the shadow shows where it lies.
-        let middle = (107 * side + 126) * 4
-        #expect(shown[0][middle] != shown[0][0])
+        #expect(differing(inPlace.pixels, textured.pixels, beyond: Self.corner) == 0)
+        #expect(differing(inPlace.pixels, textured.pixels) < 400)
     }
 
     /// Also where a material and a clear blur are part of it.
     @Test(arguments: [false, true])
     func movingBackReusesTheStationaryStack(hasGlass: Bool) throws {
-        let stage = try Stage(native: true)
+        let stage = try Stage()
         let composer = try #require(stage.core.composer as? MetalFrameComposer)
         var display = OutputColorState.sRGBDefault
         display.primaries = .displayP3
@@ -397,7 +375,7 @@ private let side = 256
     }
 
     @Test func aPictureCanBeSampledDirectlyAndInsideAPainting() throws {
-        let stage = try Stage(native: true)
+        let stage = try Stage()
         let handle = stage.host.images.register(
             ImageSource(
                 content: .raw(
@@ -437,49 +415,49 @@ private let side = 256
 
     /// A picture's gain map brightens it as far as the display can show, by
     /// itself and inside a painting, and it follows the display.
-    @Test func aGainMapIsAsBrightFromEitherRenderer() throws {
+    @Test func aGainMapIsAsBrightAsTheDisplayCanShow() throws {
+        // The gain map leaves its left half gray and gives the right half up to
+        // four times the light.
         let picture = ImageSource(
             content: .encoded(
                 bytes: TestUltraHDR.encode(width: 64, height: 32, gray: 128, boostStops: 2)),
             maxWidth: 64, maxHeight: 32)
-        let stages = try [Stage(), Stage(native: true)]
-        for stage in stages {
-            let handle = stage.host.images.register(picture)
-            let command = PaintCommand(kind: .image, x: 0, y: 0, w: 64, h: 32, imageHandle: handle)
-            let clear = Self.fill(0, 0, 1, 1, Color(0, 0, 0, 0))
-            var transaction = Transaction(contextId: compositorContextId)
-            for id: UInt64 in [1, 2] {
-                let count = id == 1 ? 0 : DirectPainting.maximumCommands
-                let paint = stage.host.paintContents.register(
-                    [command] + Array(repeating: clear, count: count), width: 64, height: 32)
-                transaction.created.append(
-                    Self.layer(id, paint, x: 16, y: Float(id * 48), w: 64, h: 32))
-                transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
-            }
-            try stage.scene.store.ingest(transaction).get()
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-            repeat {
-                try #require(ContinuousClock.now < deadline, "the picture never arrived")
-                stage.core.pollWork()
-                _ = stage.scene.renderReady(backend: stage.presenter)
-                stage.presenter.waitForPresentation()
-            } while stage.core.imageResidency(for: handle) != .resident
+        let stage = try Stage()
+        let handle = stage.host.images.register(picture)
+        let command = PaintCommand(kind: .image, x: 0, y: 0, w: 64, h: 32, imageHandle: handle)
+        let clear = Self.fill(0, 0, 1, 1, Color(0, 0, 0, 0))
+        var transaction = Transaction(contextId: compositorContextId)
+        for id: UInt64 in [1, 2] {
+            let count = id == 1 ? 0 : DirectPainting.maximumCommands
+            let paint = stage.host.paintContents.register(
+                [command] + Array(repeating: clear, count: count), width: 64, height: 32)
+            transaction.created.append(
+                Self.layer(id, paint, x: 16, y: Float(id * 48), w: 64, h: 32))
+            transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
         }
+        try stage.scene.store.ingest(transaction).get()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        repeat {
+            try #require(ContinuousClock.now < deadline, "the picture never arrived")
+            stage.core.pollWork()
+            _ = stage.scene.renderReady(backend: stage.presenter)
+            stage.presenter.waitForPresentation()
+        } while stage.core.imageResidency(for: handle) != .resident
         // Gray 128 is 0.2159 of white's light.
-        for (headroom, light) in [(Float(1), Float(0.2159)), (2, 0.4318), (8, 0.8635), (1, 0.2159)]
-        {
-            let shown = try stages.map { stage in
-                stage.core.setOutputHeadroom(outputID: 1, headroom: headroom)
-                _ = stage.scene.renderReady(backend: stage.presenter)
-                stage.presenter.waitForPresentation()
-                return channels(of: try #require(stage.presenter.presentedTexture))
-            }
-            let largest = zip(shown[0], shown[1]).map { abs($0 - $1) }.max()
-            #expect(try #require(largest) <= 2 / 255, "at \(headroom)")
-            let expected = 1.055 * pow(light, 1 / 2.4) - 0.055
+        let gray = Float(0.2159)
+        for (headroom, light) in [(Float(1), gray), (2, 0.4318), (8, 0.8635), (1, gray)] {
+            stage.core.setOutputHeadroom(outputID: 1, headroom: headroom)
+            _ = stage.scene.renderReady(backend: stage.presenter)
+            stage.presenter.waitForPresentation()
+            let shown = channels(of: try #require(stage.presenter.presentedTexture))
             for y in [64, 112] {
-                let right = shown[1][4 * (y * side + 16 + 56)]
-                #expect(abs(right - expected) <= 2 / 255, "\(right) at \(headroom)")
+                for (x, light) in [(8, gray), (56, light)] {
+                    let value = shown[4 * (y * side + 16 + x)]
+                    let expected = 1.055 * pow(light, 1 / 2.4) - 0.055
+                    #expect(
+                        abs(value - expected) <= 2 / 255,
+                        "\(value) at \(x), \(y) with \(headroom)")
+                }
             }
         }
     }
@@ -499,11 +477,9 @@ private let side = 256
         let tiled = try draw([place], painting: [1: squares + padding])
         let whole = try draw([place], painting: [1: squares])
         #expect(tiled.textures == 4)
-        let native = try draw([place], painting: [1: squares + padding], native: true)
-        #expect(native.textures == 4)
-        #expect(differing(native.pixels, tiled.pixels) == 0)
         #expect(whole.textures == 0)
-        #expect(differing(tiled.pixels, whole.pixels) == 0)
+        #expect(differing(tiled.pixels, whole.pixels, beyond: Self.corner) == 0)
+        #expect(differing(tiled.pixels, whole.pixels) < 400)
 
         var between = place
         between.x = -900.4
@@ -588,7 +564,7 @@ private let side = 256
 
     @Test(arguments: [false, true])
     func aFailedFrameKeepsOnlySubmittedPaint(refusePaint: Bool) throws {
-        let stage = try Stage(native: true)
+        let stage = try Stage()
         let composer = try #require(stage.core.composer as? MetalFrameComposer)
         let commands = Self.illustration(shift: 0)
         var transaction = Transaction(contextId: compositorContextId)
@@ -624,8 +600,7 @@ private let side = 256
         #expect(differing(retried, reference.pixels) == 0)
     }
 
-    @Test(arguments: [false, true])
-    func aMovingIllustrationShowsWhatDrawingItWholeWould(native: Bool) throws {
+    @Test func aMovingIllustrationShowsWhatDrawingItWholeWould() throws {
         // Large enough to keep a standalone painting and repair from its
         // previous image. Only the visible part has marks.
         let size: Float = 400
@@ -641,7 +616,7 @@ private let side = 256
             transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
             return transaction
         }
-        let moving = try Stage(native: native)
+        let moving = try Stage()
         _ = try moving.show(scene(on: moving, at: 0))
         for step in 1...6 {
             var update = LayerPropertyUpdate(nodeId: 1)

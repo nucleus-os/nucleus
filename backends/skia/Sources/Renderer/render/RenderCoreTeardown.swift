@@ -53,7 +53,7 @@ extension RenderCore {
         inFlightFrameCopies.removeAll()
         for copy in waiting { copy.report.send(.failed) }
         for copy in inFlight {
-            copy.releaseSurface()
+            copy.releaseTarget()
             copy.report.send(.failed)
         }
         isStalled = false

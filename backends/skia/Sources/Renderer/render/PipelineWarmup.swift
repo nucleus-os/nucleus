@@ -1,8 +1,6 @@
-internal import FrameExecution
-internal import FramePlanning
 import NucleusDiagnostics
+internal import FramePlanning
 internal import NucleusGraphics
-internal import RenderModel
 import SkiaGraphiteBridge
 import Synchronization
 
@@ -16,22 +14,21 @@ import Android
 import Darwin
 #endif
 
-/// Compiles, on a worker thread, the GPU pipelines for every kind of draw the
-/// renderer's frames make, so no frame waits on a compile.
+/// Compiles, on a worker thread, the GPU pipelines that frames are drawn with,
+/// so no frame waits on a compile: the composer's own, then Graphite's for what
+/// paintings draw.
 ///
-/// The worker records a catalog of frames through the frame path itself
-/// (`FramePlanRenderer.composite`, the backdrop, and the present) on a
-/// recorder of its own, and snaps each without submitting it:
-/// Graphite compiles a recording's pipelines when it snaps, into the context's
-/// shared cache. A draw the renderer adds gets a catalog entry in the same
-/// change; a frame that still compiles one logs the pipeline's label.
+/// For Graphite's, the worker draws a catalog of paint commands as paintings are
+/// drawn, on a recorder of its own, and snaps it without submitting it: Graphite
+/// compiles a recording's pipelines when it snaps, into the context's shared
+/// cache. A common draw that paintings gain gets a catalog entry in the same
+/// change. A painting that still compiles a pipeline logs its label.
 @safe final class PipelineWarmup {
     private let state: State
     private var thread: WorkerThread?
 
-    /// Start warming `context`'s pipeline cache, after `composer`, which makes
-    /// the pipelines of the composer that draws its frames, if one does. Call on
-    /// the context's thread.
+    /// Start warming the pipelines of `composer`, then `context`'s cache. Call
+    /// on the context's thread.
     init?(
         context: nucleus.skia.GraphiteContext, after composer: (@Sendable () -> Int)? = nil
     ) {
@@ -84,9 +81,9 @@ import Darwin
             let started = clock.now
             for range in [nucleus.skia.SurfaceRange.standard, .extended] {
                 guard !cancelled.load(ordering: .relaxed) else { return }
-                unsafe PipelineWarmup.warmFrames(range: range, recorder: recorder)
+                unsafe PipelineWarmup.warmPaintings(range: range, recorder: recorder)
             }
-            log("pipeline", unsafe context.warmedPipelineCount(), clock.now - started)
+            log("painting", unsafe context.warmedPipelineCount(), clock.now - started)
         }
 
         private func log(_ name: String, _ count: some BinaryInteger, _ elapsed: Duration) {
@@ -98,329 +95,223 @@ import Darwin
 
     // MARK: The catalog
 
-    /// The catalog's cells: each draw gets one, so no draw covers another and
-    /// Graphite culls none of them.
-    private static let cell: Float = 64
-    private static let columns = 16
-
-    /// The origin of cell `index`.
-    private static func origin(_ index: Int) -> (x: Float, y: Float) {
-        (Float(index % columns) * cell, Float(index / columns) * cell)
-    }
-
-    /// `rect` moved into the cell at `origin`.
-    private static func placed(_ rect: PlanRect, _ origin: (x: Float, y: Float)) -> PlanRect {
-        PlanRect(x: rect.x + origin.x, y: rect.y + origin.y, w: rect.w, h: rect.h)
-    }
-
-    /// One accumulator in `range`: every composite op, with and without a
-    /// rounded mask, opaque and faded, whole and subset images, at whole and
-    /// fractional positions, with and without a damage clip; clear blurs of
-    /// every size; a material; shadows; text, as paint content draws it; and the
-    /// present into each scanout color type.
-    /// Snaps while every surface is alive: a surface released first drops its
-    /// draws.
-    private static func warmFrames(
+    /// Draw the catalog into paintings that hold `range`'s colors, and then
+    /// what repairs one. A painting with a curve in it is multisampled, which
+    /// gives each of its draws another pipeline than one without has.
+    private static func warmPaintings(
         range: nucleus.skia.SurfaceRange, recorder: nucleus.skia.Recorder
     ) {
-        var ops = compositeOps()
-        ops += backdropOps(firstCell: ops.count)
-        // Text, opaque and faded, in the two cells after the ops.
-        let textCells = [origin(ops.count), origin(ops.count + 1)]
-        let rows = (ops.count + textCells.count + columns - 1) / columns
-        let width = Int32(Float(columns) * cell)
-        let height = Int32(Float(rows) * cell)
-        // Every surface drawn into, kept until the snap.
+        // Every surface drawn into, kept until the snap: one released before it
+        // drops its draws.
         var surfaces: [nucleus.skia.Surface] = unsafe []
-        // Images in both ranges, as client buffers and cached textures are.
-        var images: [nucleus.skia.Image] = unsafe []
-        for imageRange in [nucleus.skia.SurfaceRange.standard, .extended] {
-            let source = unsafe recorder.makeOffscreenSurface(32, 32, imageRange)
-            guard unsafe source.isValid() else { continue }
-            var color = nucleus.skia.Color()
-            color.r = 0.5
-            color.a = 1
-            unsafe source.getCanvas().clear(color)
-            unsafe images.append(source.imageView())
-            unsafe surfaces.append(source)
-        }
-        // Client buffers in a declared color space other than sRGB: Graphite
-        // keys their sampling by the conversion's transfer kind, never by its
-        // values or gamut. Only content draws sample a client buffer, and the
-        // damage clip is a scissor, so they composite the content ops alone,
-        // unclipped.
-        var tagged: [nucleus.skia.Image] = unsafe []
-        for space in taggedColorSpaces {
-            guard let skia = space.skiaColorSpace() else { continue }
-            for unsafe image in unsafe images {
-                let image = unsafe image.withColorSpace(skia)
-                if unsafe image.isValid() { unsafe tagged.append(image) }
-            }
-        }
-        let sources: [(image: nucleus.skia.Image, damage: [Bool])] =
-            unsafe images.map { unsafe ($0, [false, true]) } + tagged.map { unsafe ($0, [false]) }
-
-        let contentOps = ops.filter {
-            if case .textureQuad(let quad) = $0 { return quad.role == .content }
-            return false
-        }
-        // The images and tables that this recording fills go with it, before any
-        // frame counts its own.
-        let storage = ImageStorage(limits: .init(deviceBytes: 0))
-        let materials = unsafe MaterialPass(recorder: recorder, storage: storage)
-        defer { withExtendedLifetime(materials) {} }
-        if materials == nil { ops.removeLast() }
-        var composited: [nucleus.skia.Image] = unsafe []
-        for unsafe (index, (image, damage)) in unsafe sources.enumerated() {
-            let isTagged = unsafe index >= images.count
-            // Each source's accumulators snap on their own, so the recording
-            // never holds every accumulator at once; the first source's stay
-            // for the present below.
-            var batch: [nucleus.skia.Surface] = unsafe []
-            defer {
-                if index > 0 {
-                    _ = unsafe recorder.snapRecording()
-                    unsafe withExtendedLifetime(batch) {}
-                }
-            }
-            for damaged in damage {
-                let accumulator = unsafe recorder.makeOffscreenSurface(width, height, range)
-                guard unsafe accumulator.isValid() else { return }
-                if index == 0 {
-                    unsafe surfaces.append(accumulator)
-                } else {
-                    unsafe batch.append(accumulator)
-                }
-                let canvas = unsafe accumulator.getCanvas()
-                if damaged {
-                    unsafe canvas.save()
-                    unsafe canvas.clipRect(
-                        nucleus.skia.RectF(
-                            x: 2, y: 2, width: Float(width) - 4, height: Float(height) - 4),
-                        false)
-                }
-                var black = nucleus.skia.Color()
-                black.a = 1
-                unsafe canvas.clear(black)
-                _ = unsafe FramePlanRenderer.composite(
-                    ops: isTagged ? contentOps : ops, onto: accumulator, materials: materials,
-                    resolveTexture: { _ in unsafe image })
-                for (cell, alpha) in zip(textCells, [Float(1), 0.5]) where !isTagged {
-                    var white = nucleus.skia.Color()
-                    white.r = 1
-                    white.g = 1
-                    white.b = 1
-                    white.a = 1
-                    unsafe canvas.drawTextSample(
-                        nucleus.skia.RectF(x: cell.x + 4, y: cell.y + 4, width: 56, height: 20),
-                        white, alpha)
-                }
-                if damaged { unsafe canvas.restore() }
-                if index == 0 { unsafe composited.append(accumulator.imageView()) }
-            }
-        }
-
-        // The present, whole and from a source rect, each onto its own target.
-        for colorType in [
-            nucleus.skia.ScanoutColorType.bgra8, .rgba8, .bgra1010102, .rgba1010102, .rgbaF16,
-        ] {
-            for source in [nil, nucleus.skia.RectF(x: 0, y: 0, width: 48, height: 48)] {
-                let target = unsafe recorder.makeOffscreenSurface(64, 64, colorType)
-                guard let image = unsafe composited.first else { break }
-                _ = unsafe FramePlanRenderer.present(image, source: source, onto: target)
-                unsafe surfaces.append(target)
-            }
-        }
-        // The final pass onto every scanout color type: one program, whose
-        // pipeline follows its target and the composition's format.
-        if let pass = unsafe FinalPass(recorder: recorder, storage: storage),
-            let image = unsafe composited.first
-        {
-            for (index, colorType) in [
-                nucleus.skia.ScanoutColorType.bgra8, .rgba8, .bgra1010102, .rgba1010102, .rgbaF16,
-            ].enumerated() {
-                let target = unsafe recorder.makeOffscreenSurface(64, 64, colorType)
-                _ = unsafe pass.draw(
-                    image, onto: target, outputID: UInt64(index),
-                    pipeline: OutputColorPipeline(color: .sRGBDefault, targetBits: 8))
-                unsafe surfaces.append(target)
-            }
-        }
-        _ = unsafe recorder.snapRecording()
-        unsafe withExtendedLifetime(surfaces) {}
-
-        // Shrunk client content. The averaging shader samples its image many
-        // times, so Graphite keys it by each step of the conversion, one fewer
-        // from linear light, and by whether the buffer has an alpha channel.
-        let shrunk = shrunkOps()
-        let linear = SurfaceColorSpace.parametric(
-            primaries: .bt2020, transfer: .curve(.linear)
-        ).skiaColorSpace()
-        var shrinking = unsafe images + tagged
-        if let linear, let image = unsafe images.last {
-            unsafe shrinking.append(image.withColorSpace(linear))
-        }
-        for unsafe image in unsafe shrinking {
-            let accumulator = unsafe recorder.makeOffscreenSurface(width, height, range)
-            let noAlpha = unsafe recorder.makeOffscreenSurface(width, height, range)
-            guard unsafe accumulator.isValid(), unsafe noAlpha.isValid() else { return }
-            let opaque = unsafe image.withAlpha(.ignored)
-            _ = unsafe FramePlanRenderer.composite(
-                ops: shrunk, onto: accumulator, resolveTexture: { _ in unsafe image })
-            _ = unsafe FramePlanRenderer.composite(
-                ops: shrunk, onto: noAlpha, resolveTexture: { _ in unsafe opaque })
+        defer {
             _ = unsafe recorder.snapRecording()
-            unsafe withExtendedLifetime((accumulator, noAlpha)) {}
+            unsafe withExtendedLifetime(surfaces) {}
         }
+        func makeSurface(
+            _ width: Int32, _ height: Int32, _ range: nucleus.skia.SurfaceRange
+        ) -> nucleus.skia.Surface? {
+            let surface = unsafe recorder.makeOffscreenSurface(width, height, range)
+            guard unsafe surface.isValid() else { return nil }
+            unsafe surfaces.append(surface)
+            return unsafe surface
+        }
+
+        // Pictures are held in either range, whatever the painting holds.
+        var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
+        for (handle, held) in [(UInt64(1), nucleus.skia.SurfaceRange.standard), (2, .extended)] {
+            guard let picture = unsafe makeSurface(32, 32, held) else { return }
+            unsafe picture.getCanvas().clear(nucleus.skia.Color(r: 0.5, g: 0, b: 0, a: 1))
+            unsafe pictures[handle] = unsafe picture.imageView()
+        }
+
+        for hasCurves in [true, false] {
+            let catalog = Catalog(pictures: [1, 2], hasCurves: hasCurves)
+            guard let painting = unsafe makeSurface(catalog.width, catalog.height, range) else {
+                return
+            }
+            let canvas = unsafe painting.getCanvas()
+            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe PaintRasterizer.draw(
+                commands: catalog.commands, payload: catalog.payload, onto: canvas, scaleX: 1,
+                scaleY: 1, resolveImage: { unsafe pictures[$0] }, resolveEffect: { _ in nil })
+            for (cell, alpha) in zip(catalog.textCells, [Float(1), 0.5]) {
+                unsafe canvas.drawTextSample(
+                    nucleus.skia.RectF(x: cell.x + 4, y: cell.y + 4, width: 56, height: 20),
+                    nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), alpha)
+            }
+        }
+
+        guard let repaired = unsafe makeSurface(64, 64, range), let held = unsafe pictures[1]
+        else { return }
+        unsafe PaintProducer.repaint(
+            repaired.getCanvas(),
+            over: (SampledImage(held), PlanRect(x: 8, y: 8, w: 48, h: 48)),
+            width: 64, height: 64
+        ) { _, _ in }
     }
 
-    /// A declared color space for the conversion every SDR client surface
-    /// not in sRGB needs: a parametric curve, whatever its primaries, as the
-    /// compositor's preferred description gives the shell and applications.
-    /// Each transfer kind costs some eighty pipelines of Graphite's 512, so
-    /// the HDR ones (PQ and HLG) compile on an HDR surface's first frame,
-    /// into the device's on-disk pipeline cache, instead of in every
-    /// process's warm-up.
-    private static let taggedColorSpaces: [SurfaceColorSpace] = [
-        .parametric(primaries: .displayP3, transfer: .curve(.power(2.2)))
-    ]
+    /// What paintings commonly draw. Each draw has a cell of its own, so none
+    /// covers another and Graphite culls none of them.
+    ///
+    /// Blends other than source-over, blurs, effects and pictures with a gain
+    /// map are left out. The first painting that draws one compiles its pipeline
+    /// into the cache that the device keeps between launches.
+    private struct Catalog {
+        private static let cell: Float = 64
+        private static let columns = 16
 
-    /// Sigmas of clear blurs spanning every kernel Graphite's blur picks, and
-    /// its downsampled passes.
-    private static let blurSigmas: [Float] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]
+        private(set) var commands: [PaintCommand] = []
+        private(set) var payload: [UInt8] = []
+        /// Where text is drawn, opaque and faded.
+        private(set) var textCells: [(x: Float, y: Float)] = []
+        private var cells = 0
 
-    /// Masks inside, equal to, around, and crossing the content: Graphite
-    /// draws the rounded rect itself, drops the clip, or clips analytically.
-    private static let masks: [RRectMask?] = [
-        nil,
-        RRectMask(rect: PlanRect(x: 12, y: 12, w: 40, h: 40), radii: (10, 10, 10, 10)),
-        RRectMask(rect: PlanRect(x: 8, y: 8, w: 48, h: 48), radii: (10, 10, 10, 10)),
-        RRectMask(rect: PlanRect(x: 4, y: 4, w: 56, h: 56), radii: (10, 10, 10, 10)),
-        RRectMask(rect: PlanRect(x: 2, y: 2, w: 48, h: 48), radii: (10, 10, 10, 10)),
-        RRectMask(rect: PlanRect(x: 14, y: 2, w: 36, h: 60), radii: (10, 10, 10, 10)),
-    ]
-
-    /// Content at whole and at fractional positions.
-    private static let destinations = [
-        PlanRect(x: 8, y: 8, w: 48, h: 48), PlanRect(x: 8.5, y: 8.25, w: 47.5, h: 47.3),
-    ]
-
-    /// Client content smaller than its 32 × 32 image, which a shader of its
-    /// own averages: the content's shapes at half their size, one per cell.
-    private static func shrunkOps() -> [PlanOp] {
-        func half(_ rect: PlanRect) -> PlanRect {
-            PlanRect(x: rect.x / 2, y: rect.y / 2, w: rect.w / 2, h: rect.h / 2)
+        var width: Int32 { Int32(Self.cell) * Int32(Self.columns) }
+        var height: Int32 {
+            Int32(Self.cell) * Int32((cells + Self.columns - 1) / Self.columns)
         }
-        var ops: [PlanOp] = []
-        for mask in masks {
-            for dst in destinations {
-                for alpha: Float in [1, 0.5] {
-                    let at = origin(ops.count)
-                    ops.append(
-                        .textureQuad(
-                            TextureQuad(
-                                role: .content, texture: PlanTextureHandle(raw: 1),
-                                dst: placed(half(dst), at), src: nil, alpha: alpha,
-                                maskRRect: mask.map {
-                                    RRectMask(
-                                        rect: placed(half($0.rect), at), radii: (5, 5, 5, 5))
-                                })))
+
+        /// Without `hasCurves`, only what Graphite draws with one sample to a
+        /// pixel.
+        init(pictures: [UInt64], hasCurves: Bool) {
+            for alpha: Float in [1, 0.5] {
+                addShape(.rect, isStroked: false, isAligned: true, alpha: alpha)
+                for isStroked in [false, true] {
+                    addShape(.rect, isStroked: isStroked, alpha: alpha)
+                    addShape(.roundedRect, isStroked: isStroked, alpha: alpha)
+                    if hasCurves { addPath(Self.leaf, isStroked: isStroked, alpha: alpha) }
+                }
+                for outline in hasCurves ? [Self.box, Self.leaf] : [Self.box] {
+                    addPath(
+                        outline, shading: .linearGradient, scalars: [8, 8, 56, 56, 0, 1],
+                        alpha: alpha)
+                    addPath(
+                        outline, shading: .radialGradient, scalars: [32, 32, 24, 0, 1],
+                        alpha: alpha)
+                    addPath(
+                        outline, shading: .sweepGradient, scalars: [32, 32, 0, 360, 0, 1],
+                        alpha: alpha)
+                }
+                for picture in pictures {
+                    // Enlarged and shrunk, at whole and at fractional positions.
+                    addPicture(picture, x: 8, y: 8, side: 48, alpha: alpha)
+                    addPicture(picture, x: 8.5, y: 8.25, side: 47.4, alpha: alpha)
+                    addPicture(picture, x: 8, y: 8, side: 16, alpha: alpha)
+                    addPicture(picture, x: 8, y: 8, side: 16, alpha: alpha, isTinted: true)
                 }
             }
+            textCells = [next(), next()]
+            guard hasCurves else { return }
+            // Inside a rounded clip, as an avatar or a card's content is.
+            addClipped { $0.addShape(.rect, isStroked: false, alpha: 1, in: $1) }
+            for picture in pictures {
+                addClipped { $0.addPicture(picture, x: 8, y: 8, side: 48, alpha: 1, in: $1) }
+            }
         }
-        return ops
-    }
 
-    /// Every composite op shape the frame plan produces, one per cell.
-    private static func compositeOps() -> [PlanOp] {
-        let handle = PlanTextureHandle(raw: 1)
-        var ops: [PlanOp] = []
-        func next() -> (x: Float, y: Float) { origin(ops.count) }
-        for mask in masks {
-            for dst in destinations {
-                for blendMode in [BlendMode.srcOver, .src] {
-                    for alpha: Float in [1, 0.5] {
-                        var at = next()
-                        ops.append(
-                            .fillQuad(
-                                FillQuad(
-                                    dst: placed(dst, at), color: (0.2, 0.4, 0.6, alpha),
-                                    blendMode: blendMode,
-                                    maskRRect: mask.map {
-                                        RRectMask(rect: placed($0.rect, at), radii: $0.radii)
-                                    })))
-                        // Frames draw every texture over what is there, which
-                        // Skia makes a replacement where the image is opaque
-                        // and nothing fades or rounds it.
-                        guard blendMode == .srcOver || (alpha == 1 && mask == nil) else {
-                            continue
-                        }
-                        for src in [nil, PlanRect(x: 2, y: 2, w: 20, h: 20)] {
-                            at = next()
-                            ops.append(
-                                .textureQuad(
-                                    TextureQuad(
-                                        role: .content, texture: handle, dst: placed(dst, at),
-                                        src: src, alpha: alpha, blendMode: blendMode,
-                                        maskRRect: mask.map {
-                                            RRectMask(rect: placed($0.rect, at), radii: $0.radii)
-                                        })))
-                        }
-                    }
-                }
-            }
+        private mutating func next() -> (x: Float, y: Float) {
+            defer { cells += 1 }
+            return (
+                Float(cells % Self.columns) * Self.cell, Float(cells / Self.columns) * Self.cell
+            )
         }
-        for alpha: Float in [1, 0.5] {
-            ops.append(
-                .shadowQuad(
-                    ShadowQuad(
-                        shape: placed(PlanRect(x: 12, y: 12, w: 40, h: 40), next()),
-                        cornerRadii: (10, 10, 10, 10), blurSigma: 4, color: (0, 0, 0, 0.4),
-                        alpha: alpha)))
-            for borders: Float4 in [(0, 0, 0, 0), (1, 1, 1, 1), (2, 1, 3, 1)] {
-                for radii: Float4 in [(0, 0, 0, 0), (10, 10, 10, 10)] {
-                    ops.append(
-                        .visualStyle(
-                            VisualStyleQuad(
-                                dst: placed(PlanRect(x: 8, y: 8, w: 48, h: 48), next()),
-                                backgroundColor: (0.1, 0.1, 0.1, 0.8), borderWidths: borders,
-                                borderTopColor: (1, 1, 1, 0.3),
-                                borderRightColor: (1, 1, 1, 0.3),
-                                borderBottomColor: (0, 0, 0, 0.3),
-                                borderLeftColor: (1, 1, 1, 0.3),
-                                cornerRadii: radii, alpha: alpha)))
-                }
-            }
-        }
-        return ops
-    }
 
-    /// Clear blurs of every size over each shape, opaque and faded, and a
-    /// material last, from cell `firstCell` on. The programs of a material take
-    /// its size and look as values.
-    private static func backdropOps(firstCell: Int) -> [PlanOp] {
-        var ops: [PlanOp] = []
-        func append(sigma: Float?, isRounded: Bool, alpha: Float) {
-            let at = origin(firstCell + ops.count)
-            let region = placed(PlanRect(x: 4, y: 4, w: 56, h: 56), at)
-            let rect: Float4 = (region.x, region.y, region.w, region.h)
-            ops.append(
-                .backdrop(
-                    ExecSpec(
-                        clearBlurSigma: sigma, layerId: 1, groupId: 1, region: region,
-                        shape: isRounded
-                            ? .rrect(rect: rect, radii: (12, 12, 12, 12)) : .rect(rect),
-                        mask: .none, alpha: alpha)))
+        private mutating func addShape(
+            _ kind: PaintCommandKind, isStroked: Bool, isAligned: Bool = false, alpha: Float,
+            in cell: (x: Float, y: Float)? = nil
+        ) {
+            let at = cell ?? next()
+            // One on whole pixels has no edges to smooth.
+            let area: (x: Float, y: Float, w: Float, h: Float) =
+                isAligned ? (8, 8, 48, 48) : (8.5, 8.25, 47.5, 47.3)
+            commands.append(
+                PaintCommand(
+                    kind: kind, x: at.x + area.x, y: at.y + area.y, w: area.w, h: area.h,
+                    radius: 10, strokeWidth: isStroked ? 1.5 : 0, alpha: alpha,
+                    color: Color(r: 0.2, g: 0.4, b: 0.6, a: 1), stroke: isStroked))
         }
-        for sigma in blurSigmas {
-            for isRounded in [false, true] {
-                for alpha: Float in [1, 0.75] {
-                    append(sigma: sigma, isRounded: isRounded, alpha: alpha)
-                }
+
+        private mutating func addPicture(
+            _ picture: UInt64, x: Float, y: Float, side: Float, alpha: Float,
+            isTinted: Bool = false, in cell: (x: Float, y: Float)? = nil
+        ) {
+            let at = cell ?? next()
+            commands.append(
+                PaintCommand(
+                    kind: .image, x: at.x + x, y: at.y + y, w: side, h: side, alpha: alpha,
+                    imageHandle: picture, tintsImage: isTinted))
+        }
+
+        private typealias Outline = (verbs: [PaintPathVerb], points: [Float])
+
+        /// A rectangle, which Graphite draws without a mask.
+        private static let box: Outline = (
+            [.move, .line, .line, .line, .close], [8, 8, 56, 8, 56, 56, 8, 56]
+        )
+        /// A shape of curves, which it draws through one.
+        private static let leaf: Outline = (
+            [.move, .cubic, .quad, .close], [8, 32, 16, 0, 48, 0, 56, 32, 32, 72, 8, 32]
+        )
+
+        /// `scalars` begin with a gradient's place in the cell.
+        private mutating func addPath(
+            _ outline: Outline, isStroked: Bool = false, shading: PaintShading = .color,
+            scalars: [Float] = [], alpha: Float
+        ) {
+            let at = next()
+            // Only a linear gradient has a second point to move.
+            let moved = shading == .color ? 0 : shading == .linearGradient ? 4 : 2
+            guard
+                let slice = PaintPayload.append(
+                    to: &payload, verbs: outline.verbs, points: Self.move(outline.points, to: at),
+                    scalars: Self.move(Array(scalars.prefix(moved)), to: at)
+                        + scalars.dropFirst(moved),
+                    colors: shading == .color
+                        ? []
+                        : [
+                            Color(r: 0.2, g: 0.4, b: 0.6, a: 1),
+                            Color(r: 0.8, g: 0.6, b: 0.4, a: 1),
+                        ])
+            else { return }
+            commands.append(
+                PaintCommand(
+                    kind: .path, shading: shading, strokeWidth: isStroked ? 1.5 : 0, alpha: alpha,
+                    color: Color(r: 0.2, g: 0.4, b: 0.6, a: 1), payloadOffset: slice.offset,
+                    payloadLength: slice.length, stroke: isStroked))
+        }
+
+        private static func move(_ points: [Float], to cell: (x: Float, y: Float)) -> [Float] {
+            points.enumerated().map {
+                $0.offset % 2 == 0 ? $0.element + cell.x : $0.element + cell.y
             }
         }
-        append(sigma: nil, isRounded: true, alpha: 1)
-        return ops
+
+        private mutating func addClipped(
+            _ add: (inout Self, (x: Float, y: Float)) -> Void
+        ) {
+            let at = next()
+            let corner: Float = 10
+            let (near, far) = (Float(12), Float(52))
+            let points: [Float] = [
+                near + corner, near, far - corner, near, far, near, far, near + corner,
+                far, far - corner, far, far, far - corner, far, near + corner, far,
+                near, far, near, far - corner, near, near + corner, near, near, near + corner, near,
+            ]
+            guard
+                let slice = PaintPayload.append(
+                    to: &payload,
+                    verbs: [
+                        .move, .line, .quad, .line, .quad, .line, .quad, .line, .quad, .close,
+                    ], points: Self.move(points, to: at))
+            else { return }
+            commands.append(PaintCommand(kind: .save))
+            commands.append(
+                PaintCommand(
+                    kind: .clipPath, payloadOffset: slice.offset, payloadLength: slice.length))
+            add(&self, at)
+            commands.append(PaintCommand(kind: .restore))
+        }
     }
 
     /// The joinable warm-up thread. Darwin spells `pthread_t` as a pointer,

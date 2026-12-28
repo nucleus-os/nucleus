@@ -98,6 +98,14 @@ import VulkanC
     static func decoded(
         _ sample: Sample, _ format: UInt32, _ encoding: YCbCrEncoding
     ) -> [Int] {
+        let color = color(of: sample, format, encoding)
+        return [color.z, color.y, color.x].map { Int(($0 * 255).rounded()) }
+    }
+
+    /// The opaque color `sample` stands for, red first and from zero to one.
+    static func color(
+        of sample: Sample, _ format: UInt32, _ encoding: YCbCrEncoding
+    ) -> SIMD4<Double> {
         // Full range divides by the format's largest code, which is not four
         // times as large with 10 bits.
         let full = format == DrmFourcc.p010 ? 1023.0 / 4 : 255
@@ -115,7 +123,8 @@ import VulkanC
         let red = y + 2 * (1 - kr) * cr
         let blue = y + 2 * (1 - kb) * cb
         let green = (y - kr * red - kb * blue) / (1 - kr - kb)
-        return [blue, green, red].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return SIMD4(red, green, blue, 1).clamped(
+            lowerBound: SIMD4(), upperBound: SIMD4(1, 1, 1, 1))
     }
 
     private static func pixel(_ image: RenderCorePixelCapture, x: Int, y: Int) -> [Int] {
@@ -129,11 +138,10 @@ import VulkanC
 
     /// Both formats decode with every matrix and range a client can declare,
     /// and one buffer decodes anew when its client declares another.
-    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010], Composing.allCases)
-    func gpuDRM_videoDecodesAsItsClientDeclares(_ format: UInt32, _ composing: Composing) throws {
+    @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
+    func gpuDRM_videoDecodesAsItsClientDeclares(_ format: UInt32) throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "YCbCrImageTests", enableValidation: true,
-            makeComposer: composing.maker)
+            applicationName: "YCbCrImageTests", enableValidation: true)
         let core = node.core
         defer {
             core.waitForGpuIdle()
@@ -164,11 +172,9 @@ import VulkanC
     /// Chroma changes where its declared location puts it. A sample on the
     /// first of its pixels gives that pixel its whole color, and one halfway
     /// between them mixes in its neighbor's.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_chromaLiesWhereItsClientDeclares(_ composing: Composing) throws {
+    @Test func gpuDRM_chromaLiesWhereItsClientDeclares() throws {
         let node = try ExternalImageDmaBufTests.NodeCore(
-            applicationName: "ChromaLocationTests", enableValidation: true,
-            makeComposer: composing.maker)
+            applicationName: "ChromaLocationTests", enableValidation: true)
         let core = node.core
         defer {
             core.waitForGpuIdle()

@@ -1,6 +1,7 @@
 import Glibc
 internal import NucleusRendering
 import Drm
+import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -53,7 +54,8 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                             getProperties: getProperties)
                     },
                     resourceHost: resourceHost,
-                    asyncRenderWakeSink: IgnoredWakeSink()),
+                    asyncRenderWakeSink: IgnoredWakeSink(),
+                    makeComposer: { VulkanFrameComposer($0, $1) }),
                 "no Vulkan render core on the provisioned render node")
             core.finishPipelineWarmup()
             return core

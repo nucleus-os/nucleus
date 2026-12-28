@@ -89,8 +89,7 @@ package struct FrameGraph: Sendable {
         case scene(FrameComposition.Pass)
         /// Take that step of filtering what lies beneath a material.
         case blur(step: Int, of: DualKawase.Pyramid)
-        /// Take that step of a clear blur. Graphite takes all of it with the
-        /// backdrop itself.
+        /// Take that step of a clear blur.
         case spread(GaussianBlur.Step, of: GaussianBlur)
         /// Copy pixels as they are.
         case copy
@@ -638,8 +637,7 @@ package struct FrameGraph: Sendable {
     }
 
     /// What is set aside for this recording alone: the images made for it, at
-    /// their whole size. Graphite makes others for a clear blur, whose size it
-    /// does not tell.
+    /// their whole size.
     package var intermediateBytes: UInt64 {
         func bytes(_ pixels: UInt64, _ range: ContentRange?) -> UInt64 {
             pixels * (range ?? .standard).bytesPerPixel

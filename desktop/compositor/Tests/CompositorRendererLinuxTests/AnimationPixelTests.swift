@@ -1,41 +1,110 @@
-import FrameExecution
-@testable import FramePlanning
+import FramePlanning
 import Glibc
 import RenderModel
-import SkiaGraphiteBridge
 import Testing
+import VulkanC
 
-@testable import Renderer
-
-// An animated frame renders exactly what a static scene authored at the
-// animation's evaluated values renders. The scene is the shape of a window
-// motion: a container whose position and bounds spring while its rounded clip
-// follows the presented bounds with its radius in points, clipping a client
-// surface. Both frames go through the Vulkan Graphite frame driver and are read
-// back.
+/// An animated frame shows what a still scene made at the animation's evaluated
+/// values shows.
+@MainActor
 @Suite struct AnimationPixelTests {
     private static let clipRadius: Float = 12
     private static let height: Float = 120
-    private static let surface: UInt32 = 5
+    private static let surface = RepairPixelTests.client
+    private static let titlebarSurface: UInt32 = 6
+    private static let side = 400
 
-    private static func clip(width: Float) -> RenderClip {
+    /// When a motion is looked at, in nanoseconds since it began.
+    private static let elapsed: UInt64 = 60_000_000
+
+    /// Any mask with these corners, which a layer keeps as it changes size.
+    private static func clip(_ width: Float, _ height: Float) -> RenderClip {
         RenderClip(
             rect: (0, 0, width, height),
             radii: (clipRadius, clipRadius, clipRadius, clipRadius),
             antiAlias: true, transform: .identity)
     }
 
+    /// The spring the compositor's window motion uses, critically damped.
+    private static func spring(
+        _ id: UInt64, _ keyPath: RenderAnimationKeyPath, from: Float, to: Float
+    ) -> AnimationRecord {
+        AnimationRecord(
+            id: AnimationID(raw: id), layerId: 1,
+            animation: .spring(
+                SpringAnimation(
+                    keyPath: keyPath, fromValue: from, toValue: to,
+                    mass: 1, stiffness: 676, damping: 52)),
+            beginTimePending: true)
+    }
+
+    /// Animates its layer for a second without taking it from `x`.
+    private static func stay(at x: Float) -> AnimationRecord {
+        AnimationRecord(
+            id: AnimationID(raw: 1), layerId: 1,
+            animation: .basic(
+                BasicAnimation(keyPath: .positionX, fromValue: x, toValue: x, duration: 1)),
+            beginTimePending: true)
+    }
+
+    /// Where that spring is, from rest, in closed form.
+    private static func value(from: Float, to: Float) -> Float {
+        let omega = 26.0
+        let time = Double(elapsed) / 1e9
+        return to + (from - to) * Float((1 + omega * time) * exp(-omega * time))
+    }
+
+    /// The pixels `scene` shows of `buffers` once `animations` have run a while,
+    /// and the frame its first layer has by then.
+    private static func show(
+        _ scene: Transaction, of buffers: [UInt32: [UInt8]], moving animations: [AnimationRecord]
+    ) throws -> (pixels: [UInt8], frame: Frame) {
+        var shown: (pixels: [UInt8], frame: Frame)?
+        try withNativeFrames(scene, side: UInt32(side)) { frames in
+            for (id, pixels) in buffers {
+                frames.inputs.images[
+                    .texture(.init(role: .content, handle: .init(raw: UInt64(id))))] =
+                    try frames.composer.makeImage(
+                        width: 16, height: 16, format: VK_FORMAT_R8G8B8A8_UNORM, pixels: pixels)
+            }
+            for animation in animations { frames.store.addAnimation(layerId: 1, animation) }
+            let start: UInt64 = 10_000_000_000
+            frames.store.evaluateAnimations(atPresentationNs: start)
+            frames.store.evaluateAnimations(atPresentationNs: start + elapsed)
+            try frames.edit(Transaction(contextId: compositorContextId))
+            // Something that moves is not aligned to the output's pixels.
+            try requireTrue(frames.snapshot.isAnimating, "nothing moves")
+            guard
+                case .frame(let frame) = frames.store.presentationValue(
+                    layerID: 1, keyPath: .frame)
+            else { throw VulkanLaneTestFailure.requirement("the layer presents no frame") }
+            shown = (try frames.show(), frame)
+        }
+        return try requireValue(shown, "nothing was shown")
+    }
+
+    /// 16 pixels square, each `color` of its column.
+    private static func buffer(_ color: (Int) -> [UInt8]) -> [UInt8] {
+        (0..<256).flatMap { color($0 % 16) }
+    }
+
+    private static func pixel(_ pixels: [UInt8], _ x: Int, _ y: Int) -> [UInt8] {
+        let at = (y * side + x) * 4
+        return Array(pixels[at..<(at + 4)])
+    }
+
+    private static func expectSame(_ one: [UInt8], _ other: [UInt8]) {
+        let differing = zip(one, other).filter { abs(Int($0) - Int($1)) > 1 }
+        #expect(one.count == other.count && differing.isEmpty, "\(differing.count) channels differ")
+    }
+
     /// A container at (`x`, 40) sized `width` × 120 with a rounded clip, over a
     /// client surface larger than any frame it takes — a window's content
     /// viewport over its backing.
     private static func scene(x: Float, width: Float) -> Transaction {
-        var container = LayerCreated(
-            nodeId: 1, kind: .container, position: Point2D(x: x, y: 40),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: width, h: height))
-        container.clip = clip(width: width)
-        var content = LayerCreated(
-            nodeId: 2, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 400, h: 400))
+        var container = FrameDriverTests.layer(1, x: x, y: 40, w: width, h: height)
+        container.clip = clip(width, height)
+        var content = FrameDriverTests.layer(2, x: 0, y: 0, w: 400, h: 400)
         content.initialContent = .external(ClientSurfaceID(raw: surface))
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [container, content]
@@ -52,138 +121,36 @@ import Testing
         return transaction
     }
 
-    /// The critically damped spring the compositor's window motion uses
-    /// (mass 1, stiffness 676, damping 52), from rest, in closed form.
-    private static func spring(from: Float, to: Float, elapsed: Double) -> Float {
-        let omega = 26.0
-        let remaining = (1 + omega * elapsed) * exp(-omega * elapsed)
-        return to + (from - to) * Float(remaining)
-    }
-
-    /// Mark a layer of a still tree as moving, so the renderer draws its
-    /// exact geometry as it draws an animated frame's, without aligning it to
-    /// the output's pixels.
-    private static func markInMotion(_ tree: inout LayerTree, layerID: UInt64) {
-        tree.layers[layerID]?.animations = [
-            springRecord(99, .positionX, from: 0, to: 0)
-        ]
-    }
-
-    private static func springRecord(
-        _ id: UInt64, _ keyPath: RenderAnimationKeyPath, from: Float, to: Float
-    ) -> AnimationRecord {
-        AnimationRecord(
-            id: AnimationID(raw: id), layerId: 1,
-            animation: .spring(
-                SpringAnimation(
-                    keyPath: keyPath, fromValue: from, toValue: to,
-                    mass: 1, stiffness: 676, damping: 52)),
-            beginTimePending: true)
-    }
-
-    @Test @MainActor
-    func gpuHeadless_anAnimatedFrameRendersItsEvaluatedValues() throws {
-        // The animated scene: the model is the motion's end, and springs ease
-        // position and width there from (0, 80).
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        guard case .success = store.ingest(Self.scene(x: 140, width: 200)) else {
-            Issue.record("animated scene setup was rejected")
-            return
-        }
-        store.addAnimation(layerId: 1, Self.springRecord(1, .positionX, from: 0, to: 140))
-        store.addAnimation(layerId: 1, Self.springRecord(2, .boundsWidth, from: 80, to: 200))
-        let elapsed = 0.06
-        store.evaluateAnimations(atPresentationNs: 10_000_000_000)
-        store.evaluateAnimations(atPresentationNs: 10_000_000_000 + UInt64(elapsed * 1e9))
-        let animated = store.snapshot()
-
-        // The static scene authored at the spring's value for that target.
-        let x = Self.spring(from: 0, to: 140, elapsed: elapsed)
-        let width = Self.spring(from: 80, to: 200, elapsed: elapsed)
-        var still = LayerTree()
-        guard case .success = TransactionApplier.apply(Self.scene(x: x, width: width), to: &still)
-        else {
-            Issue.record("static scene setup was rejected")
-            return
-        }
+    /// The scene is the shape of a window motion: a container whose position
+    /// and bounds spring while its rounded clip follows the presented bounds
+    /// with its radius in points, clipping a client surface.
+    @Test func gpuHeadless_anAnimatedFrameRendersItsEvaluatedValues() throws {
+        let x = Self.value(from: 0, to: 140)
+        let width = Self.value(from: 80, to: 200)
         // The motion is mid-flight: it has left the start and not reached the end.
         #expect(x > 10 && x < 130 && width > 90 && width < 190)
-        // The still scene's layer is in motion too, so neither frame aligns
-        // to the output's pixels: a moving layer draws its exact values.
-        Self.markInMotion(&still, layerID: 1)
 
-        let target = RenderTarget(
-            outputId: 1,
-            logicalRect: LogicalRect(x: 0, y: 0, width: 400, height: 200),
-            pixelSize: PixelSize(width: 400, height: 200),
-            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
+        let buffers = [Self.surface: Self.buffer { _ in [230, 50, 0, 255] }]
+        let animated = try Self.show(
+            Self.scene(x: 140, width: 200), of: buffers,
+            moving: [
+                Self.spring(1, .positionX, from: 0, to: 140),
+                Self.spring(2, .boundsWidth, from: 80, to: 200),
+            ]
+        ).pixels
+        let still = try Self.show(
+            Self.scene(x: x, width: width), of: buffers,
+            moving: [Self.stay(at: x)]
+        ).pixels
+        Self.expectSame(animated, still)
 
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless,
-            applicationName: "AnimationPixelTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context,
-                    resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()),
-                "could not create the frame driver")
-            defer { driver.shutdown() }
-            // A solid client surface.
-            var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
-            for i in 0..<(16 * 16) {
-                pixels[i * 4] = 230
-                pixels[i * 4 + 1] = 50
-                pixels[i * 4 + 3] = 255
-            }
-            let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span)
-            let image = unsafe driver.recorder.makeTextureImage(decoded)
-            let resolver = TestFrameResourceResolver()
-            unsafe resolver.textures[
-                PlanTextureReference(
-                    role: .content, handle: PlanTextureHandle(raw: UInt64(Self.surface)))] = image
-
-            @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
-                let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
-                var input = tree
-                var publication = RenderPublication()
-                let snapshot = publication.publish(&input, revision: serial)
-                let request = FramePlanRequest(
-                    snapshot: snapshot, damage: snapshot.damage, target: target,
-                    frame: FrameInfo(outputId: 1, frameSerial: serial))
-                let result = try unsafe requireValue(
-                    driver.render(
-                        driver.prepare(request, content: resolver), into: surface,
-                        resolver: resolver
-                    ) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    },
-                    "frame \(serial) failed")
-                #expect(result.submitted)
-                let completed = unsafe waitForGraphiteSerial(context: context, serial: serial)
-                try requireTrue(completed, "frame \(serial) did not complete")
-                return try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "frame \(serial) readback failed")
-            }
-
-            let animatedPixels = try render(animated, serial: 1)
-            let stillPixels = try render(still, serial: 2)
-            #expect(animatedPixels.count == stillPixels.count)
-            let differing = zip(animatedPixels, stillPixels).filter { abs(Int($0) - Int($1)) > 1 }
-            #expect(differing.isEmpty, "\(differing.count) channels differ")
-            // The frame drew the clipped surface, not an empty target.
-            let row = 100 * 400 * 4
-            let inside = Int(x + width / 2) * 4
-            #expect(animatedPixels[row + inside] > 200)
-            // The rounded clip cuts the corner; a 12 px radius leaves (2, 2)
-            // inside the corner outside the clip.
-            let corner = ((40 + 2) * 400 + Int(x.rounded(.up)) + 2) * 4
-            let edge = ((40 + 60) * 400 + Int(x.rounded(.up)) + 2) * 4
-            #expect(
-                animatedPixels[corner] < 40 && animatedPixels[edge] > 200,
-                "corner \(animatedPixels[corner]) edge \(animatedPixels[edge])")
-        }
+        // The frame shows the clipped surface, and the rounded clip cuts its
+        // corner: a radius of 12 pixels leaves (2, 2) inside it outside.
+        #expect(Self.pixel(animated, Int(x + width / 2), 100)[0] > 200)
+        let near = Int(x.rounded(.up)) + 2
+        let corner = Self.pixel(animated, near, 42)
+        let edge = Self.pixel(animated, near, 100)
+        #expect(corner[0] < 40 && edge[0] > 200, "corner \(corner) edge \(edge)")
     }
 
     /// A window whose root alone springs: a content viewport that autoresizes
@@ -194,27 +161,15 @@ import Testing
     private static func window(_ frame: (x: Float, w: Float), resolved: Bool) -> Transaction {
         let rootHeight: Float = 160
         let viewport = (w: frame.w - 8, h: rootHeight - 28)
-        var root = LayerCreated(
-            nodeId: 1, kind: .container, position: Point2D(x: frame.x, y: 20),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: frame.w, h: rootHeight))
-        root.clip = nil
-        var content = LayerCreated(
-            nodeId: 2, kind: .container, position: Point2D(x: 4, y: 24),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: viewport.w, h: viewport.h))
-        content.clip = RenderClip(
-            rect: (0, 0, viewport.w, viewport.h),
-            radii: (clipRadius, clipRadius, clipRadius, clipRadius),
-            antiAlias: true, transform: .identity)
+        let root = FrameDriverTests.layer(1, x: frame.x, y: 20, w: frame.w, h: rootHeight)
+        var content = FrameDriverTests.layer(2, x: 4, y: 24, w: viewport.w, h: viewport.h)
+        content.clip = clip(viewport.w, viewport.h)
         // The still scene draws the buffer at the viewport's size; the
         // animated one keeps the client's 300 × 200 and scales it.
         let buffer = resolved ? Bounds(w: viewport.w, h: viewport.h) : Bounds(w: 300, h: 200)
-        var backing = LayerCreated(
-            nodeId: 3, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: buffer)
+        var backing = FrameDriverTests.layer(3, x: 0, y: 0, w: buffer.w, h: buffer.h)
         backing.initialContent = .external(ClientSurfaceID(raw: surface))
-        var titlebar = LayerCreated(
-            nodeId: 4, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: frame.w, h: 24))
+        var titlebar = FrameDriverTests.layer(4, x: 0, y: 0, w: frame.w, h: 24)
         titlebar.initialContent = .external(ClientSurfaceID(raw: titlebarSurface))
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [root, content, backing, titlebar]
@@ -245,123 +200,40 @@ import Testing
         return transaction
     }
 
-    private static let titlebarSurface: UInt32 = 6
-
-    @Test @MainActor
-    func gpuHeadless_aWindowWhoseRootAloneSpringsMatchesItsResolvedStillScene() throws {
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        guard case .success = store.ingest(Self.window((x: 140, w: 240), resolved: false)) else {
-            Issue.record("animated window setup was rejected")
-            return
-        }
-        store.addAnimation(
-            layerId: 1,
-            AnimationRecord(
-                id: AnimationID(raw: 1), layerId: 1,
-                animation: .springFrame(
-                    SpringFrameAnimation(
-                        keyPath: .frame,
-                        fromValue: Frame(left: 0, top: 20, right: 120, bottom: 180),
-                        toValue: Frame(left: 140, top: 20, right: 380, bottom: 180),
-                        mass: 1, stiffness: 676, damping: 52)),
-                beginTimePending: true))
-        store.evaluateAnimations(atPresentationNs: 10_000_000_000)
-        store.evaluateAnimations(atPresentationNs: 10_060_000_000)
-        let animated = store.snapshot()
-        guard case .frame(let presented) = store.presentationValue(layerID: 1, keyPath: .frame)
-        else {
-            Issue.record("the root presents no frame")
-            return
-        }
+    @Test func gpuHeadless_aWindowWhoseRootAloneSpringsMatchesItsResolvedStillScene() throws {
+        // The buffer is red on its left half and green on its right, so a
+        // buffer drawn unscaled, offset, or cropped differs from one that
+        // fills the viewport. The titlebar is blue.
+        let buffers = [
+            Self.surface: Self.buffer { $0 < 8 ? [230, 0, 0, 255] : [0, 230, 0, 255] },
+            Self.titlebarSurface: Self.buffer { _ in [0, 0, 230, 255] },
+        ]
+        let motion = AnimationRecord(
+            id: AnimationID(raw: 1), layerId: 1,
+            animation: .springFrame(
+                SpringFrameAnimation(
+                    keyPath: .frame,
+                    fromValue: Frame(left: 0, top: 20, right: 120, bottom: 180),
+                    toValue: Frame(left: 140, top: 20, right: 380, bottom: 180),
+                    mass: 1, stiffness: 676, damping: 52)),
+            beginTimePending: true)
+        let (animated, presented) = try Self.show(
+            Self.window((x: 140, w: 240), resolved: false), of: buffers, moving: [motion])
         let frame = (x: presented.left, w: presented.right - presented.left)
         #expect(frame.x > 10 && frame.x < 130 && frame.w > 130 && frame.w < 230, "\(frame)")
-        var still = LayerTree()
-        guard
-            case .success = TransactionApplier.apply(Self.window(frame, resolved: true), to: &still)
-        else {
-            Issue.record("still window setup was rejected")
-            return
-        }
-        Self.markInMotion(&still, layerID: 1)
+        let still = try Self.show(
+            Self.window(frame, resolved: true), of: buffers,
+            moving: [Self.stay(at: frame.x)]
+        ).pixels
+        Self.expectSame(animated, still)
 
-        let target = RenderTarget(
-            outputId: 1,
-            logicalRect: LogicalRect(x: 0, y: 0, width: 400, height: 200),
-            pixelSize: PixelSize(width: 400, height: 200),
-            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
-
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless,
-            applicationName: "AnimationPixelTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context,
-                    resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()),
-                "could not create the frame driver")
-            defer { driver.shutdown() }
-            // The buffer is red on its left half and green on its right, so a
-            // buffer drawn unscaled, offset, or cropped differs from one that
-            // fills the viewport. The titlebar is blue.
-            var buffer = [UInt8](repeating: 0, count: 16 * 16 * 4)
-            var titlebar = [UInt8](repeating: 0, count: 16 * 16 * 4)
-            for i in 0..<(16 * 16) {
-                buffer[i * 4 + (i % 16 < 8 ? 0 : 1)] = 230
-                buffer[i * 4 + 3] = 255
-                titlebar[i * 4 + 2] = 230
-                titlebar[i * 4 + 3] = 255
-            }
-            let resolver = TestFrameResourceResolver()
-            for (id, pixels) in [(Self.surface, buffer), (Self.titlebarSurface, titlebar)] {
-                let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span)
-                unsafe resolver.textures[
-                    PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: UInt64(id)))
-                ] =
-                    unsafe driver.recorder.makeTextureImage(decoded)
-            }
-
-            @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
-                let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
-                var input = tree
-                var publication = RenderPublication()
-                let snapshot = publication.publish(&input, revision: serial)
-                let request = FramePlanRequest(
-                    snapshot: snapshot, damage: snapshot.damage, target: target,
-                    frame: FrameInfo(outputId: 1, frameSerial: serial))
-                let result = try unsafe requireValue(
-                    driver.render(
-                        driver.prepare(request, content: resolver), into: surface,
-                        resolver: resolver
-                    ) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    },
-                    "frame \(serial) failed")
-                #expect(result.submitted)
-                let completed = unsafe waitForGraphiteSerial(context: context, serial: serial)
-                try requireTrue(completed, "frame \(serial) did not complete")
-                return try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "frame \(serial) readback failed")
-            }
-
-            let animatedPixels = try render(animated, serial: 1)
-            let stillPixels = try render(still, serial: 2)
-            #expect(animatedPixels.count == stillPixels.count)
-            let differing = zip(animatedPixels, stillPixels).filter { abs(Int($0) - Int($1)) > 1 }
-            #expect(differing.isEmpty, "\(differing.count) channels differ")
-            // The buffer's halves meet at the viewport's middle, and the
-            // titlebar spans the root's width.
-            let row = 100 * 400
-            let middle = Int(frame.x + 4 + (frame.w - 8) / 2)
-            let left = Array(
-                animatedPixels[((row + middle - 25) * 4)..<((row + middle - 25) * 4 + 4)])
-            let right = Array(
-                animatedPixels[((row + middle + 25) * 4)..<((row + middle + 25) * 4 + 4)])
-            #expect(left[0] > 200 && left[1] < 40, "red left of the middle: \(left)")
-            #expect(right[1] > 200 && right[0] < 40, "green right of it: \(right)")
-            let titlebarRow = 30 * 400
-            #expect(animatedPixels[(titlebarRow + Int(frame.x + frame.w) - 3) * 4 + 2] > 200)
-        }
+        // The buffer's halves meet at the viewport's middle, and the titlebar
+        // spans the root's width.
+        let middle = Int(frame.x + 4 + (frame.w - 8) / 2)
+        let left = Self.pixel(animated, middle - 25, 100)
+        let right = Self.pixel(animated, middle + 25, 100)
+        #expect(left[0] > 200 && left[1] < 40, "red left of the middle: \(left)")
+        #expect(right[1] > 200 && right[0] < 40, "green right of it: \(right)")
+        #expect(Self.pixel(animated, Int(frame.x + frame.w) - 3, 30)[2] > 200)
     }
 }

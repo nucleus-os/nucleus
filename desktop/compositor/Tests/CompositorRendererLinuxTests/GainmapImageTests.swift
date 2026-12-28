@@ -1,13 +1,7 @@
-import FrameExecution
-@testable import FramePlanning
-import Glibc
 import EncodedImageTestSupport
-import RenderModel
+import Glibc
 import SkiaGraphiteBridge
-import NucleusGraphics
 import Testing
-
-@testable import Renderer
 
 /// An image with a gain map renders at the headroom of the canvas it draws
 /// on: its SDR base at one, brightened by the gain map up to its capacity.
@@ -54,73 +48,6 @@ import Testing
             #expect(
                 abs(right - code(base * boost)) <= 2,
                 "headroom \(headroom): the right half is \(right), not \(code(base * boost))")
-        }
-    }
-
-    /// Paint showing a gain-mapped image renders at its output's headroom,
-    /// and redraws when the headroom changes though the paint has not.
-    @Test @MainActor func gpuHeadless_paintRedrawsItsGainMapAtTheOutputsHeadroom() throws {
-        var tree = LayerTree()
-        var publication = RenderPublication()
-        var layer = LayerCreated(
-            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 32))
-        layer.initialContent = .paint(PaintContentHandle(raw: 9))
-        var transaction = Transaction(contextId: compositorContextId)
-        transaction.created = [layer]
-        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
-            Issue.record("the scene was rejected")
-            return
-        }
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "GainmapImageTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context, resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()),
-                "could not create the frame driver")
-            defer { driver.shutdown() }
-            let decoded = nucleus.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 64, 32)
-            let resolver = TestFrameResourceResolver()
-            resolver.paintContents[PaintContentHandle(raw: 9)] = PaintContentStore.Content(
-                commands: [PaintCommand(kind: .image, x: 0, y: 0, w: 64, h: 32, imageHandle: 88)],
-                width: 64, height: 32)
-            unsafe resolver.paintImages[88] = unsafe driver.recorder.makeTextureImage(decoded.image)
-
-            @MainActor func rightHalf(headroom: Float, serial: UInt64) throws -> UInt8 {
-                var target = RenderTarget(
-                    outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 32),
-                    pixelSize: PixelSize(width: 64, height: 32),
-                    scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
-                target.headroom = headroom
-                let snapshot = publication.publish(&tree, revision: serial)
-                let planned = driver.prepare(
-                    FramePlanRequest(
-                        snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-                    content: resolver)
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    64, 32, planned.contentRange.surfaceRange)
-                _ = try unsafe requireValue(
-                    driver.render(planned, into: surface, resolver: resolver) {
-                        recording, _ in unsafe context.submitAsync(recording, serial)
-                    },
-                    "frame \(serial) failed")
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "frame \(serial) did not complete")
-                let pixels = try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "frame \(serial) readback failed")
-                return pixels[(16 * 64 + 56) * 4]
-            }
-
-            let sdr = try rightHalf(headroom: 1, serial: 1)
-            let hdr = try rightHalf(headroom: 4, serial: 2)
-            #expect(abs(Int(sdr) - 128) <= 2, "at headroom 1 the right half is \(sdr)")
-            #expect(abs(Int(hdr) - 239) <= 2, "at headroom 4 the right half is \(hdr)")
         }
     }
 

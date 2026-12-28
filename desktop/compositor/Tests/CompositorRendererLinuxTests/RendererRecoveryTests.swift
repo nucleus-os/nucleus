@@ -125,14 +125,13 @@ import Testing
     /// One output whose display takes every frame it is offered. A `copied`
     /// output belongs to a display on another device, as a virtual display
     /// does: each frame is copied into linear memory that display reads.
-    private func makeLane(_ composing: Composing, copied: Bool = false) throws -> Lane {
+    private func makeLane(copied: Bool = false) throws -> Lane {
         let resourceHost = SwiftResourceHost()
         let renderNode = try requireProvisionedDrmRenderNode()
         let renderer = try requireValue(
             CompositorRenderer.create(
                 renderNode: renderNode, enableValidation: true,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
-                makeComposer: composing.maker),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
             "no renderer")
         let gbm = try requireValue(GbmDeviceLifetime(drm: renderer.device), "no GBM device")
         let sampled = renderer.identity.sampledFormats.filter { $0.format == DrmFourcc.argb8888 }
@@ -265,9 +264,9 @@ import Testing
     }
 
     /// Draw the scene as it is now and settle the frame as a display that
-    /// takes it, once `beforeAnswer` ran. Returns what the frame came to.
+    /// takes it, and then run `afterAnswer`. Returns what the frame came to.
     private func frame(
-        in lane: Lane, beforeAnswer: () -> Void = {}
+        in lane: Lane, afterAnswer: () -> Void = {}
     ) throws -> ScanoutDrawing {
         let publication = try requireValue(lane.scene.publish(), "no room for the scene")
         let drawing = lane.frames.draw(
@@ -275,8 +274,8 @@ import Testing
                 outputID: Self.outputID, generation: Self.generation, requestID: 1, targetNs: 0,
                 cursor: CursorComposition(image: nil), wantsPresent: true, candidate: nil),
             of: publication, colorAdjustment: .init())
-        beforeAnswer()
         if let offer = drawing.offer { lane.frames.settle(offer, accepted: true) }
+        afterAnswer()
         lane.renderer.waitForGpuIdle()
         lane.renderer.pollGpuWork()
         return drawing
@@ -361,9 +360,8 @@ import Testing
     /// animated window's newest image. The device's client imports stay the
     /// same from one replacement to the next, and each copy and attachment
     /// ends once.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_windowsKeepTheirContentWhenTheContextIsReplaced(_ composing: Composing) throws {
-        let lane = try makeLane(composing)
+    @Test func gpuDRM_windowsKeepTheirContentWhenTheContextIsReplaced() throws {
+        let lane = try makeLane()
         let copies = Copies()
         let retirements = Lock(0)
         let held = try lane.makeBuffer(width: Self.side, height: Self.side)
@@ -427,25 +425,12 @@ import Testing
         withExtendedLifetime(held) {}
     }
 
-    /// What goes wrong while a frame's copies are given to their clients.
-    enum HandOverFailure: CaseIterable {
-        /// The queue refuses the second one, and nothing else.
-        case submission
-        /// The second one costs the core its renderer.
-        case context
-        /// The device is lost before the first.
-        case device
-    }
-
-    /// A shown frame gives its copies to the clients that read them. One that
-    /// cannot be given fails, and so does every one that then has no renderer
-    /// to give it, while one its client already has stays copied. The frame
-    /// is on its display by then, so none of this takes it back, and the next
-    /// frame shows and copies every window whatever was replaced.
-    @Test(arguments: HandOverFailure.allCases)
-    func gpuDRM_aCopyItsClientIsNotGivenFails(failure: HandOverFailure) throws {
-        // A composer gives every copy in the frame's own submission.
-        let lane = try makeLane(.graphite)
+    /// The device is lost once a display takes a frame, before the device is
+    /// known to have drawn it. The copies drawn with it fail, for pixels and
+    /// for clients' buffers. The next frame shows and copies every window from
+    /// the device that took over.
+    @Test func gpuDRM_theCopiesOfAFrameFailWithItsDevice() throws {
+        let lane = try makeLane()
         let copies = Copies()
         let held = try lane.makeBuffer(width: Self.side, height: Self.side)
         try attachHeld(held, in: lane) {}
@@ -459,34 +444,24 @@ import Testing
         let validation = try #require(lane.core.gpu.device.instance.validation)
 
         try upload(Self.green(1), to: Self.animated, content: 2, in: lane)
-        // The first is being read back by the time anything fails.
         try copy(1, in: lane, into: copies)
         try copy(2, in: lane, into: copies, buffer: captured[0])
         try copy(3, in: lane, into: copies, buffer: captured[1])
         try copy(4, in: lane, into: copies)
         let shown = lane.core.admission.shownFrame(outputID: Self.outputID)
         let drawn = try frame(in: lane) {
-            let context = unsafe lane.core.gpu.graphiteContext
-            switch failure {
-            case .submission: unsafe context.failInsertion(.invalidRecording, 1)
-            case .context: unsafe context.failInsertion(.addCommandsFailed, 1)
-            case .device: unsafe context.loseDevice()
-            }
+            unsafe lane.core.gpu.graphiteContext.loseDevice()
+            lane.renderer.recoverIfLost()
         }
         #expect(drawn.offer != nil)
         #expect(lane.core.admission.shownFrame(outputID: Self.outputID) == shown + 1)
-        let ends = try (UInt64(1)...4).map { id in
-            guard case .copied = try outcome(of: id, in: copies, lane: lane) else { return false }
-            return true
-        }
-        switch failure {
-        case .submission: #expect(ends == [true, true, false, true])
-        case .context: #expect(ends == [true, true, false, false])
-        case .device: #expect(ends == [false, false, false, false])
+        for id in UInt64(1)...4 {
+            if case .copied = try outcome(of: id, in: copies, lane: lane) {
+                Issue.record("copy \(id) outlived its device")
+            }
         }
         let after = ObjectIdentifier(try requireValue(lane.core.frameDriver, "no renderer"))
-        #expect((after == renderer) == (failure == .submission))
-        #expect(!lane.core.isDeviceLost)
+        #expect(after != renderer && !lane.core.isDeviceLost)
 
         try upload(Self.green(2), to: Self.animated, content: 3, in: lane)
         try copy(5, in: lane, into: copies, buffer: captured[1])
@@ -504,34 +479,35 @@ import Testing
         withExtendedLifetime((held, captured)) {}
     }
 
-    /// A window copied on its own that its client cannot be given is refused,
-    /// as one that could not be drawn is: nobody hears of it again.
+    /// Layers copied on their own that could not be drawn are refused, whether
+    /// or not that costs the renderer: nobody hears of the copy again.
     @Test(arguments: [false, true])
-    func gpuDRM_aWindowCopyItsClientIsNotGivenIsRefused(replaces: Bool) throws {
-        let lane = try makeLane(.graphite)
+    func gpuDRM_layersThatCannotBeDrawnAreNotCopied(replaces: Bool) throws {
+        let lane = try makeLane()
         let copies = Copies()
         try upload(Self.red, to: Self.idleSHM, content: 1, in: lane)
         #expect(try frame(in: lane).offer != nil)
         let captured = try lane.makeBuffer(width: Self.side, height: Self.side)
-        func copyWindow(_ id: UInt64) throws -> Bool {
+        func copyCurve(_ id: UInt64) throws -> Bool {
             let publication = try requireValue(lane.scene.publish(), "no room for the scene")
             return lane.core.copyLayers(
                 id,
                 LayerCopyRequest(
-                    contextID: compositorContextId.raw, rootLayerID: 1, outputID: Self.outputID,
-                    logicalX: 0, logicalY: 0, scale: 1, width: Int32(Self.side),
-                    height: Int32(Self.side), destination: try target(captured, in: lane)),
+                    contextID: compositorContextId.raw, rootLayerID: RetainedTreeStore.curve,
+                    outputID: Self.outputID, logicalX: 0, logicalY: 0, scale: 1,
+                    width: Int32(Self.side), height: Int32(Self.side),
+                    destination: try target(captured, in: lane)),
                 adopted: publication, completion: receive(id, into: copies))
         }
-        // The first insertion draws the window.
-        unsafe lane.core.gpu.graphiteContext.failInsertion(
-            replaces ? .addCommandsFailed : .invalidRecording, 1)
-        #expect(try !copyWindow(1))
-        // Whatever took the renderer's place draws the window's next copy.
+        try lane.scene.store.paintCurve(0)
+        unsafe lane.core.gpu.graphiteContext.failNextInsertion(
+            replaces ? .addCommandsFailed : .invalidRecording)
+        #expect(try !copyCurve(1))
+        // Whatever took the renderer's place draws the next copy.
         #expect(try frame(in: lane).offer != nil)
-        #expect(try copyWindow(2))
+        #expect(try copyCurve(2))
         guard case .copied = try outcome(of: 2, in: copies, lane: lane) else {
-            Issue.record("the window was not copied after the failure")
+            Issue.record("the layers were not copied after the failure")
             return
         }
         #expect(copies.outcomes[1] == nil)
@@ -550,15 +526,13 @@ import Testing
     /// those frames from the same buffers it read before the loss. No lost
     /// device outlives its replacement's frames, but the one that painted
     /// the fixture's held buffer.
-    @Test(arguments: Composing.allCases, [false, true])
-    func gpuDRM_windowsKeepTheirContentWhenTheDeviceIsReplaced(
-        _ composing: Composing, copied: Bool
-    ) throws {
+    @Test(arguments: [false, true])
+    func gpuDRM_windowsKeepTheirContentWhenTheDeviceIsReplaced(copied: Bool) throws {
         let retirements = Lock(0)
         let held: ScanoutBuffer
         var validationErrors: [() -> Int] = []
         do {
-            let lane = try makeLane(composing, copied: copied)
+            let lane = try makeLane(copied: copied)
             /// Whether a slot the display device reads shows `windows`.
             func displayed(_ windows: [[UInt8]]) throws -> Bool {
                 try !copied || lane.shown().contains(windows)
@@ -670,12 +644,11 @@ import Testing
     /// renderer reports the loss once and admits nothing afterward. The held
     /// buffer stays with the lost device until the renderer is torn down,
     /// and its attachment then ends once.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_aDeviceLostTooOftenStopsTheRenderer(_ composing: Composing) throws {
+    @Test func gpuDRM_aDeviceLostTooOftenStopsTheRenderer() throws {
         let retirements = Lock(0)
         let held: ScanoutBuffer
         do {
-            let lane = try makeLane(composing)
+            let lane = try makeLane()
             let copies = Copies()
             var stops = 0
             lane.renderer.onDeviceLost = { stops += 1 }

@@ -49,16 +49,6 @@ import VulkanC
     }
 
     @Test func gpuDRM_gbmRoundTrip() throws {
-        try unsafe Self.withScanoutDevice(Self.runGbmImport)
-    }
-
-    /// Open GBM and Graphite on the same provisioned render node.
-    static func withScanoutDevice(
-        _ run: (
-            GbmDeviceLifetime, VulkanDeviceLifetime, nucleus.skia.GraphiteContext,
-            nucleus.skia.Recorder
-        ) throws -> Void
-    ) throws {
         let renderPath = try requireProvisionedDrmRenderNode()
         guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
             throw VulkanLaneTestFailure.requirement(
@@ -82,97 +72,8 @@ import VulkanC
                     getProperties: getProperties)
             }
         ) { device, context, recorder in
-            try unsafe run(gbm, device, context, recorder)
-        }
-    }
-
-    /// Read only after the last reuse. A readback between draws would
-    /// introduce a layout transition absent from the presentation path.
-    @Test func gpuDRM_finalPassPreservesPixelsAcrossRewrap() throws {
-        try unsafe Self.withScanoutDevice { gbm, device, context, recorder in
-            let format = DrmFourcc.xrgb8888
-            let modifiers = device.dmaBufFormats(.renderTarget)
-                .filter { $0.format == format }.map(\.modifier)
-            let pass = try requireValue(
-                unsafe FinalPass(
-                    recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
-                "no final pass")
-            let pipeline = OutputColorPipeline(
-                color: .sRGBDefault, nightLightKelvin: 4000, targetBits: 8)
-            let history = FinalPassHistory()
-            let buffers = try (0..<3).map { _ in
-                try requireValue(
-                    ScanoutBuffer.allocate(
-                        gbm: gbm, drmFormat: format, width: 64, height: 64,
-                        modifiers: modifiers, usage: .renderableOnly, device: device),
-                    "no render target")
-            }
-            var reference = [UInt8]()
-            for (index, slot) in [0, 1, 2, 0].enumerated() {
-                let frame = min(index, 2)
-                let buffer = buffers[slot]
-                let target = history.target(for: buffer)
-                let damage = RegionRect(x: Int32(frame * 20), y: 7, width: 10, height: 35)
-                let repair = target.begin(
-                    pipeline: pipeline, damage: index == 3 ? Region() : Region(damage))
-                if index == 3 {
-                    #expect(
-                        repair
-                            == Region(rectangles: [
-                                RegionRect(x: 20, y: 7, width: 10, height: 35),
-                                RegionRect(x: 40, y: 7, width: 10, height: 35),
-                            ]))
-                } else {
-                    #expect(repair == nil)
-                }
-                var halves = [UInt16]()
-                for y in 0..<64 {
-                    for x in 0..<64 {
-                        let inside = x < frame * 20 + 10 && x % 20 < 10 && (7..<42).contains(y)
-                        let pixel: [Float16] = [
-                            Float16(x) / 64, Float16(y) / 64, inside ? 1 : 0, 1,
-                        ]
-                        halves += pixel.map(\.bitPattern)
-                    }
-                }
-                let raster = nucleus.skia.makeRasterImageRGBAHalf(64, 64, halves.span)
-                let source = unsafe recorder.makeTextureImage(raster)
-                let params = unsafe ScanoutImageParams(
-                    image: buffer.imageHandle.handle.raw, memory: nil, allocSize: 0,
-                    width: 64, height: 64, format: vulkanFormatForDrm(format),
-                    tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                    initialLayout: repair == nil
-                        ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_GENERAL,
-                    usageFlags: DmaBufImageUse.renderTarget.usage,
-                    queueFamilyIndex: device.graphicsQueueFamily, hasAlpha: false)
-                let surface = unsafe ScanoutSurface.wrap(recorder: recorder, params: params)
-                try requireTrue(
-                    unsafe pass.draw(
-                        source, onto: surface, outputID: 1, pipeline: pipeline, repair: repair),
-                    "conversion failed")
-                let waits = [UInt64]()
-                let serial = UInt64(index + 1)
-                try requireTrue(
-                    unsafe context.submitTransitioningTarget(
-                        surface, recorder.snapRecording(), waits.span, 0,
-                        VK_IMAGE_LAYOUT_GENERAL.rawValue,
-                        device.graphicsQueueFamily, serial, false
-                    ).isOk(), "submit failed")
-                target.submitted()
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial), "wait failed")
-                if index >= 2 {
-                    let bytes = try requireValue(
-                        unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                        "readback failed")
-                    if index == 2 {
-                        #expect(bytes[0] != bytes[(10 * 64 + 20) * 4])
-                        reference = bytes
-                    } else {
-                        #expect(bytes == reference)
-                    }
-                }
-            }
+            try unsafe Self.runGbmImport(
+                gbm: gbm, device: device, context: context, recorder: recorder)
         }
     }
 

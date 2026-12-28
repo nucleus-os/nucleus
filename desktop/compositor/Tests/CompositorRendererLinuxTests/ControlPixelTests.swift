@@ -1,7 +1,4 @@
-import FrameExecution
-import FramePlanning
 import NucleusGraphics
-internal import NucleusRendering
 import NucleusTypography
 import RenderModel
 import SkiaGraphiteBridge
@@ -17,73 +14,34 @@ import TextBackend
 
     /// A border one point wide, authored at a fraction, is the one, or two,
     /// whole pixels that a rectangle drawn in pixels gives.
-    @Test func gpuHeadless_aLayersBorderIsWholePixelsAtEveryScale() throws {
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+    @Test(arguments: [1, 1.25, 160.0 / 120, 1.5, 1.75, 2])
+    func gpuHeadless_aLayersBorderIsWholePixelsAtEveryScale(_ scale: Double) throws {
         let edge = BorderEdge(width: 1, color: .init(1, 1, 1, 1))
         var panel = FrameDriverTests.layer(1, x: 20.3, y: 14.7, w: 61.4, h: 40.6)
         panel.visualStyle = VisualStyle(
             borderTop: edge, borderRight: edge, borderBottom: edge, borderLeft: edge)
-        var transaction = Transaction(contextId: compositorContextId)
-        transaction.created = [panel]
-        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
-        try store.ingest(transaction).get()
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "ControlPixelTests"
-        ) { _, context, _ in
-            let driver = try requireValue(
-                unsafe FrameDriver(
-                    context: context, resourceHost: SwiftResourceHost(),
-                    wakeSink: RendererTestWakeSink()), "no frame driver")
-            defer { driver.shutdown() }
-            let resolver = TestFrameResourceResolver()
-            for (index, scale) in [1, 1.25, 160.0 / 120, 1.5, 1.75, 2].enumerated() {
-                let serial = UInt64(index + 1)
-                let snapshot = try requireValue(store.publish(), "no room for the scene")
-                store.markPresented()
-                let pixels = Int((Double(Self.side) * scale).rounded())
-                let target = RenderTargetAssembly.make(
-                    .init(
-                        outputId: 1,
-                        logicalRect: .init(width: Double(Self.side), height: Double(Self.side)),
-                        pixelSize: .init(width: UInt32(pixels), height: UInt32(pixels)),
-                        fractionalScale: scale))
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(pixels), Int32(pixels), .standard)
-                let frame = driver.prepare(
-                    FramePlanRequest(
-                        snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: true)),
-                    content: resolver)
-                let result = try unsafe requireValue(
-                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    }, "frame \(serial) failed")
-                try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.stores.accept(1)
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "frame \(serial) did not complete")
-                let shown = try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "no readback")
-
-                func nearest(_ points: Double) -> Int { Int((points * scale).rounded()) }
-                let (left, top) = (nearest(20.3), nearest(14.7))
-                let (right, bottom) = (nearest(20.3 + 61.4), nearest(14.7 + 40.6))
-                let width = max(nearest(1), 1)
-                var wrong = 0
-                for y in 0..<pixels {
-                    for x in 0..<pixels {
-                        let within = (left..<right).contains(x) && (top..<bottom).contains(y)
-                        let inside =
-                            (left + width..<right - width).contains(x)
-                            && (top + width..<bottom - width).contains(y)
-                        let expected = within && !inside ? 255 : 0
-                        if abs(Int(shown[(y * pixels + x) * 4]) - expected) > 2 { wrong += 1 }
-                    }
+        var scene = Transaction(contextId: compositorContextId)
+        scene.created = [panel]
+        scene.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        let pixels = Int((Double(Self.side) * scale).rounded())
+        try withNativeFrames(scene, side: UInt32(pixels), scale: scale) { frames in
+            let shown = try frames.show()
+            func nearest(_ points: Double) -> Int { Int((points * scale).rounded()) }
+            let (left, top) = (nearest(20.3), nearest(14.7))
+            let (right, bottom) = (nearest(20.3 + 61.4), nearest(14.7 + 40.6))
+            let width = max(nearest(1), 1)
+            var wrong = 0
+            for y in 0..<pixels {
+                for x in 0..<pixels {
+                    let within = (left..<right).contains(x) && (top..<bottom).contains(y)
+                    let inside =
+                        (left + width..<right - width).contains(x)
+                        && (top + width..<bottom - width).contains(y)
+                    let expected: UInt8 = within && !inside ? 255 : 0
+                    if shown[(y * pixels + x) * 4] != expected { wrong += 1 }
                 }
-                #expect(wrong == 0, "\(wrong) pixels at \(scale)")
             }
+            #expect(wrong == 0, "\(wrong) pixels")
         }
     }
 

@@ -12,7 +12,7 @@ import VulkanC
 /// Draws a render core's frames on Vulkan itself. Graphite draws what they
 /// sample: paintings and pictures. Both keep their images within the one bound
 /// of the core's `FrameDriver`.
-@safe package final class VulkanFrameComposer: FrameComposer {
+@safe package final class VulkanFrameComposer: BlankingComposer {
     package typealias Target = VulkanFrameTarget
 
     private let gpu: VulkanRenderGPU
@@ -123,6 +123,14 @@ import VulkanC
             written: drawn.written, copies: drawn.copies, timings: timings,
             attachments: driver.timesPasses ? drawn.attachments : nil,
             compiledPipelines: renderer.composer.takeLatePipelines())
+    }
+
+    package func blank(
+        _ target: VulkanFrameTarget, as serial: UInt64
+    ) throws(ComposerFailure) {
+        try submit(as: serial) { () throws(FrameRenderer.Failure) in
+            try renderer.blank(try display(target), as: serial)
+        }
     }
 
     package func copy(
@@ -254,8 +262,9 @@ import VulkanC
     private func display(
         _ target: VulkanFrameTarget
     ) throws(FrameRenderer.Failure) -> FrameRenderer.Target {
-        guard target.belongs(to: gpu.device), let backing = target.backing
+        guard target.canBeDrawn(on: gpu.device)
         else { throw .unsupported(UnsupportedContent("into \(target.kind)")) }
+        let backing = target.backing
         // What the frame draws waits until the image is free.
         let drawing: VK.PipelineStageFlags2 = .colorAttachmentOutputBit
         let home: ImageUse =
@@ -267,7 +276,7 @@ import VulkanC
                     access: .transferReadBit)
             case .clientBackingStore, .drmScanout, .offscreen: .lent(until: drawing)
             }
-        // Graphite can have drawn into it first, and keeps it on this queue.
+        // Its last user can be another device, or this queue.
         var last = home
         last.layout = target.initialLayout
         last.holder = target.queueFamily == VK_QUEUE_FAMILY_FOREIGN_EXT ? .foreign : .device

@@ -278,6 +278,29 @@ package final class FrameRenderer {
             timings: timings)
     }
 
+    /// Make all of `target` opaque black, and submit that as `serial`. It is no
+    /// output's frame, and nothing kept for one changes.
+    package func blank(_ target: Target, as serial: UInt64) throws(Failure) {
+        try begin()
+        let plan = FramePlan()
+        let bounds = RegionRect(
+            x: 0, y: 0, width: target.image.width, height: target.image.height)
+        let nothing = FrameComposition(plan, output: bounds, repair: nil)
+        var work = Work()
+        work.images[.composition] = target.image
+        work.waits = target.waits
+        work.signals = target.signals
+        try submit(
+            FrameGraph(nothing, of: plan, for: []), of: plan, over: (0, 0, 0, 1), work, as: serial,
+            NoInputs())
+    }
+
+    /// What a submission that samples nothing finds.
+    private final class NoInputs: FrameInputs {
+        func image(of content: FrameComposition.Content) -> LentImage? { nil }
+        func acquire(ofClientSurfaceID id: UInt64) -> Composer.SemaphorePoint? { nil }
+    }
+
     /// Draw `draft` over transparency and `copies` of that, and submit them as
     /// `serial`. Nothing is submitted when every copy has to be left out.
     package func renderOffscreen(

@@ -1,10 +1,9 @@
 import NucleusGraphics
 // A Metal presentation backend over offscreen textures: one output backed by a
 // small ring of shared-storage render targets. It follows the same
-// acquire → submit → complete lifecycle as the swapchain and DRM backends.
-// Completion is a marker command buffer committed on Graphite's queue after the
-// frame's submission; the queue executes in order, so the marker completing
-// means the frame completed. A composer's frames complete once its queue idles.
+// acquire → submit → complete lifecycle as the swapchain and DRM backends. One
+// frame is in flight at a time, so it is complete once the composer's queue
+// idles.
 
 #if canImport(Metal)
 import FrameExecution
@@ -16,9 +15,8 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     private final class Slot {
         let texture: any MTLTexture
         private let gpu: MetalRenderGPU
-        /// The completion marker of the last frame recorded into this slot, until
-        /// that frame is known to have completed.
-        var completion: (any MTLCommandBuffer)?
+        /// Whether the last frame drawn into it is not known to have completed.
+        var isInFlight = false
 
         init(texture: any MTLTexture, gpu: MetalRenderGPU) {
             self.texture = texture
@@ -26,18 +24,14 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         }
 
         var isComplete: Bool {
-            guard let completion else { return true }
-            guard completion.status == .completed || completion.status == .error,
-                gpu.isCompositionIdle?(0) ?? true
-            else { return false }
-            self.completion = nil
-            return true
+            if isInFlight { isInFlight = !(gpu.isCompositionIdle?(0) ?? true) }
+            return !isInFlight
         }
 
         func wait() {
-            guard completion != nil else { return }
+            guard isInFlight else { return }
             gpu.waitForIdle()
-            completion = nil
+            isInFlight = false
         }
     }
 
@@ -173,11 +167,8 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     }
 
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
-        guard frame.outputID == outputID, let acquiredSlot,
-            let marker = gpu.graphiteQueue.makeCommandBuffer()
-        else { return false }
-        marker.commit()
-        slots[acquiredSlot].completion = marker
+        guard frame.outputID == outputID, let acquiredSlot else { return false }
+        slots[acquiredSlot].isInFlight = true
         return true
     }
 

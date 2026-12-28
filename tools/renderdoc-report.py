@@ -1,4 +1,4 @@
-"""Replay Nucleus encoder, native frame, repair and painting captures with RenderDoc's Python API."""
+"""Replay Nucleus encoder and native frame captures with RenderDoc's Python API."""
 
 import json
 import os
@@ -17,13 +17,14 @@ def run():
     parser.add_argument("--passes", action="store_true", help="verify Vulkan labels and show targets, areas and scissors")
     parser.add_argument("--bindings", action="store_true", help="trace fragment textures and reject color target feedback")
     parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
-    parser.add_argument("--baseline", type=Path, help="match encoder, painting and repair readbacks to this run")
+    parser.add_argument("--baseline", type=Path, help="match every readback to this run")
     args = parser.parse_args()
     for key in ("RENDERDOC", "NUCLEUS_TEST_DRM_RENDER_NODE"):
         if not os.environ.get(key):
             parser.error(f"set {key} before replay")
     root = Path(os.environ["RENDERDOC"]).resolve()
-    node = Path(os.environ["NUCLEUS_TEST_DRM_RENDER_NODE"])
+    # It may be one of the links under /dev/dri/by-path.
+    node = Path(os.environ["NUCLEUS_TEST_DRM_RENDER_NODE"]).resolve()
     gpu = Path("/sys/class/drm", node.name, "device/device").read_text().strip()
     # The portable Linux distribution embeds its Python module in qrenderdoc.
     # Give it a private display and preferences, with no update or usage traffic.
@@ -164,7 +165,7 @@ def check_history(controller, target, last, written):
     print(f"  no passing events at {len(probes)} sampled gaps")
 
 
-def check_damage(controller, texture, last, written, width, height, copy=None):
+def check_damage(controller, texture, last, written, width, height):
     """Compare only visible BGRA8 texels, ignoring padding in Graphite's scratch images."""
     import renderdoc as rd
 
@@ -181,11 +182,6 @@ def check_damage(controller, texture, last, written, width, height, copy=None):
     for y in range(height):
         for x in range(width):
             i = (y * texture.width + x) * 4
-            if copy is not None:
-                j = (y * width + x) * 4
-                b, g, r, a = after[i:i + 4]
-                if copy[j:j + 4] != bytes((r, g, b, a)):
-                    raise ValueError(f"cursor-free copy differs from retained scene at ({x}, {y})")
             if before[i:i + 4] != after[i:i + 4]:
                 if not contains(written, x, y):
                     raise ValueError(f"pixel ({x}, {y}) changed outside the planned write region")
@@ -271,29 +267,6 @@ def sampled_images(controller, events, destination, stop):
     return inputs
 
 
-def stack_pixels(controller, events, textures, scene, stop, repair):
-    """Only the retained stack is textured in this fixture's partial scene."""
-    import renderdoc as rd
-
-    inputs = sampled_images(controller, events, scene, stop).intersection(textures)
-    if len(inputs) != 1:
-        raise ValueError(f"expected one retained scene input, got {inputs}")
-    image, = inputs
-    texture = textures[image]
-    data = bytes(controller.GetTextureData(image, rd.Subresource()))
-    if texture.format.Name() != "R16G16B16A16_FLOAT" or len(data) != texture.width * texture.height * 8:
-        raise ValueError(f"expected FP16 stack, got {texture.format.Name()} and {len(data)} bytes")
-    samples = {}
-    for left, top, w, h in repair:
-        if left < 0 or top < 0 or left + w > texture.width or top + h > texture.height:
-            raise ValueError("stack repair exceeds texture extent")
-        for y in range(top, top + h):
-            for x in range(left, left + w):
-                i = (y * texture.width + x) * 8
-                samples[x, y] = data[i:i + 8]
-    return image, samples
-
-
 def matches_readback(name, data, suffix=""):
     """Require the pixels the test read back, now and in the baseline."""
     reference = name.parent / (name.name + suffix + ".rgba")
@@ -351,6 +324,7 @@ def native(controller, name, events, textures, chunks, meta):
     work["submissions"] = 1
     lines = described
     images = {}
+    taken = set()
     bound = {}
     serials = set()
     label = target = None
@@ -360,7 +334,8 @@ def native(controller, name, events, textures, chunks, meta):
         if c.name == "vkCmdBeginDebugUtilsLabelEXT":
             text = c.FindChild("Label").FindChild("pLabelName").AsString()
             match = re.fullmatch(r"Nucleus serial=(\d+) pass=(\d+) (\d+)x(\d+)"
-                                 r" attachment=(target|composition|pointer_blend|retained|copy)", text)
+                                 r" attachment=(target|composition|pointer_blend|retained|copy|filtered|blur_level_\d+)",
+                                 text)
             if not match or label:
                 raise ValueError(f"{name}: invalid or nested pass label: {text}")
             label = match.group(5)
@@ -395,7 +370,9 @@ def native(controller, name, events, textures, chunks, meta):
             work["fills"] += count
             instances.append(f"fill {count}")
         elif c.name == "vkCmdEndRendering":
-            if target is not None and images.setdefault(label, target) != target:
+            # Every backdrop can have images of its own to blur through.
+            role = (label, target) if label.startswith("blur_level_") else label
+            if target is not None and images.setdefault(role, target) != target:
                 raise ValueError(f"{name}: two images are the {label}")
             lines.append(f"  {text} -> {target}  {rect(area)}  {load}"
                          f"  draws {len(instances)}  instances {instances}")
@@ -416,8 +393,13 @@ def native(controller, name, events, textures, chunks, meta):
             for i in range(moved.NumChildren()):
                 barrier = moved.GetChild(i)
                 work["transitions"] += 1
-                if barrier.FindChild("image").AsResourceId() in painted:
-                    raise ValueError(f"{name}: Graphite left a painting where the composer cannot sample it")
+                painting = barrier.FindChild("image").AsResourceId()
+                if painting in painted:
+                    layout = barrier.FindChild("newLayout").AsString()
+                    if work["passes"] or painting in taken or layout != "VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL":
+                        raise ValueError(f"{name}: after {work['passes']} passes the composer moves {painting},"
+                                         f" which Graphite painted, to {layout}")
+                    taken.add(painting)
                 source, dest = (barrier.FindChild(side + "QueueFamilyIndex").AsInt() for side in ("src", "dst"))
                 if source == dest:
                     continue
@@ -488,8 +470,12 @@ def native(controller, name, events, textures, chunks, meta):
     def inputs(role):
         return sampled_images(controller, events, images[role], stop)
 
-    if painted and not painted & inputs("target"):
-        raise ValueError(f"{name}: the frame shows none of the paintings Graphite drew for it")
+    if painted:
+        sampled = painted & inputs("target")
+        if not sampled:
+            raise ValueError(f"{name}: the frame shows none of the paintings Graphite drew for it")
+        if not sampled <= taken:
+            raise ValueError(f"{name}: the frame samples {sampled - taken} as Graphite left it")
     if name.name == "native-pointer-copy":
         # Only the pointer moved, so the scene lies in an image drawn earlier.
         scene = inputs("copy").intersection(textures)
@@ -513,7 +499,7 @@ def native(controller, name, events, textures, chunks, meta):
     return results
 
 
-def analyze(controller, name, stacks):
+def analyze(controller, name):
     structured = controller.GetStructuredFile()
     chunks = structured.chunks
     textures = {t.resourceId: t for t in controller.GetTextures()}
@@ -522,9 +508,9 @@ def analyze(controller, name, stacks):
     if meta["work"]:
         return native(controller, name, events, textures, chunks, meta)
     reads = [a for a in events if a.GetName(structured).startswith("vkCmdCopyImageToBuffer(")]
-    if not reads:
-        raise ValueError(f"{name}: no readback")
-    # Graphite submits each asynchronous readback separately, sometimes
+    if len(reads) != 1:
+        raise ValueError(f"{name}: {len(reads)} readbacks")
+    # Graphite submits an asynchronous readback separately, sometimes
     # drawing a conversion pass first. Exclude that entire command buffer.
     first = reads[0].events[-1].chunkIndex
     stop = max(i for i in range(first) if chunks[i].name == "vkBeginCommandBuffer")
@@ -552,80 +538,36 @@ def analyze(controller, name, stacks):
                     uploads += w * h
                 else:
                     copies += w * h
-    outputs = []
-    output_ids = []
-    for index, a in enumerate(reads):
-        source, data, extent = readback(controller, textures, chunks, events, targets, a)
-        output_ids.append(source)
-        if index == 0:
-            shown_size = extent
-        matches_readback(name, data, "-copy" if index else "")
-        outputs.append(data)
-    if len(outputs) != (2 if name.name.startswith("repair-composed-") else 1):
-        raise ValueError(f"{name}: unexpected readback count")
-    written = pixels(meta["written"]) if "written" in meta else len(outputs[0]) // 4
-    intermediate = (targets | copied_images).difference(output_ids)
+    shown, data, extent = readback(controller, textures, chunks, events, targets, reads[0])
+    matches_readback(name, data)
+    written = pixels(meta["written"]) if "written" in meta else len(data) // 4
+    intermediate = (targets | copied_images) - {shown}
     print(f"{name.name:32} {pixels(meta['repair']):7} {written:7} {len(passes):5} {draws:5}"
           f" {barriers:8} {copies:7} {uploads:7} {sum(w * h for w, h in areas):9}"
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
     if "NUCLEUS_REPLAY_PASSES" in os.environ:
         destinations = describe_passes(work, events, structured)
-        if name.name.startswith("encoder-"):
-            submits = sum(c.name in ("vkQueueSubmit", "vkQueueSubmit2") for c in work)
-            pipelines = sum(c.name == "vkCmdBindPipeline" for c in work)
-            print(f"  queue submits {submits}  pipeline binds {pipelines}")
-        if destinations.get("target") != output_ids[0]:
+        submits = sum(c.name in ("vkQueueSubmit", "vkQueueSubmit2") for c in work)
+        pipelines = sum(c.name == "vkCmdBindPipeline" for c in work)
+        print(f"  queue submits {submits}  pipeline binds {pipelines}")
+        if destinations.get("target") != shown:
             raise ValueError(f"{name}: target label disagrees with display readback")
-        if name.name.startswith("repair-pointer-"):
-            blend = destinations.get("pointer_blend")
-            scene = destinations.get("composition")
-            visible = sampled_images(controller, events, output_ids[0], stop)
-            if blend not in visible or scene not in sampled_images(controller, events, blend, stop):
-                raise ValueError(f"{name}: expected composition -> pointer blend -> display")
-        if name.name.startswith(("repair-depart-", "repair-stack-")) or name.name.endswith("-converted-graphite"):
-            source = sampled_target(controller, events, targets, output_ids[0], reads[0].eventId)
+        if name.name.endswith("-converted-graphite"):
+            source = sampled_target(controller, events, targets, shown, reads[0].eventId)
             if destinations.get("composition") != source:
                 raise ValueError(f"{name}: composition label disagrees with output input")
-        if name.name.startswith("repair-stack-"):
-            # Drawn first, read again, drawn again once it gave way, and
-            # kept for another output than the one this frame is for.
-            role = {"repair-stack-1-partial": "drawn", "repair-stack-3-partial": "read",
-                    "repair-stack-evicted-partial": "drawn"}.get(name.name)
-            if role:
-                prefix, stacks[name.name] = stack_pixels(
-                    controller, events, textures, source, stop, meta["repair"])
-                if role == "drawn" and destinations.get("retained") != prefix:
-                    raise ValueError(f"{name}: retained label disagrees with scene input")
-                if role == "read" and (
-                        prefix in targets or any(e.copyDestination == prefix and e.events
-                                                 and e.events[-1].chunkIndex < stop for e in events)):
-                    raise ValueError(f"{name}: cache hit rewrote the sampled image")
-            elif any(textures[i].format.Name() == "R16G16B16A16_FLOAT" for i in
-                     sampled_images(controller, events, source, stop).intersection(textures)):
-                raise ValueError(f"{name}: sampled a stack that is not its own")
-            if role != "drawn" and "retained" in destinations:
-                raise ValueError(f"{name}: unexpected retained write")
     if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
         describe_bindings(controller, events, textures, stop)
     last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
-    if len(outputs) == 2:
-        # Follow the cursor-free copy to the retained scene.
-        # Its repair applies even when a fresh display image needs a full draw.
-        scene = sampled_target(controller, events, targets, output_ids[1], reads[0].eventId)
-        if "NUCLEUS_REPLAY_PASSES" in os.environ and destinations.get("composition") != scene:
-            raise ValueError(f"{name}: composition label disagrees with cursor-free copy input")
-        changed = check_damage(controller, textures[scene], last, meta["repair"], *shown_size,
-                               copy=outputs[1])
-        print(f"  {changed} retained scene pixels changed, all inside the scene repair")
     if "written" in meta:
-        changed = check_damage(controller, textures[output_ids[0]], last, meta["written"], *shown_size)
+        changed = check_damage(controller, textures[shown], last, meta["written"], *extent)
         print(f"  {changed} target pixels changed, all inside {len(meta['written'])} write rectangles")
         if "NUCLEUS_REPLAY_HISTORY" in os.environ:
-            check_history(controller, output_ids[0], last, meta["written"])
-    return outputs
+            check_history(controller, shown, last, meta["written"])
+    return [data]
 
 
-def replay(name, stacks=None):
+def replay(name):
     import renderdoc as rd
 
     capture = rd.OpenCaptureFile()
@@ -637,7 +579,7 @@ def replay(name, stacks=None):
         if not status.OK():
             raise RuntimeError(f"{name}: {status}")
         try:
-            return analyze(controller, name, stacks)
+            return analyze(controller, name)
         finally:
             controller.Shutdown()
     finally:
@@ -647,47 +589,28 @@ def replay(name, stacks=None):
 def report(directory):
     def recordings(root):
         return {f.name for f in root.glob("*_capture.rdc")
-                if f.name.startswith(("paint-", "repair-", "encoder-", "native-"))}
+                if f.name.startswith(("encoder-", "native-"))}
 
     files = recordings(directory)
+    if not files:
+        raise ValueError("no encoder or native captures in " + str(directory))
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
-        if not files:
-            raise ValueError("--baseline needs encoder, painting or repair readbacks")
         baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"])
         if files != recordings(baseline):
             raise ValueError(f"{directory} and {baseline} cover different fixtures")
     # The test itself compares a whole native frame with its redraw.
     frames = {file[:-len("_capture.rdc")] for file in files if file.startswith("native-")}
     pairs = {file.rsplit("-", 1)[0] for file in files if not file.startswith("native-")}
-    if not files:
-        raise ValueError("no painting, repair, encoder or native captures in " + str(directory))
     print("fixture                           repair written  pass  draw barriers copy_px  upload   area_px  temps temp_bytes")
-    stacks = {}
     for pair in sorted(pairs):
-        paint = pair.startswith("paint-")
-        variants = ("direct", "textured") if paint else ("partial", "whole")
-        if pair.startswith("encoder-"):
-            variants = ("graphite", "vulkan")
-        left, right = [replay(directory / (pair + "-" + variant), stacks) for variant in variants]
-        for channel, a, b in zip(("shown", "copy"), left, right):
-            if len(a) != len(b):
-                raise ValueError(f"{pair}: different {channel} sizes")
-            worst = max(abs(x - y) for x, y in zip(a, b))
-            # The encoder test holds each of its cases to a bound of its own.
-            if worst > (2 if paint else 1) and not pair.startswith("encoder-"):
-                raise ValueError(f"{pair}: {channel} differs by {worst}")
-            print(f"  {channel}: replay matches readbacks, maximum paired channel difference {worst}")
+        (left, *_), (right, *_) = [replay(directory / (pair + "-" + encoder)) for encoder in ("graphite", "vulkan")]
+        if len(left) != len(right):
+            raise ValueError(f"{pair}: different sizes")
+        # The encoder test holds each of its cases to a bound of its own.
+        worst = max(abs(x - y) for x, y in zip(left, right))
+        print(f"  replay matches readbacks, maximum paired channel difference {worst}")
     for frame in sorted(frames):
         replay(directory / frame)
-    # Every capture shows one stack, so however it came to hold it, its image
-    # agrees with the others wherever they overlap.
-    kept = sorted(stacks)
-    for name in kept[1:]:
-        first, other = stacks[kept[0]], stacks[name]
-        overlap = first.keys() & other.keys()
-        if not overlap or any(first[p] != other[p] for p in overlap):
-            raise ValueError(f"retained pixels differ between {kept[0]} and {name}")
-        print(f"  retained: {len(overlap)} shared FP16 pixels match across {kept[0]} and {name}")
     if "NUCLEUS_REPLAY_BASELINE" in os.environ:
         print(f"All {len(files)} captures match the baseline readbacks byte for byte.")
 

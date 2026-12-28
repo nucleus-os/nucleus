@@ -3,6 +3,7 @@ import Drm
 import EncodedImageTestSupport
 import FrameExecution
 import FramePlanning
+import FramePlanningTestSupport
 import Gbm
 import Glibc
 import NucleusDmaBuf
@@ -22,9 +23,9 @@ import WindowClientRender
 @testable import Renderer
 @testable import RendererVulkan
 
-/// A window whose frames the native renderer draws shows what it would from
-/// Graphite: its paintings, its pictures and the buffers its views are lent.
-/// Its host is told the same of each frame and of each buffer, whatever fails.
+/// A window shows its paintings, its pictures and what its views' clients give
+/// them, in buffers it has in turn with its compositor. Its host is told of
+/// each frame and of each buffer, whatever fails.
 @MainActor
 @Suite(.serialized) struct NativeWindowTests {
     /// The buffers a window is drawn into, in turn, as its presenter has them.
@@ -165,14 +166,13 @@ import WindowClientRender
         /// How many pipelines its frames had to wait for.
         private(set) var compiled: UInt64 = 0
 
-        init(isNative: Bool, isPrepared: Bool = true) throws {
+        init(isPrepared: Bool = true) throws {
             node = try ExternalImageDmaBufTests.NodeCore(
                 applicationName: "Native windows", enableValidation: true,
-                makeComposer: isNative
-                    ? { gpu, driver in
-                        let composer = VulkanFrameComposer(gpu, driver)
-                        return isPrepared ? composer : composer.map(UnpreparedComposer.init)
-                    } : nil)
+                makeComposer: { gpu, driver in
+                    let composer = VulkanFrameComposer(gpu, driver)
+                    return isPrepared ? composer : composer.map(UnpreparedComposer.init)
+                })
             images = WindowClientExternalImages(core: node.core, renderDevice: node.renderDevice)
             buffers = try Buffers(node.core.gpu, on: node.drm)
             surface = images.makeSurface()
@@ -292,6 +292,13 @@ import WindowClientRender
             try damageView()
         }
 
+        /// Move the plate and its shadow away from the view.
+        func clearView() throws {
+            var move = LayerPropertyUpdate(nodeId: 4)
+            move.position = Point2D(x: 60, y: 60)
+            try edit(move)
+        }
+
         func damageView(w: Float = 32, h: Float = 32) throws {
             var update = LayerPropertyUpdate(nodeId: 3)
             update.content = .external(ClientSurfaceID(raw: UInt32(surface)))
@@ -313,7 +320,8 @@ import WindowClientRender
                     },
                     contentGeneration: core.freshContentGeneration(), bufferIdentity: video,
                     client: 1, encoding: encoding), "the video did not import as \(encoding)")
-            try damageView(w: Float(width), h: Float(height))
+            // More than the view, whatever its size is by now.
+            try damageView(w: 64, h: 64)
         }
 
         /// What the view's client holds in memory.
@@ -530,6 +538,9 @@ import WindowClientRender
             try edit(update)
         }
 
+        /// Have it drawn into buffers that hold nothing yet, and so whole.
+        func renewBuffers() throws { buffers = try Buffers(core.gpu, on: node.drm) }
+
         /// Its pixels, read from the buffer as its compositor reads it.
         func pixels() throws -> [UInt8] {
             let image = try requireValue(buffers.shown, "nothing was shown").image
@@ -571,7 +582,7 @@ import WindowClientRender
             try requireTrue(
                 core.replaceLostDevice(bootstrap: bootstrap, qualification: qualification),
                 "no device replaced the lost one")
-            buffers = try Buffers(core.gpu, on: node.drm)
+            try renewBuffers()
         }
 
         func expectNoValidationErrors() throws {
@@ -583,7 +594,42 @@ import WindowClientRender
     /// The size of what its plate is copied into.
     private nonisolated static let plateSide: Int32 = 120
 
-    /// The BGRA pixel at (`x`, `y`) points, in order red, green, blue, alpha.
+    /// The ground's color, which nothing else covers but the layers over it.
+    private static let ground = SIMD4<Double>(0.1, 0.2, 0.3, 1)
+
+    /// `color` over the ground as a window's buffer holds it, or nil where that
+    /// depends on how a buffer blends what it has no room for.
+    private static func overGround(_ color: SIMD4<Double>) -> [UInt8]? {
+        let isWithin = (0..<3).allSatisfy { (0...1).contains(color[$0]) }
+        guard isWithin || color.w == 1 else { return nil }
+        let shown = (color + ground * (1 - color.w))
+            .clamped(lowerBound: SIMD4(), upperBound: SIMD4(1, 1, 1, 1))
+        return (0..<4).map { UInt8((shown[$0] * 255).rounded()) }
+    }
+
+    /// The pixels of a window's `shown` in `columns` of `rows`.
+    private static func pixels(
+        _ shown: [UInt8], _ columns: Range<Int>, _ rows: Range<Int>
+    ) -> [UInt8] {
+        rows.flatMap { row in
+            let start = row * Int(side)
+            return shown[(start + columns.lowerBound) * 4..<(start + columns.upperBound) * 4]
+        }
+    }
+
+    /// Whether pixels are the same but for `tolerance` in each channel.
+    private static func isClose(_ one: [UInt8], _ other: [UInt8], within tolerance: Int) -> Bool {
+        zip(one, other).allSatisfy { abs(Int($0) - Int($1)) <= tolerance }
+    }
+
+    /// `pixels` with red and blue in each other's place.
+    private static func swizzled(_ pixels: [UInt8]) -> [UInt8] {
+        var result = pixels
+        for at in stride(from: 0, to: result.count, by: 4) { result.swapAt(at, at + 2) }
+        return result
+    }
+
+    /// The pixel at (`x`, `y`) points, in order red, green, blue, alpha.
     private static func pixel(_ pixels: [UInt8], _ x: Double, _ y: Double) -> [UInt8] {
         let at = (Int(y * 1.5) * Int(side) + Int(x * 1.5)) * 4
         return Array(pixels[at..<(at + 4)])
@@ -613,24 +659,29 @@ import WindowClientRender
         nucleus.skia.Color(r: r, g: g, b: b, a: 1)
     }
 
-    /// The same edits reach two windows, one from each renderer. Each of their
-    /// frames looks the same, repairs its buffer alike, and lets go of the
-    /// buffers that the frames after it no longer show. The native renderer
-    /// takes every buffer from its holder and gives it back, which neither
-    /// pixels nor validation would show it leaving out.
-    @Test func gpuDRM_aWindowLooksTheSameFromEitherRenderer() throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
+    /// The same edits reach two windows, one of which gets new buffers for each
+    /// frame and so is drawn whole. The other one looks the same, writes only
+    /// what its buffer lacks, and lets go of the buffers that the frames after
+    /// it no longer show. The renderer takes every buffer from its holder and
+    /// gives it back, which neither pixels nor validation would show it leaving
+    /// out.
+    @Test func gpuDRM_aRepairedWindowLooksAsOneDrawnWhole() throws {
+        let windows = try [Window(), Window()]
         defer { for window in windows { window.close() } }
         let composer = try requireValue(
-            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
+            windows[0].core.composer as? VulkanFrameComposer, "no native renderer")
         var repaired = 0
+        // Where the paintings' white squares and the view's buffer were last.
+        var (square, green) = (0.0, Float(0))
         for step in 0..<14 {
             var shown: [[UInt8]] = []
-            var before = composer.work
+            try windows[1].renewBuffers()
+            let before = composer.work
+            if step.isMultiple(of: 4) { green = Float(4 + step) / 20 }
+            if step % 3 != 2 { square = Double(step * 5 % 20) }
             for window in windows {
                 if step.isMultiple(of: 4) {
-                    try window.lend(
-                        Self.color(0.1, Float(4 + step) / 20, 0.6), named: "buffer \(step)")
+                    try window.lend(Self.color(0.1, green, 0.6), named: "buffer \(step)")
                 }
                 if step % 3 != 2 {
                     try window.repaint(step)
@@ -646,63 +697,74 @@ import WindowClientRender
                 }
                 shown.append(try window.pixels())
             }
-            #expect(windows[0].buffers.written == windows[1].buffers.written, "step \(step)")
-            if windows[1].buffers.written != nil { repaired += 1 }
-            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            if step > 0 { #expect(windows[1].buffers.written == nil, "step \(step)") }
+            if windows[0].buffers.written != nil { repaired += 1 }
+            let difference = Self.difference(shown[0], shown[1], beyond: 0)
             #expect(
                 difference.count == 0,
                 "step \(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
             )
+            let lent = Self.pixel(shown[0], 50, 12)
+            let expected = [0.1, Double(green), 0.6, 1].map { UInt8(($0 * 255).rounded()) }
+            #expect(Self.isClose(lent, expected, within: 1), "step \(step): \(lent)")
+            // Farther right the plate's shadow reaches it.
+            if square < 15 {
+                #expect(
+                    Self.pixel(shown[0], 12 + square, 30) == [255, 255, 255, 255], "step \(step)")
+            }
             #expect(windows[0].log.released == windows[1].log.released, "step \(step)")
             // The first step takes several frames.
             if step > 0 {
                 #expect(composer.work.submissions - before.submissions == 1, "step \(step)")
                 #expect(
-                    composer.work.handovers - before.handovers == windows[1].buffers.handovers,
+                    composer.work.handovers - before.handovers == windows[0].buffers.handovers,
                     "step \(step)")
             }
-            before = composer.work
         }
         #expect(repaired > 6, "only \(repaired) frames kept what a buffer held")
-        #expect(windows[1].log.released == ["buffer 0", "buffer 4", "buffer 8"])
+        #expect(windows[0].log.released == ["buffer 0", "buffer 4", "buffer 8"])
         for window in windows { try window.expectNoValidationErrors() }
     }
 
-    /// What is taken of a window looks the same from either renderer: its next
-    /// frame, the one it shows, some of its layers over nothing, what its
-    /// client shows, and the snapshot that stands in for the client afterwards.
-    /// The second client is brighter than the window's buffers can say.
+    /// Checks a copy of the window that shows `shown`, whose pixels are blue
+    /// first where the window's are red first.
+    private static func expect(
+        _ copy: [UInt8], of request: FrameCopyRequest<VulkanFrameTarget>, toShow shown: [UInt8],
+        _ what: String
+    ) {
+        let (width, height) = (Int(request.width), Int(request.height))
+        let result = CopyReference(swizzled(shown), width: Int(side)).check(
+            copy, width: width, height: height, of: request.source
+        ) { x, y in
+            guard let cursor = request.cursor else { return nil }
+            let (column, row) = (x - Int(cursor.x), y - Int(cursor.y))
+            guard (0..<Int(cursor.width)).contains(column), (0..<Int(cursor.height)).contains(row)
+            else { return nil }
+            let at = (row * Int(cursor.width) + column) * 4
+            return Array(cursor.pixels[at..<at + 4])
+        }
+        #expect(result.wrong == 0, "\(what): \(result)")
+        #expect(result.compared * 3 > width * height, "\(what): \(result)")
+        #expect((result.pointed > 0) == (request.cursor != nil), "\(what): \(result)")
+    }
+
+    /// What is taken of a window looks as the window does: its next frame, the
+    /// one it shows, some of its layers over nothing, what its client shows,
+    /// and the snapshot that stands in for the client afterwards. The second
+    /// client is brighter than the window's buffers can say.
     @Test(arguments: [
         SurfaceColorSpace.sRGB,
         .parametric(primaries: .bt2020, transfer: .perceptualQuantizer(referenceWhite: 203)),
     ])
-    func gpuDRM_whatIsTakenOfAWindowLooksTheSameFromEitherRenderer(
-        _ space: SurfaceColorSpace
-    ) throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
-        defer { for window in windows { window.close() } }
-        /// Compares what `take` returns of both windows.
-        func compare(
-            _ what: String, beyond tolerance: Int = 2, _ take: (Window) throws -> [UInt8]
-        ) throws {
-            let taken = try windows.map(take)
-            try requireTrue(
-                taken[0].count == taken[1].count && !taken[0].isEmpty, "\(what) differs in size")
-            let colors = Set(
-                stride(from: 0, to: taken[1].count, by: 4).map { taken[1][$0..<$0 + 4] })
-            #expect(colors.count > 1, "\(what) shows nothing")
-            let difference = Self.difference(taken[0], taken[1], beyond: tolerance)
-            #expect(
-                difference.count == 0,
-                "\(what): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
-            )
-        }
-        for window in windows {
-            try window.lend(Self.color(0.8, 0.4, 0.2), named: "buffer")
-            window.core.setClientSurfaceColor(
-                clientSurfaceID: window.surface, SurfaceColor(space: space, alpha: .premultiplied))
-            try window.settle()
-        }
+    func gpuDRM_whatIsTakenOfAWindowLooksAsItDoes(_ space: SurfaceColorSpace) throws {
+        let window = try Window()
+        defer { window.close() }
+        let color = SurfaceColor(space: space, alpha: .premultiplied)
+        try window.lend(Self.color(0.8, 0.4, 0.2), named: "buffer")
+        window.core.setClientSurfaceColor(clientSurfaceID: window.surface, color)
+        try window.settle()
+        let client = try requireValue(
+            Self.overGround(ColorReference.shown(SIMD4(0.8, 0.4, 0.2, 1), as: color)), "no color")
         // Translucent and partly outside, as an arrow at an edge is.
         let pointer = OutputCursor(
             pixels: (0..<144).flatMap { pixel -> [UInt8] in
@@ -735,22 +797,22 @@ import WindowClientRender
             ),
         ]
         for (step, (name, request)) in requests.enumerated() {
-            try compare("the next frame, \(name)") { window in
-                try window.repaint(step + 1)
-                return try window.nextFrame(request)
-            }
-            try compare("the shown frame, \(name)") { try $0.shownFrame(request) }
+            try window.repaint(step + 1)
+            let next = try window.nextFrame(request)
+            let shown = try window.pixels()
+            Self.expect(next, of: request, toShow: shown, "the next frame, \(name)")
+            try Self.expect(
+                window.shownFrame(request), of: request, toShow: shown, "the shown frame, \(name)")
         }
-        try compare("the plate over nothing") { window in
-            let plate = try window.plate()
-            // Nothing in the corner, and neither the plate nor its shadow is
-            // opaque.
-            #expect(Array(plate.prefix(4)) == [0, 0, 0, 0])
-            let alphas = Set(stride(from: 3, to: plate.count, by: 4).map { plate[$0] })
-            let most = try #require(alphas.max())
-            #expect(most > 204 && most < 255 && alphas.count > 20)
-            return plate
-        }
+        // Nothing in the corner, and neither the plate nor its shadow is opaque.
+        let plate = try window.plate()
+        #expect(Array(plate.prefix(4)) == [0, 0, 0, 0])
+        let alphas = Set(stride(from: 3, to: plate.count, by: 4).map { plate[$0] })
+        let most = try #require(alphas.max())
+        #expect(most > 204 && most < 255 && alphas.count > 20)
+        // The shadow's 0.6 is under the plate's 0.8.
+        let middle = Array(plate[(56 * Int(Self.plateSide) + 56) * 4..<(56 * 120 + 57) * 4])
+        #expect(Self.isClose(middle, [41, 82, 143, 235], within: 2), "\(middle)")
         let texts = TextSystem()
         try requireTrue(SkiaTextLayoutBackend.install(in: texts), "no text backend")
         let layout = try requireValue(
@@ -762,73 +824,76 @@ import WindowClientRender
             kind: .textLayout, x: 3, y: 8, w: 32, h: 16, color: Color(0.9, 0.8, 0.4, 1),
             textLayoutHandle: layout.handle.rawValue)
         label.overridesForeground = true
-        for window in windows { try window.write(label) }
-        try compare("the labeled plate over nothing") { window in
-            let plate = try window.plate()
-            #expect(stride(from: 3, to: plate.count, by: 4).contains { plate[$0] == 255 })
-            return plate
-        }
-        try compare("the labeled plate in a client's buffer") { try $0.plateInBuffer() }
-        try compare("the client") { try $0.clientPixels() }
+        try window.write(label)
+        // It has pixels of the label alone, wherever it is drawn.
+        let labeled = try window.plate()
+        #expect(stride(from: 3, to: labeled.count, by: 4).contains { labeled[$0] == 255 })
+        let lent = try Self.swizzled(window.plateInBuffer())
+        #expect(Self.difference(labeled, lent, beyond: 1).count == 0)
+
+        // The left half of what the client drew, and the black right of it.
+        let own = try Self.swizzled(window.clientPixels())
+        #expect(own.count == 32 * 32 * 4)
+        #expect(Self.isClose(Array(own[0..<4]), client, within: 2), "\(own[0..<4])")
+        #expect(Array(own.suffix(4)) == [0, 0, 0, 255])
 
         // The client goes once it is in the snapshot, which looks as it did.
-        let client = try windows.map { Self.pixel(try $0.pixels(), 50, 12) }
-        if space.isSRGB { #expect(client[1] == [204, 102, 51, 255]) }
-        for window in windows {
-            try window.freeze()
-            window.images.releaseSurface(window.surface)
-            #expect(try window.show() == .submitted)
-            #expect(window.log.released == ["buffer"])
-        }
+        #expect(try window.show() == .submitted)
+        let before = try window.pixels()
+        #expect(Self.isClose(Self.pixel(before, 50, 12), client, within: 2))
+        try window.freeze()
+        window.images.releaseSurface(window.surface)
+        #expect(try window.show() == .submitted)
+        #expect(window.log.released == ["buffer"])
         for step in 6..<8 {
-            for (window, client) in zip(windows, client) {
-                try window.repaint(step)
-                #expect(try window.show() == .submitted)
-                #expect(Self.pixel(try window.pixels(), 50, 12) == client)
+            try window.repaint(step)
+            #expect(try window.show() == .submitted)
+            let after = try window.pixels()
+            // The view's part of the window, which nothing else changed. Where
+            // its enlarged halves meet, the client's buffer blends them as the
+            // client encodes them, and the snapshot as the window does.
+            for columns in [69..<92, 94..<117] {
+                let (one, other) = (
+                    Self.pixels(before, columns, 12..<60), Self.pixels(after, columns, 12..<60)
+                )
+                #expect(Self.isClose(one, other, within: 1), "step \(step), \(columns)")
             }
-            try compare("a snapshot, step \(step)") { try $0.pixels() }
         }
-        for window in windows { try window.expectNoValidationErrors() }
+        try window.expectNoValidationErrors()
     }
 
     /// A picture's gain map brightens it as far as the display can show, by
     /// itself and inside a painting, and it follows the display.
-    @Test func gpuDRM_aGainMapIsAsBrightFromEitherRenderer() throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
-        defer { for window in windows { window.close() } }
+    @Test func gpuDRM_aGainMapIsAsBrightAsTheDisplayCanShow() throws {
+        let window = try Window()
+        defer { window.close() }
         // The gain map leaves its left half gray and gives the right half up to
         // four times the light.
         let picture = ImageSource(
             content: .encoded(
                 bytes: TestUltraHDR.encode(width: 64, height: 64, gray: 128, boostStops: 2)),
             maxWidth: 64, maxHeight: 64)
-        for window in windows {
-            try window.settle()
-            try window.show(picture)
-        }
+        try window.settle()
+        try window.show(picture)
         for (headroom, code) in [(Float(1), 128), (2, 176), (8, 239), (1, 128)] {
-            let shown = try windows.map { window in
-                window.core.setOutputHeadroom(outputID: 1, headroom: headroom)
-                try window.settle()
-                return try window.pixels()
-            }
-            let difference = Self.difference(shown[0], shown[1], beyond: 2)
-            #expect(
-                difference.count == 0,
-                "at \(headroom) \(difference.count) pixels differ: \(difference.first)")
-            // Clear of the plate and its shadow.
-            for (x, y) in [(34.0, 12.0), (32.0, 80.0)] {
-                let right = Self.pixel(shown[1], x, y)
-                #expect(abs(Int(right[0]) - code) <= 2, "\(right) at \(headroom)")
+            window.core.setOutputHeadroom(outputID: 1, headroom: headroom)
+            try window.settle()
+            let shown = try window.pixels()
+            // Clear of the plate and its shadow, in the left half and the right.
+            for (left, right, y) in [(10.0, 34.0, 12.0), (8.0, 32.0, 80.0)] {
+                for (x, code) in [(left, 128), (right, code)] {
+                    let pixel = Self.pixel(shown, x, y)
+                    #expect(abs(Int(pixel[0]) - code) <= 2, "\(pixel) at \(x), \(headroom)")
+                }
             }
         }
-        for window in windows { try window.expectNoValidationErrors() }
+        try window.expectNoValidationErrors()
     }
 
     /// The device notes how long it draws the frames of one window, and not of
     /// the other. Both show the same for the same work.
     @Test func gpuDRM_measuringAWindowsFramesChangesNothingOfThem() throws {
-        let windows = try [Window(isNative: true), Window(isNative: true)]
+        let windows = try [Window(), Window()]
         defer { for window in windows { window.close() } }
         for window in windows {
             try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
@@ -871,7 +936,7 @@ import WindowClientRender
     /// time for the frame counts both. A frame with neither painting nor
     /// shadow to draw is timed alone, and no part passes for the whole.
     @Test func gpuDRM_theTimeOfAFrameCoversItsPaintings() throws {
-        let window = try Window(isNative: true)
+        let window = try Window()
         defer { window.close() }
         try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
         try window.settle()
@@ -904,37 +969,38 @@ import WindowClientRender
         try window.expectNoValidationErrors()
     }
 
-    /// A client that leaves its pixels in memory looks the same from either
-    /// renderer: all of them, the rows it changed, without the alpha it does
-    /// not mean, and as it goes from a buffer of its own to memory and back.
-    /// Nobody hands over the image of its memory.
-    @Test func gpuDRM_aClientsMemoryLooksTheSameFromEitherRenderer() throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
+    /// A window shows what a client leaves in memory: all of it, the rows it
+    /// changed, without the alpha it does not mean, and as it goes from a buffer
+    /// of its own to memory and back. A repaired window looks as one drawn
+    /// whole. Nobody hands over the image of the client's memory.
+    @Test func gpuDRM_aWindowShowsItsClientsMemory() throws {
+        let windows = try [Window(), Window()]
         defer { for window in windows { window.close() } }
         let composer = try requireValue(
-            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
-        /// Shows what `change` did in both, and returns the native one's. The
-        /// window takes its own buffer if that holds a frame, and gives it back.
-        /// It does both with a lent one.
+            windows[0].core.composer as? VulkanFrameComposer, "no native renderer")
+        /// Shows what `change` did in both, the second of which is drawn whole.
+        /// The first takes its own buffer if that holds a frame, and gives it
+        /// back. It does both with a lent one.
         func show(
             _ step: String, isLent: Bool = false, _ change: (Window) throws -> Void
         ) throws -> [UInt8] {
             let before = composer.work
+            try windows[1].renewBuffers()
             let shown = try windows.map { window in
                 try change(window)
                 #expect(try window.show() == .submitted, "\(step)")
                 return try window.pixels()
             }
-            let difference = Self.difference(shown[0], shown[1], beyond: 2)
+            let difference = Self.difference(shown[0], shown[1], beyond: 0)
             #expect(
                 difference.count == 0,
                 "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
             )
-            #expect(windows[0].buffers.written == windows[1].buffers.written, "\(step)")
+            #expect(windows[1].buffers.written == nil, "\(step)")
             #expect(windows[0].log.released == windows[1].log.released, "\(step)")
-            let handovers = (windows[1].buffers.written == nil ? 1 : 2) + (isLent ? 2 : 0)
+            let handovers = (windows[0].buffers.written == nil ? 1 : 2) + (isLent ? 2 : 0)
             #expect(composer.work.handovers - before.handovers == handovers, "\(step)")
-            return shown[1]
+            return shown[0]
         }
 
         for window in windows {
@@ -962,34 +1028,17 @@ import WindowClientRender
         for window in windows { try window.expectNoValidationErrors() }
     }
 
-    /// A client's colors look the same from either renderer, whatever space and
+    /// A client's colors look as the standards define them, whatever space and
     /// alpha it declares for them: enlarged to the display's scale, shrunk, and
     /// after it declares them anew without another buffer.
     @Test(arguments: SurfaceAlpha.allCases)
-    func gpuDRM_aClientsColorsLookTheSameFromEitherRenderer(_ alpha: SurfaceAlpha) throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
-        defer { for window in windows { window.close() } }
-        // The columns differ in alpha and the rows in color. Every value is one
-        // that its alpha allows.
-        let alphas: [Int] = [255, 200, 128, 64, 255, 230, 90, 0]
-        let colors: [[Int]] = [
-            [255, 255, 255], [128, 128, 128], [230, 40, 20], [30, 200, 60], [20, 60, 240],
-            [250, 210, 30], [12, 8, 4], [180, 90, 200],
-        ]
-        var pixels: [UInt8] = []
-        for y in 0..<32 {
-            for x in 0..<32 {
-                let share = alphas[x / 4]
-                for channel in colors[y / 4].reversed() {
-                    pixels.append(UInt8(alpha == .straight ? channel : channel * share / 255))
-                }
-                pixels.append(UInt8(share))
-            }
-        }
-        for window in windows {
-            try window.upload(pixels: pixels)
-            try window.settle()
-        }
+    func gpuDRM_aClientsColorsLookAsItDeclaresThem(_ alpha: SurfaceAlpha) throws {
+        let window = try Window()
+        defer { window.close() }
+        try window.clearView()
+        let patches = ColorPatches(alpha)
+        try window.upload(pixels: patches.pixels)
+        try window.settle()
         // Adobe RGB (1998) as its profile maps it to D50.
         let profile = SurfaceColorSpace.calibrated(
             transfer: .curve(.power(2.19921875)),
@@ -1016,94 +1065,114 @@ import WindowClientRender
             ),
             ("a profile", profile),
         ]
-        /// Compares what both show, and returns the native one's.
-        @discardableResult func compare(_ step: String) throws -> [UInt8] {
-            let shown = try windows.map { window in
-                #expect(try window.show() == .submitted, "\(step)")
-                return try window.pixels()
+        /// Checks the middle of each patch, `side` pixels wide, in `space`.
+        func check(_ shown: [UInt8], as space: SurfaceColorSpace, patch side: Int, _ step: String) {
+            var (compared, wrong, first) = (0, 0, "")
+            for row in 0..<8 {
+                for column in 0..<8 {
+                    let color = patches.shown(column: column, row: row, as: space)
+                    guard let expected = Self.overGround(color) else { continue }
+                    compared += 1
+                    let (x, y) = (69 + column * side + side / 2, 12 + row * side + side / 2)
+                    let index = (y * Int(Self.side) + x) * 4
+                    let pixel = Array(shown[index..<index + 4])
+                    guard !Self.isClose(pixel, expected, within: 2) else { continue }
+                    if wrong == 0 {
+                        first = "color \(row), alpha \(column): \(pixel), expected \(expected)"
+                    }
+                    wrong += 1
+                }
             }
-            let difference = Self.difference(shown[0], shown[1], beyond: 2)
-            #expect(
-                difference.count == 0,
-                "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
-            )
-            return shown[1]
+            #expect(wrong == 0, "\(step): \(wrong) of \(compared) patches are wrong: \(first)")
+            #expect(compared >= 24, "\(step): only \(compared) patches compared")
         }
         var seen: [String: [UInt8]] = [:]
         for (name, space) in spaces {
             // The window is settled in premultiplied sRGB.
-            if space.isSRGB, alpha == .premultiplied { continue }
-            for window in windows { try window.declare(SurfaceColor(space: space, alpha: alpha)) }
-            let shown = try compare(name)
+            if !space.isSRGB || alpha != .premultiplied {
+                try window.declare(SurfaceColor(space: space, alpha: alpha))
+                #expect(try window.show() == .submitted, "\(name)")
+            }
+            let shown = try window.pixels()
+            check(shown, as: space, patch: 6, name)
             #expect(!seen.values.contains(shown), "\(name) changed nothing")
             seen[name] = shown
         }
         // A client that declares what its display is described as declares the
         // display's whole profile.
-        for window in windows {
-            try window.declare(
-                SurfaceColor(space: .icc(TestPNG.displayP3Profile()), alpha: alpha))
-        }
-        let profiled = try compare("a whole profile")
+        try window.declare(SurfaceColor(space: .icc(TestPNG.displayP3Profile()), alpha: alpha))
+        #expect(try window.show() == .submitted)
         let named = try #require(seen["Display P3"])
-        #expect(Self.difference(profiled, named, beyond: 1).count == 0)
+        #expect(Self.difference(try window.pixels(), named, beyond: 1).count == 0)
 
-        for window in windows {
-            var shrink = LayerPropertyUpdate(nodeId: 3)
-            shrink.bounds = Bounds(w: 12, h: 12)
-            try window.edit(shrink)
-        }
-        try compare("shrunk")
-        for window in windows { try window.expectNoValidationErrors() }
+        try window.declare(SurfaceColor(space: profile, alpha: alpha))
+        var shrink = LayerPropertyUpdate(nodeId: 3)
+        shrink.bounds = Bounds(w: 16, h: 16)
+        try window.edit(shrink)
+        #expect(try window.show() == .submitted)
+        check(try window.pixels(), as: profile, patch: 3, "shrunk")
+        try window.expectNoValidationErrors()
     }
 
-    /// A client's video looks the same from either renderer, in every encoding
-    /// it can declare and the colors it declares besides: at its own size,
-    /// enlarged, shrunk, and after it declares one buffer anew.
+    /// A client's video looks as it declares, in every encoding and in the
+    /// colors it declares besides: at its own size, enlarged, shrunk, and after
+    /// it declares one buffer anew.
     @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
-    func gpuDRM_aClientsVideoLooksTheSameFromEitherRenderer(_ format: UInt32) throws {
-        let windows = try [Window(isNative: false), Window(isNative: true)]
-        defer { for window in windows { window.close() } }
-        let native = try requireValue(
-            windows[1].core.composer as? VulkanFrameComposer, "no native renderer")
-        // Chroma changes along both axes, and luma from pixel to pixel.
-        let patches = YCbCrImageTests.patches
-        let videos = try windows.map { window in
-            try YCbCrImageTests.buffer(format, device: window.core.gpu.device) { x, y in
-                var sample = patches[(x / 8 + y / 4) % patches.count]
-                sample.y += UInt8((x * 5 + y * 3) % 60)
-                return sample
-            }
+    func gpuDRM_aClientsVideoLooksAsItDeclares(_ format: UInt32) throws {
+        let window = try Window()
+        defer { window.close() }
+        let composer = try requireValue(
+            window.core.composer as? VulkanFrameComposer, "no native renderer")
+        try window.clearView()
+        // Eight patches of one color each, in two rows.
+        func patch(_ column: Int, _ row: Int) -> YCbCrImageTests.Sample {
+            YCbCrImageTests.patches[(column + row) % YCbCrImageTests.patches.count]
         }
-        for window in windows { try window.settle() }
-        @discardableResult func compare(_ step: String) throws -> [UInt8] {
-            let shown = try windows.map { window in
-                #expect(try window.show() == .submitted, "\(step)")
-                return try window.pixels()
-            }
-            let difference = Self.difference(shown[0], shown[1], beyond: 2)
-            #expect(
-                difference.count == 0,
-                "\(step): \(difference.count) pixels differ, by \(difference.largest) at most: \(difference.first)"
-            )
-            return shown[1]
+        let video = try YCbCrImageTests.buffer(format, device: window.core.gpu.device) {
+            patch($0 / 16, $1 / 8)
         }
+        try window.settle()
+        // Its size in the window's pixels.
+        var (width, height) = (48.0, 48.0)
         func resize(_ w: Float, _ h: Float) throws {
             var update = LayerPropertyUpdate(nodeId: 3)
             update.bounds = Bounds(w: w, h: h)
-            for window in windows { try window.edit(update) }
+            try window.edit(update)
+            (width, height) = (Double(w) * 1.5, Double(h) * 1.5)
         }
-        func show(as encoding: YCbCrEncoding) throws {
-            for (window, video) in zip(windows, videos) {
-                try window.show(video, format, as: encoding)
+        /// Shows the next frame, and checks the middle of each patch in it.
+        @discardableResult func show(
+            _ step: String, as encoding: YCbCrEncoding, _ color: SurfaceColor = .sRGB
+        ) throws -> [UInt8] {
+            #expect(try window.show() == .submitted, "\(step)")
+            let shown = try window.pixels()
+            var compared = 0
+            for row in 0..<2 {
+                for column in 0..<4 {
+                    let stored = YCbCrImageTests.color(of: patch(column, row), format, encoding)
+                    guard
+                        let expected = Self.overGround(ColorReference.shown(stored, as: color))
+                    else { continue }
+                    compared += 1
+                    let x = 69 + Int((Double(column) + 0.5) / 4 * width)
+                    let y = 12 + Int((Double(row) + 0.5) / 2 * height)
+                    let at = (y * Int(Self.side) + x) * 4
+                    let pixel = Array(shown[at..<at + 4])
+                    #expect(
+                        Self.isClose(pixel, expected, within: 2),
+                        "\(step), patch \(column), \(row): \(pixel), expected \(expected)")
+                }
             }
+            #expect(compared == 8, "\(step)")
+            return shown
         }
 
         var seen: Set<[UInt8]> = []
         for matrix in YCbCrEncoding.Matrix.allCases {
             for range in YCbCrEncoding.Range.allCases {
-                try show(as: YCbCrEncoding(matrix: matrix, range: range))
-                #expect(seen.insert(try compare("\(matrix) \(range)")).inserted)
+                let encoding = YCbCrEncoding(matrix: matrix, range: range)
+                try window.show(video, format, as: encoding)
+                #expect(seen.insert(try show("\(matrix) \(range)", as: encoding)).inserted)
             }
         }
         // As many of its pixels as the window has there, then more and fewer.
@@ -1111,41 +1180,45 @@ import WindowClientRender
             try resize(w, h)
             for x in YCbCrEncoding.ChromaPosition.allCases {
                 for y in YCbCrEncoding.ChromaPosition.allCases {
-                    try show(as: YCbCrEncoding(chromaX: x, chromaY: y))
-                    #expect(seen.insert(try compare("\(w) by \(h), \(x) \(y)")).inserted)
+                    let encoding = YCbCrEncoding(chromaX: x, chromaY: y)
+                    try window.show(video, format, as: encoding)
+                    #expect(
+                        seen.insert(try show("\(w) by \(h), \(x) \(y)", as: encoding)).inserted)
                 }
             }
         }
 
         // What it does not decode to sRGB is converted after.
-        try show(as: YCbCrEncoding(matrix: .bt2020))
+        let encoding = YCbCrEncoding(matrix: .bt2020)
+        try window.show(video, format, as: encoding)
+        var color = SurfaceColor.sRGB
         for transfer in [
             SurfaceTransfer.perceptualQuantizer(referenceWhite: 203),
             .hybridLogGamma(referenceWhite: 203, peak: 1000, systemGamma: 1.2),
         ] {
-            let color = SurfaceColor(space: .parametric(primaries: .bt2020, transfer: transfer))
-            for window in windows { try window.declare(color) }
-            #expect(seen.insert(try compare("\(transfer)")).inserted)
+            color = SurfaceColor(space: .parametric(primaries: .bt2020, transfer: transfer))
+            try window.declare(color)
+            #expect(seen.insert(try show("\(transfer)", as: encoding, color)).inserted)
         }
 
         // Frames of one encoding make nothing after its first.
-        let (waited, work) = (windows[1].compiled, native.work)
+        let (waited, work) = (window.compiled, composer.work)
         for step in 0..<3 {
-            try show(as: YCbCrEncoding(matrix: .bt2020))
-            try compare("frame \(step)")
+            try window.show(video, format, as: encoding)
+            try show("frame \(step)", as: encoding, color)
         }
-        #expect(windows[1].compiled == waited)
-        #expect(native.work.pipelines == work.pipelines)
-        #expect(native.work.descriptorWrites == work.descriptorWrites)
-        #expect(native.work.submissions == work.submissions + 3)
-        for window in windows { try window.expectNoValidationErrors() }
+        #expect(window.compiled == waited)
+        #expect(composer.work.pipelines == work.pipelines)
+        #expect(composer.work.descriptorWrites == work.descriptorWrites)
+        #expect(composer.work.submissions == work.submissions + 3)
+        try window.expectNoValidationErrors()
     }
 
     /// A frame that holds something the composer cannot draw is not drawn
     /// without it: the window keeps the frame before, and the next one it can
     /// draw is whole.
     @Test func gpuDRM_aWindowIsNotDrawnWithoutWhatItsComposerCannotDraw() throws {
-        let window = try Window(isNative: true, isPrepared: false)
+        let window = try Window(isPrepared: false)
         defer { window.close() }
         let composer = try requireValue(
             window.core.composer as? UnpreparedComposer, "no native renderer")
@@ -1179,7 +1252,7 @@ import WindowClientRender
         /// How many pipelines the frames of a window waited for, and how many
         /// its composer made.
         func pipelines(isPrepared: Bool) throws -> (waited: UInt64, made: Int) {
-            let window = try Window(isNative: true, isPrepared: isPrepared)
+            let window = try Window(isPrepared: isPrepared)
             defer { window.close() }
             try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
             try window.settle()
@@ -1204,7 +1277,7 @@ import WindowClientRender
     /// move between displays and return to ordinary composition. Each change
     /// must reach the buffer without compiling a pipeline on the frame thread.
     @Test func gpuDRM_displayPreferencesUsePreparedConversions() throws {
-        let window = try Window(isNative: true)
+        let window = try Window()
         defer { window.close() }
         let composer = try requireValue(
             window.core.composer as? VulkanFrameComposer, "no native renderer")
@@ -1241,7 +1314,7 @@ import WindowClientRender
     /// The queue has nothing of the paintings that Graphite refuses. A window
     /// that then stays idle does not take them for work the GPU never finishes.
     @Test func gpuDRM_nothingWaitsForPaintingsTheQueueNeverTook() throws {
-        let window = try Window(isNative: true)
+        let window = try Window()
         defer { window.close() }
         try window.settle()
         #expect(window.core.stallCheckDelay == nil)
@@ -1264,7 +1337,7 @@ import WindowClientRender
     /// drawn for the first time. Nothing keeps what was lost.
     @Test(arguments: Loss.allCases)
     func gpuDRM_aWindowIsDrawnAgainAfter(_ loss: Loss) throws {
-        let window = try Window(isNative: true)
+        let window = try Window()
         defer { window.close() }
         try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
         try window.settle()
@@ -1293,7 +1366,7 @@ import WindowClientRender
         #expect((after == driver) == (loss == .submission))
         #expect((composer != nil) == (loss == .submission))
 
-        let fresh = try Window(isNative: true)
+        let fresh = try Window()
         defer { fresh.close() }
         try fresh.repaint(1)
         try fresh.lend(Self.color(0.2, 0.6, 0.4), named: "lent")

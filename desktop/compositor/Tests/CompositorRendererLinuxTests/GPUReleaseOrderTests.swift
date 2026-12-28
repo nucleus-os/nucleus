@@ -1,4 +1,5 @@
 import Glibc
+import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -141,7 +142,8 @@ import VulkanC
         let core = try requireValue(
             RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap, qualification: .none,
-                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink(),
+                makeComposer: { VulkanFrameComposer($0, $1) }),
             "could not bring up the render core")
         let gpu = core.gpu
         instance = gpu.device.instance
@@ -185,8 +187,7 @@ import VulkanC
         try requireTrue(unsafe image.isValid(), "could not snapshot the surface")
         let staging = gpu.makeClientStaging(byteCount: 16 * 16 * 4)
         let recording = unsafe recorder.snapRecording()
-        let result = unsafe gpu.submitOffscreen(
-            recording, waitingOnClientSurfaces: [], submissionSerial: 1)
+        let result = unsafe gpu.graphiteContext.submitAsync(recording, 1)
         try requireTrue(result.isOk(), "could not submit the recording")
 
         guard let created = gpu.device.createFence() else {

@@ -67,8 +67,7 @@ import SkiaGraphiteBridge
     /// Keep the underlying Metal owner independently until completion.
     private func open(_ image: PaintImage) -> nucleus.skia.Surface? {
         guard
-            let surface = unsafe gpu.makeSurface(
-                for: MetalFrameTarget(texture: image.texture), recorder: driver.recorder)
+            let surface = unsafe gpu.makeSurface(for: image.texture, recorder: driver.recorder)
         else { return nil }
         record(image)
         return unsafe surface

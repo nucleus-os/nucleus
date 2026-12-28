@@ -9,8 +9,8 @@ The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
 and the [applications](native-render-qualification.md#vulkan-composition-of-applications)
 on Linux, Android and Windows compose through the Vulkan composer, and a Mac's
 through the [Metal composer](native-render-qualification.md#metal-composition-of-applications).
-Graphite's composition is left in the shared renderer for tests alone. The
-[qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
+The shared renderer no longer composes with Graphite. The browser's still does.
+The [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
 is the display control.
 
 ## Invariant
@@ -50,12 +50,11 @@ needs a specific unresolved question.
 Complete. [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 lists each draw's clipped pieces, which keep the original source mapping.
 One record defines what a backdrop reads and writes.
-[Graphite drawing](../../backends/skia/Sources/Renderer/render/Renderer.swift),
-the [native draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift),
+The [draws](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift),
 coverage accounting and validation all use
 [those decisions](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Only the planner decides what shows: no encoder consults coverage. Keep the
-[independent full redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/WholeRedraw.swift)
+[independent full redraw](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeFrames.swift)
 as the pixel control. It draws every operation whole and in order.
 
 One [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
@@ -173,8 +172,8 @@ No desktop or backend code enters portable planning.
 
 Use the [Graphite audit](graphite-composition-audit.md) to establish
 what each device must preserve. Work in the reusable backends over the
-[frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
-that Graphite's driver follows. Keep device choices private and the
+[frame stores](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift).
+Keep device choices private and the
 desktop fixture and its GPL implementation outside the SDK.
 
 1. **Build one complete Vulkan frame with ready inputs.** Start with
@@ -254,7 +253,7 @@ this to a redraw.
 
 Linux applications run on it from their own host. A render core draws its
 frames through a [frame composer](../../backends/skia/Sources/Renderer/render/FrameComposer.swift)
-when it is given one, and Graphite then draws only what frames sample. The
+and Graphite draws only what frames sample. The
 [Vulkan one](../../backends/vulkan/Sources/PaintingVulkan/VulkanFrameComposer.swift)
 drives the frame renderer, under the same serials, image budget, admission
 and recovery. Decoded pictures go into images that paintings and frames both
@@ -275,8 +274,7 @@ that is copied for a display on another GPU, and a virtual output's. Each
 keeps the image it was adopted as until another device imports its buffer.
 
 The compositor and the hosts of Linux, Android and Windows applications make
-this composer for every device they bring up. None offers another. The
-compositor's own pixel tests can ask for Graphite, as a control.
+this composer for every device they bring up. None offers another.
 
 Text and pictures with a [gain map](native-render-qualification.md#pictures-with-a-gain-map)
 stay with Graphite. A painting with
@@ -381,12 +379,13 @@ resize and movement between displays have not been watched there.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that
-no repair, cover or content edge changes a corner. This ends Graphite's
-[choice between two](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
-[Two known failures](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
-reproduce it for client images, one for a repair and one for a cover. The
-Vulkan renderer and the Metal encoder draw both cases without an
-exception. A Mac window repairs a corner under an opaque cover exactly.
+no repair, cover or content edge changes a corner. Graphite chose between two
+ways to cover one, which could leave a repaired corner up to 17 levels of 255
+unlike the whole frame's. The
+[corner tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift)
+hold a repair and a cover, over fills and client images, to the whole frame
+without an exception, and so do Metal's. A Mac window repairs a corner under
+an opaque cover exactly.
 
 **Exit.** Ready content reaches a converted target in one composition
 submission and eligible direct presentation needs none. New paint
@@ -492,8 +491,10 @@ all where a border surrounds nothing.
 [Applications](native-render-qualification.md#vulkan-composition-of-applications)
 on Linux, Android and Windows compose with it too, and
 [those on a Mac](native-render-qualification.md#metal-composition-of-applications)
-with the Metal composer. No host composes with Graphite. Delete its
-composition from the shared renderer next.
+with the Metal composer. The shared renderer has no other frame path. It
+keeps Graphite as the paint producer, and tests keep a Graphite encoder of
+their own as a control. Next, stop handing Graphite what only frames show:
+clients' images, and the drawing of text in place.
 
 Sweep the saving limit again with filtered content near its threshold. The
 repair still grows to filter again for glass that the stack holds finished
@@ -510,12 +511,10 @@ capture and final conversion. Compare full replay with reuse and the
 complete path with the shipping renderer. Apply the
 [adoption record](native-render-qualification.md#adoption-record)
 per backend. Resolve regressions before replacing production composition.
-Remove replaced Graphite composition, duplicate caches and handoff code at
-adoption. Keep paint producers and independent
-test controls. Windows takes the Vulkan composer with Linux and Android.
-For browser WebGPU, lower supported composition operations through its own
-device owner. Qualify every shared operation it exposes, preserving the
-browser's single callback. Do not make that host depend on Vulkan
+Remove duplicate caches and handoff code. Keep paint producers and
+independent test controls. For browser WebGPU, lower supported composition
+operations through its own device owner. Qualify every shared operation it
+exposes, preserving the browser's single callback. Do not make that host depend on Vulkan
 or Metal. Verify staged SDK clients with the same scene inputs.
 
 The native renderers draw the clear Gaussian of `BackdropView` too, in

@@ -47,15 +47,7 @@ import Vulkan
             let texels: [UInt8] = (0..<64).flatMap {
                 [UInt8($0 * 4), 90, UInt8(255 - $0 * 4), 255]
             }
-            let picture = unsafe frames.recorder.makeTextureImage(
-                nucleus.skia.makeRasterImageRGBA(8, 8, texels.span))
-            try requireTrue(
-                unsafe submitGraphiteAndWait(
-                    context: frames.context, recording: frames.recorder.snapRecording(),
-                    serial: frames.nextSerial()), "no picture")
-            let shown = unsafe SampledImage(picture)
-            frames.painter.sources.show(shown, for: Self.picture)
-            frames.redrawer.sources.show(shown, for: Self.picture)
+            try frames.show(Self.picture, width: 8, texels)
         }
 
         func words(_ x: Float, _ y: Float) -> PaintCommand {
@@ -222,7 +214,7 @@ import Vulkan
                 default:
                     try frames.edit(
                         RepairPixelTests.edit(
-                            step, &random, absent: RepairPixelTests.backdrops, scalesMasks: true))
+                            step, &random, absent: RepairPixelTests.backdrops))
                 }
                 let slot = Int(random.next(2))
                 _ = try frames.render(frames.prepare(), into: images[slot], history: history)

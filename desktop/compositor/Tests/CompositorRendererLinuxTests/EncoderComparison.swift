@@ -46,7 +46,7 @@ import VulkanC
     private var native: [FrameComposition.Content: CompositionImage] = [:]
     /// The smaller sizes of the materials that the native composer drew last.
     private(set) var levels: [FrameGraph.Resource: CompositionImage] = [:]
-    private var resources = FrameResources()
+    private var resources: FrameResources
     /// What Graphite draws the images of paintings from.
     private var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
     private var serial: UInt64 = 0
@@ -59,11 +59,10 @@ import VulkanC
         unsafe self.context = context
         unsafe self.recorder = recorder
         composer = try Composer(gpu)
+        resources = unsafe FrameResources(
+            materials: try requireValue(
+                unsafe MaterialPass(recorder: recorder), "Graphite makes no materials"))
         try requireTrue(composer.labelPasses(), "no Vulkan capture labels")
-        resources.materials = try requireValue(
-            unsafe MaterialPass(
-                recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0))),
-            "Graphite makes no materials")
         for (reference, plan) in [
             Self.client: Self.pattern(1, alpha: 0.75), Self.other: Self.pattern(2, alpha: 1),
             Self.gradient: Self.ramp(),
@@ -278,12 +277,10 @@ import VulkanC
             FrameComposition(plan, output: output, repair: repair, paints: paints), of: plan,
             onto: composed, background: FramePlanRenderer.color(Self.background),
             resources: resources)
-        try requireTrue(recorded.drawn > 0, "empty reference")
+        try requireTrue(recorded > 0, "empty reference")
         if case .converted(let pipeline) = route {
-            let pass = unsafe FinalPass(
-                recorder: recorder, storage: ImageStorage(limits: .init(deviceBytes: 0)))
-            let converted = unsafe pass?.draw(
-                composed.imageView(), onto: shown, outputID: 1, pipeline: pipeline, repair: repair)
+            let pass = unsafe FinalPass(recorder: recorder, pipeline: pipeline)
+            let converted = unsafe pass?.draw(composed.imageView(), onto: shown, repair: repair)
             try requireTrue(converted == true, "color conversion failed")
         }
         let serial = nextSerial()
@@ -296,7 +293,6 @@ import VulkanC
         try requireTrue(
             unsafe submitGraphiteAndWait(context: context, recording: recording, serial: serial),
             "reference did not retire")
-        resources.materials?.settle()
     }
 
     // MARK: - Images

@@ -5,18 +5,12 @@ internal import RenderModel
 import SkiaGraphiteBridge
 
 /// A client's buffer scanned out in place of a composed frame.
-@safe struct ScannedOutBuffer {
+struct ScannedOutBuffer {
     // A later commit may retag the same allocation with another
     // color space. Preserve this output's accepted view.
-    let image: nucleus.skia.Image?
+    let format: CompositionFormat?
     let source: ScanoutSource?
     let color: ClientSurfaceColor?
-
-    init(image: nucleus.skia.Image?, source: ScanoutSource?, color: ClientSurfaceColor?) {
-        unsafe self.image = image
-        self.source = source
-        self.color = color
-    }
 }
 
 /// What waits for a display to answer the frame it was offered.
@@ -47,9 +41,9 @@ extension RenderCore {
         for due: FrameAdmission.DueFrame, of scene: RenderSnapshot
     ) {
         admission.present(offer, client: client, for: due, of: scene)
-        awaitingAnswer[offer.outputID] = unsafe AwaitingAnswer(
+        awaitingAnswer[offer.outputID] = AwaitingAnswer(
             buffer: ScannedOutBuffer(
-                image: frameDriver?.clients.image(of: client), source: source,
+                format: frameDriver?.clients.format(of: client), source: source,
                 color: clientColors[client]),
             directCopies: takeFrameCopies(offer.outputID, nil) {
                 $0.lockGeneration <= scene.lockGeneration
@@ -78,17 +72,17 @@ extension RenderCore {
         if settled.isAccepted {
             scannedOutBuffers[outputID] = waiting?.buffer
             if case .composition = settled.content {
-                frameDriver?.kept.accept(outputID)
+                composer?.kept.accept(outputID)
             } else {
                 // The output shows no composition. What the last one held
                 // cannot prove the next frame unchanged.
-                frameDriver?.kept.refuse(outputID)
+                composer?.kept.refuse(outputID)
             }
             showFrameCopies(settled.composed?.copies ?? [])
             copyShownFrame(waiting?.directCopies ?? [], outputID: outputID)
         } else {
             if let composed = settled.composed {
-                frameDriver?.kept.refuse(outputID)
+                composer?.kept.refuse(outputID)
                 abandonFrameCopies(composed.copies)
             }
             restoreFrameCopies(waiting?.directCopies ?? [], outputID: outputID)

@@ -2,6 +2,7 @@ internal import DmaBufLayout
 import Drm
 import Foundation
 import Glibc
+import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
 internal import NucleusSynchronization
@@ -122,7 +123,9 @@ func makeBootstrap(
 func makeRenderCore(
     on drm: DrmDeviceLifetime, applicationName: String, enableValidation: Bool = false,
     resourceHost: SwiftResourceHost,
-    makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+    makeComposer: @escaping RenderCore<VulkanRenderGPU>.ComposerMaker = {
+        VulkanFrameComposer($0, $1)
+    }
 ) throws -> RenderCore<VulkanRenderGPU> {
     let (bootstrap, qualification) = try makeBootstrap(
         on: drm, applicationName: applicationName, enableValidation: enableValidation)

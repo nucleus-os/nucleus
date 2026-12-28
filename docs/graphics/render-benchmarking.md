@@ -1457,8 +1457,7 @@ The [plan replay](../../frameworks/rendering/Tests/FramePlanningTests/CompiledSc
 compares geometry, order, resource identities and damage with fresh
 evaluation. Include reparenting, skipped revisions, branch splits and
 collapse, equal revision numbers from different sources and resource
-replacement under a stable handle. The [pixel replay](../../backends/skia/Tests/RendererTests/CompiledScenePixelTests.swift)
-compares the ordered style draws on Skia raster surfaces. The
+replacement under a stable handle, and replay the draws of styled layers. The
 [portable frame check](../platforms/web/web-platform-qualification.md#portable-frame-preparation)
 exercises publication and skipped revisions in full Swift Wasm.
 

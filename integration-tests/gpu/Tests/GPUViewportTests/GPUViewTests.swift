@@ -5,6 +5,7 @@ import NucleusGPU
 import NucleusGPUView
 import NucleusRendering
 import NucleusUI
+import PaintingMetal
 import RenderModel
 import Renderer
 import RendererMetal
@@ -31,7 +32,9 @@ private final class MacRenderer: GPUViewTestRenderer {
         let gpu = try #require(MetalRenderGPU(device: metal))
         let host = SwiftResourceHost()
         core = try #require(
-            RenderCore(gpu: gpu, resourceHost: host, asyncRenderWakeSink: IgnoredWake()))
+            RenderCore(
+                gpu: gpu, resourceHost: host, asyncRenderWakeSink: IgnoredWake(),
+                makeComposer: { MetalFrameComposer($0, $1) }))
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try #require(

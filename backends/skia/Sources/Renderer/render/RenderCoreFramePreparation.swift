@@ -112,7 +112,7 @@ extension RenderCore {
 
     /// Let go of what is cached to draw `layers`, which the scene dropped.
     func evict(_ layers: Set<UInt64>) {
-        guard let kept = frameDriver?.kept else { return }
+        guard let kept = composer?.kept else { return }
         for id in layers { kept.releasePaintings(ofLayer: id) }
     }
 }

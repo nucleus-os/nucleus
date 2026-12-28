@@ -162,15 +162,6 @@ package enum RenderImageResidency: Sendable, Equatable {
         return ledger.replace(handle, with: source) != nil
     }
 
-    /// Graphite's image of a picture; see `picture`.
-    func image(
-        handle: UInt64,
-        source: ImageSource,
-        outputID: UInt64
-    ) -> nucleus.skia.Image? {
-        unsafe picture(handle: handle, source: source, outputID: outputID)?.image
-    }
-
     /// The picture behind `handle`, for the recording being made to read. One
     /// not decoded yet is, for `outputID` to draw once it is there.
     func picture(

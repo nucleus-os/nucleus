@@ -108,9 +108,11 @@ final class HeldProducer {
     let inputs = NativeInputs()
     var target: RenderTarget
     private(set) var output: RegionRect
-    private let scale: Double
     /// What the display's images take their colors through.
     var pipeline: OutputColorPipeline?
+    /// The colors frames hold, and the display's images with them unless these
+    /// are converted.
+    var range = ContentRange.standard
     /// Whether the display's images can take the scene themselves.
     var isDirect = false
     var composer: Composer { renderer.composer }
@@ -139,7 +141,6 @@ final class HeldProducer {
         self.gpu = gpu
         unsafe self.context = context
         unsafe self.recorder = recorder
-        self.scale = scale
         func makeDriver() throws -> FrameDriver {
             try requireValue(
                 unsafe FrameDriver(
@@ -166,8 +167,11 @@ final class HeldProducer {
         return (target, RegionRect(x: 0, y: 0, width: Int32(side), height: Int32(side)))
     }
 
-    /// Have the display be `side` pixels wide and high from now on.
-    func resize(to side: UInt32) { (target, output) = Self.output(side, scale) }
+    /// Have the display be `side` pixels wide and high from now on, at `scale`
+    /// pixels to a point if that changes too.
+    func resize(to side: UInt32, scale: Double? = nil) {
+        (target, output) = Self.output(side, scale ?? target.fractionalScale)
+    }
 
     // MARK: - The scene
 
@@ -192,12 +196,30 @@ final class HeldProducer {
         inputs.acquires[UInt64(RepairPixelTests.client)] = acquire
     }
 
+    /// Have paintings draw `rgba`, `width` pixels to a row, as `picture`,
+    /// wherever they are drawn.
+    func show(_ picture: UInt64, width: Int32, _ rgba: [UInt8]) throws {
+        let height = Int32(rgba.count / 4) / width
+        let texture = unsafe recorder.makeTextureImage(
+            nucleus.skia.makeRasterImageRGBA(width, height, rgba.span))
+        try requireTrue(
+            unsafe submitGraphiteAndWait(
+                context: context, recording: recorder.snapRecording(), serial: nextSerial()),
+            "no picture")
+        for painter in [painter, redrawer] {
+            painter.sources.show(unsafe SampledImage(texture), for: picture)
+        }
+        inputs.images[.image(picture)] = try composer.makeImage(
+            width: width, height: height, format: VK_FORMAT_R8G8B8A8_UNORM, pixels: rgba)
+    }
+
     // MARK: - Frames
 
     func makeImage(width: Int32? = nil, height: Int32? = nil) throws -> CompositionImage {
         try composer.makeImage(
             width: width ?? output.width, height: height ?? output.height,
-            format: VK_FORMAT_B8G8R8A8_UNORM)
+            format: range == .extended && pipeline == nil
+                ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_B8G8R8A8_UNORM)
     }
 
     func nextSerial() -> UInt64 {
@@ -229,7 +251,7 @@ final class HeldProducer {
             with: FrameDraft.Facts(
                 generations: FrameGenerations(
                     clients: [UInt64(RepairPixelTests.client): clientRevision]),
-                contentRange: .standard, colorPipeline: pipeline, copies: isCopied ? [1] : [],
+                contentRange: range, colorPipeline: pipeline, copies: isCopied ? [1] : [],
                 targetHoldsComposition: isDirect))
     }
 
@@ -271,6 +293,14 @@ final class HeldProducer {
             rendered.scene.group?.materialize.violation(
                 in: frame.plan, paints: frame.content.paints) == nil)
         return rendered
+    }
+
+    /// The pixels that a frame shows of the scene as it is now, drawn whole.
+    func show(cursor: OutputCursor? = nil) throws -> [UInt8] {
+        let image = try makeImage()
+        _ = try render(prepare(cursor: cursor, isWhole: true), into: image)
+        answer()
+        return try pixels(of: image)
     }
 
     /// The display's answer to the frame drawn last.

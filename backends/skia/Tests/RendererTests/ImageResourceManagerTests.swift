@@ -86,7 +86,7 @@ import Testing
             maxHeight: 16)
 
         let firstRequestIsPending =
-            unsafe manager.image(
+            manager.picture(
                 handle: 11,
                 source: corrupt,
                 outputID: 1) == nil
@@ -101,7 +101,7 @@ import Testing
 
         for _ in 0..<100 {
             let repeatedRequestIsPending =
-                unsafe manager.image(
+                manager.picture(
                     handle: 11,
                     source: corrupt,
                     outputID: 1) == nil
@@ -127,7 +127,7 @@ import Testing
             })
         defer { manager.shutdown() }
         for (handle, side) in [(11 as UInt64, 2), (12, 1)] {
-            _ = unsafe manager.image(
+            _ = manager.picture(
                 handle: handle, source: rawSource(width: side, height: side), outputID: 1)
         }
         #expect(
@@ -151,12 +151,12 @@ import Testing
             decodes: decodes, uploads: uploads, wake: wake, storage: storage)
         defer { manager.shutdown() }
 
-        _ = unsafe manager.image(handle: 1, source: rawSource(byte: 1), outputID: 7)
+        _ = manager.picture(handle: 1, source: rawSource(byte: 1), outputID: 7)
         #expect(wait(for: .ready(generation: 1), handle: 1, manager: manager))
         storage.settle(submitted: 1)
         manager.recordingSubmitted()
-        _ = unsafe manager.image(handle: 2, source: rawSource(byte: 2), outputID: 7)
-        _ = unsafe manager.image(
+        _ = manager.picture(handle: 2, source: rawSource(byte: 2), outputID: 7)
+        _ = manager.picture(
             handle: 3, source: rawSource(width: 1, height: 1, byte: 3), outputID: 7)
         #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
         storage.settle(submitted: 2)
@@ -196,7 +196,7 @@ import Testing
         // Each reserves half the credit.
         let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
         for handle: UInt64 in 1...3 {
-            _ = unsafe manager.image(handle: handle, source: large, outputID: 1)
+            _ = manager.picture(handle: handle, source: large, outputID: 1)
         }
         for _ in 0..<5_000 where storage.refusals < 3 || queue.outstanding > 1 {
             manager.drainCompletions()
@@ -227,7 +227,7 @@ import Testing
             decodes: decodes, uploads: uploads, wake: wake, storage: storage)
         defer { manager.shutdown() }
 
-        _ = unsafe manager.image(handle: 1, source: rawSource(), outputID: 7)
+        _ = manager.picture(handle: 1, source: rawSource(), outputID: 7)
         #expect(wait(for: .ready(generation: 1), handle: 1, manager: manager))
         _ = wake.claim()
         storage.deviceRefused()
@@ -259,7 +259,7 @@ import Testing
             uploadOperation: { _ in unsafe .made(SampledImage(image)) })
         defer { manager.shutdown() }
 
-        _ = unsafe manager.image(handle: 12, source: valid, outputID: 1)
+        _ = manager.picture(handle: 12, source: valid, outputID: 1)
         #expect(
             wait(
                 for: .failed(
@@ -268,17 +268,17 @@ import Testing
                 handle: 12,
                 manager: manager))
         #expect(manager.retry(handle: 12))
-        _ = unsafe manager.image(handle: 12, source: valid, outputID: 1)
+        _ = manager.picture(handle: 12, source: valid, outputID: 1)
         #expect(
             wait(
                 for: .ready(generation: 2),
                 handle: 12,
                 manager: manager))
         let retryImageIsValid =
-            unsafe manager.image(
+            unsafe manager.picture(
                 handle: 12,
                 source: valid,
-                outputID: 1)?.isValid() == true
+                outputID: 1)?.image.isValid() == true
         #expect(retryImageIsValid)
         #expect(decodeCount.withLock { $0 } == 2)
     }
@@ -306,10 +306,10 @@ import Testing
             manager.shutdown()
         }
 
-        _ = unsafe manager.image(handle: 13, source: old, outputID: 1)
+        _ = manager.picture(handle: 13, source: old, outputID: 1)
         #expect(gate.entered.wait(timeout: .now() + 2) == .success)
         #expect(manager.replace(handle: 13, with: new))
-        _ = unsafe manager.image(handle: 13, source: new, outputID: 1)
+        _ = manager.picture(handle: 13, source: new, outputID: 1)
         #expect(
             wait(
                 for: .ready(generation: 2),
@@ -344,7 +344,7 @@ import Testing
             manager.shutdown()
         }
 
-        _ = unsafe manager.image(handle: 14, source: source, outputID: 1)
+        _ = manager.picture(handle: 14, source: source, outputID: 1)
         #expect(gate.entered.wait(timeout: .now() + 2) == .success)
         manager.evict(14)
         gate.release.signal()
@@ -374,15 +374,16 @@ import Testing
         let held = ImageSource(
             content: .raw(
                 RawPixelBuffer(width: 2, height: 2, order: .rgba, pixels: producer)))
-        _ = unsafe manager.image(handle: 8, source: held, outputID: 1)
+        _ = manager.picture(handle: 8, source: held, outputID: 1)
         #expect(wait(for: .ready(generation: 1), handle: 8, manager: manager))
-        let old = unsafe manager.image(handle: 8, source: held, outputID: 1)
+        let old = manager.picture(handle: 8, source: held, outputID: 1)
         producer[0] = 0
         #expect(manager.retry(handle: 8))
-        _ = unsafe manager.image(handle: 8, source: held, outputID: 2)
+        _ = manager.picture(handle: 8, source: held, outputID: 2)
         #expect(wait(for: .ready(generation: 2), handle: 8, manager: manager))
-        let replacement = unsafe manager.image(handle: 8, source: held, outputID: 2)
-        let bothValid = unsafe old?.isValid() == true && replacement?.isValid() == true
+        let replacement = manager.picture(handle: 8, source: held, outputID: 2)
+        let bothValid =
+            unsafe old?.image.isValid() == true && replacement?.image.isValid() == true
         #expect(bothValid)
         manager.evict(8)
         #expect(!manager.retry(handle: 8))
@@ -416,7 +417,7 @@ import Testing
                         0, 0, 255, 255, 255, 255, 255, 0, 9, 9, 9, 9,
                         128, 128, 128, 128, 1, 2, 3, 255,
                     ])))
-        _ = unsafe manager.image(handle: 9, source: source, outputID: 1)
+        _ = manager.picture(handle: 9, source: source, outputID: 1)
         #expect(wait(for: .ready(generation: 1), handle: 9, manager: manager))
         #expect(
             uploaded.withLock { $0 } == [
@@ -434,11 +435,11 @@ import Testing
         let source = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
         let last = UInt64(ImageDecodeQueue.Limits.maximumJobs + 2)
         for handle in 1...last {
-            _ = unsafe manager.image(handle: handle, source: source, outputID: 1)
+            _ = manager.picture(handle: handle, source: source, outputID: 1)
             #expect(manager.failure(for: handle) == nil)
         }
         for _ in 0..<2 {
-            _ = unsafe manager.image(handle: last + 1, source: source, outputID: 1)
+            _ = manager.picture(handle: last + 1, source: source, outputID: 1)
         }
         #expect(manager.failure(for: last + 1) == .limitExceeded)
         #expect(manager.totalFailureCount == 1)
@@ -464,7 +465,7 @@ import Testing
         // Reserve two maximum half-float outputs without allocating them.
         let large = ImageSource(path: "", maxWidth: 8192, maxHeight: 4096)
         for handle: UInt64 in 1...3 {
-            _ = unsafe manager.image(handle: handle, source: large, outputID: 1)
+            _ = manager.picture(handle: handle, source: large, outputID: 1)
         }
         #expect(queue.reservedBytes == ImageDecodeQueue.Limits.maximumOutstandingBytes)
         #expect(queue.outstanding == 2)
@@ -507,7 +508,7 @@ import Testing
             rawSource(byte: UInt8($0))
         }
         for (index, source) in sources.enumerated() {
-            _ = unsafe manager.image(
+            _ = manager.picture(
                 handle: UInt64(index + 1),
                 source: source,
                 outputID: 1)
@@ -535,10 +536,10 @@ import Testing
         #expect(uploadCount.withLock { $0 } == sources.count)
         let beforeDraw = decodeCount.withLock { $0 }
         let readyImageIsValid =
-            unsafe manager.image(
+            unsafe manager.picture(
                 handle: 1,
                 source: sources[0],
-                outputID: 1)?.isValid() == true
+                outputID: 1)?.image.isValid() == true
         #expect(readyImageIsValid)
         #expect(decodeCount.withLock { $0 } == beforeDraw)
     }
@@ -571,7 +572,7 @@ import Testing
         defer { manager.shutdown() }
         let source = rawSource()
 
-        _ = unsafe manager.image(handle: 3, source: source, outputID: 7)
+        _ = manager.picture(handle: 3, source: source, outputID: 7)
         #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
         let drawn = manager.outputRevision(7)
 
@@ -581,13 +582,14 @@ import Testing
         #expect(manager.residency(for: 3) == .pending)
         #expect(manager.outputRevision(7) > drawn)
         let unfilledTextureIsWithheld =
-            unsafe manager.image(handle: 3, source: source, outputID: 7) == nil
+            manager.picture(handle: 3, source: source, outputID: 7) == nil
         #expect(unfilledTextureIsWithheld)
 
         #expect(manager.drainCompletions() == [7])
         #expect(manager.phase(for: 3) == .ready(generation: 1))
         let uploadedAgain =
-            unsafe manager.image(handle: 3, source: source, outputID: 7)?.isValid() == true
+            unsafe manager.picture(handle: 3, source: source, outputID: 7)?.image.isValid()
+            == true
         #expect(uploadedAgain)
         #expect(uploads.withLock { $0 } == 2)
         #expect(decodes.withLock { $0 } == 1)
@@ -600,7 +602,7 @@ import Testing
         defer { manager.shutdown() }
         let source = rawSource()
 
-        _ = unsafe manager.image(handle: 3, source: source, outputID: 7)
+        _ = manager.picture(handle: 3, source: source, outputID: 7)
         #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
         manager.recordingSubmitted()
 
@@ -619,7 +621,7 @@ import Testing
         defer { manager.shutdown() }
 
         for handle: UInt64 in [1, 2, 3] {
-            _ = unsafe manager.image(
+            _ = manager.picture(
                 handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
             #expect(wait(for: .ready(generation: 1), handle: handle, manager: manager))
         }
@@ -646,7 +648,7 @@ import Testing
 
         let handles = Array(UInt64(1)...6)
         for handle in handles {
-            _ = unsafe manager.image(
+            _ = manager.picture(
                 handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
         }
         for handle in handles {
@@ -696,12 +698,12 @@ import Testing
         // Five decodes finish, then one fails, before any is drained.
         let handles = Array(UInt64(1)...5)
         for handle in handles {
-            _ = unsafe manager.image(
+            _ = manager.picture(
                 handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
         }
-        _ = unsafe manager.image(
+        _ = manager.picture(
             handle: 6, source: ImageSource(content: .encoded(bytes: [1, 2, 3])), outputID: 7)
-        _ = unsafe manager.image(handle: 7, source: last, outputID: 7)
+        _ = manager.picture(handle: 7, source: last, outputID: 7)
         #expect(gate.entered.wait(timeout: .now() + 5) == .success)
 
         manager.drainCompletions()

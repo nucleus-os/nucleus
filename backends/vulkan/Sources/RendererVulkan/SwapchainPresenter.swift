@@ -83,13 +83,8 @@ package final class SwapchainAudit {
 
     package let outputID: UInt64
 
-    /// Graphite requires input-attachment usage on every Vulkan color render
-    /// target in addition to ordinary color-attachment usage.
-    static let requiredImageUsage: VK.ImageUsageFlags = [
-        .colorAttachmentBit,
-        .inputAttachmentBit,
-        .transferDstBit,
-    ]
+    /// A frame is drawn into the image or copied there.
+    static let requiredImageUsage: VK.ImageUsageFlags = [.colorAttachmentBit, .transferDstBit]
 
     /// Owns one acquire semaphore and completion fence. Releasing it waits
     /// for its submission, then destroys both; each retains the device.
@@ -634,12 +629,10 @@ package final class SwapchainAudit {
 
         let image = generation.images[Int(imageIndex)]
         return VulkanFrameTarget(
-            image.shared, keeping: [slot.acquire, image], tiling: VK_IMAGE_TILING_OPTIMAL,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: Self.requiredImageUsage,
-            queueFamily: device.graphicsQueueFamily,
-            hasAlpha: hasAlpha, kind: .swapchainColor, measureGPU: true,
-            waitSemaphore: slot.acquire.semaphore, signalSemaphore: image.ready.borrowed)
+            image.shared, keeping: [slot.acquire, image],
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED, queueFamily: device.graphicsQueueFamily,
+            kind: .swapchainColor, measureGPU: true, waitSemaphore: slot.acquire.semaphore,
+            signalSemaphore: image.ready.borrowed)
     }
 
     package func didSubmitTarget(_ frame: RecordedFrame) -> Bool {

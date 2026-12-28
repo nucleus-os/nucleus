@@ -5,8 +5,8 @@ package import RenderModel
 import SkiaGraphiteBridge
 
 /// Draws an output's frames and submits them itself, with the content a
-/// `FrameDriver` holds. Graphite then draws only what frames sample: paintings
-/// and pictures.
+/// `FrameDriver` holds. Graphite draws only what frames sample: paintings and
+/// pictures.
 ///
 /// One composer belongs to one driver, whose context submits to the same queue
 /// under the same serials. It goes before the driver does.
@@ -64,6 +64,14 @@ package protocol FrameComposer<Target>: AnyObject {
 
     /// Let go of everything. The context is about to go.
     func shutdown()
+}
+
+/// A composer for displays that show an image before any frame of theirs.
+package protocol BlankingComposer<Target>: FrameComposer {
+    /// Make all of `target` opaque black, and submit that as `serial`, which is
+    /// higher than any before it. It samples nothing and is no output's frame.
+    /// When this throws, the display was given nothing.
+    func blank(_ target: Target, as serial: UInt64) throws(ComposerFailure)
 }
 
 /// What the renderer knows of the content a composer finds on its device.

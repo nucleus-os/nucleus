@@ -1,3 +1,5 @@
+internal import FrameExecution
+import NucleusGraphics
 import SkiaGraphiteBridge
 
 /// What each client surface shows, as an image to sample. The device owns the
@@ -26,6 +28,14 @@ import SkiaGraphiteBridge
     }
 
     func image(of surface: UInt64) -> nucleus.skia.Image? { unsafe entries[surface]?.image }
+
+    /// The size of what `surface` shows, and the colors that sampling it yields.
+    func format(of surface: UInt64) -> CompositionFormat? {
+        guard let entry = entries[surface], unsafe entry.image.isValid() else { return nil }
+        return unsafe CompositionFormat(
+            width: entry.image.width(), height: entry.image.height(),
+            range: entry.isExtendedRange ? .extended : .standard)
+    }
 
     func revision(of surface: UInt64) -> UInt64? { entries[surface]?.revision }
 

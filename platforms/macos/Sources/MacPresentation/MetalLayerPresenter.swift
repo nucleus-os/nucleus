@@ -179,19 +179,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         return MetalFrameTarget(texture: drawable.texture, presentation: self)
     }
 
-    /// Native composition has presented the drawable with its own commands.
-    /// Nothing can be added to Graphite's, so a marker follows them.
+    /// The composer has presented the drawable with the frame's own commands.
     func didSubmitTarget(_ frame: RecordedFrame) -> Bool {
         precondition(Thread.current === owner)
-        guard frame.outputID == outputID else { return false }
-        if isPresented { return true }
-        guard let marker = core.gpu.graphiteQueue.makeCommandBuffer(),
-            let (drawable, completed) = admit()
-        else { return false }
-        marker.addCompletedHandler { completed($0.status == .completed) }
-        marker.present(drawable)
-        marker.commit()
-        return true
+        return frame.outputID == outputID && isPresented
     }
 
     /// Only a frame that acquired a drawable of the attachment asks.

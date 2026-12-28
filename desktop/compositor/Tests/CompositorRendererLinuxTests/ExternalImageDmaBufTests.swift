@@ -6,6 +6,7 @@ import Glibc
 import NucleusGraphics
 internal import NucleusRendering
 import NucleusDmaBuf
+import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
 import WindowClientRender
@@ -57,7 +58,9 @@ private final class CopyLog {
 
         init(
             applicationName: String, enableValidation: Bool = false,
-            makeComposer: RenderCore<VulkanRenderGPU>.ComposerMaker? = nil
+            makeComposer: @escaping RenderCore<VulkanRenderGPU>.ComposerMaker = {
+                VulkanFrameComposer($0, $1)
+            }
         ) throws {
             let renderPath = try requireProvisionedDrmRenderNode()
             guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
@@ -252,14 +255,7 @@ private final class CopyLog {
         guard case .success = scene.store.ingest(transaction) else {
             throw VulkanLaneTestFailure.requirement("the tree was rejected")
         }
-        let target = VulkanFrameTarget(
-            image: outputBuffer.imageHandle, width: 64, height: 64,
-            format: vulkanFormatForDrm(outputBuffer.drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-            kind: .clientBackingStore)
+        let target = outputBuffer.frameTarget(on: core.gpu)
         let image = try VulkanFrameCapture.record(
             "opaque-xrgb", device: core.gpu.device,
             target: ("Composition target", outputBuffer.imageHandle)
@@ -297,15 +293,7 @@ private final class CopyLog {
                     keepDmaBufFdForKms: true), "could not allocate scanout storage")
         }
         let target = try allocate()
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: target.imageHandle, width: 64, height: 64,
-                format: vulkanFormatForDrm(target.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        let presenter = DmaBufTestPresenter(target: target.frameTarget(on: core.gpu))
         var producers: [(ScanoutBuffer, DrmRenderSync)] = []
         defer {
             core.waitForGpuIdle()
@@ -435,15 +423,7 @@ private final class CopyLog {
                 modifiers: node.renderableAdvertisedModifiers(images), usage: .renderableOnly,
                 device: core.gpu.device, keepDmaBufFdForKms: false),
             "could not allocate the outputs' target")
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: target.imageHandle, width: 64, height: 64,
-                format: vulkanFormatForDrm(target.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        let presenter = DmaBufTestPresenter(target: target.frameTarget(on: core.gpu))
         defer {
             core.waitForGpuIdle()
             core.shutdownRenderResources()
@@ -584,15 +564,7 @@ private final class CopyLog {
                 modifiers: node.renderableAdvertisedModifiers(images), usage: .renderableOnly,
                 device: core.gpu.device, keepDmaBufFdForKms: false),
             "could not allocate the output's target")
-        let presenter = DmaBufTestPresenter(
-            target: VulkanFrameTarget(
-                image: target.imageHandle, width: 64, height: 64,
-                format: vulkanFormatForDrm(target.drmFormat),
-                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageUse.renderTarget.usage,
-                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-                kind: .clientBackingStore))
+        let presenter = DmaBufTestPresenter(target: target.frameTarget(on: core.gpu))
         defer {
             core.waitForGpuIdle()
             core.shutdownRenderResources()
@@ -640,12 +612,9 @@ private final class CopyLog {
     /// Replace the surface before the first GPU read of its direct frame, and
     /// before the display accepts it where that takes a while. Both the image
     /// and its acquire belong to the older attachment.
-    @Test(arguments: [PresentationAnswer.accepted, .pending], Composing.allCases)
-    func gpuDRM_lateCopyPinsTheAcceptedAttachment(
-        answer: PresentationAnswer, _ composing: Composing
-    ) throws {
-        let node = try NodeCore(
-            applicationName: "ScanoutCopyTests", makeComposer: composing.maker)
+    @Test(arguments: [PresentationAnswer.accepted, .pending])
+    func gpuDRM_lateCopyPinsTheAcceptedAttachment(answer: PresentationAnswer) throws {
+        let node = try NodeCore(applicationName: "ScanoutCopyTests")
         let scene = node.scene
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -755,11 +724,8 @@ private final class CopyLog {
     /// imported once, and each capture leaves the frame it copied there,
     /// whatever the buffer held before. A reader of the buffer imports it
     /// once too, and the client's release closes both imports.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_aCaptureDestinationImportsOnceWhileItLives(_ composing: Composing) throws {
-        let node = try NodeCore(
-            applicationName: "CaptureReuseTests", enableValidation: true,
-            makeComposer: composing.maker)
+    @Test func gpuDRM_aCaptureDestinationImportsOnceWhileItLives() throws {
+        let node = try NodeCore(applicationName: "CaptureReuseTests", enableValidation: true)
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -857,9 +823,8 @@ private final class CopyLog {
 
     /// A 4K copy holds the pixels of the frame that took it, including
     /// when the output scans a client buffer out directly.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_frameCopiesMatchPresentedPixelsAt4K(_ composing: Composing) throws {
-        let node = try NodeCore(applicationName: "FrameCopyTests", makeComposer: composing.maker)
+    @Test func gpuDRM_frameCopiesMatchPresentedPixelsAt4K() throws {
+        let node = try NodeCore(applicationName: "FrameCopyTests")
         let scene = node.scene
         let core = node.core
         defer { withExtendedLifetime(node) {} }
@@ -1093,11 +1058,8 @@ private final class CopyLog {
     /// A capture into a buffer that holds an earlier frame draws what changed
     /// since, what the client says it lacks and the cursor, and leaves the
     /// rest. It draws everything when frames went by in between.
-    @Test(arguments: Composing.allCases)
-    func gpuDRM_aCaptureDrawsOnlyWhatItsBufferLacks(_ composing: Composing) throws {
-        let node = try NodeCore(
-            applicationName: "SparseCaptureTests", enableValidation: true,
-            makeComposer: composing.maker)
+    @Test func gpuDRM_aCaptureDrawsOnlyWhatItsBufferLacks() throws {
+        let node = try NodeCore(applicationName: "SparseCaptureTests", enableValidation: true)
         let scene = node.scene
         let core = node.core
         let validation = try #require(core.gpu.device.instance.validation)
@@ -1335,14 +1297,7 @@ private final class CopyLog {
                 on: surface)
         )
         #expect(!images.awaitingRelease, "a first frame retires nothing")
-        let target = VulkanFrameTarget(
-            image: outputBuffer.imageHandle, width: 64, height: 64,
-            format: vulkanFormatForDrm(outputBuffer.drmFormat),
-            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
-            kind: .clientBackingStore)
+        let target = outputBuffer.frameTarget(on: core.gpu)
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try checkComposition(scene: scene, surface: surface, target: target)
         #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))

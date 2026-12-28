@@ -3,7 +3,6 @@ import FramePlanning
 import Glibc
 import NucleusGraphics
 internal import NucleusRendering
-import PaintingVulkan
 import RenderModel
 import Vulkan
 import VulkanC
@@ -11,19 +10,6 @@ import VulkanC
 @testable import CompositorRendererLinux
 @testable import Renderer
 @testable import RendererVulkan
-
-/// Which renderer composes what a test shows. What a core promises its callers
-/// holds with either.
-enum Composing: Sendable, Codable, CaseIterable {
-    case graphite, native
-
-    var maker: RenderCore<VulkanRenderGPU>.ComposerMaker? {
-        switch self {
-        case .graphite: nil
-        case .native: { VulkanFrameComposer($0, $1) }
-        }
-    }
-}
 
 extension RenderCore where GPU == VulkanRenderGPU {
     /// Show an image of one opaque `gray` that `surface`'s client sent, 16
@@ -49,11 +35,11 @@ extension RenderCore where GPU == VulkanRenderGPU {
     }
 }
 
-/// A layer in the top left corner whose painting Graphite makes, whichever
-/// renderer composes. A frame that shows another curve fails with Graphite.
+/// A layer in the top left corner whose painting Graphite makes. A frame that
+/// shows another curve fails with Graphite.
 @MainActor
 extension RetainedTreeStore {
-    private static var curve: UInt64 { 99 }
+    static var curve: UInt64 { 99 }
 
     /// Add the layer over the root's `count` others.
     func addCurve(over count: Int) throws {
@@ -98,9 +84,7 @@ extension ScanoutBuffer {
     /// before it left.
     func frameTarget(on gpu: VulkanRenderGPU) -> VulkanFrameTarget {
         VulkanFrameTarget(
-            makeSharedImage(), keeping: [self], tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageUse.renderTarget.usage,
-            queueFamily: gpu.device.graphicsQueueFamily, hasAlpha: true, kind: .clientBackingStore)
+            makeSharedImage(), keeping: [self], initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            queueFamily: gpu.device.graphicsQueueFamily, kind: .clientBackingStore)
     }
 }

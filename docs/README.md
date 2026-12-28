@@ -149,7 +149,7 @@ verification below.
       and [frame identity](graphics/render-benchmarking.md#frame-attribution).
     - **Phase 2** is complete: execution and retirement are separate from Skia.
     - **Phase 3** is complete: Vulkan and Metal own composition and output
-      conversion in tests. Preserve [what Graphite saves](graphics/graphite-composition-audit.md)
+      conversion. Preserve [what Graphite saved](graphics/graphite-composition-audit.md)
       with ready images and changing application paint.
     - **Phase 4** is complete: every renderer draws a [shadow](graphics/rendering-architecture.md#shadows)
       from its coverage, with no image.

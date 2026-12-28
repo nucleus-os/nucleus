@@ -571,14 +571,6 @@ Shader makeRuntimeShader(
     std::span<const uint8_t> sksl [[clang::noescape]],
     std::span<const float> uniforms [[clang::noescape]]) noexcept;
 
-/// Like `makeRuntimeShader`, but binds `child` as the effect's single child
-/// shader (declared `uniform shader …;`) — the foreground-vibrancy material
-/// samples the backdrop content this way. Invalid if the source declares other
-/// than exactly one child, fails to compile, or the uniform size mismatches.
-Shader makeRuntimeShaderWithImage(
-    std::span<const uint8_t> sksl [[clang::noescape]],
-    std::span<const float> uniforms [[clang::noescape]], const Image &child) noexcept;
-
 using TextLayoutBorrowBody =
     void (*)(uintptr_t picture, float width, void *bodyContext);
 using TextLayoutBorrow =
@@ -682,7 +674,6 @@ public:
 
     void drawRect(RectF rect, Color color) const noexcept;
     void drawImage(const Image &image, RectF dst, float alpha) const noexcept;
-    void drawRoundRect(RectF rect, float radius, Color color) const noexcept;
 
 private:
     std::shared_ptr<Impl> impl_;
@@ -1042,20 +1033,6 @@ public:
         std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
         SemaphoreHandle signalSemaphore,
         uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
-    /// Submit a recording that renders into `targetSurface` and hand its image
-    /// on: the GPU work waits on `waitSemaphores`, transitions the image to
-    /// `finalLayout` (a raw `VkImageLayout`) on `queueFamily`, and signals
-    /// `signalSemaphore` when done. A swapchain image ends in
-    /// `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` for `vkQueuePresentKHR`; an image a
-    /// copy reads next ends in `VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL`. Does NOT
-    /// sync to the CPU: whatever consumes the image orders against
-    /// `signalSemaphore`. The semaphore args are opaque `VkSemaphore` handle bit
-    /// patterns (zero skips the signal). Returns ok on success.
-    SubmissionResult submitTransitioningTarget(
-        const Surface &targetSurface, const Recording &recording,
-        std::span<const SemaphoreHandle> waitSemaphores [[clang::noescape]],
-        SemaphoreHandle signalSemaphore, uint32_t finalLayout, uint32_t queueFamily,
-        uint64_t submissionSerial, bool requestGpuTiming) const noexcept;
 #endif
 #if defined(__APPLE__)
     /// Insert exactly one recording whose GPU work first waits on every event in
@@ -1096,12 +1073,6 @@ public:
     /// Start a nonblocking readback. The context owner calls
     /// `pollCompletedSubmissionSerial` until the returned readback completes.
     SurfaceReadback beginSurfaceReadbackRGBA(const Surface &surface) const noexcept;
-    SurfaceReadback beginSurfaceReadbackBGRA(const Surface &surface) const noexcept;
-    /// Read one checked surface sub-rectangle without allocating or transferring
-    /// the rest of the render target.
-    SurfaceReadback beginSurfaceReadbackBGRARegion(
-        const Surface &surface, int32_t x, int32_t y,
-        int32_t width, int32_t height) const noexcept;
     /// Poll internal submission fences without waiting and return the greatest
     /// serial whose GPU-finished callback has completed.
     uint64_t pollCompletedSubmissionSerial() const noexcept;
@@ -1117,7 +1088,6 @@ public:
     /// Add command-buffer labels for a capture. Requires an instance with
     /// VK_EXT_debug_utils enabled. Does not request timestamp queries.
     bool labelRenderPasses() const noexcept;
-    bool observesRenderPasses() const noexcept;
     /// Process-local identity shared by captures and submission reports, on
     /// every backend. A context that replaces this one has another.
     uint64_t contextID() const noexcept;

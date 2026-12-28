@@ -58,12 +58,14 @@ import VulkanC
                     RenderCompletionSemaphore(device: device), "no completion semaphore")
                 let target = image.frameTarget(signaling: completion, holdingFrame: false)
                 #expect(target.signalSemaphore == completion.semaphore)
+                let shared = target.backing.image
                 let params = unsafe ScanoutImageParams(
-                    image: target.image.handle.raw, memory: nil, allocSize: 0,
-                    width: target.width, height: target.height, format: target.format,
-                    tiling: target.tiling, initialLayout: target.initialLayout,
-                    usageFlags: target.usageFlags, queueFamilyIndex: target.queueFamily,
-                    hasAlpha: target.hasAlpha)
+                    image: shared.image.handle.raw, memory: nil, allocSize: 0,
+                    width: shared.width, height: shared.height, format: shared.format,
+                    tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                    initialLayout: target.initialLayout,
+                    usageFlags: DmaBufImageUse.renderTarget.usage,
+                    queueFamilyIndex: target.queueFamily, hasAlpha: true)
                 let surface = unsafe ScanoutSurface.wrap(
                     recorder: recorder, params: params)
                 try requireTrue(unsafe surface.isValid(), "Graphite rejected the exported image")

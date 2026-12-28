@@ -7,26 +7,25 @@ package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-// The platform-agnostic render core: the Graphite frame driver, client
-// surface/texture registration, and per-output recording of published scenes
-// into a borrowed GPU image. It owns nothing platform-specific — no GPU API, no
-// DRM/KMS, no swapchain. The device, queue, Graphite context, and every GPU-API
-// resource belong to its backend. Presentation is a `PresentationBackend` over
-// the same GPU; `renderReady(backend:adopted:)` drives the loop by asking the
-// backend to acquire the image to record into and to present what was recorded.
+// The platform-agnostic render core: the driver that holds what frames sample,
+// client surface/texture registration, and per-output recording of published
+// scenes into a borrowed GPU image. It owns nothing platform-specific — no GPU
+// API, no DRM/KMS, no swapchain. The device, queue, Graphite context, and every
+// GPU-API resource belong to its backend, whose composer draws the frames.
+// Presentation is a `PresentationBackend` over the same GPU;
+// `renderReady(backend:adopted:)` drives the loop by asking the backend to
+// acquire the image to record into and to present what was recorded.
 //
 // What it decides without a device belongs to `FrameExecution`: which frame an
 // output takes and what becomes of it (`FrameAdmission`), and which work the
 // device has finished (`SubmissionLedger`). Both outlive the device, as does
 // the compiled scene. The core does to its images and copies what they decide.
 //
-// LIFETIME INVARIANT (mirrors the GPU teardown contract): scanout/swapchain
-// surfaces are transient — the backend hands a borrowed image to `recordFrame`,
-// which wraps a Graphite surface over it for exactly one frame and drops it before
-// returning, so no long-lived Skia surface outlives its backing image. The only
-// long-lived GPU objects the core owns are the frame driver's images; imported
-// client images belong to the GPU. Every one of them keeps the device alive, so
-// they release in any order.
+// LIFETIME INVARIANT (mirrors the GPU teardown contract): the backend hands a
+// borrowed scanout or swapchain image to `recordFrame` for exactly one frame,
+// whose submission keeps it. The only long-lived GPU objects the core owns are
+// the images of its driver and composer; imported client images belong to the
+// GPU. Every one of them keeps the device alive, so they release in any order.
 
 /// The agnostic render core. Constructed once at bring-up over its GPU (no
 /// platform fd); a `PresentationBackend` is supplied per render pass. It shows
@@ -52,18 +51,17 @@ import Tracy
     /// their content; nil when it cannot.
     package typealias ComposerMaker =
         (GPU, FrameDriver) -> (any FrameComposer<GPU.FrameTarget>)?
-    /// Makes the composer of every driver; nil where Graphite draws the frames.
-    let makeComposer: ComposerMaker?
+    /// Makes the composer of every driver.
+    let makeComposer: ComposerMaker
+    /// Holds the content of the frames; nil while the core has no renderer.
     var frameDriver: FrameDriver? {
         didSet { admission.contextChanged() }
     }
-    /// What draws the frames with `frameDriver`'s content, if not Graphite.
+    /// What draws the frames with `frameDriver`'s content; nil whenever that is.
     var composer: (any FrameComposer<GPU.FrameTarget>)?
-    /// What a composer leaves to Graphite, which draws it into textures.
-    /// Graphite alone draws everything where it is shown.
+    /// What the composer leaves to Graphite, which draws it into textures.
     var drawnApart: DrawnApart {
-        guard composer != nil else { return DrawnApart() }
-        return DrawnApart(text: true, pictures: frameDriver?.picturesOnlyGraphiteDraws ?? [])
+        DrawnApart(text: true, pictures: frameDriver?.picturesOnlyGraphiteDraws ?? [])
     }
     /// Which frame each output takes, and what became of it.
     let admission = FrameAdmission()
@@ -131,11 +129,9 @@ import Tracy
     var nextSurfaceId: UInt32 = 1
     var nextContentGeneration: UInt64 = 1
 
-    /// Keeps the rows of a client texture, and the surface that Graphite reads
-    /// them from, alive until the core's owner completes it.
-    @safe final class PendingPixelCaptureJob {
+    /// Keeps the rows of a client texture until the core's owner completes it.
+    final class PendingPixelCaptureJob {
         let rows: PendingRows
-        let retainedSurface: CaptureSurface?
         let width: Int
         let height: Int
         let byteCount: Int
@@ -144,7 +140,6 @@ import Tracy
 
         init(
             _ rows: PendingRows,
-            retainedSurface: CaptureSurface?,
             width: Int,
             height: Int,
             byteCount: Int,
@@ -152,7 +147,6 @@ import Tracy
             completion: @escaping (RenderCorePixelCapture?) -> Void
         ) {
             self.rows = rows
-            self.retainedSurface = retainedSurface
             self.width = width
             self.height = height
             self.byteCount = byteCount
@@ -196,14 +190,13 @@ import Tracy
     /// after it stopped using it.
     package var onDeviceLost: (() -> Void)?
 
-    /// Bring the core up over `gpu`'s Graphite context, with frames drawn by
-    /// what `makeComposer` makes, or by Graphite. Returns nil when either
-    /// cannot draw on it.
+    /// Bring the core up over `gpu`, with frames drawn by what `makeComposer`
+    /// makes. Returns nil when that or Graphite cannot draw on it.
     package init?(
         gpu: GPU,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink,
-        makeComposer: ComposerMaker? = nil
+        makeComposer: @escaping ComposerMaker
     ) {
         guard
             let renderer = Self.makeRenderer(
@@ -216,7 +209,7 @@ import Tracy
         self.composer = renderer.composer
         self.frameDriver = renderer.driver
         self.pipelineWarmup = unsafe PipelineWarmup(
-            context: gpu.graphiteContext, after: renderer.composer?.warmup())
+            context: gpu.graphiteContext, after: renderer.composer.warmup())
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots
     }

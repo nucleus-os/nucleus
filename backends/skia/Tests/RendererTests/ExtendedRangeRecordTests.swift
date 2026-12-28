@@ -97,8 +97,8 @@ import Testing
                     width: 4, height: 4, rgba: pixels, ancillary: [TestPNG.displayP3])),
             maxWidth: 4, maxHeight: 4)
 
-        _ = unsafe manager.image(handle: 1, source: untagged, outputID: 1)
-        _ = unsafe manager.image(handle: 2, source: displayP3, outputID: 1)
+        _ = manager.picture(handle: 1, source: untagged, outputID: 1)
+        _ = manager.picture(handle: 2, source: displayP3, outputID: 1)
         var ready = false
         for _ in 0..<5_000 where !ready {
             manager.drainCompletions()
@@ -127,8 +127,8 @@ import Testing
         let plain = ImageSource(
             content: .encoded(bytes: TestJPEG.encode(width: 8, height: 8, value: { _, _ in 90 })),
             maxWidth: 8, maxHeight: 8)
-        _ = unsafe manager.image(handle: 1, source: ultraHDR, outputID: 1)
-        _ = unsafe manager.image(handle: 2, source: plain, outputID: 1)
+        _ = manager.picture(handle: 1, source: ultraHDR, outputID: 1)
+        _ = manager.picture(handle: 2, source: plain, outputID: 1)
         var ready = false
         for _ in 0..<5_000 where !ready {
             manager.drainCompletions()

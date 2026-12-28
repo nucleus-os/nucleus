@@ -20,7 +20,7 @@ func NewNsightCapture(workspace, frame string, patterns []string, selection task
 		return nil, fmt.Errorf("--nsight requires gpu-headless.linux-x86_64 with one --filter and no repetitions")
 	}
 	if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`).MatchString(frame) {
-		return nil, fmt.Errorf("--nsight needs a frame name such as repair-composed-6-partial")
+		return nil, fmt.Errorf("--nsight needs a frame name such as native-stack-read")
 	}
 	launcher, err := exec.LookPath("ngfx-capture")
 	if err != nil {

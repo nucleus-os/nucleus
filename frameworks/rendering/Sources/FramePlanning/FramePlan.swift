@@ -523,8 +523,7 @@ package struct BackdropDependency: Equatable, Sendable {
             return
         }
         guard let clear = GaussianBlur(sigma: Double(sigma)) else { return nil }
-        // Graphite takes three deviations around the shape, and the steps of
-        // the native renderers about as many.
+        // The steps together read about three deviations around the shape.
         let padding = (3 * sigma).rounded(.up)
         let halo = PlanRect(
             x: spec.region.x - padding, y: spec.region.y - padding,

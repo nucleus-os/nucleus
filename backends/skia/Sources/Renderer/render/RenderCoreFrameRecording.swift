@@ -18,7 +18,7 @@ extension RenderCore {
     package func adopt(_ publication: ScenePublication) {
         let lock = admission.lockGeneration
         evict(admission.adopt(publication.scene))
-        if admission.lockGeneration != lock { frameDriver?.kept.discardRetained() }
+        if admission.lockGeneration != lock { composer?.kept.discardRetained() }
     }
 
     /// Record `prepared` into `target`, which holds the frame's content range,
@@ -54,7 +54,7 @@ extension RenderCore {
             Trace.plot("swift.renderer.record.stale.\(staleness)", UInt64(1))
             return .failed(.recording)
         }
-        guard let driver = frameDriver else { return .failed(.recording) }
+        guard let driver = frameDriver, let composer else { return .failed(.recording) }
         let copies = takeFrameCopies(outputID, prepared.copies)
         if Trace.enabled {
             Trace.plot("swift.renderer.record.context", unsafe context.contextID())
@@ -69,26 +69,9 @@ extension RenderCore {
             Trace.plot("swift.renderer.record.copies", UInt64(copies.count))
         }
 
-        // Wrap a TRANSIENT surface over the borrowed image, render into it, and let
-        // it drop at the end of this scope. No long-lived surface outlives the image.
-        let phaseStarted = telemetryClock.now
-        // The GPU refuses a target that cannot honour its submission contract
-        // before anything is recorded, so a DRM target without its exportable
-        // signal never degrades into an ordinary or CPU-synchronous submit.
         func failCopies() { for copy in copies { copy.report.send(.failed) } }
-        var surface: nucleus.skia.Surface?
-        if composer == nil {
-            unsafe surface = gpu.makeSurface(for: target, recorder: driver.recorder)
-            guard unsafe surface?.isValid() == true else {
-                failCopies()
-                return .failed(.recording)
-            }
-        }
-        let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
-
-        // The transfers of staged client images go to the queue only once
-        // the target is valid, and ahead of the frame, so the GPU copies them
-        // while the frame records.
+        // The transfers of staged client images go to the queue ahead of the
+        // frame, so the GPU copies them while the frame records.
         // A frame without them would show old content as repaired, so it
         // is dropped, and its output keeps its damage for another.
         guard submitPendingClientUploads(for: prepared.plan.resourceSummary.clientSurfaceIDs)
@@ -112,23 +95,13 @@ extension RenderCore {
         let shown = FrameCopySource(
             frame: admission.shownFrame(outputID: outputID) &+ 1,
             changed: admission.changesOfNextFrame(outputID: outputID, damage))
-        let ready = readyFrameCopies(
-            copies, from: prepared.composition.output, showing: shown, driver: driver)
-        let submission: Submission<DrawnFrame>
-        if let surface = unsafe surface {
-            unsafe submission = draw(
-                prepared, into: surface, of: target, finalPassTarget: finalPassTarget,
-                copies: ready.compactMap(\.graphite), with: driver)
-        } else if let composer {
-            submission = compose(
-                prepared, into: target, finalPassTarget: finalPassTarget,
-                copies: ready.compactMap(\.composed), with: composer)
-        } else {
-            submission = .failed(.recording)
-        }
+        let ready = readyFrameCopies(copies, from: prepared.composition.output, showing: shown)
         let drawn: DrawnFrame
         let serial: UInt64
-        switch submission {
+        switch compose(
+            prepared, into: target, finalPassTarget: finalPassTarget,
+            copies: ready.map(\.composed), with: composer)
+        {
         case .submitted(let frame, let number): (drawn, serial) = (frame, number)
         case .failed(let failure):
             failCopies()
@@ -140,7 +113,6 @@ extension RenderCore {
             commitAges: drawn.clients.sampled.compactMap { commits[$0] }.map {
                 elapsedNanoseconds($0, renderStarted)
             })
-        telemetry.targetWrapNs = targetWrapNs
         // Each is a compile the frame waited on: a draw that neither
         // precompiled set covers.
         let compiled = unsafe driver.context.onDemandPipelineCount() &- pipelinesBefore
@@ -185,45 +157,6 @@ extension RenderCore {
         case failed(OutputRenderOutcome.Failure)
     }
 
-    /// Draw `prepared` and `copies` of it with Graphite, into `surface`, the
-    /// wrap of `target`.
-    private func draw(
-        _ prepared: PreparedFrame, into surface: nucleus.skia.Surface, of target: GPU.FrameTarget,
-        finalPassTarget: FinalPassHistory.Target?, copies: [FrameCopyTarget],
-        with driver: FrameDriver
-    ) -> Submission<DrawnFrame> {
-        // A copy that found no room before this has failed alone.
-        let shortages = driver.shortages
-        guard
-            var encoded = unsafe driver.encode(
-                prepared, into: surface,
-                resolver: RenderCoreFrameResourceResolver(owner: self, lease: prepared.lease),
-                finalPassTarget: finalPassTarget, copies: copies)
-        else {
-            // A lost device makes no image either.
-            let foundNoRoom = driver.shortages != shortages && !gpu.isDeviceLost
-            return .failed(foundNoRoom ? .exhausted : .recording)
-        }
-        // Whoever asked for a copy that failed can have submitted work of its
-        // own. Serials follow the order the queue takes them in.
-        let serial = submissions.allocate()
-        Trace.plot("swift.renderer.record.serial", serial)
-        let result = unsafe driver.submit(&encoded, as: serial) {
-            recording, acquiredSurfaceIDs in
-            unsafe gpu.submit(
-                recording, into: target, surface: surface,
-                waitingOnClientSurfaces: acquiredSurfaceIDs, submissionSerial: serial)
-        }
-        // A refused submission can replace the renderer, which withdraws every
-        // frame. This one failed before that.
-        if !result.isOk() {
-            admission.endAttempt(outputID: prepared.outputID, .failed(.recording))
-        }
-        guard acceptGraphiteSubmission(result) else { return .failed(.recording) }
-        submissions.submitted(serial, at: telemetryClock.now)
-        return .submitted(encoded.drawn, serial: serial)
-    }
-
     /// Have `composer` draw `prepared` into `target`, and `copies` of it.
     private func compose(
         _ prepared: PreparedFrame, into target: GPU.FrameTarget,
@@ -235,7 +168,7 @@ extension RenderCore {
             Trace.plot("swift.renderer.record.serial", serial)
             return try composer.render(
                 prepared, as: serial, into: target, history: finalPassTarget, copies: copies,
-                showing: RenderCoreFrameResourceResolver(owner: self, lease: prepared.lease))
+                showing: RenderCoreComposerSource(owner: self, lease: prepared.lease))
         } refused: {
             // The renderer that replaces this one withdraws every frame. This
             // one failed before that.
@@ -317,7 +250,7 @@ extension RenderCore {
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount
         telemetry.fullDamage = prepared.damage.full
-        if let work = frameDriver?.kept.takePaintWork() {
+        if let work = composer?.kept.takePaintWork() {
             telemetry.paintRepaintCount = work.paintings
             telemetry.partialPaintRepaintCount = work.partial
             telemetry.fullPaintRepaintCount = work.whole
@@ -350,31 +283,12 @@ extension RenderCore {
     /// advancing the damage ledger or creating presentation feedback. Returns
     /// the submission's serial, or nil when nothing was submitted.
     package func clearForModeset(_ target: GPU.FrameTarget) -> UInt64? {
-        guard let driver = frameDriver,
-            let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
-            unsafe surface.isValid()
+        guard let composer = composer as? any BlankingComposer<GPU.FrameTarget>
         else { return nil }
-        var black = nucleus.skia.Color()
-        black.a = 1
-        unsafe surface.getCanvas().clear(black)
-        return unsafe submitRecording(of: driver) { recording, serial in
-            unsafe gpu.submit(
-                recording, into: target, surface: surface,
-                waitingOnClientSurfaces: [], submissionSerial: serial)
+        let submission = submit("a modeset") { serial throws(ComposerFailure) in
+            try composer.blank(target, as: serial)
         }
-    }
-
-    /// Submit what `driver` has recorded since its last recording, which is no
-    /// output's frame, under a serial of its own. Returns the serial, or nil
-    /// when nothing was submitted.
-    func submitRecording(
-        of driver: FrameDriver,
-        _ submit: (nucleus.skia.Recording, _ serial: UInt64) -> nucleus.skia.SubmissionResult
-    ) -> UInt64? {
-        let serial = submissions.allocate()
-        let result = unsafe driver.submitRecording(as: serial) { unsafe submit($0, serial) }
-        guard let result, acceptGraphiteSubmission(result) else { return nil }
-        submissions.submitted(serial, at: telemetryClock.now)
+        guard case .submitted(_, let serial) = submission else { return nil }
         return serial
     }
 
@@ -584,7 +498,7 @@ extension RenderCore {
         // output's window drew) presents nothing here: the output keeps
         // its own pace. A present the backend asked for still happens.
         if !claim.isForced, !backend.wantsPresent(outputID), prepared.drawsNothingNew {
-            frameDriver?.kept.adoptUnchanged(prepared)
+            composer?.kept.adoptUnchanged(prepared)
             // The copies that asked for a frame show what the output
             // already shows; those waiting for a change keep waiting.
             let taken = takeFrameCopies(outputID, prepared.copies) { !$0.waitsForChange }
@@ -648,7 +562,7 @@ extension RenderCore {
             // backend undo the acquire (WSI: consume the acquire semaphore and
             // release the image, showing nothing), so the next acquire does not
             // wait on a still-signaled semaphore and eventually deadlock.
-            frameDriver?.kept.refuse(outputID)
+            composer?.kept.refuse(outputID)
             backend.discardAcquiredTarget(outputID)
             return failed(failure)
         }

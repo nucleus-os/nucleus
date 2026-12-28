@@ -6,7 +6,6 @@
 internal import FrameExecution
 internal import FramePlanning
 package import RenderModel
-import SkiaGraphiteBridge
 
 /// A copy of the layers under one root of a published scene.
 package struct LayerCopyRequest<Target> {
@@ -54,7 +53,7 @@ extension RenderCore {
         completion: @escaping (FrameCopyOutcome) -> Void
     ) -> Bool {
         guard admission.lockComposition == nil, !isStalled, let driver = frameDriver,
-            admission.target(outputID: request.outputID) != nil, request.width > 0,
+            let composer, admission.target(outputID: request.outputID) != nil, request.width > 0,
             request.height > 0, request.scale > 0, takesFrameCopies, hasQueueRoom
         else {
             rejectCapture()
@@ -99,51 +98,17 @@ extension RenderCore {
         finishPipelineWarmup()
         guard
             let ready = readyFrameCopy(
-                copy, from: draft.repair.composition.output, showing: nil, driver: driver)
+                copy, from: draft.repair.composition.output, showing: nil),
+            let submitted = compose(
+                [ready.composed], of: .layers(draft), holding: publication.scene.lease,
+                with: composer)
         else { return false }
-        let lease = publication.scene.lease
-        let submitted =
-            if let composer {
-                compose(
-                    [ready].compactMap(\.composed), of: .layers(draft), holding: lease,
-                    with: composer)
-            } else {
-                draw(
-                    [ready].compactMap(\.graphite), of: draft, holding: lease, with: driver)
-            }
-        guard let submitted else { return false }
         showFrameCopies(
             trackFrameCopies([ready], drawn: submitted.drawn, serial: submitted.serial))
-        // One that could not be given to its reader has already failed.
+        // One that was drawn only in part has already failed.
         guard ready.report.isAwaited else { return false }
         submission.submitted = true
         return true
-    }
-
-    /// Have Graphite draw `draft`'s layers, whose pictures `lease` holds, and
-    /// `copies` of them. Nil when nothing was submitted, as when any of the
-    /// copies could not be drawn.
-    private func draw(
-        _ copies: [FrameCopyTarget], of draft: FrameDraft, holding lease: SnapshotLease?,
-        with driver: FrameDriver
-    ) -> (drawn: DrawnCopies, serial: UInt64)? {
-        guard
-            let drawn = driver.drawOffscreen(
-                draft, resolver: RenderCoreFrameResourceResolver(owner: self, lease: lease),
-                copies: copies), drawn.failedCopies.isEmpty
-        else {
-            // The drawing samples client surfaces under acquires only this
-            // submission would have waited on, so no later recording may
-            // carry it.
-            driver.discardRecording()
-            return nil
-        }
-        let submitted = unsafe submitRecording(of: driver) { recording, serial in
-            unsafe gpu.submitOffscreen(
-                recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
-                submissionSerial: serial)
-        }
-        return submitted.map { (DrawnCopies(), $0) }
     }
 }
 

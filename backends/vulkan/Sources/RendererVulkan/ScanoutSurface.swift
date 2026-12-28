@@ -1,12 +1,10 @@
 // `ScanoutSurface` assembles a `nucleus.skia.VulkanImageDescriptor` from a borrowed
-// Vulkan scanout image and wraps it as a Graphite render-target `Surface` — the BO the compositor
-// composites into and KMS flips. This is the render-target analog of
-// `Recorder.wrapBackendImage` (which produces a sampleable `Image`).
+// Vulkan image and wraps it as a Graphite `Surface`, which a painting is drawn
+// into. This is the render-target analog of `Recorder.wrapBackendImage` (which
+// produces a sampleable `Image`).
 //
 // The marshaling (`descriptor`) is hardware-independent and the verifiable unit.
-// The wrap (`wrap`) couples to a live recorder. The bridge is image-source-
-// agnostic: at the cutover the VkImage is the GBM-scanout-BO image from the
-// attachment VkImage works.
+// The wrap (`wrap`) couples to a live recorder.
 
 #if os(Linux) || os(Android) || os(Windows)
 import SkiaGraphiteBridge

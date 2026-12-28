@@ -68,49 +68,10 @@ import SkiaGraphiteBridge
     }
 }
 
-/// Draws paintings into images of their own. `PaintedImages` decides which are
-/// drawn, what of an older image still holds and how long each is kept.
-@safe package struct PaintProducer: ContentPainter {
-    let recorder: nucleus.skia.Recorder
-    let sources: PaintSources
-
-    init(recorder: nucleus.skia.Recorder, sources: PaintSources = PaintSources()) {
-        unsafe self.recorder = recorder
-        self.sources = sources
-    }
-
-    package func dependencies(
-        on pictures: [UInt64], headroom: Float
-    ) -> PaintImageDependencies { sources.dependencies(on: pictures, headroom: headroom) }
-
-    package func range(of content: PaintContentStore.Content) -> ContentRange {
-        sources.range(content)
-    }
-
-    package func image(
-        of production: PaintProduction, as drawing: PaintedImages<SampledImage>.Drawing
-    ) -> MadeImage<SampledImage> {
-        precondition(drawing.place == nil, "Graphite draws text among a frame's operations")
-        let held = drawing.key.held
-        return unsafe image(width: held.width, height: held.height, range: drawing.key.range) {
-            unsafe Self.draw(
-                production, as: drawing.key, over: drawing.previous, from: sources, on: $0)
-        }
-    }
-
-    /// An image that `draw` covers.
-    private func image(
-        width: Int32, height: Int32, range: ContentRange, draw: (nucleus.skia.Canvas) -> Void
-    ) -> MadeImage<SampledImage> {
-        unsafe recorder.surface(width: width, height: height, range: range).map { surface in
-            unsafe draw(surface.getCanvas())
-            // The surface is written no more, so its image needs no copy.
-            return unsafe SampledImage(surface.imageView())
-        }
-    }
-
-    // MARK: - Drawing
-
+/// Draws paintings into images of their own, which the composer makes.
+/// `PaintedImages` decides which are drawn, what of an older image still holds
+/// and how long each is kept.
+@safe package enum PaintProducer {
     /// Cover `canvas`, which has the pixels `key` holds of `production`: all
     /// of them drawn, or `previous` with its damage alone drawn again. The
     /// canvas can take another drawing afterwards.
@@ -205,7 +166,9 @@ import SkiaGraphiteBridge
         let full = nucleus.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
         unsafe canvas.drawImage(previous.image.image, full, 1)
         unsafe canvas.save()
-        let damage = FramePlanRenderer.rectF(previous.damage)
+        let damage = nucleus.skia.RectF(
+            x: previous.damage.x, y: previous.damage.y, width: previous.damage.w,
+            height: previous.damage.h)
         unsafe canvas.clipRect(damage, false)
         unsafe canvas.drawRect(damage, clearing)
         unsafe draw(canvas, previous.damage)

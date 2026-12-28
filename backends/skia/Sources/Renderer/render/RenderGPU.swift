@@ -1,20 +1,13 @@
 package import NucleusRendering
 import SkiaGraphiteBridge
 
-/// Graphite borrows the GPU allocation. All views of this attachment
+/// A client's buffer that a display was given. All views of the attachment
 /// share its allocation lifetime and the first GPU reader's acquire.
-@safe package final class ScanoutSource {
+package final class ScanoutSource {
     /// What the device that made this knows the attachment as.
     package let attachment: AnyObject
-    let submit: (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
 
-    package init(
-        of attachment: AnyObject,
-        submit: @escaping (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
-    ) {
-        self.attachment = attachment
-        unsafe self.submit = submit
-    }
+    package init(of attachment: AnyObject) { self.attachment = attachment }
 }
 
 /// One queue owns retirement for all drawing and external image uses.
@@ -45,9 +38,11 @@ package protocol RenderDevice: AnyObject {
     var sharesSystemMemory: Bool { get }
 }
 
+/// Graphite draws the content that frames sample. A `FrameComposer` draws the
+/// frames.
 package protocol GraphiteDrawing: AnyObject {
-    /// The image one frame records into. The presentation backend owns it and
-    /// lends it to the core for exactly one recorded frame.
+    /// The image one frame is drawn into. The presentation backend owns it and
+    /// lends it to the core for exactly one frame.
     associatedtype FrameTarget
 
     /// The Graphite context over this device. It changes only through
@@ -65,46 +60,6 @@ package protocol GraphiteDrawing: AnyObject {
     /// when the device cannot produce a usable context; the old context stays
     /// released.
     func recreateGraphiteContext() -> Bool
-
-    /// Wrap `target` as a Graphite render target for one frame. Returns nil when
-    /// the target cannot be wrapped or cannot honour its submission contract,
-    /// before anything is recorded.
-    func makeSurface(
-        for target: FrameTarget,
-        recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Surface?
-
-    /// Submit one recording that draws into `surface`, the wrap of `target`,
-    /// with the target's wait and signal objects and the pending acquires of
-    /// `clientSurfaceIDs`. A successful submission consumes those acquires and
-    /// retires them at `submissionSerial`.
-    func submit(
-        _ recording: nucleus.skia.Recording,
-        into target: FrameTarget,
-        surface: nucleus.skia.Surface,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult
-
-    /// Submit renderer-owned work that targets no presentation image, under the
-    /// same client-acquire contract as a frame submission.
-    func submitOffscreen(
-        _ recording: nucleus.skia.Recording,
-        waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult
-
-    /// Whether another device reads a frame copy's target, so that the queue
-    /// gives the image up once the copy is drawn.
-    static var handsOverCopies: Bool { get }
-
-    /// Give `copy`, the wrap of a frame copy's target drawn by earlier
-    /// submissions, to whoever reads it. `recording` draws nothing. Called
-    /// only where `handsOverCopies` is true.
-    func handOver(
-        _ copy: nucleus.skia.Surface, recording: nucleus.skia.Recording,
-        submissionSerial: UInt64
-    ) -> nucleus.skia.SubmissionResult
 }
 
 package protocol GraphiteImageExchange: AnyObject {

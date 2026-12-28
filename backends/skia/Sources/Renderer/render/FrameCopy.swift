@@ -10,7 +10,6 @@ package import NucleusRendering
 internal import FrameExecution
 package import FramePlanning
 import RenderModel
-import SkiaGraphiteBridge
 
 #if canImport(Glibc)
 import Glibc
@@ -199,50 +198,10 @@ package enum FrameCopyOutcome {
     }
 }
 
-/// Rows that Graphite read back.
-///
-/// Unchecked because it owns a C++ value. A completed readback publishes
-/// immutable rows and retains its context, so only the scoped borrow crosses
-/// into worker I/O.
-@safe final class GraphiteRows: CopiedRows, @unchecked Sendable {
-    private let readback: nucleus.skia.SurfaceReadback
-
-    init(_ readback: nucleus.skia.SurfaceReadback) { unsafe self.readback = unsafe readback }
-
-    var isComplete: Bool { unsafe readback.isComplete() }
-
-    var rowBytes: Int { unsafe readback.rowBytes() }
-
-    func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool {
-        withExtendedLifetime(self) {
-            // Graphite bounds the borrowed span to the last visible byte.
-            let rows = unsafe readback.rows()
-            let pixels = unsafe Span<UInt8>(_unsafeStart: rows.__dataUnsafe(), count: rows.size())
-            return !pixels.isEmpty && body(pixels)
-        }
-    }
-}
-
-/// Rows on their way into memory, and when they are there.
-@safe enum PendingRows {
-    /// Graphite reads them back in a submission of its own.
-    case graphite(GraphiteRows)
-    /// The composer's submission of `serial` writes them.
-    case composed(any CopiedRows, serial: UInt64)
-
-    func isComplete(completedSerial: UInt64) -> Bool {
-        switch self {
-        case .graphite(let rows): rows.isComplete
-        case .composed(_, let serial): serial <= completedSerial
-        }
-    }
-
-    var rows: any CopiedRows {
-        switch self {
-        case .graphite(let rows): rows
-        case .composed(let rows, serial: _): rows
-        }
-    }
+/// Rows that the submission of `serial` writes into memory.
+struct PendingRows {
+    let rows: any CopiedRows
+    let serial: UInt64
 }
 
 /// A finished copy's BGRA rows, premultiplied.

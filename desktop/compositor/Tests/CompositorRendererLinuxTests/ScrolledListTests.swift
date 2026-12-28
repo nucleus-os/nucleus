@@ -1,12 +1,7 @@
 import FrameExecution
-import FramePlanning
 import NucleusGraphics
-internal import NucleusRendering
 import RenderModel
-import SkiaGraphiteBridge
 import Testing
-
-@testable import Renderer
 
 /// A list of painted rows scrolling in a clip, with other content around it.
 @MainActor
@@ -62,98 +57,50 @@ import Testing
             width: width, height: height)
     }
 
-    /// Each scrolled frame rasterizes the dense rows it exposes and no others,
-    /// or no simple row at all, draws nothing outside the list, and shows what
-    /// drawing it whole would.
+    /// Each scrolled frame paints the dense rows it exposes and no others, or
+    /// no simple row at all, draws nothing outside the list, and shows what
+    /// drawing every row alone would.
     @Test(arguments: [false, true])
     func gpuHeadless_aScrolledListPaintsOnlyItsExposedRows(dense: Bool) throws {
-        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-        try store.ingest(Self.scene()).get()
-        let target = RenderTargetAssembly.make(
-            .init(
-                outputId: 1, logicalRect: .init(width: 160, height: 160),
-                pixelSize: .init(width: Self.side, height: Self.side), fractionalScale: 1))
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "ScrolledListTests"
-        ) { _, context, _ in
-            let resolver = TestFrameResourceResolver()
-            resolver.paintContents[PaintContentHandle(raw: 1)] = Self.paint(
+        try withNativeFrames(Self.scene(), side: Self.side) { frames in
+            frames.inputs.paints[PaintContentHandle(raw: 1)] = Self.paint(
                 0.1, width: Float(Self.side), height: Float(Self.side))
             for row in 0..<Self.rowTotal {
-                resolver.paintContents[PaintContentHandle(raw: Self.rowID(row))] = Self.paint(
+                frames.inputs.paints[PaintContentHandle(raw: Self.rowID(row))] = Self.paint(
                     0.2 + Float(row) / 60, width: Float(Self.clip.width),
                     height: Float(Self.rowHeight),
                     commands: dense ? DirectPainting.maximumCommands + 1 : 1)
             }
-            func makeDriver() throws -> FrameDriver {
-                try requireValue(
-                    unsafe FrameDriver(
-                        context: context, resourceHost: SwiftResourceHost(),
-                        wakeSink: RendererTestWakeSink()), "no frame driver")
-            }
-            let scrolling = try makeDriver()
-            defer { scrolling.shutdown() }
-            let whole = try makeDriver()
-            defer { whole.shutdown() }
-            var serial: UInt64 = 0
-            func draw(_ driver: FrameDriver, _ snapshot: RenderSnapshot, full: Bool) throws -> (
-                pixels: [UInt8], damage: FrameDamage, painted: UInt64
-            ) {
-                serial += 1
-                let surface = unsafe driver.recorder.makeOffscreenSurface(
-                    Int32(Self.side), Int32(Self.side), .standard)
-                let frame = driver.prepare(
-                    FramePlanRequest(
-                        snapshot: snapshot, damage: snapshot.damage, target: target,
-                        frame: FrameInfo(outputId: 1, frameSerial: serial, fullDamage: full)),
-                    content: resolver)
-                let result = try unsafe requireValue(
-                    driver.render(frame, into: surface, resolver: resolver) { recording, _ in
-                        unsafe context.submitAsync(recording, serial)
-                    }, "frame \(serial) failed")
-                try requireTrue(result.submitted, "frame \(serial) was not submitted")
-                driver.stores.accept(1)
-                try requireTrue(
-                    unsafe waitForGraphiteSerial(context: context, serial: serial),
-                    "frame \(serial) did not complete")
-                let pixels = try requireValue(
-                    unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
-                    "no readback")
-                return (pixels, frame.damage, driver.stores.paintings.takeWork().paintings)
-            }
-
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            let paintings = frames.renderer.stores.paintings
             // A slow drag, a fling, a reversal and a jump to rows never shown.
             let list = Region(Self.clip)
             var shown = Set<Int>()
             for (step, offset) in [0, 5, 15, 25, 65, 145, 100, 600].enumerated() {
                 var scrolled = LayerPropertyUpdate(nodeId: 3)
                 scrolled.position = Point2D(x: 0, y: Float(-offset))
-                var transaction = Transaction(contextId: compositorContextId)
-                transaction.propertyUpdates = [scrolled]
-                try store.ingest(transaction).get()
-                let snapshot = try requireValue(store.publish(), "no room for the scene")
-                store.markPresented()
-                let frame = try draw(scrolling, snapshot, full: false)
-                let expected = try draw(whole, snapshot, full: true)
+                var change = Transaction(contextId: compositorContextId)
+                change.propertyUpdates = [scrolled]
+                try frames.edit(change)
+                let frame = frames.prepare()
+                _ = try frames.render(frame, into: image, history: history)
+                frames.answer()
 
                 let last = (offset + Int(Self.clip.height) - 1) / Self.rowHeight
                 let visible = Set((offset / Self.rowHeight)...last)
                 let exposed = visible.subtracting(shown)
                 #expect(
-                    frame.painted == UInt64(dense ? exposed.count : 0), "scrolled to \(offset)")
-                #expect(
-                    scrolling.stores.paintings.count
-                        == (dense ? shown.union(visible).count : 0))
+                    paintings.takeWork().paintings == UInt64(dense ? exposed.count : 0),
+                    "scrolled to \(offset)")
+                #expect(paintings.count == (dense ? shown.union(visible).count : 0))
                 if step > 0 {
                     #expect(!frame.damage.full)
                     #expect(
                         frame.damage.repair.subtracting(list).isEmpty,
                         "drew outside the list at \(offset)")
                 }
-                #expect(
-                    zip(frame.pixels, expected.pixels).allSatisfy {
-                        abs(Int($0) - Int($1)) <= 1
-                    }, "differs from a whole frame at \(offset)")
+                #expect(try frames.compare(image, frames.redraw(), "at \(offset)"))
                 shown.formUnion(visible)
             }
         }

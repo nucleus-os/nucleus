@@ -1,85 +1,47 @@
-internal import FrameExecution
-internal import RenderModel
+import FrameExecution
+import RenderModel
 import SkiaGraphiteBridge
 
-/// The final pass: one shader per output that converts its composition, in
-/// extended sRGB, into the values its display is sent, and dithers them to
-/// the depth of the buffer it writes. `FinalPassParameters` describes the
-/// steps; this draws them.
-///
-/// Owned by the frame driver, on its recorder. It keeps each output's lookup
-/// tables until that output's parameters change.
-@safe final class FinalPass {
+/// The steps that `FinalPassParameters` describes, as a program of Skia's: what
+/// the native composer's conversion is compared with.
+@safe struct FinalPass {
     private let recorder: nucleus.skia.Recorder
-    private let storage: ImageStorage
     private let effect: nucleus.skia.RuntimeEffect
-    private let noise: Table
-    /// A one-pixel table bound where a parameter set needs none.
-    private let unused: Table
-    private var outputs:
-        [UInt64: (pipeline: OutputColorPipeline, parameters: FinalPassParameters, tables: Tables)] =
-            [:]
+    private let parameters: FinalPassParameters
 
-    @safe struct Table {
-        let image: nucleus.skia.Image
-        /// The entries along each axis; 0 when nothing looks it up.
-        let size: Int
-        let hold: ImageStorage.Hold
-    }
-
-    private struct Tables {
-        let curve: Table
-        let cube: Table
-        let ramp: Table
-    }
-
-    /// Nil when the GPU cannot make the pass's program or its threshold map.
-    init?(recorder: nucleus.skia.Recorder, storage: ImageStorage) {
+    /// Nil when Skia cannot make the program.
+    init?(recorder: nucleus.skia.Recorder, pipeline: OutputColorPipeline) {
         unsafe self.recorder = recorder
-        self.storage = storage
         let source = Array(Self.source.utf8)
-        let effect = nucleus.skia.makeRuntimeEffect(source.span)
+        effect = nucleus.skia.makeRuntimeEffect(source.span)
+        parameters = FinalPassParameters(pipeline)
         guard effect.isValid() else { return nil }
-        self.effect = effect
-        guard let noise = unsafe Self.table(recorder, storage, .noise),
-            let unused = unsafe Self.table(recorder, storage, .unused)
-        else { return nil }
-        self.noise = noise
-        self.unused = unused
-    }
-
-    /// Forget `outputID`'s tables.
-    func forget(_ outputID: UInt64) {
-        outputs[outputID] = nil
     }
 
     /// Draw in absolute output coordinates so both sampling and dither
     /// stay aligned on partial repairs. A nil repair covers the entire target.
-    /// `source` holds the output's pixels from `origin` on.
     func draw(
-        _ source: nucleus.skia.Image, at origin: (x: Int32, y: Int32) = (0, 0),
-        onto target: nucleus.skia.Surface,
-        outputID: UInt64, pipeline: OutputColorPipeline, repair: Region? = nil
+        _ source: nucleus.skia.Image, onto target: nucleus.skia.Surface, repair: Region? = nil
     ) -> Bool {
-        guard unsafe target.isValid(), unsafe source.isValid(),
-            let (parameters, tables) = prepared(outputID, pipeline)
-        else { return false }
         let canvas = unsafe target.getCanvas()
-        guard unsafe canvas.isValid() else { return false }
+        guard unsafe source.isValid(), unsafe canvas.isValid() else { return false }
         var children = nucleus.skia.RuntimeChildren()
         unsafe children.addImage(source, false, false)
-        unsafe children.addImage(tables.curve.image, true, false)
-        unsafe children.addImage(tables.cube.image, false, false)
-        unsafe children.addImage(tables.ramp.image, true, false)
-        unsafe children.addImage(noise.image, false, true)
-        for table in [tables.curve, tables.cube, tables.ramp, noise] { table.hold.read() }
-        let m = parameters.matrix
+        let tables = parameters.makeTables()
+        for (table, isSmooth, repeats) in [
+            (tables.curve, true, false), (tables.cube, false, false), (tables.ramp, true, false),
+            (.noise, false, true),
+        ] {
+            // Where nothing looks a table up, one pixel stands in for it.
+            unsafe children.addImage(
+                Self.image(of: table.size > 0 ? table : .unused, on: recorder), isSmooth, repeats)
+        }
         let (encoding, exponent) = parameters.program
         let uniforms: [Float] =
-            m + [
+            parameters.matrix + [
                 Float(encoding.rawValue), exponent, Float(tables.curve.size),
                 Float(tables.cube.size), Float(tables.ramp.size), parameters.levels,
-                parameters.headroom, parameters.knee, Float(origin.x), Float(origin.y),
+                parameters.headroom, parameters.knee,
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }
@@ -100,39 +62,13 @@ import SkiaGraphiteBridge
         return true
     }
 
-    private func prepared(
-        _ outputID: UInt64, _ pipeline: OutputColorPipeline
-    ) -> (FinalPassParameters, Tables)? {
-        if let cached = outputs[outputID], cached.pipeline == pipeline {
-            return (cached.parameters, cached.tables)
-        }
-        let parameters = FinalPassParameters(pipeline)
-        func table(_ table: FinalPassParameters.Table) -> Table? {
-            guard table.size > 0 else { return unused }
-            return unsafe Self.table(recorder, storage, table)
-        }
-        let tables = parameters.makeTables()
-        guard let curve = table(tables.curve), let cube = table(tables.cube),
-            let ramp = table(tables.ramp)
-        else { return nil }
-        let made = Tables(curve: curve, cube: cube, ramp: ramp)
-        outputs[outputID] = (pipeline, parameters, made)
-        return (parameters, made)
-    }
-
     /// Upload `table` with the recording being made.
-    static func table(
-        _ recorder: nucleus.skia.Recorder, _ storage: ImageStorage,
-        _ table: FinalPassParameters.Table
-    ) -> Table? {
-        let raster = nucleus.skia.makeRasterImageRGBAHalf(
-            Int32(table.width), Int32(table.height), table.halves.span)
-        let made = unsafe storage.make(
-            .table, bytes: table.bytes, need: .required
-        ) { unsafe recorder.texture(of: raster) }
-        guard case .made(let (image, lease)) = unsafe made else { return nil }
-        return unsafe Table(
-            image: image, size: table.size, hold: ImageStorage.Hold(lease, in: storage))
+    static func image(
+        of table: FinalPassParameters.Table, on recorder: nucleus.skia.Recorder
+    ) -> nucleus.skia.Image {
+        unsafe recorder.makeTextureImage(
+            nucleus.skia.makeRasterImageRGBAHalf(
+                Int32(table.width), Int32(table.height), table.halves.span))
     }
 
     /// The program. Children, in order: the composition, the tone curves,
@@ -155,7 +91,6 @@ import SkiaGraphiteBridge
         uniform float levels;
         uniform float headroom;
         uniform float knee;
-        uniform float originX; uniform float originY;
 
         float decodeSRGB(float v) {
             float a = abs(v);
@@ -218,7 +153,7 @@ import SkiaGraphiteBridge
         }
 
         half4 main(float2 p) {
-            float3 c = float3(source.eval(p - float2(originX, originY)).rgb);
+            float3 c = float3(source.eval(p).rgb);
             float3 l = float3(decodeSRGB(c.r), decodeSRGB(c.g), decodeSRGB(c.b));
             float3 d = float3(
                 m00 * l.r + m01 * l.g + m02 * l.b,

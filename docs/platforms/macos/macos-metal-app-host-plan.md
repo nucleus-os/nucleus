@@ -8,9 +8,10 @@ A Nucleus application builds for macOS 27 on Apple silicon from the same
 `App`, `Scene`, and view source that runs on Linux and Android. It renders its
 self-drawn UI through the shared Metal renderer into one `CAMetalLayer` per
 window. The [Metal composer](../../graphics/native-render-qualification.md#metal-composition-of-applications)
-draws its frames, and Graphite paints what they show. AppKit supplies run-loop ownership, windows, input, text input,
-pasteboard, accessibility, menus, and appearance. `@main struct MyApp: App`
-launches on the AppKit host without host-installation code.
+draws its frames, and Graphite paints what they show. AppKit supplies run-loop
+ownership, windows, input, text input, pasteboard, accessibility, menus, and
+appearance. `@main struct MyApp: App` launches on the AppKit host without
+host-installation code.
 
 Keep GPU types inside backends and their integrations. Preserve the
 Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
