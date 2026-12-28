@@ -96,7 +96,6 @@ package struct VulkanPipelineCache: Sendable, Equatable {
         #endif
     }
 
-    #if !os(Windows)
     // MARK: - A composer's
 
     /// Every composer makes the same pipelines, so all programs share one file.
@@ -108,22 +107,9 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     /// The pipelines that a composer on `device` stored in an earlier run; none
     /// where there are none that its driver wrote.
     package func composerPipelines(for device: VulkanDeviceIdentity) -> [UInt8] {
-        let descriptor = unsafe open(composerPath(for: device), O_RDONLY | O_CLOEXEC)
-        guard descriptor >= 0 else { return [] }
-        defer { close(descriptor) }
-        var status = stat()
         // A file past this is not one a composer wrote.
-        guard unsafe fstat(descriptor, &status) == 0, (32...(64 << 20)).contains(status.st_size)
-        else { return [] }
-        let size = Int(status.st_size)
-        let data = unsafe [UInt8](unsafeUninitializedCapacity: size) { buffer, count in
-            while count < size {
-                let taken = unsafe read(descriptor, buffer.baseAddress! + count, size - count)
-                guard taken > 0 else { break }
-                count += taken
-            }
-        }
-        guard data.count == size, Self.written(Array(data.prefix(32)), by: device)
+        guard let data = Self.contents(of: composerPath(for: device), sized: 32...(64 << 20)),
+            Self.written(Array(data.prefix(32)), by: device)
         else { return [] }
         return data
     }
@@ -132,14 +118,100 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     /// that reads meanwhile finds the old file or the new one, whole.
     package func storeComposerPipelines(_ pipelines: [UInt8], for device: VulkanDeviceIdentity) {
         guard PipelineCacheDirectory.make(directory) else { return }
-        let path = composerPath(for: device)
+        Self.replace(composerPath(for: device), with: pipelines)
+    }
+
+    #if os(Windows)
+    /// All of the file at `path`, or nil where its size is outside `sizes`.
+    private static func contents(of path: String, sized sizes: ClosedRange<Int>) -> [UInt8]? {
+        let file = unsafe wide(path) {
+            unsafe CreateFileW(
+                $0, GENERIC_READ, DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE), nil,
+                DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard let file = unsafe file, unsafe file != INVALID_HANDLE_VALUE else { return nil }
+        defer { _ = unsafe CloseHandle(file) }
+        var length = LARGE_INTEGER()
+        guard unsafe GetFileSizeEx(file, &length) else { return nil }
+        let size = unsafe Int(length.QuadPart)
+        guard sizes.contains(size) else { return nil }
+        let data = unsafe [UInt8](unsafeUninitializedCapacity: size) { buffer, count in
+            while count < size {
+                var taken: DWORD = 0
+                guard
+                    unsafe ReadFile(
+                        file, buffer.baseAddress! + count, DWORD(size - count), &taken, nil),
+                    taken > 0
+                else { break }
+                count += Int(taken)
+            }
+        }
+        return data.count == size ? data : nil
+    }
+
+    /// Put `bytes` in the file at `path` at once, or leave it as it is. Of two
+    /// threads that do so together one gives up, having the same to write.
+    private static func replace(_ path: String, with bytes: [UInt8]) {
+        let temporary = path + ".\(GetCurrentProcessId()).tmp"
+        let file = unsafe wide(temporary) {
+            unsafe CreateFileW(
+                $0, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_ALWAYS),
+                DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard let file = unsafe file, unsafe file != INVALID_HANDLE_VALUE else { return }
+        var written = 0
+        bytes.withUnsafeBytes { bytes in
+            while written < bytes.count {
+                var taken: DWORD = 0
+                guard
+                    unsafe WriteFile(
+                        file, bytes.baseAddress! + written, DWORD(bytes.count - written), &taken,
+                        nil), taken > 0
+                else { break }
+                written += Int(taken)
+            }
+        }
+        let isWhole = unsafe written == bytes.count && FlushFileBuffers(file)
+        _ = unsafe CloseHandle(file)
+        wide(temporary) { temporary in
+            let isStored = wide(path) { path in
+                unsafe isWhole
+                    && MoveFileExW(
+                        temporary, path,
+                        DWORD(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            }
+            if !isStored { _ = unsafe DeleteFileW(temporary) }
+        }
+    }
+    #else
+    /// All of the file at `path`, or nil where its size is outside `sizes`.
+    private static func contents(of path: String, sized sizes: ClosedRange<Int>) -> [UInt8]? {
+        let descriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        var status = stat()
+        guard unsafe fstat(descriptor, &status) == 0, sizes.contains(Int(status.st_size))
+        else { return nil }
+        let size = Int(status.st_size)
+        let data = unsafe [UInt8](unsafeUninitializedCapacity: size) { buffer, count in
+            while count < size {
+                let taken = unsafe read(descriptor, buffer.baseAddress! + count, size - count)
+                guard taken > 0 else { break }
+                count += taken
+            }
+        }
+        return data.count == size ? data : nil
+    }
+
+    /// Put `bytes` in the file at `path` at once, or leave it as it is.
+    private static func replace(_ path: String, with bytes: [UInt8]) {
         var temporary = Array((path + ".XXXXXX").utf8CString)
         let descriptor = temporary.withUnsafeMutableBufferPointer {
             unsafe mkostemp($0.baseAddress!, O_CLOEXEC)
         }
         guard descriptor >= 0 else { return }
         var written = 0
-        pipelines.withUnsafeBytes { bytes in
+        bytes.withUnsafeBytes { bytes in
             while written < bytes.count {
                 let taken = unsafe write(
                     descriptor, bytes.baseAddress! + written, bytes.count - written)
@@ -147,7 +219,7 @@ package struct VulkanPipelineCache: Sendable, Equatable {
                 written += taken
             }
         }
-        let isWhole = written == pipelines.count && fsync(descriptor) == 0
+        let isWhole = written == bytes.count && fsync(descriptor) == 0
         close(descriptor)
         temporary.withUnsafeBufferPointer {
             let isStored = unsafe isWhole && rename($0.baseAddress!, path) == 0
