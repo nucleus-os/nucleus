@@ -11,6 +11,7 @@ var frameworkModules = []Module{
 	{Name: "DmaBufLayout", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/DmaBufLayout", Targets: []Platform{Linux}},
 	{Name: "FramePlanning", Domain: "model", Kind: Library, Path: "frameworks/rendering/Sources/FramePlanning", Imports: Imports("RenderModel", "NucleusGeometry", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},
 	{Name: "FramePlanningTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/FramePlanningTests", Imports: Imports("FramePlanning", "RenderModel", "NucleusComposition", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},
+	{Name: "FramePlanningTestSupport", Domain: "validation", Kind: Library, Path: "frameworks/rendering/Tests/Support/FramePlanningTestSupport", Imports: Imports("FramePlanning")},
 	{Name: "FrameExecution", Domain: "execution", Kind: Library, Path: "frameworks/rendering/Sources/FrameExecution", Imports: Imports("FramePlanning", "RenderModel", "NucleusGraphics", "NucleusRendering", "TimeConversion", "Tracy"), Upcoming: []string{"InternalImportsByDefault"}, HiddenStorage: true},
 	{Name: "FrameExecutionTests", Domain: "validation", Kind: TestSuite, Path: "frameworks/rendering/Tests/FrameExecutionTests", Imports: Imports("FrameExecution", "FramePlanning", "RenderModel", "NucleusGraphics", "NucleusRendering")},
 	{Name: "NucleusAnimation", Domain: "model", Kind: Library, Public: true, Path: "frameworks/animation/Sources/NucleusAnimation"},

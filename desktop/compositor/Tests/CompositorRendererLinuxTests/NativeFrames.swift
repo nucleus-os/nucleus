@@ -97,7 +97,7 @@ final class HeldProducer {
     private nonisolated static let pointer = PlanTextureHandle(raw: 999)
 
     let renderer: FrameRenderer
-    /// Draws the paintings and shadows of frames.
+    /// Draws the paintings of frames.
     let painter: GraphitePainter
     /// Draws those of redraws, each whole and into an image of its own.
     let redrawer: GraphitePainter
@@ -124,7 +124,6 @@ final class HeldProducer {
     private(set) var counted: [String: Int] = [:]
     /// What was drawn for redraws. Neither changes once it has a key.
     private var paintings: [PaintKey: CompositionImage] = [:]
-    private var shadows: [ShadowKey: CompositionImage] = [:]
     let context: nucleus.skia.GraphiteContext
     let recorder: nucleus.skia.Recorder
     /// What each painter records with. The first one's bound is the renderer's.
@@ -291,10 +290,10 @@ final class HeldProducer {
 
     // MARK: - With nothing decided
 
-    /// The painting or shadow that each operation of `plan` samples, whole and
-    /// in one image, however large it is and whatever it follows. Commands and
-    /// an image of them cover an edge's pixels differently, so one that a frame
-    /// draws in place has none.
+    /// The painting that each operation of `plan` samples, whole and in one
+    /// image, however large it is and whatever it follows. Commands and an image
+    /// of them cover an edge's pixels differently, so one that a frame draws in
+    /// place has none.
     private func content(of plan: FramePlan) throws -> [Int: CompositionImage] {
         redrawer.retire()
         var images: [Int: CompositionImage] = [:]
@@ -307,37 +306,25 @@ final class HeldProducer {
                     ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R16G16B16A16_SFLOAT)
         }
         for (index, op) in plan.ops.enumerated() {
-            switch op {
-            case .shadowQuad(let quad):
-                guard let material = quad.material else { continue }
-                let key = ShadowKey(material)
-                if shadows[key] == nil {
-                    let made = try image(key.width, key.height, key.range)
-                    try redrawer.draw(key, into: made)
-                    shadows[key] = made
-                }
-                images[index] = shadows[key]
-            case .textureQuad(let quad) where quad.role == .paint:
-                guard let handle = quad.texture,
-                    let content = inputs.paints[PaintContentHandle(raw: handle.raw)],
-                    content.keepingTextInTexture.direct.map(quad.draws) != true
-                else { continue }
-                let production = FramePaintRequest(
-                    layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
-                    extent: quad.paintExtent
-                ).production(content: content, scale: target.fractionalScale)
-                let key = PaintKey(
-                    layerID: production.layerID, revision: production.revision,
-                    width: production.width, height: production.height, scale: production.scale,
-                    range: redrawer.range(of: content))
-                if paintings[key] == nil {
-                    let made = try image(key.width, key.height, key.range)
-                    try redrawer.draw(production, as: .init(key: key, previous: nil), into: made)
-                    paintings[key] = made
-                }
-                images[index] = paintings[key]
-            default: continue
+            guard case .textureQuad(let quad) = op, quad.role == .paint,
+                let handle = quad.texture,
+                let content = inputs.paints[PaintContentHandle(raw: handle.raw)],
+                content.keepingTextInTexture.direct.map(quad.draws) != true
+            else { continue }
+            let production = FramePaintRequest(
+                layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
+                extent: quad.paintExtent
+            ).production(content: content, scale: target.fractionalScale)
+            let key = PaintKey(
+                layerID: production.layerID, revision: production.revision,
+                width: production.width, height: production.height, scale: production.scale,
+                range: redrawer.range(of: content))
+            if paintings[key] == nil {
+                let made = try image(key.width, key.height, key.range)
+                try redrawer.draw(production, as: .init(key: key, previous: nil), into: made)
+                paintings[key] = made
             }
+            images[index] = paintings[key]
         }
         if redrawer.hasRecorded {
             try redrawer.submit(as: nextSerial())

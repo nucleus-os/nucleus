@@ -90,8 +90,8 @@ package struct FrameGraph: Sendable {
 
     package struct Pass: Sendable, Equatable {
         package let work: Work
-        /// The paintings, shadows and images it samples, each once. None of
-        /// them changes while the passes run.
+        /// The paintings and images it samples, each once. None of them changes
+        /// while the passes run.
         package let contents: [FrameComposition.Content]
         package let reads: [Read]
         package let write: Write
@@ -106,10 +106,10 @@ package struct FrameGraph: Sendable {
         }
     }
 
-    /// A step of the recording. All that is made for the passes comes before
-    /// the first of them.
+    /// A step of the recording. Every painting is drawn before the first of the
+    /// passes.
     package enum Step: Hashable, Comparable, Sendable {
-        case production(Int)
+        case painting(Int)
         case pass(Int)
     }
 
@@ -286,18 +286,18 @@ package struct FrameGraph: Sendable {
     package let imports: [PlanTextureReference]
     /// The decoded images that paintings draw, in place or into textures.
     package let images: [UInt64]
-    /// What is made before the first pass, for the passes to sample.
-    package let producers: [FrameComposition.Producer]
+    /// The paintings drawn before the first pass, for the passes to sample.
+    package let paintings: [FramePaintRequest]
     package let storage: [Resource: Storage]
     package let passes: [Pass]
 
     package init(
         imports: [PlanTextureReference] = [], images: [UInt64] = [],
-        producers: [FrameComposition.Producer] = [], storage: [Resource: Storage], passes: [Pass]
+        paintings: [FramePaintRequest] = [], storage: [Resource: Storage], passes: [Pass]
     ) {
         self.imports = imports
         self.images = images
-        self.producers = producers
+        self.paintings = paintings
         self.storage = storage
         self.passes = passes
     }
@@ -360,7 +360,7 @@ package struct FrameGraph: Sendable {
         }
         self.init(
             imports: request.scene.imports, images: request.scene.images,
-            producers: request.scene.producers, storage: builder.storage, passes: builder.passes)
+            paintings: request.scene.paintings, storage: builder.storage, passes: builder.passes)
     }
 
     /// The passes that draw `scene` into an image of its own, which only
@@ -372,7 +372,7 @@ package struct FrameGraph: Sendable {
         builder.draw(scene, of: plan, into: .composition)
         for copy in copies { builder.serve(copy, from: nil) }
         self.init(
-            imports: scene.imports, images: scene.images, producers: scene.producers,
+            imports: scene.imports, images: scene.images, paintings: scene.paintings,
             storage: builder.storage, passes: builder.passes)
     }
 
@@ -526,7 +526,7 @@ package struct FrameGraph: Sendable {
     /// The last step that samples `content`, after which its use can end.
     package func lastReader(of content: FrameComposition.Content) -> Step? {
         passes.lastIndex { $0.contents.contains(content) }.map(Step.pass)
-            ?? producers.lastIndex { $0.samples.contains(content) }.map(Step.production)
+            ?? paintings.lastIndex { $0.samples.contains(content) }.map(Step.painting)
     }
 
     /// The passes that must come before the one at `index`, in order: those
@@ -598,17 +598,17 @@ package struct FrameGraph: Sendable {
             imports.map(FrameComposition.Content.texture)
             + images.map(FrameComposition.Content.image)
         var unused = Set(available)
-        for (index, producer) in producers.enumerated() {
-            for content in producer.samples {
+        for (index, painting) in paintings.enumerated() {
+            for content in painting.samples {
                 guard available.contains(content) else {
-                    return .missingContent(.production(index), content)
+                    return .missingContent(.painting(index), content)
                 }
                 unused.remove(content)
             }
         }
-        for producer in producers {
-            available.append(producer.content)
-            unused.insert(producer.content)
+        for painting in paintings {
+            available.append(painting.content)
+            unused.insert(painting.content)
         }
         var latest: [Resource: Int] = [:]
         var held = storage.mapValues(\.held)
@@ -681,8 +681,8 @@ extension FrameGraph.Scene {
         joined(group?.materialize.images, composition.images) { $0 }
     }
 
-    fileprivate var producers: [FrameComposition.Producer] {
-        joined(group?.materialize.producers, composition.producers, by: \.content)
+    fileprivate var paintings: [FramePaintRequest] {
+        joined(group?.materialize.paintings, composition.paintings, by: \.reference)
     }
 }
 

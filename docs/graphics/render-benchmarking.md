@@ -561,7 +561,7 @@ response. Using the last flip would have reported 107.145 ms.
 - Read a frame's graph in its `nucleus_stages` row. `damage_pixels`,
   `damage_rects` and `full_damage` are what it repaired,
   `drawn_operations` what the walk back from the repair kept,
-  `paint_requests`, `shadow_materials` and `unique_textures` what those
+  `paint_requests` and `unique_textures` what those
   operations read, `passes` the passes that composed the frame and took it
   to its target and copies, and `intermediate_bytes` the logical bytes
   of what is set aside for that recording alone: backdrop inputs, the
@@ -576,7 +576,9 @@ response. Using the last flip would have reported 107.145 ms.
   counts the area omitted by tightening those clips beyond the repair.
   Each draw counts separately. Both exclude removed operations and
   backdrop passes. Neither measures fragment invocations or bandwidth.
-  Masks, shadow pieces and Graphite's own culling can change actual work.
+  Masks and Graphite's own culling can change actual work.
+  `shadow_pixels` are those of `draw_pixels` whose shadow is worked out one
+  by one. It leaves out the flat middle of a large shadow.
 - For a retained group, `group_read_pixels` counts the replacement area
   and `group_write_pixels` the part rebuilt first. A zero write means
   all requested pixels were available. A missing pair means no group
@@ -1013,7 +1015,7 @@ CPU differed by less than 25 µs. The image takes 33 MB at this size, or
 One GPU at its idle clock sets the limit. A slower one gains from smaller
 repairs, which the limit leaves alone. Integrated GPUs, half-float
 compositions, sustained boost and power are unmeasured, as is the cost of
-drawing paintings and shadows again, which orders what gives way under
+drawing paintings again, which orders what gives way under
 memory pressure. How often real desktops qualify is open as well: a
 window's title bar samples what lies behind it and ends the stack there.
 In the opaque window's drag over one panel, the five passes with a title

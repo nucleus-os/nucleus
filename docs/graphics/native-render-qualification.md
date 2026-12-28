@@ -90,80 +90,51 @@ FROM controls;
 For desktop traces use the actual scene-to-target interval. On the
 December 17 native storage trace at 074959 UTC the query below returned
 101 ready by target, two producer overruns and four unresolved frames.
-Shadow misses alone took 10.404 and 17.300 ms against 3.433 and
-3.068 ms available. One other late submission and one late render
-fence lacked sufficient evidence. Two initial flips had invalid timing.
+Drawing shadow images, which no longer exist, alone took 10.404 and
+17.300 ms against 3.433 and 3.068 ms available. One other late submission
+and one late render fence lacked sufficient evidence. Two initial flips had
+invalid timing.
 
 ```sql
 SELECT boundary,evidence,count(*) FROM nucleus_render_controls GROUP BY 1,2;
-SELECT c.upid,c.submission,c.budget_ns,s.shadow_miss_ns
+SELECT c.upid,c.submission,c.budget_ns,s.paint_miss_ns
 FROM nucleus_render_controls c JOIN nucleus_stages s USING(upid,output,generation,submission)
 WHERE c.evidence='producer';
 ```
 
-## Shadow cache
+## Shadows
 
-Run the [planner tests](../../frameworks/rendering/Tests/FramePlanningTests/PresentationWalkTests.swift)
-at fractional output density. Check that scaling changes the destination
-and a bounds resize changes the source. Run the [image tests](../../frameworks/rendering/Tests/FrameExecutionTests/PaintedImagesTests.swift)
-for sharing, independent output and layer retirement, discard before
-submission and eviction under pressure. They need no device. Run the
-[producer tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PaintProducerTests.swift)
-in `gpu-headless.linux-x86_64` for the pixels. Run
-`gpu-drm.linux-x86_64 --filter gpuDRM_shadowReuse` for virtual display
-writeback. Require the initial blue shadow and its replacement in red
-to rasterize once each. Repainting the content, changing the offset
-and halving the layer scale must reuse the shadow and clear old pixels.
-Run the [shadow pixel test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ShadowPixelTests.swift)
-after changing how a shadow is drawn. It compares a shadow drawn in parts
-with its whole image over white, at fractional positions, scales and output
-densities. Require an exact match along the edges of an unscaled layer, one
-code value at most elsewhere, and no pipeline the warm-up missed.
+Every renderer works a [shadow](rendering-architecture.md#shadows) out pixel
+by pixel. Check each against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/ShadowReference.swift),
+which follows the outline of the shape in thin rows and blurs each exactly in
+double precision. It shares no formula with the shaders. Its cases cover
+fractional positions, unequal and overlapping corners, a blur wider than the
+shape and one under a pixel, a hairline, uneven scales, a flat middle, the
+edges of the output and one shadow over another.
 
-Trace `nativeFrameResponse` with the [frame inspector](render-benchmarking.md#frame-inspector).
-Keep the fixture and installed shell separate. Compare the opening
-animation with the settled window. A shadow miss records the entire
-production interval. Check for allocation and scheduling waits inside it.
+| Check | Requirement |
+| --- | --- |
+| [Vulkan and Graphite](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ShadowPixelTests.swift) in `gpu-headless.linux-x86_64` | White shadows over black show the coverage alone and lie within 0.75 code values of the unrounded reference. Colored ones lie within 1.75 for each shadow, since a GPU can round color and alpha before it blends them. A repair gives exactly the pixels of the whole, wherever it cuts |
+| [Metal](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) in `apple-gpu.CompositionMetalTests.macos-arm64` | The same bounds. Random shadows over random quads give the same pixels whole and in pieces |
+| [Graphite on Metal](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) in `apple-gpu.RendererMetalTests.macos-arm64` | It lies within one code value of the native renderer |
+| [Planner](../../frameworks/rendering/Tests/FramePlanningTests/PresentationWalkTests.swift) | A transform scales offset, spread, corners and blur together. A resize moves the edges alone. A shadow with no blur is planned as a rounded rectangle |
+| [Warm-up](../../desktop/compositor/Tests/CompositorRendererLinuxTests/PipelineCompileTests.swift) | A first frame with a shadow compiles no pipeline |
+| [Display writeback](../../desktop/compositor/Tests/CompositorRendererLinuxTests/VirtualDisplayTests.swift), `gpu-drm.linux-x86_64 --filter gpuDRM_aShadowFollows` | A shadow that moves, changes color or shrinks with its layer leaves no old pixels |
 
-```sql
-SELECT upid,name,count(*),max(value) FROM nucleus_points
-WHERE name GLOB 'swift.producer.shadow.*' GROUP BY 1,2;
-SELECT s.upid,s.submission,s.shadow_miss_ns,d.blocked_ns,max(z.dur) AS allocation_ns
-FROM nucleus_stages s JOIN nucleus_dispatch_cost d USING(request_id)
-JOIN nucleus_dispatch_windows w USING(request_id) JOIN thread_track t ON t.utid=w.utid
-JOIN slice z ON z.track_id=t.id AND z.ts>=w.ts AND z.ts+z.dur<=w.ts+w.dur
-WHERE s.shadow_miss_ns>0 AND z.name GLOB '*allocateImageMemory*'
-GROUP BY 1,2 ORDER BY allocation_ns DESC LIMIT 6;
-```
-
-On December 17, 2026, the two long misses in the 074959 UTC trace
-included Vulkan image allocations of 10.243 and 17.135 ms. Dispatch
-was blocked for 10.129 and 17.002 ms. The December 19 replay at 212230
-UTC keyed shadows by exact screen geometry. Scaling the window from
-95% to 100% still produced 19 and 22 misses with peaks of 13.148 and
-9.105 ms. Rounding backing dimensions to multiples of 128 pixels
-(212652 UTC) left peaks of 9.129 and 10.183 ms. A nine-slice prototype
-changed channels by up to three code values against a full blur on
-white at quarter-pixel positions. Reconsider sliced rendering for
-true bounds changes only with a pixel match within one code value.
-
-The 213042 UTC replay on December 19 rasterized in layer coordinates
-and scaled the quad. The fixture recorded 50 hits and one miss, the
-installed shell 159 hits and three misses. The longest individual
-miss took 0.377 ms. All 46 application responses passed their center
-pixel checks. Of 109 composed frames, 103 were ready by target. Two
-initial flips had invalid timing. Two submissions and two render
-fences crossed target. One submission had only 0.672 ms available for
-0.372 ms of paint and 0.376 ms of shadow production. The other three
-remain unresolved. Perf skipped 24 samples with no reported trace loss.
-These are diagnostic runs on a shared RTX 4090 with virtual KMS,
-driver 620.73.04 and concurrent build activity. They establish reuse
-during scaling. They do not bound allocation latency during a resize.
+Until December 28, 2026, Graphite drew each shadow into an image of its own,
+and every change of a window's size drew another. In virtual display traces
+from December 17 to 19 one such image took up to 17.3 ms, nearly all of it
+waiting for Vulkan to allocate memory. Drawing the shadow in the layer's own
+coordinates spared a window that only scales, but not one that resizes. A
+nine-slice prototype was up to three code values off at quarter-pixel
+positions. Neither problem can arise without an image.
 
 ### Allocation cost at window opening
 
-Do Vulkan allocations explain the remaining misses? Load the frame
-inspector on each December 19 trace above. Count completed Skia
+Do Vulkan allocations explain slow frames as a window opens? Load the frame
+inspector on the December 19 traces from 212230, 212652 and 213042 UTC.
+Shadows still had images then, and only the last trace reused them while the
+window scaled. Count completed Skia
 allocator calls on the dispatch thread inside each output request. These intervals can overlap producer and
 submission stages. Never add them to those stage totals. Check frees
 against the last valid flip in each compositor process separately.
@@ -219,7 +190,7 @@ and 214904 UTC traces. Exclude invalid modeset flips from display timing.
 SELECT f.upid,f.submission,f.target-f.request AS requested_lead_ns,
        f.target-f.scheduled AS lead_ns,f.ready_ns-f.scheduled AS cost_ns,
        f.ready_margin_ns,f.flip_ns-f.target AS flip_error_ns,
-       s.frame_snap_ns,s.paint_miss_ns,s.shadow_miss_ns
+       s.frame_snap_ns,s.paint_miss_ns
 FROM nucleus_frames f JOIN nucleus_stages s USING(upid,output,generation,submission)
 WHERE f.submission BETWEEN 2 AND 4 OR f.ready_margin_ns<0 AND f.flip_ns IS NOT NULL
 ORDER BY 1,2;
@@ -557,7 +528,7 @@ of ownership transfers in every frame. Pixels and validation do not
 show a missing one: on the RTX 4090 both passed with every transfer left out.
 
 The scenes leave out backdrops. One painting draws its commands in place
-in every sequence, and Graphite draws every shadow.
+in every sequence, and every shadow is drawn natively.
 
 ```sh
 collider test gpu-headless.linux-x86_64 --filter FrameRendererTests
@@ -2219,10 +2190,11 @@ Early in a close the scene costs about 0.55 ns a pixel, over ten times the
 copy, though both cover the display once. Between 330 and 347 ms it drops
 to 0.32 ns a pixel while its area stays the same. The copy barely changes.
 
-**Reading less of each shadow saves about 0.4 ms.** A shadow is a cached
-image larger than its layer. Drawing it once sampled and blended all of it.
-It now samples the band along its edges and stretches one texel over the
-flat middle. The same closes ran as `20261226T232306.022Z-101521816`:
+**Reading less of each shadow saved about 0.4 ms.** A shadow was a cached
+image larger than its layer, and drawing it sampled and blended all of it.
+It then sampled the band along its edges alone and stretched one texel over
+the flat middle. [No shadow has an image now](#shadows), and the middle is a
+plain fill. The same closes ran as `20261226T232306.022Z-101521816`:
 
 | | Whole shadows | Shadows in parts |
 | --- | ---: | ---: |
@@ -5290,7 +5262,7 @@ and pipeline creation. For time and energy use the
 
 ## Native composition before effects
 
-Before adding shadow generation or glass, compare the complete base
+Before adding glass, compare the complete base
 frame with the production Graphite control on each backend. Use the
 [source audit](graphite-composition-audit.md) to interpret differences.
 Hold the scene, input revisions, target contents, precision, output
@@ -5365,7 +5337,7 @@ the reader.
 | --- | --- |
 | [Painted layers](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) | Compare a four-tile painting and a moving illustration with whole Graphite redraws within two code values. Sample one decoded picture directly and inside a painting and require the original pixels in both |
 | Page reuse | Change one label under Display P3 conversion. Its neighbor must survive. Move the edited label without another Graphite submission and check both the exposed and covered pixels |
-| Retained layers | Move a translucent panel with a shadow over enough stationary layers to justify retaining them. On return require a read, no new writes to the stack, no repaint of the shadow and the original pixels within two code values |
+| Retained layers | Move a translucent panel with a shadow over enough stationary layers to justify retaining them. On return require a read, no new writes to the stack, nothing painted and the original pixels within two code values |
 | Queued edits | Hold Graphite's queue and record three colors of one label into separate targets. Release the queue and check each target against its own color. Repeat with the composition queue held instead, where an edit that did not wait would paint over what an earlier frame has yet to read |
 | Refusal | Reject a Graphite recording and require repaint on retry. Refuse a target after Graphite submits and require the producer alone to retire. Keep the painting for retry and leave the composition invalid. Both retries must match Graphite |
 | [External image](../../backends/metal/Tests/RendererMetalTests/MetalExternalImageTests.swift) | Hold the producer of an imported texture, submit fresh paint and replace the import. Even a paint completion for that serial must leave the import held. Release the gate and check the painted sibling, the new pixels and the release value |
@@ -5375,11 +5347,6 @@ Finish pipeline warmup before holding the queue. In one debug run that
 included warmup inside the wait, the producer advanced before the test
 opened the gate. The gated cases passed a separate debug repeat run with
 warmup outside the wait.
-
-The first shadow in the
-isolated retained-layer check compiled a Graphite blur pipeline on demand.
-Check cold shadow creation again when [coverage shadows](rendering-plan.md#phase-4--replace-window-sized-shadow-rasters)
-replace the raster.
 
 ### Mac windows on Metal
 
@@ -5421,7 +5388,7 @@ physical display and remain open.
 The [comparison](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/RendererComparisonTests.swift)
 fills the Mac's display with one application window under each renderer in
 turn, Graphite first and last. It shows the
-[five scenes used on Vulkan](#applications-on-the-rtx-4090) for 250 steps
+[scenes used on Vulkan](#applications-on-the-rtx-4090) for 250 steps
 each. The suite checks which renderer drew and that the window covers the
 display. The lane runs only when named and confirmed, and nothing else that
 Collider starts runs beside it.
@@ -5484,8 +5451,9 @@ differently from a clear of the whole window.
 
 The [comparison](../../integration-tests/session/Tests/SessionIntegrationTests/RendererComparisonTests.swift)
 shows one full-screen application window under each renderer in turn, Graphite
-first and last. Each of five scenes takes 250 steps, and every step changes
-what is shown. The fixture checks the step marker and compares captures
+first and last. Each of six scenes takes 250 steps, and every step changes
+what is shown. The one with [shadows](#overlapping-windows-with-shadows) has
+a record of its own. The fixture checks the step marker and compares captures
 before motion and at rest afterward, allowing three levels per channel.
 On the physical display it requires at least 98 presentations per 100
 steps. The count includes settling frames and cannot identify individual
@@ -5514,8 +5482,8 @@ several tiles can repaint more than once.
 
 The RTX 4090 rendered and scanned out at 3840×2160, 120 Hz with VRR.
 Driver 620.85.02 used automatic clocks (225–2535 MHz graphics, 10501 MHz
-memory). Chrome and the desktop stayed open in the background. All five
-scenes passed the capture checks. The fixture counted 252–253
+memory). Chrome and the desktop stayed open in the background. The five
+scenes below passed the capture checks. The fixture counted 252–253
 presentations per run. All 5,000 measured submissions matched a completion
 and clock sample. Both renderers converted to the display's colors on
 every measured frame, with no copy requests. Check the application's
@@ -5579,6 +5547,47 @@ High-clock performance remains inconclusive. Check it separately
 before claiming parity.
 This comparison leaves integrated GPUs, physical Android devices, power
 and presentation latency open.
+
+### Overlapping windows with shadows
+
+Three opaque rounded panels overlap like windows. Each casts a shadow with a
+blur of 40 points and changes size at every step, so no shadow could be
+reused. Run it on either display with the commands above and
+`--filter RendererComparisonTests/shadowsResize`.
+
+On December 28, 2026, on the displays of the two comparisons above:
+
+| Per step | Graphite | Native |
+| --- | ---: | ---: |
+| RTX 4090, median estimated kcycles | 134.6 | 125.5 |
+| RTX 4090, median GPU µs | 371 | 313 |
+| RTX 4090, median recording µs | 453 | 278 |
+| M2 Ultra, mean GPU µs | 301 | 308 |
+| M2 Ultra, mean rendering thread µs | 4,738 | 4,866 |
+| M2 Ultra, mean thousands of instructions | 19,689 | 19,234 |
+
+A step repaired 3.62 million pixels and drew 8.13 million. It left 6.44
+million out beneath the panels and worked a shadow out for 0.80 million.
+Both renderers draw the same plan.
+
+The scene first showed the native renderer at 2.2 times Graphite's GPU time
+on the Mac:
+
+- **Hidden pixels.** A step drew 16.07 million pixels and left none out. The
+  planner took no painting for opaque whose fill carried a transform, and a
+  graphics context gives every command one. It also took a rounded background
+  for transparent, and gave up on going around more than one window. On the
+  Mac a native step fell from 459 and 449 µs to 313 and 303 µs. On the
+  RTX 4090, at 225–255 MHz, its median fell from 922 to 511 µs. Graphite's
+  depth test had hidden the cost there as well, but its recording fell from
+  637 to 455 µs.
+- **Precision.** On the Mac the shadow's shader rounded each step as the
+  others do. It alone draws shadows, so its repairs match whole frames under
+  relaxed arithmetic too. That and a color in half precision brought a step
+  from 693–709 to 448–453 µs.
+
+The other five scenes, repeated the same day, stayed within 5% of their
+records above, in kcycles on the RTX 4090 and in GPU time on the M2 Ultra.
 
 ### Changing labels and charts on Vulkan
 

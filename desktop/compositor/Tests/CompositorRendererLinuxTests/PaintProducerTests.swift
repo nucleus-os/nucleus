@@ -12,11 +12,6 @@ import VulkanC
 /// The images Graphite draws for `PaintedImages`, whose own tests say which
 /// are drawn and how long each is kept.
 @Suite struct PaintProducerTests {
-    private static let shadow = ShadowMaterial(
-        layerId: 10, rasterWidth: 64, rasterHeight: 48,
-        shapeRect: PlanRect(x: 12, y: 12, w: 40, h: 24), cornerRadii: (8, 7, 6, 5), blurSigma: 4,
-        color: (0, 0, 0, 0.6))
-
     private static func bytes(
         of image: SampledImage, recorder: nucleus.skia.Recorder,
         context: nucleus.skia.GraphiteContext, serial: UInt64
@@ -34,22 +29,6 @@ import VulkanC
             "submission \(serial) failed")
         return try requireValue(
             unsafe readGraphiteSurfaceRGBA(context: context, surface: read), "no readback")
-    }
-
-    @Test func gpuHeadless_aShadowFadesOutwardFromItsShape() throws {
-        try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "PaintProducerTests shadow"
-        ) { _, context, recorder in
-            let producer = unsafe PaintProducer(recorder: recorder)
-            let image = try requireValue(
-                producer.image(of: ShadowKey(Self.shadow)).image, "no shadow was drawn")
-            let pixels = try unsafe Self.bytes(
-                of: image, recorder: recorder, context: context, serial: 1)
-            func alpha(_ x: Int, _ y: Int) -> Int { Int(pixels[(y * 64 + x) * 4 + 3]) }
-            #expect(abs(alpha(32, 24) - 153) <= 3)
-            #expect(alpha(12, 24) > alpha(6, 24))
-            #expect(alpha(0, 0) == 0)
-        }
     }
 
     /// Every kind of command a painting can hold, drawn whole and then

@@ -258,6 +258,7 @@ package struct PipelinePreparation: Sendable {
         case .quad: ("quadVertex", "quadFragment")
         case .shrunk: ("quadVertex", "shrunkFragment")
         case .shape: ("quadVertex", "shapeFragment")
+        case .shadow: ("quadVertex", "shadowFragment")
         case .styled: ("styledVertex", "styledFragment")
         case .convert: ("quadVertex", "convertFragment")
         }

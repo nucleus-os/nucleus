@@ -12,8 +12,8 @@ extension RenderFrameTelemetry {
             ("context", contextID), ("serial", frameSerial), ("output", outputID),
             ("operations", operationCount), ("drawn_operations", drawnOperationCount),
             ("clear_pixels", clearPixels), ("draw_pixels", drawPixels),
-            ("skipped_draw_pixels", skippedDrawPixels), ("passes", passCount),
-            ("intermediate_bytes", intermediateBytes))
+            ("skipped_draw_pixels", skippedDrawPixels), ("shadow_pixels", shadowPixels),
+            ("passes", passCount), ("intermediate_bytes", intermediateBytes))
         if let attachments {
             Trace.report(
                 track: "Composition", "renderer.attachments",
@@ -66,7 +66,6 @@ extension RenderFrameTelemetry {
         Trace.plot("swift.renderer.frame.referenced_surfaces", referencedSurfaceCount)
         Trace.plot("swift.renderer.frame.unique_textures", uniqueTextureCount)
         Trace.plot("swift.renderer.frame.paint_requests", paintRequestCount)
-        Trace.plot("swift.renderer.frame.shadow_materials", shadowMaterialCount)
         Trace.plot("swift.renderer.frame.backdrop_blur_regions", backdropBlurRegionCount)
         Trace.plot("swift.renderer.frame.changed_surfaces", changedSurfaceCount)
         Trace.plot("swift.renderer.frame.damage_rects", damageRectCount)

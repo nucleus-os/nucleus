@@ -66,7 +66,7 @@ import Testing
     private(set) var submissions = SubmissionLedger()
     private(set) var publication: ScenePublication
     /// The layers the scene adopted last dropped.
-    private(set) var dropped = DroppedLayers()
+    private(set) var dropped: Set<UInt64> = []
     private(set) var records: [FrameRecord] = []
 
     /// A client's surface, a translucent layer over all of it and a small
@@ -190,7 +190,7 @@ import Testing
     @discardableResult func offer(
         _ frame: PreparedFrame, drawing: FrameDrawing<Image>? = nil,
         commits: [UInt64: ContinuousClock.Instant] = [:]
-    ) -> (offer: FrameOffer, dropped: DroppedLayers) {
+    ) -> (offer: FrameOffer, dropped: Set<UInt64>) {
         let output = frame.outputID
         let serial = submissions.allocate()
         let submission = SubmissionIdentity(context: 1, serial: serial)

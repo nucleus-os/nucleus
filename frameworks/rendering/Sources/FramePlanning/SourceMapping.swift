@@ -45,7 +45,3 @@ extension TextureQuad {
         )
     }
 }
-
-extension ShadowQuad {
-    package var mapping: SourceMapping { SourceMapping(source: src, destination: dst) }
-}

@@ -21,8 +21,8 @@ import VulkanC
 
     static let client = PlanTextureReference(role: .content, handle: .init(raw: 7))
     static let other = PlanTextureReference(role: .content, handle: .init(raw: 8))
-    /// The same number in another role is another image.
-    static let shadow = PlanTextureReference(role: .shadow, handle: .init(raw: 7))
+    /// Black that grows denser toward the right.
+    static let gradient = PlanTextureReference(role: .content, handle: .init(raw: 9))
     /// What paintings draw: the client's picture, and one whose alpha varies.
     static let picture: UInt64 = 77
     static let shade: UInt64 = 78
@@ -60,7 +60,7 @@ import VulkanC
         try requireTrue(composer.labelPasses(), "no Vulkan capture labels")
         for (reference, plan) in [
             Self.client: Self.pattern(1, alpha: 0.75), Self.other: Self.pattern(2, alpha: 1),
-            Self.shadow: Self.gradient(),
+            Self.gradient: Self.ramp(),
         ] {
             let image = try ComparisonImage(
                 gpu, extent: Self.extent, format: VK_FORMAT_B8G8R8A8_UNORM)
@@ -73,7 +73,7 @@ import VulkanC
             try requireTrue(unsafe wrapped.isValid(), "Graphite rejected \(reference)")
             unsafe resources.textures[reference] = wrapped
         }
-        for (id, reference) in [Self.picture: Self.client, Self.shade: Self.shadow] {
+        for (id, reference) in [Self.picture: Self.client, Self.shade: Self.gradient] {
             native[.image(id)] = native[.texture(reference)]
             unsafe pictures[id] = resources.textures[reference]
         }
@@ -279,8 +279,8 @@ import VulkanC
         return plan
     }
 
-    /// Black that grows denser toward the right.
-    private static func gradient() -> FramePlan {
+    /// What `gradient` shows.
+    private static func ramp() -> FramePlan {
         var plan = FramePlan()
         for x in stride(from: Int32(0), to: output.width, by: 2) {
             plan.appendFillQuad(

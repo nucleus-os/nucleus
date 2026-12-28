@@ -138,6 +138,91 @@ half4 main(float2 p) {
     return *effect;
 }
 
+/// A rounded rect blurred by a Gaussian: the rectangle's own blur, which is
+/// exact, less what each corner takes from it. Only pixels near a corner pay
+/// for one, in eight steps along each half of its arc. `scale` takes pixels to
+/// deviations of the blur, and then the units of the radii. The composition
+/// shaders of the native renderers do the same arithmetic.
+const SkRuntimeEffect &shadowEffect() {
+    static const sk_sp<SkRuntimeEffect> effect = [] {
+        auto result = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform float4 rect;
+uniform float4 radii;
+uniform float4 scale;
+uniform float4 color;
+
+// How far from a point, in deviations, a shape still matters to it.
+const float blurReach = 3.5;
+// The part of a corner's radius before its arc leans by 45 degrees.
+const float arcMiddle = 0.29289322;
+// Gauss-Legendre steps between -1 and 1: these and their negatives.
+const float4 arcSteps = float4(0.18343464, 0.52553241, 0.79666648, 0.96028986);
+const float4 arcWeights = float4(0.36268378, 0.31370665, 0.22238103, 0.10122854);
+
+// The share of a Gaussian of deviation one that lies below t (Abramowitz and
+// Stegun 7.1.28). Past eight deviations nothing is left to tell apart.
+float4 below(float4 t) {
+    float4 a = min(abs(t), 8) * 0.70710678;
+    float4 p = 1 + a * (0.0705230784 + a * (0.0422820123 + a * (0.0092705272
+        + a * (0.0001520143 + a * (0.0002765672 + a * 0.0000430638)))));
+    p *= p;
+    p *= p;
+    p *= p;
+    p *= p;
+    float4 tail = 0.5 / p;
+    return mix(tail, 1 - tail, step(0, t));
+}
+
+// What a corner's arc takes away beside the side p.x is measured from, where it
+// leans by less than 45 degrees and so changes slowly from step to step.
+float besideArc(float2 p, float2 radius) {
+    float first = clamp(p.y - blurReach, radius.y * arcMiddle, radius.y);
+    float last = clamp(p.y + blurReach, radius.y * arcMiddle, radius.y);
+    float middle = (first + last) * 0.5;
+    float reach = (last - first) * 0.5;
+    if (reach <= 0) return 0;
+    float4 whole = below(float4(p.x));
+    float sum = 0;
+    for (int side = 0; side < 2; ++side) {
+        float4 at = middle + arcSteps * (side == 0 ? -reach : reach);
+        float4 up = 1 - at / radius.y;
+        float4 gap = radius.x * (1 - sqrt(max(1 - up * up, 0)));
+        float4 away = p.y - at;
+        sum += dot(arcWeights, exp(-0.5 * away * away) * (whole - below(p.x - gap)));
+    }
+    return sum * reach * 0.39894228;
+}
+
+// How much less a rounded corner covers at p than a square one. p goes inward
+// from the corner. All of it is in deviations.
+float cornerLoss(float2 p, float2 radius) {
+    float2 past = p - radius;
+    if (radius.x <= 0 || min(p.x, p.y) <= -blurReach || max(past.x, past.y) >= blurReach) {
+        return 0;
+    }
+    float4 ends = below(float4(p, p - radius * arcMiddle));
+    return (ends.x - ends.z) * (ends.y - ends.w) + besideArc(p, radius)
+        + besideArc(p.yx, radius.yx);
+}
+
+half4 main(float2 p) {
+    float2 from = (p - rect.xy) * scale.xy;
+    float2 to = (rect.zw - p) * scale.xy;
+    float4 inside = below(float4(from, to));
+    float2 within = inside.xy + inside.zw - 1;
+    float covered = within.x * within.y - cornerLoss(from, radii.x * scale.zw)
+        - cornerLoss(float2(to.x, from.y), radii.y * scale.zw)
+        - cornerLoss(to, radii.z * scale.zw)
+        - cornerLoss(float2(from.x, to.y), radii.w * scale.zw);
+    return half4(color * saturate(covered));
+}
+)"));
+        SkASSERTF(result.effect, "shadow effect: %s", result.errorText.c_str());
+        return result.effect;
+    }();
+    return *effect;
+}
+
 /// What an image whose channels encode light times alpha needs once Skia has
 /// read it as unpremultiplied: alpha divided out of the light, where the
 /// division is the same in every gamut.
@@ -823,6 +908,36 @@ void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
         SkData::MakeWithCopy(uniforms, sizeof(uniforms)), nullptr, 0, nullptr));
     border.setBlendMode(SkBlendMode::kSrcOver);
     impl_->canvas->drawRect(outerRect, border);
+    });
+}
+
+void Canvas::drawBlurredRRect(BlurredRRect shape, RectF area) const noexcept {
+    interopVoid([&] {
+    if (!isValid() || shape.rect.width <= 0 || shape.rect.height <= 0) return;
+    if (shape.deviationX <= 0 || shape.deviationY <= 0) return;
+    if (shape.radiusScaleX <= 0 || shape.radiusScaleY <= 0) return;
+    const float alpha = SkTPin(shape.color.a, 0.0f, 1.0f);
+    if (alpha <= 0) return;
+    // Corners that overlap shrink together, in the units they are given in.
+    const SkRRect fitted = toSkRRect(
+        RectF{0, 0, shape.rect.width / shape.radiusScaleX,
+              shape.rect.height / shape.radiusScaleY},
+        shape.radii);
+    const float uniforms[] = {
+        shape.rect.x, shape.rect.y, shape.rect.x + shape.rect.width,
+        shape.rect.y + shape.rect.height,
+        fitted.radii(SkRRect::kUpperLeft_Corner).x(),
+        fitted.radii(SkRRect::kUpperRight_Corner).x(),
+        fitted.radii(SkRRect::kLowerRight_Corner).x(),
+        fitted.radii(SkRRect::kLowerLeft_Corner).x(),
+        1 / shape.deviationX, 1 / shape.deviationY,
+        shape.radiusScaleX / shape.deviationX, shape.radiusScaleY / shape.deviationY,
+        shape.color.r * alpha, shape.color.g * alpha, shape.color.b * alpha, alpha};
+    SkPaint paint;
+    paint.setShader(shadowEffect().makeShader(
+        SkData::MakeWithCopy(uniforms, sizeof(uniforms)), nullptr, 0, nullptr));
+    paint.setBlendMode(SkBlendMode::kSrcOver);
+    impl_->canvas->drawRect(SkRect::MakeXYWH(area.x, area.y, area.width, area.height), paint);
     });
 }
 

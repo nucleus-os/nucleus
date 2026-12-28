@@ -88,16 +88,8 @@ import SkiaGraphiteBridge
                     op: op, onto: surface.getCanvas(), resolveTexture: { _ in unsafe image })
                 continue
             }
-            var shadow: nucleus.skia.Image?
-            if case .shadowQuad(let quad) = op, let material = quad.material {
-                unsafe shadow = try unsafe requireValue(
-                    producer.image(of: ShadowKey(material)).image,
-                    "no shadow of layer \(material.layerId)"
-                ).image
-            }
             _ = unsafe FramePlanRenderer.composite(
-                ops: [op], onto: surface, resolveTexture: { unsafe clients[$0] },
-                resolveShadow: { _ in unsafe shadow })
+                ops: [op], onto: surface, resolveTexture: { unsafe clients[$0] })
         }
     }
 

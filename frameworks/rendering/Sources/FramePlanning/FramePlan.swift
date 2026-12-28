@@ -29,7 +29,6 @@ package enum TextureQuadRole: Hashable, Sendable {
     case paint
     case snapshot
     case remoteHost
-    case shadow
     case fill
     case shell
     case unknown
@@ -202,82 +201,67 @@ package struct VisualStyleQuad: Sendable {
     }
 }
 
-package struct ShadowMaterial: Sendable {
-    package var layerId: UInt64
-    package var rasterWidth: Int32
-    package var rasterHeight: Int32
-    package var shapeRect: PlanRect
-    package var cornerRadii: Float4
-    package var blurSigma: Float
-    package var color: Float4
-
-    package init(
-        layerId: UInt64, rasterWidth: Int32, rasterHeight: Int32, shapeRect: PlanRect,
-        cornerRadii: Float4, blurSigma: Float, color: Float4
-    ) {
-        self.layerId = layerId
-        self.rasterWidth = rasterWidth
-        self.rasterHeight = rasterHeight
-        self.shapeRect = shapeRect
-        self.cornerRadii = cornerRadii
-        self.blurSigma = blurSigma
-        self.color = color
-    }
-}
-
-/// A padded shadow draw. `material` is rasterized before command recording.
+/// A rounded rectangle blurred by a Gaussian. Each pixel's coverage follows
+/// from the shape alone and is worked out where it is drawn, so no image of a
+/// shadow is ever made, kept or resized.
 package struct ShadowQuad: Sendable {
-    package var zBand: Int32 = 0
-    package var texture: PlanTextureHandle?
-    package var material: ShadowMaterial? = nil
-    package var dst: PlanRect
-    package var src: PlanRect
+    /// The shape that casts it, in target pixels.
+    package var shape: PlanRect
+    /// In the layer's own pixels, from the top left clockwise.
+    package var cornerRadii: Float4
+    /// The Gaussian's deviation, in the layer's own pixels. Positive.
+    package var blurSigma: Float
+    /// Target pixels to one of the layer's, which its transform can stretch
+    /// along one axis more than along the other.
+    package var scale: SIMD2<Float>
+    package var color: Float4
     package var alpha: Float
 
     package init(
-        zBand: Int32 = 0, texture: PlanTextureHandle? = nil, material: ShadowMaterial? = nil,
-        dst: PlanRect, src: PlanRect, alpha: Float
+        shape: PlanRect, cornerRadii: Float4 = (0, 0, 0, 0), blurSigma: Float,
+        scale: SIMD2<Float> = SIMD2(1, 1), color: Float4, alpha: Float = 1
     ) {
-        self.zBand = zBand
-        self.texture = texture
-        self.material = material
-        self.dst = dst
-        self.src = src
+        self.shape = shape
+        self.cornerRadii = cornerRadii
+        self.blurSigma = blurSigma
+        self.scale = scale
+        self.color = color
         self.alpha = alpha
     }
 }
 
 extension ShadowQuad {
-    /// The whole pixels where the raster holds one color, because every edge
-    /// of the shape is beyond the blur's reach, and one texel of that color.
-    /// Nil when there are too few of them to draw apart from the rest.
-    package var flatMiddle: (pixels: RegionRect, texel: PlanRect)? {
-        guard let material, src.w > 0, src.h > 0 else { return nil }
-        let radii = material.cornerRadii
-        // A Gaussian past four deviations is below what the raster resolves.
-        let inset = (4 * material.blurSigma + max(radii.0, radii.1, radii.2, radii.3))
-            .rounded(.up)
-        let shape = material.shapeRect
-        let flat = PlanRect(
-            x: shape.x + inset, y: shape.y + inset, w: shape.w - 2 * inset, h: shape.h - 2 * inset)
-        guard flat.w > 1, flat.h > 1 else { return nil }
-        let scaleX = dst.w / src.w
-        let scaleY = dst.h / src.h
-        let left = dst.x + (flat.x - src.x) * scaleX
-        let top = dst.y + (flat.y - src.y) * scaleY
-        guard
+    /// All it draws. A Gaussian past three deviations is less than half of
+    /// what eight bits resolve.
+    package var dst: PlanRect {
+        let reach = 3 * blurSigma * scale
+        return PlanRect(
+            x: shape.x - reach.x, y: shape.y - reach.y, w: shape.w + 2 * reach.x,
+            h: shape.h + 2 * reach.y)
+    }
+
+    /// The deviation in target pixels. A pixel shows the average over its own
+    /// square, which blurs by as much as a Gaussian whose variance is a twelfth.
+    package var deviation: SIMD2<Float> {
+        let sigma = blurSigma * scale
+        return (sigma * sigma + 1 / 12).squareRoot()
+    }
+
+    /// The whole pixels that have one color, because every edge of the shape
+    /// is beyond the blur's reach. Nil when there are too few of them to draw
+    /// apart from the rest.
+    package var flatMiddle: RegionRect? {
+        // Four deviations, since a step here would show within the shape.
+        let radius = max(cornerRadii.0, cornerRadii.1, cornerRadii.2, cornerRadii.3)
+        let inset = 4 * deviation + radius * scale
+        guard shape.w > 2 * inset.x, shape.h > 2 * inset.y,
             let pixels = RegionRect(
-                x0: left.rounded(.up), y0: top.rounded(.up),
-                x1: (left + flat.w * scaleX).rounded(.down),
-                y1: (top + flat.h * scaleY).rounded(.down)),
+                x0: (shape.x + inset.x).rounded(.up), y0: (shape.y + inset.y).rounded(.up),
+                x1: (shape.x + shape.w - inset.x).rounded(.down),
+                y1: (shape.y + shape.h - inset.y).rounded(.down)),
             Int64(pixels.width) * Int64(pixels.height) >= 256 * 256
         else { return nil }
-        return (
-            pixels,
-            PlanRect(
-                x: (flat.x + flat.w / 2).rounded(.down), y: (flat.y + flat.h / 2).rounded(.down),
-                w: 1, h: 1)
-        )
+        return pixels
     }
 }
 
@@ -419,6 +403,9 @@ package struct DrawnAppearance: Equatable, Sendable {
     /// to the frame that carries it, so it is no part of equality: the frame
     /// after, which carries none, is not a change.
     package var content = ContentChange.none
+    /// The pixels its content can reach, without its shadow; nil when it has
+    /// none.
+    package var contentArea: RegionRect?
 
     package enum ContentChange: Sendable, Equatable {
         case none
@@ -446,6 +433,14 @@ package struct FramePaintRequest: Sendable {
     /// The decoded images the painting's commands draw. Only a composition
     /// given the painting knows them.
     package var images: [UInt64] = []
+
+    /// What operations sample of it.
+    package var content: FrameComposition.Content { .texture(reference) }
+
+    /// What drawing it samples in turn.
+    package var samples: [FrameComposition.Content] {
+        images.map(FrameComposition.Content.image)
+    }
 }
 
 extension TextureQuad {
@@ -514,25 +509,21 @@ package struct FrameResourceSummary: Sendable {
     package private(set) var clientSurfaceIDs: [UInt64] = []
     package private(set) var textureReferences: [PlanTextureReference] = []
     package private(set) var paintRequests: [FramePaintRequest] = []
-    package private(set) var shadowMaterials: [ShadowMaterial] = []
     /// The backdrops that draw, in drawing order, each with what it samples.
     package private(set) var backdrops: [BackdropDependency] = []
 
     private var clientSurfaceSet: Set<UInt64> = []
     private var textureReferenceSet: Set<PlanTextureReference> = []
     private var paintReferenceSet: Set<PlanTextureReference> = []
-    private var shadowLayerSet: Set<UInt64> = []
 
     mutating func reset() {
         clientSurfaceIDs.removeAll(keepingCapacity: true)
         textureReferences.removeAll(keepingCapacity: true)
         paintRequests.removeAll(keepingCapacity: true)
-        shadowMaterials.removeAll(keepingCapacity: true)
         backdrops.removeAll(keepingCapacity: true)
         clientSurfaceSet.removeAll(keepingCapacity: true)
         textureReferenceSet.removeAll(keepingCapacity: true)
         paintReferenceSet.removeAll(keepingCapacity: true)
-        shadowLayerSet.removeAll(keepingCapacity: true)
     }
 
     /// Record what `op`, the operation at `index` of the stream, reads.
@@ -558,25 +549,11 @@ package struct FrameResourceSummary: Sendable {
                         reference: reference,
                         localDamage: quad.localPaintDamage))
             }
-        case .shadowQuad(let quad):
-            if let handle = quad.texture {
-                let reference = PlanTextureReference(
-                    role: .shadow,
-                    handle: handle)
-                if textureReferenceSet.insert(reference).inserted {
-                    textureReferences.append(reference)
-                }
-            }
-            if let material = quad.material,
-                shadowLayerSet.insert(material.layerId).inserted
-            {
-                shadowMaterials.append(material)
-            }
         case .backdrop(let spec):
             if let dependency = BackdropDependency(spec, at: index) {
                 backdrops.append(dependency)
             }
-        case .fillQuad, .visualStyle:
+        case .fillQuad, .visualStyle, .shadowQuad:
             break
         }
     }
@@ -621,15 +598,12 @@ package struct FramePlan: Sendable {
             guard let layer = drawn[id], layer == previous[id], layer.content == .none
             else { break }
             switch ops[index] {
-            case .fillQuad, .visualStyle: break
+            case .fillQuad, .visualStyle, .shadowQuad: break
             case .textureQuad(let quad):
                 guard quad.role == .content, let handle = quad.texture, handle.isValid,
                     quad.foregroundVibrancy == nil
                 else { return prefix }
                 prefix.clients.insert(handle.raw)
-            case .shadowQuad(let quad):
-                guard quad.texture == nil, let material = quad.material else { return prefix }
-                prefix.shadows.append(material.layerId)
             case .backdrop: return prefix
             }
             if last != owner {
@@ -695,11 +669,15 @@ package struct FramePlan: Sendable {
             defer { start = end }
             guard let owner else { continue }
             var coverage: RegionRect?
+            var contentArea: RegionRect?
             var drawing = DrawingHasher()
             var composition = DrawingHasher()
             for op in ops[start..<end] {
                 if let footprint = op.footprint {
                     coverage = coverage.map { $0.union(footprint) } ?? footprint
+                    if case .textureQuad = op {
+                        contentArea = contentArea.map { $0.union(footprint) } ?? footprint
+                    }
                 }
                 drawing.combine(op, paint: true)
                 composition.combine(op, paint: false)
@@ -707,7 +685,7 @@ package struct FramePlan: Sendable {
             guard let coverage else { continue }
             drawn[appearances[owner].id] = DrawnAppearance(
                 coverage: coverage, drawing: drawing.state, composition: composition.state,
-                order: order, content: appearances[owner].content)
+                order: order, content: appearances[owner].content, contentArea: contentArea)
             order += 1
         }
     }
@@ -819,9 +797,7 @@ package struct FramePlan: Sendable {
     }
 
     mutating func appendShadowQuad(_ quad: ShadowQuad) {
-        let op = PlanOp.shadowQuad(quad)
-        resourceSummary.record(op, at: ops.count)
-        append(op)
+        append(.shadowQuad(quad))
         counters.shadowQuads += 1
     }
 
@@ -854,20 +830,16 @@ extension PlanOp {
 
     /// The whole pixels the operation covers with nothing showing through.
     package var opaqueArea: RegionRect? {
-        let rect: PlanRect? =
-            switch self {
-            case .textureQuad(let quad): quad.alpha == 1 ? quad.opaqueRect : nil
-            case .fillQuad(let quad):
-                quad.color.3 == 1 && quad.maskRRect == nil
-                    ? quad.dst : nil
-            case .visualStyle(let quad):
-                quad.alpha == 1 && quad.backgroundColor.3 == 1
-                    && quad.cornerRadii.0 == 0 && quad.cornerRadii.1 == 0
-                    && quad.cornerRadii.2 == 0 && quad.cornerRadii.3 == 0
-                    ? quad.dst : nil
-            case .shadowQuad, .backdrop: nil
-            }
-        return rect?.inwardRect
+        switch self {
+        case .textureQuad(let quad): quad.alpha == 1 ? quad.opaqueRect?.inwardRect : nil
+        case .fillQuad(let quad):
+            quad.color.3 == 1 ? quad.dst.opaqueArea(within: quad.maskRRect) : nil
+        case .visualStyle(let quad):
+            quad.alpha == 1 && quad.backgroundColor.3 == 1
+                ? quad.dst.opaqueArea(
+                    within: RRectMask(rect: quad.dst, radii: quad.cornerRadii)) : nil
+        case .shadowQuad, .backdrop: nil
+        }
     }
 
     /// The same of an operation that shows `painting`, which the plan does not
@@ -880,7 +852,7 @@ extension PlanOp {
         guard let mask = quad.maskRRect, mask.cuts(quad.dst) else {
             return whole.isWorthHiding ? whole : nil
         }
-        return mask.middle(of: quad.dst)?.inwardRect.flatMap { $0.isWorthHiding ? $0 : nil }
+        return quad.dst.opaqueArea(within: mask)
     }
 
     package func reaches(_ region: Region) -> Bool {
@@ -890,6 +862,13 @@ extension PlanOp {
 }
 
 extension PlanRect {
+    /// The whole pixels that an opaque color over the rectangle hides. Where
+    /// `mask` cuts it, they are those of its middle, if that is worth it.
+    fileprivate func opaqueArea(within mask: RRectMask?) -> RegionRect? {
+        guard let mask, mask.cuts(self) else { return inwardRect }
+        return mask.middle(of: self)?.inwardRect.flatMap { $0.isWorthHiding ? $0 : nil }
+    }
+
     /// The whole pixels the rectangle touches; nil when it is empty or not
     /// representable.
     package var outwardRect: RegionRect? {
@@ -947,7 +926,8 @@ extension RegionRect {
     /// Whether so many pixels of a painting are worth drawing without blending,
     /// leaving out what lies beneath them or going around where nothing is
     /// drawn. Fewer are drawn as they are, along with their neighbors.
-    package var isWorthHiding: Bool { pixelCount >= 64 * 64 }
+    package var isWorthHiding: Bool { pixelCount >= Self.leastWorthHiding }
+    static let leastWorthHiding: UInt64 = 64 * 64
 
     fileprivate init?(x0: Float, y0: Float, x1: Float, y1: Float) {
         let (dx0, dy0, dx1, dy1) = (Double(x0), Double(y0), Double(x1), Double(y1))

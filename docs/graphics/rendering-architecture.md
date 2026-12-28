@@ -199,22 +199,30 @@ results under the [output rules](../architecture/nucleus-runtime-architecture.md
 
 ## Shadows
 
-A standard shadow is coverage of a shape with spread and Gaussian
-falloff. Apply shadow color and inherited opacity at composition. Move
-the result with the layer and scale offset, radii and padding consistently.
-Use analytic rectangular coverage and a shared nine-slice alpha mask for
-rounded rectangles. Preserve fractional placement, asymmetric corners
-and the complete filter support on each fixed patch. Stretch only where
-the opposed corners and edge falloffs are independent. Use exact
-size-dependent coverage where they overlap. Blur arbitrary masks with
-separable Gaussian passes when shape coverage requires it.
+A standard shadow is coverage of a rounded rectangle with spread and
+Gaussian falloff. Work it out for each pixel as the shadow is drawn. It has
+no image, so a move, a resize, a fade or a new color allocates and
+rasterizes nothing, and no corner or falloff can lie at the wrong phase.
 
-Key reusable coverage by the shape and sampling parameters that change
-it, including raster density and fractional phase where relevant. Omit
-size only on stretchable axes. Keep tint, placement and fade out of
-coverage generation. Skip the middle only when later opaque coverage
-makes it unreadable by every root. Background surfaces fill their
-authorized extent. Panels keep their declared decoration.
+A rectangle's blur is the product of what each axis covers and is exact.
+Subtract what each rounded corner takes from it, which depends only on its
+radius and the distance to the corner in deviations of the blur. Integrate
+that along the arc, and only for pixels within the blur's reach of the
+corner. The corners add up whatever the size of the shape, so small shapes,
+pills and unequal radii need no case of their own. Blur by the average over
+a pixel as well, which keeps an edge correct as the blur approaches none.
+
+Scale offset, spread, radii and blur with the layer, along each axis by its
+own factor. Apply color and inherited opacity to the coverage. Draw a shadow
+with no blur as the rounded rectangle it is. Fill the middle of a large
+shadow, which the blur of no edge reaches, with its one color. Skip that
+middle only when later opaque coverage makes it unreadable by every root.
+Give every encoder the same arithmetic and check each against a Gaussian
+worked out in another way. Blur arbitrary masks with separable Gaussian
+passes when shape coverage requires it.
+
+Background surfaces fill their authorized extent. Panels keep their declared
+decoration.
 
 ## Backdrop materials
 

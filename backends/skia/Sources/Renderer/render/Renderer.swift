@@ -71,8 +71,7 @@ struct RenderResult {
     /// backdrop draws made.
     static func composite(
         ops: [PlanOp], onto surface: nucleus.skia.Surface,
-        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
-        resolveShadow: (UInt64) -> nucleus.skia.Image?
+        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?
     ) -> (drawn: Int, backdropDraws: Int) {
         var drawn = 0
         let canvas = unsafe surface.getCanvas()
@@ -81,9 +80,7 @@ struct RenderResult {
             if case .backdrop(let spec) = op {
                 backdropDraws += unsafe Backdrop.draw(spec, on: surface, onto: canvas)
             } else {
-                drawn += unsafe composite(
-                    op: op, onto: canvas, resolveTexture: resolveTexture,
-                    resolveShadow: resolveShadow)
+                drawn += unsafe composite(op: op, onto: canvas, resolveTexture: resolveTexture)
             }
         }
         return (drawn, backdropDraws)
@@ -140,20 +137,7 @@ struct RenderResult {
                 return unsafe draw(tiles, as: quad, onto: canvas)
             }
             return unsafe composite(
-                op: op, onto: canvas,
-                resolveTexture: { unsafe resources.textures[$0] },
-                resolveShadow: { unsafe resources.shadows[$0] })
-        }
-        func compose(_ texel: PlanRect, of piece: FrameComposition.Piece) -> Int {
-            guard case .shadowQuad(let quad) = plan.ops[piece.operation],
-                let image = unsafe image(
-                    of: quad, resolveTexture: { unsafe resources.textures[$0] },
-                    resolveShadow: { unsafe resources.shadows[$0] })
-            else { return 0 }
-            var paint = nucleus.skia.Paint()
-            paint.alpha = quad.alpha
-            unsafe canvas.drawImageRect(image, rectF(texel), rectF(PlanRect(piece.area)), paint)
-            return 1
+                op: op, onto: canvas, resolveTexture: { unsafe resources.textures[$0] })
         }
         switch pass {
         case .restore(let region):
@@ -187,8 +171,8 @@ struct RenderResult {
             var operation: Int?
             for piece in pieces {
                 let count =
-                    if let texel = piece.texel {
-                        compose(texel, of: piece)
+                    if case .shadowQuad(let quad) = plan.ops[piece.operation] {
+                        unsafe draw(quad, in: piece.area, isFlat: piece.isFlat, onto: canvas)
                     } else if composition.cuts(piece, in: plan) {
                         unsafe clipped(canvas, to: piece.area) { compose(piece) }
                     } else {
@@ -200,6 +184,33 @@ struct RenderResult {
             }
             return (drawn, 0)
         }
+    }
+
+    /// Draw the pixels `area` of `shadow`. Where `isFlat`, they are one color.
+    static func draw(
+        _ shadow: ShadowQuad, in area: RegionRect, isFlat: Bool, onto canvas: nucleus.skia.Canvas
+    ) -> Int {
+        var color = color(shadow.color)
+        color.a *= shadow.alpha
+        guard !isFlat else {
+            var paint = nucleus.skia.Paint()
+            paint.color = color
+            unsafe canvas.drawRect(rectF(PlanRect(area)), paint)
+            return 1
+        }
+        let deviation = shadow.deviation
+        var shape = nucleus.skia.BlurredRRect()
+        shape.rect = rectF(shadow.shape)
+        shape.radii = nucleus.skia.RRectRadii(
+            topLeft: shadow.cornerRadii.0, topRight: shadow.cornerRadii.1,
+            bottomRight: shadow.cornerRadii.2, bottomLeft: shadow.cornerRadii.3)
+        shape.deviationX = deviation.x
+        shape.deviationY = deviation.y
+        shape.radiusScaleX = shadow.scale.x
+        shape.radiusScaleY = shadow.scale.y
+        shape.color = color
+        unsafe canvas.drawBlurredRRect(shape, rectF(PlanRect(area)))
+        return 1
     }
 
     /// Draw a large painting's tiles where `quad` lies.
@@ -326,8 +337,7 @@ struct RenderResult {
     /// `composite(ops:…)`, which snapshots the accumulator at its z point.
     static func composite(
         op: PlanOp, onto canvas: nucleus.skia.Canvas,
-        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
-        resolveShadow: (UInt64) -> nucleus.skia.Image? = { _ in nil }
+        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?
     ) -> Int {
         switch op {
         case .fillQuad(let quad):
@@ -396,29 +406,12 @@ struct RenderResult {
             return 1
 
         case .shadowQuad(let quad):
-            guard
-                let image = unsafe image(
-                    of: quad, resolveTexture: resolveTexture, resolveShadow: resolveShadow)
-            else { return 0 }
-            var paint = nucleus.skia.Paint()
-            paint.alpha = quad.alpha
-            unsafe canvas.drawImageRect(image, rectF(quad.src), rectF(quad.dst), paint)
-            return 1
+            guard let area = quad.dst.outwardRect else { return 0 }
+            return unsafe draw(quad, in: area, isFlat: false, onto: canvas)
 
         case .backdrop:
             return 0
         }
-    }
-
-    private static func image(
-        of shadow: ShadowQuad,
-        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
-        resolveShadow: (UInt64) -> nucleus.skia.Image?
-    ) -> nucleus.skia.Image? {
-        if let texture = shadow.texture {
-            return unsafe resolveTexture(PlanTextureReference(role: .shadow, handle: texture))
-        }
-        return unsafe shadow.material.flatMap { unsafe resolveShadow($0.layerId) }
     }
 
     /// Render `plan` into a fresh offscreen target (the standalone tail the
@@ -444,8 +437,7 @@ struct RenderResult {
         unsafe canvas.clear(background)
 
         let (composited, backdropDraws) = unsafe composite(
-            ops: plan.ops, onto: surface,
-            resolveTexture: resolveTexture, resolveShadow: { _ in nil })
+            ops: plan.ops, onto: surface, resolveTexture: resolveTexture)
         let drawn = composited + backdropDraws
 
         let image = unsafe surface.imageView()

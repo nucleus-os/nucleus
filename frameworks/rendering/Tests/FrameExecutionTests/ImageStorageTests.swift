@@ -60,7 +60,7 @@ import Testing
     @Test func whatIsCheapToDrawAgainGivesWayFirst() throws {
         let storage = ledger()
         let evicted = Evicted()
-        for (name, use) in [("shadow", .shadow), ("painting", .painting), ("group", .group)]
+        for (name, use) in [("painting", .painting), ("group", .group), ("spare", .spare)]
             as [(String, ImageStorage.Use)]
         {
             _ = try #require(
@@ -68,7 +68,7 @@ import Testing
         }
         run(storage, 1)
         for _ in 0..<3 { _ = try #require(storage.admit(.snapshot, bytes: 30, need: .required)) }
-        #expect(evicted.names == ["group", "painting", "shadow"])
+        #expect(evicted.names == ["spare", "group", "painting"])
         #expect(storage.evictions == 3)
     }
 
@@ -90,23 +90,23 @@ import Testing
         #expect(evicted.names == ["b"])
     }
 
-    /// Dear as it is, a shadow nobody reads does not outlast the paintings
-    /// that come and go forever.
+    /// Dear as it is, a painting nobody reads does not outlast the stacks that
+    /// come and go forever.
     @Test func whatNothingReadsGivesWayInTheEnd() throws {
         let storage = ledger()
         let evicted = Evicted()
         _ = try #require(
-            storage.admit(.shadow, bytes: 30, need: .required) { _ in
-                evicted.names.append("shadow")
+            storage.admit(.painting, bytes: 30, need: .required) { _ in
+                evicted.names.append("painting")
             })
         run(storage, 1)
         var serial: UInt64 = 1
-        while !evicted.names.contains("shadow"), serial < 50 {
+        while !evicted.names.contains("painting"), serial < 50 {
             serial += 1
-            _ = try #require(storage.admit(.painting, bytes: 60, need: .required))
+            _ = try #require(storage.admit(.group, bytes: 60, need: .required))
             run(storage, serial)
         }
-        #expect(evicted.names == ["shadow"])
+        #expect(evicted.names == ["painting"])
     }
 
     @Test func nothingARecordingOrTheDeviceReadsGivesWay() throws {
@@ -224,7 +224,7 @@ import Testing
             #expect(made.image == name)
         }
         run(storage, 1)
-        let read = try #require(storage.admit(.shadow, bytes: 10, need: .required))
+        let read = try #require(storage.admit(.painting, bytes: 10, need: .required))
         let refused = storage.make(.painting, bytes: 10, need: .required) {
             MadeImage<String>.unavailable
         }

@@ -121,16 +121,6 @@ import SkiaGraphiteBridge
         return .made(image)
     }
 
-    func image(of shadow: ShadowKey) -> MadeImage<PaintImage> {
-        let size = CompositionFormat(
-            width: shadow.width, height: shadow.height, range: shadow.range)
-        guard let texture = make(size).image else { return .unavailable }
-        let image = PaintImage(texture)
-        guard let surface = unsafe open(image) else { return .unavailable }
-        unsafe PaintProducer.draw(shadow, on: surface.getCanvas())
-        return .made(image)
-    }
-
     func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
         if raster.hasGainmap() {
             return unsafe driver.recorder.texture(of: raster).map { unsafe SampledImage($0) }

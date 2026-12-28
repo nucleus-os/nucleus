@@ -68,18 +68,11 @@ struct DrawingHasher {
             combine(quad.alpha)
         case .shadowQuad(let quad):
             combine(UInt64(4))
-            combine(quad.texture?.raw ?? 0)
-            combine(quad.dst)
-            combine(quad.src)
+            combine(quad.shape)
+            combine(quad.cornerRadii)
+            combine(quad.blurSigma, quad.scale.x, quad.scale.y)
+            combine(quad.color)
             combine(quad.alpha)
-            if let material = quad.material {
-                combine(UInt64(bitPattern: Int64(material.rasterWidth)))
-                combine(UInt64(bitPattern: Int64(material.rasterHeight)))
-                combine(material.shapeRect)
-                combine(material.cornerRadii)
-                combine(material.blurSigma)
-                combine(material.color)
-            }
         case .backdrop(let spec):
             combine(UInt64(5))
             combine(UInt64(spec.enabled ? 1 : 0))

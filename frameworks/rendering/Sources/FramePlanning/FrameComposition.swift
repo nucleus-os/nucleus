@@ -10,31 +10,8 @@ package struct FrameComposition: Sendable {
     /// Something an operation or a painting samples.
     package enum Content: Hashable, Sendable {
         case texture(PlanTextureReference)
-        /// The shadow drawn for a layer.
-        case shadow(layer: UInt64)
         /// A decoded image that a painting's commands draw.
         case image(UInt64)
-    }
-
-    /// Content the frame draws for itself, unless an earlier one left it.
-    package enum Producer: Sendable {
-        case paint(FramePaintRequest)
-        case shadow(ShadowMaterial)
-
-        package var content: Content {
-            switch self {
-            case .paint(let request): .texture(request.reference)
-            case .shadow(let material): .shadow(layer: material.layerId)
-            }
-        }
-
-        /// What drawing it samples in turn.
-        package var samples: [Content] {
-            switch self {
-            case .paint(let request): request.images.map(Content.image)
-            case .shadow: []
-            }
-        }
     }
 
     /// Whole pixels one operation draws, wherever the frame shows it. The
@@ -46,9 +23,9 @@ package struct FrameComposition: Sendable {
         /// Inside the output, and never empty. How the source lies is the
         /// operation's own, whatever is cut away.
         package let area: RegionRect
-        /// The one texel of its source that all of `area` shows; nil where the
-        /// source lies as the operation maps it.
-        package var texel: PlanRect? = nil
+        /// All of `area` lies in the flat middle of a shadow, so it takes one
+        /// color and none of the shadow's arithmetic.
+        package var isFlat = false
         /// Draw a painting's commands directly instead of sampling a texture.
         package fileprivate(set) var inPlace = false
     }
@@ -61,19 +38,18 @@ package struct FrameComposition: Sendable {
     ) {
         let op = plan.ops[operation]
         guard let footprint = op.footprint else { return }
-        // A window's shadow is one color but for a band along its edges.
-        // Reading the band alone, and one texel for the rest, spares reading
-        // an image as large as the window. The whole shadow decides where the
-        // two meet, so every repair draws a pixel the same way.
+        // A window's shadow is one color but for a band along its edges, and
+        // only the band needs its blur worked out. The whole shadow decides
+        // where the two meet, so every repair draws a pixel the same way.
         if case .shadowQuad(let quad) = op, let flat = quad.flatMiddle {
-            let band = Region(footprint).subtracting(Region(flat.pixels))
+            let band = Region(footprint).subtracting(Region(flat))
             for cut in visible.rectangles {
                 for side in band.rectangles {
                     guard let area = side.intersection(cut) else { continue }
                     pieces.append(Piece(operation: operation, area: area))
                 }
-                if let middle = flat.pixels.intersection(cut) {
-                    pieces.append(Piece(operation: operation, area: middle, texel: flat.texel))
+                if let middle = flat.intersection(cut) {
+                    pieces.append(Piece(operation: operation, area: middle, isFlat: true))
                 }
             }
             return
@@ -97,7 +73,6 @@ package struct FrameComposition: Sendable {
         var layers: [LayerAppearance] = []
         var drawings: [UInt64] = []
         package internal(set) var clients: Set<UInt64> = []
-        var shadows: [UInt64] = []
         package internal(set) var end = 0
     }
 
@@ -170,7 +145,9 @@ package struct FrameComposition: Sendable {
     private let imagesInPlace: [PaintContentHandle: [UInt64]]
     /// The appearances actually read, before deduplicating their imports.
     package let clientOperations: Set<Int>
-    package let producers: [Producer]
+    /// The paintings it samples, which the frame draws for itself unless an
+    /// earlier one left them.
+    package let paintings: [FramePaintRequest]
     package let passes: [Pass]
     /// The pixels no operation drew because an opaque one above covers them,
     /// counted once for each operation.
@@ -178,7 +155,7 @@ package struct FrameComposition: Sendable {
 
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
-        producers: [Producer], passes: [Pass], images: [UInt64] = [],
+        paintings: [FramePaintRequest], passes: [Pass], images: [UInt64] = [],
         imagesInPlace: [PaintContentHandle: [UInt64]] = [:], clientOperations: Set<Int> = [],
         coveredPixelCount: UInt64 = 0
     ) {
@@ -188,7 +165,7 @@ package struct FrameComposition: Sendable {
         self.images = images
         self.imagesInPlace = imagesInPlace
         self.clientOperations = clientOperations
-        self.producers = producers
+        self.paintings = paintings
         self.passes = passes
         self.coveredPixelCount = coveredPixelCount
     }
@@ -265,15 +242,21 @@ package struct FrameComposition: Sendable {
                 use.filter = shown
                 needed.formUnion(shown.reads)
             } else {
-                // One hole takes at most four rectangles. A fragmented
-                // stack can cost more draws than it saves. In that case
-                // retain the ordinary repair clip, never its bounding box.
+                // One hole takes at most four rectangles. Overlapping windows
+                // take more, and each has to save the pixels it costs a draw
+                // for. A stack so fragmented that they do not keeps the
+                // ordinary repair clip, never its bounding box.
                 if needed != started, let bounds = op.footprint {
                     let original = started.intersection(Region(bounds))
                     let visible = original.intersection(needed)
-                    if visible != original && visible.rectangleCount <= 4 {
+                    let covered = original.pixelCount - visible.pixelCount
+                    let added = max(visible.rectangleCount - original.rectangleCount, 0)
+                    if covered > 0,
+                        visible.rectangleCount <= 4
+                            || covered >= UInt64(added) * RegionRect.leastWorthHiding
+                    {
                         use.visible = visible
-                        use.covered = original.pixelCount - visible.pixelCount
+                        use.covered = covered
                     }
                 }
                 if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
@@ -285,8 +268,8 @@ package struct FrameComposition: Sendable {
 
         var imports: [PlanTextureReference] = []
         var clientOperations: Set<Int> = []
-        var producers: [Producer] = []
-        /// Where each painting's producer is.
+        var paintings: [FramePaintRequest] = []
+        /// Where each is among `paintings`.
         var painted: [PlanTextureReference: Int] = [:]
         var passes: [Pass] = []
         if operations.lowerBound > 0 {
@@ -345,7 +328,8 @@ package struct FrameComposition: Sendable {
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 let shown = quad.role == .paint ? quad.shownPainting(on: output) : nil
                 guard known.insert(.texture(reference)).inserted else {
-                    if let place = painted[reference], case .paint(var request) = producers[place] {
+                    if let place = painted[reference] {
+                        var request = paintings[place]
                         request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
                         if let extent = quad.paintExtent {
                             let held = request.extent ?? extent
@@ -353,38 +337,27 @@ package struct FrameComposition: Sendable {
                                 width: max(held.width, extent.width),
                                 height: max(held.height, extent.height))
                         }
-                        producers[place] = .paint(request)
+                        paintings[place] = request
                     }
                     continue
                 }
                 if quad.role == .paint {
-                    painted[reference] = producers.count
-                    producers.append(
-                        .paint(
-                            FramePaintRequest(
-                                layerID: quad.layerId, reference: reference,
-                                localDamage: quad.localPaintDamage, shown: shown,
-                                extent: quad.paintExtent,
-                                images: needImages(of: PaintContentHandle(raw: handle.raw)))))
+                    painted[reference] = paintings.count
+                    paintings.append(
+                        FramePaintRequest(
+                            layerID: quad.layerId, reference: reference,
+                            localDamage: quad.localPaintDamage, shown: shown,
+                            extent: quad.paintExtent,
+                            images: needImages(of: PaintContentHandle(raw: handle.raw))))
                 } else {
                     imports.append(reference)
                 }
-            case .shadowQuad(let quad):
-                if let handle = quad.texture {
-                    let reference = PlanTextureReference(role: .shadow, handle: handle)
-                    if known.insert(.texture(reference)).inserted { imports.append(reference) }
-                }
-                if let material = quad.material,
-                    known.insert(.shadow(layer: material.layerId)).inserted
-                {
-                    producers.append(.shadow(material))
-                }
-            case .fillQuad, .visualStyle, .backdrop: break
+            case .fillQuad, .visualStyle, .shadowQuad, .backdrop: break
             }
         }
         endRun()
         self.init(
-            output: output, repair: repair, imports: imports, producers: producers, passes: passes,
+            output: output, repair: repair, imports: imports, paintings: paintings, passes: passes,
             images: images, imagesInPlace: imagesInPlace, clientOperations: clientOperations,
             coveredPixelCount: covered)
     }
@@ -423,6 +396,20 @@ package struct FrameComposition: Sendable {
         return (clear, draw, coveredPixelCount)
     }
 
+    /// The pixels among those drawn that work out a shadow's blur, which costs
+    /// more than any other draw of `plan`. A shadow's flat middle takes none.
+    package func blurredPixelCount(in plan: FramePlan) -> UInt64 {
+        passes.reduce(0) { count, pass in
+            guard case .draw(let pieces) = pass else { return count }
+            return pieces.reduce(count) { count, piece in
+                guard !piece.isFlat, case .shadowQuad = plan.ops[piece.operation] else {
+                    return count
+                }
+                return count + piece.area.pixelCount
+            }
+        }
+    }
+
     package enum Violation: Error, Equatable {
         /// Pixels in the repair lack a clear or an unconditional first write.
         case unclearedRepair
@@ -433,7 +420,7 @@ package struct FrameComposition: Sendable {
         /// A clear or a restore writes outside the repair.
         case misplacedClear
         /// A piece lies outside its operation or the repair, draws a pixel
-        /// twice, or stretches a texel over pixels that show others.
+        /// twice, or takes one color for pixels that show others.
         case misplacedPiece(Int)
         /// A filter names other pixels than the plan's backdrop, or writes
         /// outside the repair.
@@ -460,17 +447,17 @@ package struct FrameComposition: Sendable {
         var drawn = Region()
         var available = Set(imports.map(Content.texture)).union(images.map(Content.image))
         var unused = available
-        for producer in producers {
-            for source in producer.samples {
+        for painting in paintings {
+            for source in painting.samples {
                 guard available.contains(source) else {
-                    return .missingSource(of: producer.content, source)
+                    return .missingSource(of: painting.content, source)
                 }
                 unused.remove(source)
             }
         }
-        for producer in producers {
-            available.insert(producer.content)
-            unused.insert(producer.content)
+        for painting in paintings {
+            available.insert(painting.content)
+            unused.insert(painting.content)
         }
         let area = area
         for pass in passes {
@@ -497,10 +484,9 @@ package struct FrameComposition: Sendable {
                         piece.area.intersection(footprint) == piece.area,
                         area.contains(piece.area), drawn.intersection(part).isEmpty
                     else { return .misplacedPiece(index) }
-                    if let texel = piece.texel {
+                    if piece.isFlat {
                         guard case .shadowQuad(let quad) = plan.ops[index],
-                            let flat = quad.flatMiddle, flat.texel == texel,
-                            flat.pixels.intersection(piece.area) == piece.area
+                            quad.flatMiddle?.intersection(piece.area) == piece.area
                         else { return .misplacedPiece(index) }
                     }
                     drawn.formUnion(part)
@@ -627,12 +613,7 @@ extension PlanOp {
             if let handle = quad.texture {
                 visit(.texture(PlanTextureReference(role: quad.role, handle: handle)))
             }
-        case .shadowQuad(let quad):
-            if let handle = quad.texture {
-                visit(.texture(PlanTextureReference(role: .shadow, handle: handle)))
-            }
-            if let material = quad.material { visit(.shadow(layer: material.layerId)) }
-        case .fillQuad, .visualStyle, .backdrop: break
+        case .fillQuad, .visualStyle, .shadowQuad, .backdrop: break
         }
     }
 }

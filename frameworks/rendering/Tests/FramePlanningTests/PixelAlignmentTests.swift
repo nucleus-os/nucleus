@@ -204,4 +204,54 @@ import Testing
         #expect(abs(last.end * Float(scale) - Float(pixels)) < 1 / 64)
         #expect(edges.local(to: PaintTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)) == nil)
     }
+
+    /// What lies under an opaque painting is left out, so its color has to
+    /// reach all of the pixels the painting is shown over.
+    @Test(arguments: scales)
+    func anOpaquePaintingCoversAllOfItsPixels(scale: Double) throws {
+        let origin: Float = 7
+        for length in [Float(1), 1.2, 64, 100.2, 100.4, 100.6] {
+            func rect(_ start: Float, _ end: Float, _ factor: Float = 1, by offset: Float = 0)
+                -> PaintCommand
+            {
+                PaintCommand(
+                    kind: .rect, x: start, y: start, w: end - start, h: end - start,
+                    color: Color(r: 0, g: 0, b: 1, a: 1),
+                    transform: PaintTransform(
+                        a: factor, b: 0, c: 0, d: factor, tx: offset, ty: offset))
+            }
+            let filling = [
+                rect(0, length), rect(-3, length), rect(0, length / 4, 4),
+                rect(0, length * 4, 0.25), rect(3, length + 3, by: -3),
+            ]
+            let others = [
+                rect(0, length + 0.2), rect(0, length - 0.2), rect(0.2, length),
+                rect(0, length, -1, by: length), rect(0, length * 4 + 0.1, 0.25),
+            ]
+            for (index, command) in (filling + others).enumerated() {
+                let content = PaintContentStore.Content(
+                    commands: [command], width: length, height: length)
+                // One no thicker than a point is a line, with a thickness of
+                // its own.
+                let fills = index < filling.count && (length > 1 || index == 1)
+                #expect(content.isOpaque == fills, "rectangle \(index) over \(length)")
+                guard content.isOpaque else { continue }
+                // As it is, and stretched over more pixels.
+                let nearest = Float((Double(length) * scale).rounded())
+                for side in [nearest, nearest + 5] {
+                    let placement = PaintPlacement(
+                        of: content, over: PlanRect(x: origin, y: origin, w: side, h: side),
+                        scale: scale)
+                    var drawn = command
+                    try #require(placement.edges?.local(to: command.transform)).align(&drawn)
+                    let t = try #require(command.transform)
+                    let start = (drawn.x * t.a + t.tx) * placement.scaleX
+                    let end = ((drawn.x + drawn.w) * t.a + t.tx) * placement.scaleX
+                    #expect(
+                        start <= 0 && end >= side - 1 / 1024, "rectangle \(index) over \(length)")
+                    #expect(placement.area.x == origin && placement.area.w == side)
+                }
+            }
+        }
+    }
 }

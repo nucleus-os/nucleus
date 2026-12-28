@@ -110,10 +110,9 @@ extension RenderCore {
     /// `FrameAdmission.release`.
     func releaseClaim(outputID: UInt64) { evict(admission.release(outputID: outputID)) }
 
-    /// Let go of what is cached to draw layers the scene dropped.
-    func evict(_ dropped: DroppedLayers) {
+    /// Let go of what is cached to draw `layers`, which the scene dropped.
+    func evict(_ layers: Set<UInt64>) {
         guard let kept = frameDriver?.kept else { return }
-        for id in dropped.layers { kept.release(layer: id) }
-        for id in dropped.shadows { kept.releaseShadows(ofLayer: id) }
+        for id in layers { kept.releasePaintings(ofLayer: id) }
     }
 }

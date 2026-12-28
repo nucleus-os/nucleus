@@ -68,9 +68,8 @@ import SkiaGraphiteBridge
     }
 }
 
-/// Draws paintings and shadows into images of their own. `PaintedImages`
-/// decides which are drawn, what of an older image still holds and how long
-/// each is kept.
+/// Draws paintings into images of their own. `PaintedImages` decides which are
+/// drawn, what of an older image still holds and how long each is kept.
 @safe package struct PaintProducer: ContentPainter {
     let recorder: nucleus.skia.Recorder
     let sources: PaintSources
@@ -96,12 +95,6 @@ import SkiaGraphiteBridge
         return unsafe image(width: held.width, height: held.height, range: drawing.key.range) {
             unsafe Self.draw(
                 production, as: drawing.key, over: drawing.previous, from: sources, on: $0)
-        }
-    }
-
-    package func image(of shadow: ShadowKey) -> MadeImage<SampledImage> {
-        unsafe image(width: shadow.width, height: shadow.height, range: shadow.range) {
-            unsafe Self.draw(shadow, on: $0)
         }
     }
 
@@ -217,20 +210,5 @@ import SkiaGraphiteBridge
         unsafe canvas.drawRect(damage, clearing)
         unsafe draw(canvas, previous.damage)
         unsafe canvas.restore()
-    }
-
-    /// Cover `canvas` with `shadow`'s blurred rounded rect.
-    package static func draw(_ shadow: ShadowKey, on canvas: nucleus.skia.Canvas) {
-        unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
-        let rect = nucleus.skia.RectF(
-            x: shadow.shape.x, y: shadow.shape.y, width: shadow.shape.z, height: shadow.shape.w)
-        var paint = nucleus.skia.Paint()
-        paint.color = nucleus.skia.Color(
-            r: shadow.color.x, g: shadow.color.y, b: shadow.color.z, a: shadow.color.w)
-        paint.blurSigma = shadow.blurSigma
-        let radii = nucleus.skia.RRectRadii(
-            topLeft: shadow.cornerRadii.x, topRight: shadow.cornerRadii.y,
-            bottomRight: shadow.cornerRadii.z, bottomLeft: shadow.cornerRadii.w)
-        unsafe canvas.drawRRect(rect, radii, paint)
     }
 }

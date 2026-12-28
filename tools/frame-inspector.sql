@@ -462,6 +462,7 @@ SELECT p.upid,p.context,p.serial,p.output,p.reported_ns,
        extract_arg(p.arg_set_id,'debug.clear_pixels') AS clear_pixels,
        extract_arg(p.arg_set_id,'debug.draw_pixels') AS draw_pixels,
        extract_arg(p.arg_set_id,'debug.skipped_draw_pixels') AS skipped_draw_pixels,
+       extract_arg(p.arg_set_id,'debug.shadow_pixels') AS shadow_pixels,
        extract_arg(p.arg_set_id,'debug.passes') AS passes,
        extract_arg(p.arg_set_id,'debug.intermediate_bytes') AS intermediate_bytes,
        extract_arg(r.arg_set_id,'debug.read_pixels') AS group_read_pixels,
@@ -517,13 +518,10 @@ WITH commits AS (
        max(CASE WHEN name='swift.renderer.frame.full_damage' THEN value END) AS full_damage,
        max(CASE WHEN name='swift.renderer.frame.unique_textures' THEN value END) AS unique_textures,
        max(CASE WHEN name='swift.renderer.frame.paint_requests' THEN value END) AS paint_requests,
-       max(CASE WHEN name='swift.renderer.frame.shadow_materials' THEN value END) AS shadow_materials,
        max(CASE WHEN name='swift.renderer.frame.backdrop_blur_regions' THEN value END) AS backdrop_blur_regions,
        max(CASE WHEN name='swift.renderer.frame.fence_export_ns' THEN value END) AS fence_export_ns,
        sum(CASE WHEN name='swift.producer.paint.hit_ns' THEN value ELSE 0 END) AS paint_hit_ns,
-       sum(CASE WHEN name='swift.producer.paint.miss_ns' THEN value ELSE 0 END) AS paint_miss_ns,
-       sum(CASE WHEN name='swift.producer.shadow.hit_ns' THEN value ELSE 0 END) AS shadow_hit_ns,
-       sum(CASE WHEN name='swift.producer.shadow.miss_ns' THEN value ELSE 0 END) AS shadow_miss_ns
+       sum(CASE WHEN name='swift.producer.paint.miss_ns' THEN value ELSE 0 END) AS paint_miss_ns
   FROM nucleus_request_points GROUP BY request_id
 ), attempts AS (
   SELECT *, CASE WHEN frame_request IS NOT NULL THEN
@@ -531,7 +529,7 @@ WITH commits AS (
   FROM requests
 )
 SELECT r.*,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
-       p.skipped_draw_pixels,p.group_read_pixels,p.group_write_pixels,p.group_bytes,
+       p.skipped_draw_pixels,p.shadow_pixels,p.group_read_pixels,p.group_write_pixels,p.group_bytes,
        p.passes,p.intermediate_bytes,
        c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
        f.ready_margin_ns, f.submit_to_flip_ns
@@ -834,7 +832,7 @@ WITH samples AS (
          f.target-f.scene AS budget_ns,
          g.accepted_ns-f.scene AS accepted_ns,
          f.ready_ns-f.scene AS ready_ns,
-         s.paint_hit_ns+s.paint_miss_ns+s.shadow_hit_ns+s.shadow_miss_ns AS producer_ns,
+         s.paint_hit_ns+s.paint_miss_ns AS producer_ns,
          g.acquires,g.acquire_after_submit_ns,g.gpu_ns,s.damage_pixels,s.conversion,f.pipelines
   FROM nucleus_frames f JOIN nucleus_deadlines d USING(upid,output,generation,submission)
   LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission)

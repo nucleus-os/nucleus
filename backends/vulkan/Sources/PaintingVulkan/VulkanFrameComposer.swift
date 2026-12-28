@@ -10,8 +10,8 @@ import Vulkan
 import VulkanC
 
 /// Draws a render core's frames on Vulkan itself. Graphite draws what they
-/// sample: paintings, shadows and pictures. Both keep their images within the
-/// one bound of the core's `FrameDriver`.
+/// sample: paintings and pictures. Both keep their images within the one bound
+/// of the core's `FrameDriver`.
 @safe package final class VulkanFrameComposer: FrameComposer {
     package typealias Target = VulkanFrameTarget
 
@@ -233,9 +233,8 @@ import VulkanC
                 switch reference.role {
                 case .content: return try client(reference.handle.raw)
                 case .snapshot: throw UnsupportedContent("a snapshot")
-                case .paint, .remoteHost, .shadow, .fill, .shell, .unknown: return nil
+                case .paint, .remoteHost, .fill, .shell, .unknown: return nil
                 }
-            case .shadow: return nil
             }
         }
 

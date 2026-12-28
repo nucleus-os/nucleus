@@ -73,7 +73,8 @@ package struct FrameDamage: Sendable {
                 switch new.content {
                 case .none where old.drawing == new.drawing: break
                 case .within(let areas): changed += areas
-                case .none, .all: changed.append(new.coverage)
+                // The shadow stays as it is, and is worked out for every pixel.
+                case .none, .all: changed.append(new.contentArea ?? new.coverage)
                 }
             } else {
                 changed.append(old.coverage)

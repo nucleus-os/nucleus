@@ -5,8 +5,8 @@ package import RenderModel
 import SkiaGraphiteBridge
 
 /// Draws an output's frames and submits them itself, with the content a
-/// `FrameDriver` holds. Graphite then draws only what frames sample: paintings,
-/// shadows and pictures.
+/// `FrameDriver` holds. Graphite then draws only what frames sample: paintings
+/// and pictures.
 ///
 /// One composer belongs to one driver, whose context submits to the same queue
 /// under the same serials. It goes before the driver does.

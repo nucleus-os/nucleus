@@ -61,37 +61,6 @@ package struct PaintKey: Hashable, Sendable {
     }
 }
 
-/// Everything the pixels of a shadow's image follow from. Placement and
-/// inherited opacity belong to the quad that draws it. Fractional geometry
-/// matters even where two images are as large.
-package struct ShadowKey: Hashable, Sendable {
-    package var width: Int32
-    package var height: Int32
-    package var shape: SIMD4<Float>
-    package var cornerRadii: SIMD4<Float>
-    package var blurSigma: Float
-    package var color: SIMD4<Float>
-
-    package init(_ material: ShadowMaterial) {
-        let shape = material.shapeRect
-        let radii = material.cornerRadii
-        let color = material.color
-        width = material.rasterWidth
-        height = material.rasterHeight
-        self.shape = SIMD4(shape.x, shape.y, shape.w, shape.h)
-        cornerRadii = SIMD4(radii.0, radii.1, radii.2, radii.3)
-        blurSigma = material.blurSigma
-        self.color = SIMD4(color.0, color.1, color.2, color.3)
-    }
-
-    /// Whether the color lies beyond sRGB, which needs half-float storage.
-    package var range: ContentRange {
-        [color.x, color.y, color.z].contains { $0 < 0 || $0 > 1 } ? .extended : .standard
-    }
-
-    var bytes: UInt64 { imageBytes(width, height, range) }
-}
-
 func imageBytes(_ width: Int32, _ height: Int32, _ range: ContentRange) -> UInt64 {
     UInt64(max(width, 0)) * UInt64(max(height, 0)) * range.bytesPerPixel
 }
@@ -103,22 +72,18 @@ package struct PaintWork: Equatable, Sendable {
     package var partial: UInt64 = 0
     /// Paintings whose commands were drawn where they are shown.
     package var inPlace: UInt64 = 0
-    package var shadows: UInt64 = 0
 
-    package init(
-        whole: UInt64 = 0, partial: UInt64 = 0, inPlace: UInt64 = 0, shadows: UInt64 = 0
-    ) {
+    package init(whole: UInt64 = 0, partial: UInt64 = 0, inPlace: UInt64 = 0) {
         self.whole = whole
         self.partial = partial
         self.inPlace = inPlace
-        self.shadows = shadows
     }
 
     package var paintings: UInt64 { whole + partial }
 }
 
-/// The images that paintings and shadows are drawn into once, for frames to
-/// sample until their content changes.
+/// The images that paintings are drawn into once, for frames to sample until
+/// their content changes.
 ///
 /// `Image` is whatever a device samples. The store decides which are drawn,
 /// what of an older one still holds, and when each goes; its caller draws
@@ -304,11 +269,6 @@ package final class PaintedImages<Image> {
         }
     }
 
-    private struct Shadow {
-        let image: Image
-        let lease: ImageStorage.Lease
-    }
-
     private let storage: ImageStorage
     private var layers: [UInt64: Layer] = [:]
     /// The pages that small paintings share; nil where none do.
@@ -317,10 +277,6 @@ package final class PaintedImages<Image> {
     private var recording: UInt64 = 1
     /// The layers with something that no submitted recording has drawn yet.
     private var undrawnLayers: [UInt64] = []
-    private var undrawnShadows: Set<ShadowKey> = []
-    /// Layers and outputs that cast the same shadow share its image.
-    private var shadows: [ShadowKey: Shadow] = [:]
-    private var shadowsByLayer: [UInt64: [UInt64: ShadowKey]] = [:]
     private var work = PaintWork()
 
     /// Small paintings share pages where `sharesPages`, which whoever draws them
@@ -330,8 +286,8 @@ package final class PaintedImages<Image> {
         pages = sharesPages ? PaintPages() : nil
     }
 
-    /// How many paintings and shadows there are.
-    package var count: Int { layers.values.reduce(shadows.count) { $0 + $1.count } }
+    /// How many paintings there are.
+    package var count: Int { layers.values.reduce(0) { $0 + $1.count } }
 
     package func takeWork() -> PaintWork {
         defer { work = PaintWork() }
@@ -651,70 +607,10 @@ package final class PaintedImages<Image> {
         for entries in layer.tiles.values { for entry in entries { vacate(entry) } }
     }
 
-    // MARK: - Shadows
-
-    /// The image of the shadow that the layer casts on `outputID`. `draw`
-    /// makes it when no layer casts the same. The recording being made reads
-    /// it.
-    package func shadow(
-        _ key: ShadowKey, layerID: UInt64, outputID: UInt64, draw: () -> MadeImage<Image>
-    ) -> Outcome<Image> {
-        let image: Image
-        if let entry = shadows[key] {
-            storage.read(entry.lease)
-            image = entry.image
-        } else {
-            let made = storage.make(
-                .shadow, bytes: key.bytes, need: .required,
-                evict: { [weak self] _ in self?.shadows[key] = nil }, draw)
-            switch made {
-            case .made(let made):
-                shadows[key] = Shadow(image: made.image, lease: made.lease)
-                image = made.image
-            case .unsupported: return .failed
-            case .unavailable: return .refused
-            }
-            undrawnShadows.insert(key)
-            work.shadows += 1
-        }
-        let old = shadowsByLayer[layerID, default: [:]].updateValue(key, forKey: outputID)
-        if let old, old != key { releaseUncast(old) }
-        return .drawn(image)
-    }
-
-    /// Let go of the shadow's image unless some layer still casts it.
-    private func releaseUncast(_ key: ShadowKey) {
-        guard !shadowsByLayer.values.contains(where: { $0.values.contains(key) }) else { return }
-        releaseShadow(key)
-    }
-
-    private func releaseShadow(_ key: ShadowKey) {
-        undrawnShadows.remove(key)
-        if let entry = shadows.removeValue(forKey: key) { storage.release(entry.lease) }
-    }
-
     // MARK: - What goes
-
-    /// The layer is gone.
-    package func release(layer layerID: UInt64) {
-        releasePaintings(ofLayer: layerID)
-        releaseShadows(ofLayer: layerID)
-    }
-
-    /// The layer casts no shadow any more.
-    package func releaseShadows(ofLayer layerID: UInt64) {
-        for key in shadowsByLayer.removeValue(forKey: layerID).map({ Set($0.values) }) ?? [] {
-            releaseUncast(key)
-        }
-    }
 
     /// `outputID` is gone, and samples nothing.
     package func dropOutput(_ outputID: UInt64) {
-        for layer in Array(shadowsByLayer.keys) {
-            guard let key = shadowsByLayer[layer]?.removeValue(forKey: outputID) else { continue }
-            if shadowsByLayer[layer]?.isEmpty == true { shadowsByLayer[layer] = nil }
-            releaseUncast(key)
-        }
         for layer in Array(layers.keys) { dropShown(layerID: layer, outputID: outputID) }
     }
 
@@ -734,10 +630,8 @@ package final class PaintedImages<Image> {
                 return true
             }
         }
-        if !submitted { for key in undrawnShadows { releaseShadow(key) } }
         pages?.settle()
         undrawnLayers.removeAll(keepingCapacity: true)
-        undrawnShadows.removeAll(keepingCapacity: true)
     }
 
     /// The device's context is gone, with every image made in it.
@@ -748,13 +642,9 @@ package final class PaintedImages<Image> {
                 for entry in entries { storage.release(entry.lease) }
             }
         }
-        for shadow in shadows.values { storage.release(shadow.lease) }
         layers.removeAll()
         pages?.removeAll()
         undrawnLayers.removeAll()
-        undrawnShadows.removeAll()
-        shadows.removeAll()
-        shadowsByLayer.removeAll()
     }
 }
 

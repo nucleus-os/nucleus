@@ -24,6 +24,8 @@ package struct FrameDraws: Sendable {
         /// A rectangle, stroke or image that is turned, or whose edge is not
         /// that of the pixels a `quad` covers.
         case shape
+        /// A rounded rectangle blurred by a Gaussian.
+        case shadow
         /// A rounded rectangle with a border, and a background within.
         case styled
         /// Composed colors converted into the display's.
@@ -121,6 +123,10 @@ package struct FrameDraws: Sendable {
     /// pixel to. There `edges` is its outer rectangle, whose corners have the
     /// radius `row.w`, and `texels` the inner one of a hollow shape. An image's
     /// space is its own pixels.
+    ///
+    /// A `shadow` blurs the rectangle `edges` with the corners `radii`. Along
+    /// each axis, `texels` takes a pixel to deviations of the blur in its first
+    /// two components, and a unit of the radii in its last two.
     package struct Quad: BitwiseCopyable, Equatable, Sendable {
         /// The whole pixels to draw.
         package var area = SIMD4<Float>()
@@ -312,11 +318,11 @@ package struct FrameDraws: Sendable {
                 append(quad, by: .quad, replaces: true, source: .image(.retained))
             }
         case .draw(let pieces):
-            // The operation and texel that `operation` draws.
-            var drawn: (operation: Int, texel: PlanRect?)?
+            // What `operation` draws.
+            var drawn: (operation: Int, isFlat: Bool)?
             for piece in pieces {
-                if drawn?.operation != piece.operation || drawn?.texel != piece.texel {
-                    drawn = (piece.operation, piece.texel)
+                if drawn?.operation != piece.operation || drawn?.isFlat != piece.isFlat {
+                    drawn = (piece.operation, piece.isFlat)
                     operation.removeAll(keepingCapacity: true)
                     let op = plan.ops[piece.operation]
                     if piece.inPlace {
@@ -326,8 +332,8 @@ package struct FrameDraws: Sendable {
                         try Self.append(
                             content, shownBy: quad, scale: scale, shown: shown, to: &operation)
                     } else {
-                        try Self.append(op, texel: piece.texel, shown: shown, to: &operation)
-                        if operation.isEmpty, piece.texel == nil, let hidden = op.opaqueArea {
+                        try Self.append(op, isFlat: piece.isFlat, shown: shown, to: &operation)
+                        if operation.isEmpty, let hidden = op.opaqueArea {
                             // The planner leaves out what an operation hides,
                             // so one that cannot be drawn shows the background
                             // there.
@@ -379,9 +385,9 @@ package struct FrameDraws: Sendable {
     }
 
     /// Append how `op` is drawn: nothing when there is no image of what it
-    /// shows. `texel` is the one pixel of that to show everywhere.
+    /// shows. Where `isFlat`, it is one color.
     private static func append(
-        _ op: PlanOp, texel: PlanRect?, shown: (FrameComposition.Content) -> Shown?,
+        _ op: PlanOp, isFlat: Bool, shown: (FrameComposition.Content) -> Shown?,
         to draws: inout [Draw]
     ) throws(Refusal) {
         switch op {
@@ -448,26 +454,21 @@ package struct FrameDraws: Sendable {
                     tile: index, clip: clip, edges: whole)
             }
         case .shadowQuad(let shadow):
-            let content: FrameComposition.Content
-            if let texture = shadow.texture {
-                content = .texture(PlanTextureReference(role: .shadow, handle: texture))
-            } else if let material = shadow.material {
-                content = .shadow(layer: material.layerId)
-            } else {
+            let color = shadow.color
+            var quad = Quad(
+                color: premultiplied((color.0, color.1, color.2, color.3 * shadow.alpha)))
+            guard !isFlat else {
+                draws.append(.quad(quad, .quad, nil, clip: nil, opaque: nil))
                 return
             }
-            guard let size = shown(content)?.size else { return }
-            var quad = Quad(color: SIMD4(repeating: unit(shadow.alpha)))
-            if let texel {
-                quad.texels = texels(texel, in: size)
-                quad.column.z = texel.x + texel.w / 2
-                quad.row.z = texel.y + texel.h / 2
-                quad.features = [.image, .exact]
-            } else {
-                guard setImage(shadow.mapping, of: size, for: &quad) != nil else { return }
-                setEdges(shadow.dst, of: &quad)
-            }
-            draws.append(.quad(quad, .quad, .content(content), clip: nil, opaque: nil))
+            let deviation = shadow.deviation
+            quad.edges = edges(shadow.shape)
+            quad.radii = fitted(
+                shadow.cornerRadii,
+                to: PlanRect(
+                    w: shadow.shape.w / shadow.scale.x, h: shadow.shape.h / shadow.scale.y))
+            quad.texels = SIMD4(lowHalf: 1 / deviation, highHalf: shadow.scale / deviation)
+            draws.append(.quad(quad, .shadow, nil, clip: nil, opaque: nil))
         case .visualStyle(let style):
             guard style.dst.w > 0, style.dst.h > 0, style.alpha > 0 else { return }
             func faded(_ color: Float4) -> SIMD4<Float> {

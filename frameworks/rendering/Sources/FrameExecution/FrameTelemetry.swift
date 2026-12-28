@@ -118,6 +118,8 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var clearPixels: UInt64 = 0
     package var drawPixels: UInt64 = 0
     package var skippedDrawPixels: UInt64 = 0
+    /// Those of `drawPixels` whose shadow was worked out.
+    package var shadowPixels: UInt64 = 0
     package var groupReadPixels: UInt64 = 0
     package var groupWritePixels: UInt64 = 0
     package var groupBytes: UInt64 = 0
@@ -128,7 +130,6 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var referencedSurfaceCount: UInt64 = 0
     package var uniqueTextureCount: UInt64 = 0
     package var paintRequestCount: UInt64 = 0
-    package var shadowMaterialCount: UInt64 = 0
     package var backdropBlurRegionCount: UInt64 = 0
     package var changedSurfaceCount: UInt64 = 0
     package var damageRectCount: UInt64 = 0
@@ -139,7 +140,6 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     /// Paintings drawn where they are shown, with no texture of their own.
     package var paintInPlaceCount: UInt64 = 0
     package var fullPaintRepaintCount: UInt64 = 0
-    package var shadowRepaintCount: UInt64 = 0
     package var oldestCommitToRenderNs: UInt64 = 0
     package var clientCommitToRenderNs: [UInt64] = []
     package var acquireTargetNs: UInt64 = 0

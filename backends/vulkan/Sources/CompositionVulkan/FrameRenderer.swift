@@ -30,7 +30,7 @@ package struct UnsupportedContent: Error, Equatable {
 
 /// Draws what the shared owners prepared with one device's composer. A frame,
 /// what its display is given and the copies of it are one submission. The
-/// paintings and shadows it lacks are drawn right before that, in one more.
+/// paintings it lacks are drawn right before that, in one more.
 ///
 /// What cannot be drawn is not submitted in part: every image then holds what
 /// it did, and the next frame of the output is drawn whole. An attempt that
@@ -367,14 +367,6 @@ package final class FrameRenderer {
                 try renderer.painter.draw(production, as: drawing, into: image)
             }
         }
-
-        func image(of shadow: ShadowKey) -> MadeImage<CompositionImage> {
-            let size = CompositionFormat(
-                width: shadow.width, height: shadow.height, range: shadow.range)
-            return renderer.paint(size) { image throws(CompositionError) in
-                try renderer.painter.draw(shadow, into: image)
-            }
-        }
     }
 
     private func paint(
@@ -393,7 +385,7 @@ package final class FrameRenderer {
     }
 
     /// Find the images of all that `composition` samples, and have the painter
-    /// draw those of its paintings and shadows that are missing.
+    /// draw those of its paintings that are missing.
     private func resolve(
         _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
         target: RenderTarget, _ inputs: some FrameInputs

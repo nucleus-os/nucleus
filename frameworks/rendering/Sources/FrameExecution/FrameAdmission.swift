@@ -69,9 +69,9 @@ package final class FrameAdmission {
         /// The attempt the claim is for, until it ends or its frame is
         /// offered; nil while nothing records.
         var attempt: FrameAttempt?
-        /// What later scenes dropped. The frame can still draw it, and what
-        /// is cached for it then goes after the frame.
-        var dropped = DroppedLayers()
+        /// The layers later scenes dropped. The frame can still draw them, and
+        /// what is cached for them then goes after the frame.
+        var dropped: Set<UInt64> = []
     }
 
     /// A frame whose display has not answered, with what its answer settles.
@@ -221,7 +221,7 @@ package final class FrameAdmission {
     /// enters it by, its lock composition and its damage for every output.
     /// Every scene is adopted, also one for an output that cannot draw it, so
     /// none misses a revision's damage. Returns the layers it dropped.
-    package func adopt(_ scene: RenderSnapshot) -> DroppedLayers {
+    package func adopt(_ scene: RenderSnapshot) -> Set<UInt64> {
         for id in outputIDs
         where scene.rootContexts[id] != rootContexts[id] || scene.rootLayers[id] != rootLayers[id] {
             outputs[id]?.owesFrame = true
@@ -232,14 +232,7 @@ package final class FrameAdmission {
         lockComposition = scene.lockComposition
         lockGeneration = scene.lockGeneration
         ledger.publish(scene)
-        var dropped = DroppedLayers()
-        for id in scene.changed {
-            if let layer = scene.tree.get(id) {
-                if layer.model.visualStyle?.shadow == nil { dropped.shadows.insert(id) }
-            } else {
-                dropped.layers.insert(id)
-            }
-        }
+        let dropped = Set(scene.changed.filter { scene.tree.get($0) == nil })
         for id in outputs.keys { outputs[id]?.claim?.dropped.formUnion(dropped) }
         return dropped
     }
@@ -498,11 +491,11 @@ package final class FrameAdmission {
 
     /// The claimed frame of `outputID` comes to nothing, if it has one: the
     /// output still lacks what it was to show. `ending` is how its attempt
-    /// ends, unless it has. Returns what later scenes dropped, which nothing
-    /// draws any more.
-    package func release(outputID: UInt64, as ending: FrameEnding = .withdrawn) -> DroppedLayers {
+    /// ends, unless it has. Returns the layers later scenes dropped, which
+    /// nothing draws any more.
+    package func release(outputID: UInt64, as ending: FrameEnding = .withdrawn) -> Set<UInt64> {
         endAttempt(outputID: outputID, ending)
-        guard let claim = outputs[outputID]?.claim.take() else { return DroppedLayers() }
+        guard let claim = outputs[outputID]?.claim.take() else { return [] }
         ledger.settle(claim.binding, accepted: false)
         if claim.owedFrame { outputs[outputID]?.owesFrame = true }
         return claim.dropped
@@ -510,12 +503,12 @@ package final class FrameAdmission {
 
     /// The output already shows what its claimed frame would. Returns what
     /// `release` does.
-    package func settleUnchanged(outputID: UInt64) -> DroppedLayers {
+    package func settleUnchanged(outputID: UInt64) -> Set<UInt64> {
         endAttempt(outputID: outputID, .unchanged)
         let claim = outputs[outputID]?.claim.take()
         ledger.settle(claim?.binding, accepted: true)
         finishShownRevision()
-        return claim?.dropped ?? DroppedLayers()
+        return claim?.dropped ?? []
     }
 
     // MARK: - An offered frame
@@ -540,7 +533,7 @@ package final class FrameAdmission {
     /// does.
     package func present(
         _ offer: FrameOffer, composed: ComposedFrame?, cover: ShownCover?
-    ) -> DroppedLayers {
+    ) -> Set<UInt64> {
         guard var output = outputs[offer.outputID], let claim = output.claim,
             output.offered == nil
         else { preconditionFailure("an output decides on one frame at a time") }

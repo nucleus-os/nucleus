@@ -146,6 +146,70 @@ import Testing
         #expect(rounded.ops.count == 2, "rounded opaque draws do not cover their corner pixels")
     }
 
+    /// Whether a layer's background or its content is what is opaque, round
+    /// corners cost it only the strips beside them.
+    @Test func aRoundedBackgroundHidesWhatLiesUnderItsMiddle() {
+        let window = PlanRect(x: 10, y: 10, w: 300, h: 200)
+        func background(_ dst: PlanRect, opacity: Float = 1) -> VisualStyleQuad {
+            VisualStyleQuad(
+                dst: dst, backgroundColor: (0.1, 0.1, 0.1, opacity), borderWidths: (0, 0, 0, 0),
+                borderTopColor: (0, 0, 0, 0), borderRightColor: (0, 0, 0, 0),
+                borderBottomColor: (0, 0, 0, 0), borderLeftColor: (0, 0, 0, 0),
+                cornerRadii: (20, 8, 12, 4), alpha: 1)
+        }
+        let middle = RegionRect(x: 31, y: 11, width: 266, height: 198)
+        #expect(PlanOp.visualStyle(background(window)).opaqueArea == middle)
+        #expect(
+            PlanOp.fillQuad(
+                FillQuad(
+                    dst: window, color: (0, 0, 0, 1),
+                    maskRRect: RRectMask(rect: window, radii: (20, 8, 12, 4)))
+            ).opaqueArea == middle)
+        #expect(PlanOp.visualStyle(background(window, opacity: 0.5)).opaqueArea == nil)
+        // Going around so few pixels costs more than drawing them.
+        let chip = PlanRect(x: 0, y: 0, w: 60, h: 40)
+        #expect(PlanOp.visualStyle(background(chip)).opaqueArea == nil)
+
+        var plan = FramePlan()
+        for (layer, x) in [(UInt64(1), Float(12)), (2, 100)] {
+            let dst = PlanRect(x: x, y: 12, w: 40, h: 40)
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: layer, role: .content, texture: PlanTextureHandle(raw: layer),
+                    dst: dst, src: dst, alpha: 1))
+        }
+        plan.appendVisualStyle(background(window))
+        plan.cullOccludedOps()
+        // The first shows beside the corner.
+        #expect(plan.resourceSummary.clientSurfaceIDs == [1])
+        #expect(plan.ops.count == 2)
+    }
+
+    /// A layer that is painted anew casts the shadow it did before.
+    @Test func newPaintLeavesTheShadowAlone() {
+        func drawn(_ painting: UInt64, blur: Float = 6) -> FramePlan {
+            var plan = FramePlan(FrameInfo(width: 400, height: 400))
+            plan.beginAppearance(of: 1, content: .all)
+            let dst = PlanRect(x: 100, y: 100, w: 80, h: 60)
+            plan.appendShadowQuad(
+                ShadowQuad(shape: dst, blurSigma: blur, color: (0, 0, 0, 0.5)))
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: 1, role: .paint, texture: PlanTextureHandle(raw: painting), dst: dst,
+                    src: nil, alpha: 1))
+            plan.cullOccludedOps()
+            return plan
+        }
+        let before = drawn(1)
+        #expect(
+            drawn(2).damage(since: before.drawn, preservesContents: true).repair
+                == Region(RegionRect(x: 100, y: 100, width: 80, height: 60)))
+        // Another shadow is drawn wherever either falls.
+        #expect(
+            drawn(2, blur: 10).damage(since: before.drawn, preservesContents: true).repair
+                == Region(RegionRect(x: 70, y: 70, width: 140, height: 120)))
+    }
+
     /// Occlusion moves operations, and each backdrop still reads exactly
     /// those that remain before it.
     @Test func backdropsSampleThePrefixDrawnBeforeThem() {

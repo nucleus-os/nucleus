@@ -153,7 +153,12 @@ import Vulkan
                 style.cornerRadii = (6, 2, 9, 4)
             case 2 where paintings[painting(of: id)] != nil:
                 layer.initialContent = .paint(painting(of: id))
-                if id == 10 { style.cornerRadii = (12, 12, 12, 12) }
+                // Its corners cut it, so it takes an image, the only one here
+                // that can give way. It starts where its parent's clip shows it.
+                if id == 10 {
+                    layer.position = Point2D(x: 9, y: 6)
+                    style.cornerRadii = (12, 12, 12, 12)
+                }
             case 2:
                 layer.visualStyle = VisualStyle(
                     backgroundColor: color(230, UInt8(id * 18), 77, 255))
@@ -694,6 +699,7 @@ import Vulkan
             var random = Random(state: seed)
             // When the system runs short of memory, apart from the edits.
             var pressure = Random(state: seed + 100)
+            var shortages = 0
             var image = ClientImage()
             var sizes: [UInt64: Bounds] = [:]
             var sparse = 0
@@ -750,6 +756,7 @@ import Vulkan
                 // Every submission has finished, so all that can be drawn
                 // again goes. The next repair must not show that.
                 if pressure.next(8) == 0 {
+                    shortages += 1
                     repairing.stores.storage.finished(through: serial)
                     repairing.relieveMemory()
                 }
@@ -811,7 +818,9 @@ import Vulkan
             #expect(reused > 10, "only \(reused) frames repaired an image shown before")
             #expect(partial > 20, "only \(partial) frames were repaired in part")
             #expect(sparse > 5, "only \(sparse) client edits were repaired as separate areas")
-            #expect(repairing.stores.storage.evictions > 0, "no image gave way")
+            #expect(
+                repairing.stores.storage.evictions > 0,
+                "no image gave way in \(shortages) shortages")
             for situation in Situation.allCases {
                 #expect(situations[situation] != nil, "no frame repaired in part had \(situation)")
             }

@@ -79,7 +79,10 @@ import Testing
         }
     }
 
-    @Test func shadowTransformsReuseLocalPixelsWhileResizingChangesThem() throws {
+    /// A transform scales the whole decoration, so its corners and blur stay
+    /// what they are in the layer's own pixels. Resizing the layer moves the
+    /// shadow's edges alone.
+    @Test func aShadowIsScaledWithItsLayer() throws {
         var tree = LayerTree()
         var layer = Self.layer(1, x: 40, y: 40, w: 80, h: 64)
         layer.visualStyle = VisualStyle(
@@ -104,46 +107,77 @@ import Testing
             return try #require(shadows.first)
         }
         let initial = try quad()
+        #expect(initial.shape == PlanRect(x: 63, y: 69, w: 126, h: 102))
+        #expect(initial.dst == PlanRect(x: 45, y: 51, w: 162, h: 138))
+        #expect(initial.blurSigma == 6 && initial.scale == SIMD2(1, 1))
+        #expect(initial.cornerRadii == (3, 3, 3, 3))
         var update = LayerPropertyUpdate(nodeId: 1)
         update.transform = .scale(0.5, 0.75, 1)
         var change = Transaction(contextId: compositorContextId)
         change.propertyUpdates = [update]
         Self.apply(change, to: &tree)
         let scaled = try quad()
-        #expect(scaled.src == initial.src)
-        #expect(scaled.material?.shapeRect == initial.material?.shapeRect)
+        #expect(scaled.blurSigma == initial.blurSigma)
+        #expect(scaled.cornerRadii == initial.cornerRadii)
+        #expect(scaled.scale == SIMD2(0.5, 0.75))
+        #expect(scaled.shape == PlanRect(x: 61.5, y: 66.75, w: 63, h: 76.5))
         #expect(scaled.dst == PlanRect(x: 52.5, y: 53.25, w: 81, h: 103.5))
         update.bounds = Bounds(w: 100, h: 64)
         change.propertyUpdates = [update]
         Self.apply(change, to: &tree)
         let resized = try quad()
-        #expect(resized.src.w == 192)
-        #expect(resized.dst.w == 96)
+        #expect(resized.shape == PlanRect(x: 61.5, y: 66.75, w: 78, h: 76.5))
+        #expect(resized.scale == scaled.scale && resized.blurSigma == scaled.blurSigma)
+    }
+
+    /// Without a blur, the shadow's edge is as crisp as any rounded
+    /// rectangle's, and it is drawn as one.
+    @Test func aShadowWithoutBlurIsItsShape() throws {
+        var tree = LayerTree()
+        var layer = Self.layer(1, x: 10, y: 10, w: 40, h: 30)
+        layer.visualStyle = VisualStyle(
+            shadow: LayerShadow(
+                offsetX: 2, offsetY: 3, spreadRadius: 1, cornerRadius: 5,
+                color: .init(0, 0, 0, 0.5)))
+        var create = Transaction(contextId: compositorContextId)
+        create.created = [layer]
+        create.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        Self.apply(create, to: &tree)
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree,
+            target: RenderTarget(
+                outputId: 1, logicalRect: LogicalRect(x: 0, y: 0, width: 100, height: 100),
+                pixelSize: PixelSize(width: 200, height: 200), scale: 2, fractionalScale: 2,
+                overlayUsableArea: UsableArea()),
+            frame: FrameInfo(outputId: 1))
+        let styles = plan.ops.compactMap { op -> VisualStyleQuad? in
+            if case .visualStyle(let quad) = op { return quad }
+            return nil
+        }
+        let shape = try #require(styles.first)
+        #expect(shape.dst == PlanRect(x: 22, y: 24, w: 84, h: 64))
+        #expect(shape.cornerRadii == (12, 12, 12, 12))
+        #expect(shape.borderWidths == (0, 0, 0, 0) && shape.backgroundColor.3 == 0.5)
+        #expect(plan.counters.shadowQuads == 0)
     }
 
     /// The middle keeps clear of the blur and the corners, follows the
     /// layer's scale in whole pixels, and is left out where it is small.
     @Test func aLargeShadowsFlatMiddleStaysInsideItsBlur() throws {
         func quad(side: Float, scale: Float) -> ShadowQuad {
-            let raster = side + 120
-            return ShadowQuad(
-                material: ShadowMaterial(
-                    layerId: 1, rasterWidth: Int32(raster), rasterHeight: Int32(raster),
-                    shapeRect: PlanRect(x: 60, y: 60, w: side, h: side),
-                    cornerRadii: (12, 4, 12, 4), blurSigma: 20, color: (0, 0, 0, 0.3)),
-                dst: PlanRect(x: 10.5, y: 20, w: raster * scale, h: raster * scale),
-                src: PlanRect(x: 0, y: 0, w: raster, h: raster), alpha: 1)
+            ShadowQuad(
+                shape: PlanRect(x: 70.5, y: 80, w: side * scale, h: side * scale),
+                cornerRadii: (12, 4, 12, 4), blurSigma: 20, scale: SIMD2(scale, scale),
+                color: (0, 0, 0, 0.3))
         }
-        let whole = try #require(quad(side: 1000, scale: 1).flatMiddle)
-        #expect(whole.pixels == RegionRect(x: 163, y: 172, width: 815, height: 816))
-        #expect(whole.texel == PlanRect(x: 560, y: 560, w: 1, h: 1))
-        let half = try #require(quad(side: 1000, scale: 0.5).flatMiddle)
-        #expect(half.pixels == RegionRect(x: 87, y: 96, width: 407, height: 408))
+        #expect(
+            quad(side: 1000, scale: 1).flatMiddle
+                == RegionRect(x: 163, y: 173, width: 815, height: 814))
+        #expect(
+            quad(side: 1000, scale: 0.5).flatMiddle
+                == RegionRect(x: 117, y: 127, width: 407, height: 406))
         #expect(quad(side: 400, scale: 1).flatMiddle == nil)
         #expect(quad(side: 100, scale: 1).flatMiddle == nil)
-        var textured = quad(side: 1000, scale: 1)
-        textured.material = nil
-        #expect(textured.flatMiddle == nil)
     }
 
     @Test func walkLayerTreeIntoFramePlan() {
@@ -278,7 +312,6 @@ import Testing
             plan.resourceSummary.paintRequests.map(\.reference.handle.raw) == [
                 9, 31,
             ])
-        #expect(plan.resourceSummary.shadowMaterials.map(\.layerId) == [4])
         #expect(plan.resourceSummary.backdrops.count == 1)
 
         // op[0] = external content of layer 2, projected (10,10,100,100)→(20,20,200,200),
@@ -339,13 +372,10 @@ import Testing
         if let q = shadow {
             #expect(
                 q.dst == PlanRect(x: -4, y: 224, w: 168, h: 168), "walk-shadow-padded-destination")
-            #expect(q.src == PlanRect(x: 0, y: 0, w: 168, h: 168), "walk-shadow-full-raster-source")
-            #expect(q.material?.rasterWidth == 168 && q.material?.rasterHeight == 168)
             #expect(
-                q.material?.shapeRect == PlanRect(x: 24, y: 24, w: 120, h: 120),
-                "walk-shadow-shape-inset")
-            #expect(q.material?.blurSigma == 8, "walk-shadow-scaled-sigma")
-            #expect(q.material?.color.3 == 0.5, "walk-shadow-material-alpha")
+                q.shape == PlanRect(x: 20, y: 248, w: 120, h: 120), "walk-shadow-shape-inset")
+            #expect(q.blurSigma == 8, "walk-shadow-scaled-sigma")
+            #expect(q.color.3 == 0.5, "walk-shadow-alpha")
         } else {
             #expect(Bool(false), "walk-op2-shadow")
         }

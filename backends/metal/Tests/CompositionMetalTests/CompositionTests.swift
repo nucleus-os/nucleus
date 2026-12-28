@@ -1,5 +1,6 @@
 @testable import FrameExecution
 @testable import FramePlanning
+import FramePlanningTestSupport
 import Metal
 import NucleusGraphics
 import QuartzCore
@@ -636,7 +637,45 @@ import Testing
                         alpha: alpha, maskRRect: mask))
             }
         }
+        for _ in 0..<2 {
+            plan.appendShadowQuad(
+                ShadowQuad(
+                    shape: rectangle(), cornerRadii: (radius(), radius(), radius(), radius()),
+                    blurSigma: number(1...24, whole: false),
+                    scale: SIMD2(number(0.5...1.5, whole: false), number(0.5...1.5, whole: false)),
+                    color: (0.1, 0, 0.3, number(0.1...0.9, whole: false))))
+        }
         _ = try requireSameInPieces(plan)
+    }
+
+    /// With no image of it, a shadow is worked out for every pixel.
+    @Test(arguments: ShadowReference.cases)
+    func aShadowIsItsShapeBlurred(_ test: ShadowReference.Case) throws {
+        let area = RegionRect(
+            x: 0, y: 0, width: Int32(ShadowReference.width), height: Int32(ShadowReference.height))
+        let ground = SIMD3<Float>(test.ground)
+        var plan = FramePlan()
+        for shadow in test.shadows { plan.appendShadowQuad(shadow) }
+        let image = try texture(covering: area)
+        try composer.submit(
+            frame(plan, covering: area, background: (ground.x, ground.y, ground.z, 1)),
+            as: composer.submitted + 1, into: .image(image)
+        ) { _ in nil }
+        try composer.drain()
+        var largest = (apart: 0.0, pixel: 0)
+        for (pixel, (found, color)) in zip(read(image), test.colors).enumerated() {
+            // Blue is first.
+            for channel in 0..<3 {
+                let apart = abs(Double(found[2 - channel]) - color[channel])
+                if apart > largest.apart { largest = (apart, pixel) }
+            }
+        }
+        #expect(
+            largest.apart <= test.tolerance,
+            """
+            \(test.name) is \(largest.apart) off at \(largest.pixel % ShadowReference.width), \
+            \(largest.pixel / ShadowReference.width)
+            """)
     }
 
     private struct Generator: RandomNumberGenerator {

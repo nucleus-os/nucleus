@@ -155,8 +155,7 @@ import Testing
                     src: PlanRect(x: 0, y: 0, w: Float(side), h: Float(side)), alpha: 1)
                 _ = unsafe FramePlanRenderer.composite(
                     ops: [.textureQuad(quad)], onto: surface,
-                    resolveTexture: { _ in unsafe image },
-                    resolveShadow: { _ in nil })
+                    resolveTexture: { _ in unsafe image })
                 try requireTrue(
                     unsafe submitGraphiteAndWait(
                         context: context, recording: recorder.snapRecording(), serial: serial),

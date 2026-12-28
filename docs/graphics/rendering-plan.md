@@ -1,7 +1,8 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 and 2 are complete.
-[Phase 3](#phase-3--own-submission-and-native-output) is in progress.
+Status: active. Phases 1, 2 and 4 are complete.
+[Phase 3](#phase-3--own-submission-and-native-output) lacks only checks that
+need a window on a Mac's display.
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
 and [Metal composer](native-render-qualification.md#painted-frames-on-metal)
 run in tests alone. Production still composes through Graphite. The
@@ -109,7 +110,7 @@ generic over the images a device makes. The scene, the admission and the
 submissions outlive a device. Its own suite runs without one.
 
 [Painted images](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
-decide which paintings and shadows are drawn, what of an older image still
+decide which paintings are drawn, what of an older image still
 holds and when each goes. Skia is the [paint producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 that draws them, and each host supplies the device and presenter.
 [Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
@@ -148,7 +149,7 @@ pixels. With a large translucent window over four panels that cuts GPU
 time from 1.35 to 0.57 ms. Below the limit the extra pass costs about as
 much as it saves. An image stays through 60 frames without use, which
 spares brief pauses the cost of drawing it again. The memory budget and
-the order in which paintings and shadows give way remain assumptions.
+the order in which paintings and the stack give way remain assumptions.
 The measured drags come nowhere near the budget.
 
 The Linux and macOS hosts pass their suites. The Android host builds, and
@@ -226,7 +227,7 @@ strokes and images [in place](../../frameworks/rendering/Sources/FrameExecution/
 without a texture or a submission of their own. Plain ones share a draw with
 the fills and images around them.
 
-Text, curves and shadows keep an image, which a
+Text and curves keep an image, which a
 [painter](../../backends/vulkan/Sources/CompositionVulkan/FramePainter.swift)
 draws. The [Graphite painter](../../backends/vulkan/Sources/PaintingVulkan/GraphitePainter.swift)
 draws all that a frame needs into images the native renderer owns, in one
@@ -373,17 +374,27 @@ replacement in tests until the [Phase 6 decision](native-render-qualification.md
 
 ## Phase 4 — Replace window-sized shadow rasters
 
-Implement [coverage shadows](rendering-architecture.md#shadows) in
-the shared planner and native encoders. Generate canonical patches once
-and draw only required coverage. Preserve the exact small-shape and
-arbitrary-mask cases. Apply placement, opacity and color as draw data.
-Avoid reading a hidden middle only after accounting for all filter reads.
+Complete. Vulkan, Metal and Graphite each work a
+[shadow's coverage](rendering-architecture.md#shadows) out as they draw it.
+A shadow has no image to generate, retain, stretch or evict, so placement,
+size, opacity and color are all draw data. Production draws through Graphite
+and gains the same. No canonical patch is kept: a stretched one was up to
+three code values off between pixels, and small shapes would have needed a
+second path.
 
-**Exit.** Compare to independent Gaussian references at fractional scales,
-with unequal radii, spread, overlapping edges, translucent interiors
-and animated transforms. A move, fade or tint change reuses coverage.
-Resizing between stretchable sizes allocates no window-sized shadow.
-Track generation count, retained bytes and drawn area separately.
+The planner marks the flat middle of a large shadow, which is drawn as a
+plain fill, and leaves out what later layers hide. An application's rounded
+opaque background now [hides what lies beneath it](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
+also where several windows overlap. New content no longer repairs its
+layer's shadow.
+
+**Evidence.** Each renderer lies within the bounds of an
+[independent Gaussian reference](native-render-qualification.md#shadows)
+for fractional positions, unequal radii, overlapping edges, translucent
+colors and uneven scales. Repairs match whole frames exactly on both native
+renderers. In a [scene of overlapping windows](native-render-qualification.md#overlapping-windows-with-shadows)
+that change size at every step, the native renderer takes 7% less GPU work
+than Graphite on an RTX 4090 and 2% more GPU time on an M2 Ultra.
 
 ## Phase 5 — Implement material filtering
 

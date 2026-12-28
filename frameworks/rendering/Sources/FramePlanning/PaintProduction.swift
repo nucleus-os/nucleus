@@ -223,8 +223,6 @@ package struct PaintEdges: Equatable, Sendable {
         self.scale = scale
     }
 
-    private static let tolerance: Float = 1 / 256
-
     /// The edges in the space of a command drawn through `transform`; nil
     /// where that turns or mirrors it, so its sides are not the painting's.
     package func local(to transform: PaintTransform?) -> Local? {
@@ -298,7 +296,7 @@ package struct PaintEdges: Equatable, Sendable {
 
         /// `value`, moved to the last pixel's edge if it meets the far edge.
         package func edge(_ value: Float) -> Float {
-            abs(value - (size - offset) / factor) < PaintEdges.tolerance
+            abs(value - (size - offset) / factor) < PaintCommand.edgeTolerance
                 ? (reach - offset) / factor : value
         }
 

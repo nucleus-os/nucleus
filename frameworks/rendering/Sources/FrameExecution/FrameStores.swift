@@ -3,7 +3,7 @@ package import RenderModel
 
 /// What one device context keeps from frame to frame, within one bound on
 /// memory: what its outputs show, the stationary stack beneath what changes,
-/// and the images of paintings and shadows.
+/// and the images of paintings.
 ///
 /// Every device draws a frame in the same order. `begin` settles which images
 /// take part and what each lacks. The device then finds all that the scene
@@ -159,10 +159,8 @@ package protocol FrameKeeper: AnyObject {
 
     /// What was painted since this was last asked.
     func takePaintWork() -> PaintWork
-    /// Let go of all that was drawn for a layer that is gone.
-    func release(layer: UInt64)
+    /// Let go of all that was painted for a layer.
     func releasePaintings(ofLayer layer: UInt64)
-    func releaseShadows(ofLayer layer: UInt64)
     func removeAll()
 }
 
@@ -177,14 +175,8 @@ extension FrameStores: FrameKeeper {
 
     package func takePaintWork() -> PaintWork { paintings.takeWork() }
 
-    package func release(layer: UInt64) { paintings.release(layer: layer) }
-
     package func releasePaintings(ofLayer layer: UInt64) {
         paintings.releasePaintings(ofLayer: layer)
-    }
-
-    package func releaseShadows(ofLayer layer: UInt64) {
-        paintings.releaseShadows(ofLayer: layer)
     }
 }
 

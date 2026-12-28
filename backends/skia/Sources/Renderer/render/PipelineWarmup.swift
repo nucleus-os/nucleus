@@ -20,8 +20,8 @@ import Darwin
 /// renderer's frames make, so no frame waits on a compile.
 ///
 /// The worker records a catalog of frames through the frame path itself
-/// (`FramePlanRenderer.composite`, the backdrop, the shadow producer, and the
-/// present) on a recorder of its own, and snaps each without submitting it:
+/// (`FramePlanRenderer.composite`, the backdrop, and the present) on a
+/// recorder of its own, and snaps each without submitting it:
 /// Graphite compiles a recording's pipelines when it snaps, into the context's
 /// shared cache. A draw the renderer adds gets a catalog entry in the same
 /// change; a frame that still compiles one logs the pipeline's label.
@@ -144,7 +144,6 @@ import Darwin
             unsafe images.append(source.imageView())
             unsafe surfaces.append(source)
         }
-        let shadows = unsafe shadowImages(recorder: recorder, range: range, surfaces: &surfaces)
         // Client buffers in a declared color space other than sRGB: Graphite
         // keys their sampling by the conversion's transfer kind, never by its
         // values or gamut. Only content draws sample a client buffer, and the
@@ -199,10 +198,7 @@ import Darwin
                 unsafe canvas.clear(black)
                 _ = unsafe FramePlanRenderer.composite(
                     ops: isTagged ? contentOps : ops, onto: accumulator,
-                    resolveTexture: { reference in
-                        reference.role == .shadow ? unsafe shadows.first : unsafe image
-                    },
-                    resolveShadow: { _ in unsafe shadows.first })
+                    resolveTexture: { _ in unsafe image })
                 for (cell, alpha) in zip(textCells, [Float(1), 0.5]) where !isTagged {
                     var white = nucleus.skia.Color()
                     white.r = 1
@@ -266,11 +262,9 @@ import Darwin
             guard unsafe accumulator.isValid(), unsafe noAlpha.isValid() else { return }
             let opaque = unsafe image.withAlpha(.ignored)
             _ = unsafe FramePlanRenderer.composite(
-                ops: shrunk, onto: accumulator, resolveTexture: { _ in unsafe image },
-                resolveShadow: { _ in nil })
+                ops: shrunk, onto: accumulator, resolveTexture: { _ in unsafe image })
             _ = unsafe FramePlanRenderer.composite(
-                ops: shrunk, onto: noAlpha, resolveTexture: { _ in unsafe opaque },
-                resolveShadow: { _ in nil })
+                ops: shrunk, onto: noAlpha, resolveTexture: { _ in unsafe opaque })
             _ = unsafe recorder.snapRecording()
             unsafe withExtendedLifetime((accumulator, noAlpha)) {}
         }
@@ -290,29 +284,6 @@ import Darwin
     /// Blur sigmas spanning every kernel Graphite's blur picks, and its
     /// downsampled passes.
     private static let blurSigmas: [Float] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]
-
-    /// Shadow caches drawn by the shadow producer at every blur size; returns
-    /// them for the composite ops to sample.
-    private static func shadowImages(
-        recorder: nucleus.skia.Recorder, range: nucleus.skia.SurfaceRange,
-        surfaces: inout [nucleus.skia.Surface]
-    ) -> [nucleus.skia.Image] {
-        var images: [nucleus.skia.Image] = unsafe []
-        for sigma in blurSigmas {
-            let surface = unsafe recorder.makeOffscreenSurface(96, 96, range)
-            guard unsafe surface.isValid() else { continue }
-            unsafe PaintProducer.draw(
-                ShadowKey(
-                    ShadowMaterial(
-                        layerId: 0, rasterWidth: 96, rasterHeight: 96,
-                        shapeRect: PlanRect(x: 16, y: 16, w: 64, h: 64),
-                        cornerRadii: (10, 10, 10, 10), blurSigma: sigma, color: (0, 0, 0, 0.4))),
-                on: surface.getCanvas())
-            unsafe images.append(surface.imageView())
-            unsafe surfaces.append(surface)
-        }
-        return unsafe images
-    }
 
     /// Masks inside, equal to, around, and crossing the content: Graphite
     /// draws the rounded rect itself, drops the clip, or clips analytically.
@@ -399,8 +370,9 @@ import Darwin
             ops.append(
                 .shadowQuad(
                     ShadowQuad(
-                        texture: handle, dst: placed(PlanRect(x: 0, y: 0, w: 64, h: 64), next()),
-                        src: PlanRect(x: 0, y: 0, w: 96, h: 96), alpha: alpha)))
+                        shape: placed(PlanRect(x: 12, y: 12, w: 40, h: 40), next()),
+                        cornerRadii: (10, 10, 10, 10), blurSigma: 4, color: (0, 0, 0, 0.4),
+                        alpha: alpha)))
             for borders: Float4 in [(0, 0, 0, 0), (1, 1, 1, 1), (2, 1, 3, 1)] {
                 for radii: Float4 in [(0, 0, 0, 0), (10, 10, 10, 10)] {
                     ops.append(

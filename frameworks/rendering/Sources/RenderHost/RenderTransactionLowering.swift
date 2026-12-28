@@ -479,7 +479,7 @@ package enum RenderTransactionLowering {
     }
 
     /// CALayer-style effective alpha is opacity × color.a; a nonpositive result
-    /// clears the renderer shadow so the decoration cache frees its texture.
+    /// clears the renderer shadow.
     private static func lowerShadowDelta(_ shadow: Layers.Shadow)
         -> RenderModel.ShadowDelta
     {

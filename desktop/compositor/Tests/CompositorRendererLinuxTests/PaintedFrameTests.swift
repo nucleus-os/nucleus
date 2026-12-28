@@ -228,7 +228,6 @@ import Vulkan
                 let drawn = frames.renderer.stores.paintings.takeWork()
                 work.whole += drawn.whole
                 work.partial += drawn.partial
-                work.shadows += drawn.shadows
                 let shown = try frames.converted(frames.redraw())
                 guard
                     try frames.compare(
@@ -240,7 +239,7 @@ import Vulkan
                     frames.renderer.relieveMemory()
                 }
             }
-            #expect(work.whole > 5 && work.partial > 2 && work.shadows > 3, "\(work)")
+            #expect(work.whole > 5 && work.partial > 2, "\(work)")
         }
     }
 

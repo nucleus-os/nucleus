@@ -18,7 +18,6 @@ package final class ImageStorage {
     package enum Use: CaseIterable, Sendable {
         /// A layer's painting, or a tile of one.
         case painting
-        case shadow
         /// The stationary stack beneath what changes.
         case group
         /// What an output shows.
@@ -48,7 +47,6 @@ package final class ImageStorage {
             case .spare: 0
             case .group: 1
             case .painting: 4
-            case .shadow: 8
             case .composition, .snapshot, .picture, .pointer, .table, .capture, .scratch: nil
             }
         }

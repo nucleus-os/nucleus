@@ -26,7 +26,8 @@ import Testing
         String(decoding: label.map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 
-    /// A rounded, translucent 48 × 48 layer with a border of two colors.
+    /// A rounded, translucent 48 × 48 layer with a border of two colors and a
+    /// shadow.
     private static func scene() -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [
@@ -43,6 +44,8 @@ import Testing
         update.borderRight = BorderEdge(width: 2, color: Color(1, 1, 1, 0.5))
         update.borderBottom = BorderEdge(width: 3, color: Color(0, 0, 0, 0.5))
         update.borderLeft = BorderEdge(width: 2, color: Color(1, 1, 1, 0.5))
+        update.shadow = .set(
+            LayerShadow(offsetX: 1, offsetY: 3, blurRadius: 6, color: Color(0, 0, 0, 0.5)))
         transaction.propertyUpdates = [update]
         return transaction
     }

@@ -60,7 +60,7 @@ final class RenderCoreFrameResourceResolver<
             return unsafe driver.snapshots.image(entry.texture.raw)
         case .content:
             return unsafe driver.clients.image(of: reference.handle.raw)
-        case .paint, .remoteHost, .shadow, .fill, .shell, .unknown:
+        case .paint, .remoteHost, .fill, .shell, .unknown:
             // Nothing outside the frame holds an image for these.
             return nil
         }

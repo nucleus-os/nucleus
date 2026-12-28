@@ -659,6 +659,8 @@ output's scale. A painting redraws the pixel beyond each edge, which
 antialiasing colors even where the edge lies between two. An output that
 shows the painting resized or between pixels repairs one more, which
 filtering blends in. A client's damage has its own filter margin already.
+New content alone repairs the pixels that show it and leaves the layer's
+shadow as it is.
 
 Each native frame driver and browser painter owns one disposable
 [compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
@@ -676,28 +678,21 @@ Device residency and per-output presentation history stay with their
 existing owners.
 
 [PaintedImages](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
-decides which paintings and shadows are drawn into images of their own,
-what of an older image still holds and when each goes. It names no device.
+decides which paintings are drawn into images of their own, what of an older
+image still holds and when each goes. It names no device.
 The [Graphite producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
-draws what it asks for. A shadow is shared within one renderer when its
-physical raster extent, fractional shape rectangle, corner radii, blur
-sigma and color match.
-Rasterize the visible portion of the resolved layer bounds at output
-density. Apply the layer's scale to the whole quad, including offset,
-spread and blur padding, consistent with its damage footprint. Placement
-and inherited opacity also apply when drawing. A change in local bounds
-or output density can require a new raster. Each layer
-holds one reference per output. Release that reference on replacement,
-shadow removal, layer destruction or output detach. Discarding a recording
-releases every reference to shadows first drawn in that recording.
-A large shadow is one color but for a band along its edges, so drawing it
-samples the raster in that band alone and stretches one texel over the
-rest (`ShadowQuad.flatMiddle`). The raster itself stays whole. Skia blurs
-a large sigma through a downsampled copy whose phase follows the raster's
-size, so a raster of only the corners and edges would not match it.
-See the [shadow cache checks](../graphics/native-render-qualification.md#shadow-cache).
+draws what it asks for.
 
-Publish a paint or shadow cache entry as an image view after its last
+A shadow has no image. The planner resolves its shape, radii, blur and
+color at output density (`ShadowQuad`), with the layer's scale applied to
+the whole decoration, consistent with its damage footprint. Graphite and the
+native renderers work its [coverage](../graphics/rendering-architecture.md#shadows)
+out in a shader for the pixels a frame repairs. A large shadow is one color
+but for a band along its edges, and its middle is drawn as a plain fill
+(`ShadowQuad.flatMiddle`). One with no blur is planned as a borderless
+rounded rectangle. See the [shadow checks](../graphics/native-render-qualification.md#shadows).
+
+Publish a paint cache entry as an image view after its last
 write. The view keeps the Graphite surface alive. A partial repaint
 samples the preceding revision into a fresh surface. No writer returns
 to a backing before its previous readers finish.
@@ -1163,7 +1158,7 @@ alone turns recorded work into a recording, and tells every owner of
 recorded content whether it was submitted. An owner keeps no texture from
 a recording that was not: decoded images return to awaiting upload and
 are uploaded again within the frame's budget without another decode,
-paint and shadow textures leave the producer's cache and are rasterized
+paint textures leave the producer's cache and are rasterized
 again, the final pass and the pointer texture are rebuilt, and the
 accumulators the recording drew into take full repair. Client buffers
 upload through their own transfer queue and are unaffected.
@@ -1254,17 +1249,23 @@ up their pixels and are decoded again once the waiting ones are uploaded.
 The [composition planner](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 walks from the repair back through the scene. A backdrop restores the
 need for everything it samples. An opaque operation ends that need only
-on whole pixels inside its coverage. A rounded client can hide content
-through its interior while the curved edges still need that content.
+on whole pixels inside its coverage. A rounded client, background or
+painting can hide content through its interior while the curved edges still
+need that content. A painting hides what lies beneath it when one opaque
+color reaches all of the pixels the painting is
+[placed over](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift).
 An XRGB shared-memory image provides opaque pixels by its import format.
 Recheck every attachment and require full effective opacity.
 
 The planner lists what every draw shows as disjoint pieces of whole
 pixels inside the output and the repair. Encoders, coverage accounting
 and validation read that list and never intersect a clip themselves.
-An opaque area above splits a draw into up to four pieces. Beyond that,
-draw through within the original repair. A large shadow's band and its
-flat middle are separate pieces, and the middle carries its one texel.
+An opaque area above splits a draw into pieces around it. Up to four are
+always worth it. Beyond that, each one more has to leave out at least
+64×64 pixels, or the draw goes through within the original repair. The GPU
+draws every planned pixel, so nothing later makes up for one that could
+have been left out. A large shadow's band and its
+flat middle are separate pieces, and the middle is marked as one color.
 Each piece keeps its operation's whole
 [source mapping](../../frameworks/rendering/Sources/FramePlanning/SourceMapping.swift).
 A mapping with no source rectangle shows all of the image. One whose
@@ -1302,7 +1303,7 @@ For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Keep an image of them only where it spares the
 frame at least a million drawn pixels beyond the copy it is read with,
 which is what [adding to it costs](../graphics/render-benchmarking.md#drag-over-a-retained-stack).
-Stop at the first changed appearance, backdrop or unsupported source. Fills, styles, generated
+Stop at the first changed appearance, backdrop or unsupported source. Fills, styles,
 shadows and client images with known revisions and settled acquires can
 participate. A backdrop samples the reconstructed scene in order. Each
 client appearance keeps its operation index through culling. Only draws
@@ -1328,14 +1329,14 @@ scratch and resources retiring from earlier submissions.
 
 [Image storage](../../frameworks/rendering/Sources/FrameExecution/ImageStorage.swift)
 accounts for the images one renderer makes on its device: paintings,
-shadows, the group image, what each output shows, client snapshots,
+the group image, what each output shows, client snapshots,
 decoded pictures, the pointer, the final pass's tables, what a copy or a
 readback is drawn into, and the scratch of a layer copy or a pointer blend.
 An image takes its bytes from admission until the device
 finishes the last submission that may read it, so an image and its
 replacement both count while they overlap. The budget is an eighth of the
 device's memory, between 256 MiB and 1 GiB, and the ceiling is half of it.
-Paintings, shadows and the group can be drawn again. They give way when an
+Paintings and the group can be drawn again. They give way when an
 admission would exceed the budget, the cheapest to rebuild first and then
 the one read longest ago. An image that the recording or an unfinished
 submission reads never does. An optional image is refused beyond the
@@ -1378,7 +1379,7 @@ orders every pass of one recording: the group image, the scene and its
 filters, then the pointer, the conversion, the display's image and copies.
 Each write makes the image's next version, which keeps the last one's
 pixels outside the written region. A pass reads the newest version and
-names the paintings, shadows and imported images it samples. A painting
+names the paintings and imported images it samples. A painting
 names the decoded images its commands draw, whether a pass draws it in
 place or its texture is made first. Each image
 states its bounds, the color range it must hold, where it shows the frame

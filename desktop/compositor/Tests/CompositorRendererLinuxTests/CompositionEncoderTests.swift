@@ -160,10 +160,11 @@ import VulkanC
         var front = window(14, 18)
         front.texture = EncoderComparison.other.handle
         plan.appendTextureQuad(front)
-        plan.appendShadowQuad(
+        plan.appendTextureQuad(
             .init(
-                texture: EncoderComparison.shadow.handle, dst: PlanRect(x: 19, y: 5, w: 72, h: 56),
-                src: PlanRect(x: 0, y: 0, w: 72, h: 56), alpha: 0.625))
+                role: .content, texture: EncoderComparison.gradient.handle,
+                dst: PlanRect(x: 19, y: 5, w: 72, h: 56), src: PlanRect(x: 0, y: 0, w: 72, h: 56),
+                alpha: 0.625))
         plan.appendTextureQuad(window(24, 10))
     }
 
@@ -276,7 +277,7 @@ import VulkanC
             for route in [EncoderComparison.Route.direct, .converted(Self.night)] {
                 for (index, test) in Self.cases.enumerated() {
                     let graph = EncoderComparison.graph(test.plan, paints: test.paints)
-                    #expect(graph.producers.isEmpty, "\(test.name) is not drawn in place")
+                    #expect(graph.paintings.isEmpty, "\(test.name) is not drawn in place")
                     // Either encoder goes first.
                     let order: [EncoderComparison.Encoder] =
                         index.isMultiple(of: 2) ? [.vulkan, .graphite] : [.graphite, .vulkan]

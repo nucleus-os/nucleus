@@ -10,7 +10,7 @@ package import NucleusGraphics
 package typealias BorderEdge = NucleusComposition.BorderEdge
 
 /// A layer drop shadow. Mirrors `RenderLayer.LayerShadow`, including the
-/// per-shadow `cornerRadius` override and the `outerExtent` halo computation.
+/// per-shadow `cornerRadius` override.
 package struct LayerShadow: Equatable, Sendable {
     package var offsetX: Float = 0
     package var offsetY: Float = 0
@@ -36,18 +36,6 @@ package struct LayerShadow: Equatable, Sendable {
         self.spreadRadius = spreadRadius
         self.cornerRadius = cornerRadius
         self.color = color
-    }
-
-    /// How far the rendered shadow extends past the layer bounds, per axis
-    /// (symmetric). 3σ covers ~99% of Gaussian energy where σ = blurRadius/2,
-    /// plus the offset. Zero when fully transparent. Mirrors `outerExtent`.
-    package func outerExtent() -> (x: Float, y: Float) {
-        guard color.a > 0 else { return (0, 0) }
-        let sigma = blurRadius / 2.0
-        return (
-            x: (3.0 * sigma + abs(offsetX)).rounded(.up),
-            y: (3.0 * sigma + abs(offsetY)).rounded(.up)
-        )
     }
 
     package static func == (lhs: LayerShadow, rhs: LayerShadow) -> Bool {

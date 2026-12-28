@@ -247,17 +247,17 @@ import Testing
         try bench.publish { change in
             change.removed = [LayerRemoved(nodeId: 3)]
         }
-        #expect(bench.dropped.layers == [3])
+        #expect(bench.dropped == [3])
         // Scenes after it add to what waits.
         try bench.publish { change in
             change.removed = [LayerRemoved(nodeId: 2)]
         }
-        #expect(bench.dropped.layers == [2])
+        #expect(bench.dropped == [2])
         let dropped =
             end == nil ? bench.offer(frame).dropped : bench.admission.release(outputID: 1)
-        #expect(dropped.layers == [2, 3])
+        #expect(dropped == [2, 3])
         // The other output prepared nothing that drew them.
-        #expect(bench.admission.release(outputID: 2) == DroppedLayers())
+        #expect(bench.admission.release(outputID: 2).isEmpty)
     }
 
     // MARK: - Outputs

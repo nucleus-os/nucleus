@@ -30,9 +30,7 @@ import VulkanC
                 alpha: 1))
         plan.appendShadowQuad(
             ShadowQuad(
-                dst: PlanRect(x: 120, y: 90, w: 100, h: 24),
-                src: PlanRect(x: 0, y: 0, w: 1, h: 1),
-                alpha: 0.8))
+                shape: PlanRect(x: 132, y: 102, w: 76, h: 10), blurSigma: 4, color: (0, 0, 0, 0.8)))
         #expect(plan.ops.count == 4, "plan-op-count")
 
     }
@@ -55,9 +53,7 @@ import VulkanC
                 alpha: 1))
         plan.appendShadowQuad(
             ShadowQuad(
-                dst: PlanRect(x: 120, y: 90, w: 100, h: 24),
-                src: PlanRect(x: 0, y: 0, w: 1, h: 1),
-                alpha: 0.8))
+                shape: PlanRect(x: 132, y: 102, w: 76, h: 10), blurSigma: 4, color: (0, 0, 0, 0.8)))
 
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
@@ -96,12 +92,12 @@ import VulkanC
                 "basic offscreen render failed")
             #expect(basic.imageWidth == 256)
             #expect(basic.imageHeight == 128)
-            #expect(basic.opsDrawn == 3)
+            #expect(basic.opsDrawn == 4)
             #expect(basic.submitOk)
 
             // The richer composite: src-blend fill, a masked textured quad with a
-            // source rect and a shadow with a resolvable texture. Each op type
-            // lowers through the real path.
+            // source rect and a shadow. Each op type lowers through the real
+            // path.
             var rich = FramePlan()
             rich.appendFillQuad(
                 FillQuad(
@@ -117,10 +113,8 @@ import VulkanC
                         rect: PlanRect(x: 10, y: 10, w: 80, h: 80), radii: (12, 12, 12, 12))))
             rich.appendShadowQuad(
                 ShadowQuad(
-                    texture: PlanTextureHandle(raw: 1),
-                    dst: PlanRect(x: 110, y: 20, w: 90, h: 30),
-                    src: PlanRect(x: 0, y: 0, w: 16, h: 16),
-                    alpha: 0.7))
+                    shape: PlanRect(x: 116, y: 26, w: 78, h: 18), cornerRadii: (6, 6, 6, 6),
+                    blurSigma: 2, color: (0, 0, 0, 1), alpha: 0.7))
             let result = try requireValue(
                 unsafe FramePlanRenderer.renderOffscreen(
                     context: context, plan: rich, width: 256, height: 128,

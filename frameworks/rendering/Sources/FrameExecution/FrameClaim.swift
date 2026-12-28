@@ -43,18 +43,6 @@ package enum FrameStart {
     case claimed(FrameClaim)
 }
 
-/// The layers later scenes dropped, and those that lost their shadow. A
-/// device can let go of what it keeps to draw them.
-package struct DroppedLayers: Sendable, Equatable {
-    package internal(set) var layers: Set<UInt64> = []
-    package internal(set) var shadows: Set<UInt64> = []
-
-    mutating func formUnion(_ other: DroppedLayers) {
-        layers.formUnion(other.layers)
-        shadows.formUnion(other.shadows)
-    }
-}
-
 /// What an output's display shows, or shows once it accepts a frame.
 package enum ShownContent: Sendable {
     /// The output's composition.

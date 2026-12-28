@@ -34,9 +34,6 @@ package protocol FramePainter: AnyObject {
         into image: CompositionImage
     ) throws(CompositionError)
 
-    /// Record what covers `image` with `shadow`.
-    func draw(_ shadow: ShadowKey, into image: CompositionImage) throws(CompositionError)
-
     /// Whether anything is recorded that fills an image frames sample. That
     /// can have been between frames, for a picture that was decoded.
     var hasRecorded: Bool { get }

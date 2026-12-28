@@ -151,8 +151,9 @@ verification below.
     - **Phase 3** gives Vulkan and Metal ownership of composition and
       output conversion in tests. Check [what Graphite saves](graphics/graphite-composition-audit.md)
       with ready images and changing application paint before adding effects.
-    - **Phases 4–6** implement [coverage shadows](graphics/rendering-architecture.md#shadows),
-      [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)
+    - **Phase 4** is complete: every renderer draws a [shadow](graphics/rendering-architecture.md#shadows)
+      from its coverage, with no image.
+    - **Phases 5–6** implement [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials)
       and reuse. Qualify the complete path before adoption.
     - **Phases 7–8** qualify driver observations and recovery, then
       use [one display timeline](graphics/rendering-architecture.md#one-display-timeline)

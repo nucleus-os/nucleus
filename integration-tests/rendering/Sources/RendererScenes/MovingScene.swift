@@ -16,6 +16,9 @@ package final class MovingScene: View {
         case card
         /// Everything moves, and nothing is painted again.
         case all
+        /// The panels are opaque, like windows, and each casts a wide shadow.
+        /// They grow and shrink, so that no shadow keeps its size.
+        case shadows
         /// One label in eight says something else.
         case labels
         /// Each chart shows another curve.
@@ -87,8 +90,12 @@ package final class MovingScene: View {
         // They overlap, so that what is drawn alternates between plain color
         // and the pictures below.
         for (index, panel) in panels.enumerated() {
-            panel.backgroundColor = Color(0.12 + Float(index) * 0.02, 0.13, 0.15, 0.4)
+            panel.backgroundColor = Color(
+                0.12 + Float(index) * 0.02, 0.13, 0.15, part == .shadows ? 1 : 0.4)
             panel.cornerRadius = 20
+            if part == .shadows {
+                panel.shadow = Shadow(offsetY: 18, blurRadius: 40, cornerRadius: 20, opacity: 0.5)
+            }
             content.addSubview(panel)
         }
         card.backgroundColor = Color(0.16, 0.18, 0.21, 0.9)
@@ -168,10 +175,11 @@ package final class MovingScene: View {
                     x: Double(index % 8) * column + 12,
                     y: 6 * row + Double(index / 8) * row / 4 + 4, width: column - 24, height: 18)
         }
+        let growth = part == .shadows ? travel(1) : 0
         for (index, panel) in panels.enumerated() {
             panel.frame = Rect(
                 x: width * (0.1 + Double(index) * 0.2), y: height * (0.1 + Double(index) * 0.1),
-                width: width * 0.4, height: height * 0.4)
+                width: width * 0.4 + growth, height: height * 0.4 + growth / 2)
         }
         let way = part == .card ? travel(1.25) : 0
         card.frame = Rect(x: width * 0.3 + way, y: height * 0.3 + way / 3, width: 240, height: 150)
@@ -189,7 +197,7 @@ package final class MovingScene: View {
         step += 1
         placeMark()
         switch part {
-        case .card, .all: setNeedsLayout()
+        case .card, .all, .shadows: setNeedsLayout()
         case .labels:
             for index in stride(from: step % 8, to: labels.count, by: 8) {
                 labels[index].text = Self.reading(of: index, at: step)

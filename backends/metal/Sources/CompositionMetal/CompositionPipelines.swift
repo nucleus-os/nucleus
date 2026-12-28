@@ -26,7 +26,7 @@ struct CompositionPipelines {
         case copy
         /// One quad of a color that nothing cuts.
         case fill
-        case shrunk, shape, styled, convert
+        case shrunk, shape, shadow, styled, convert
 
         /// Whether it draws a single quad, whose record it is given.
         var isAlone: Bool { self == .lone || self == .fill }

@@ -282,6 +282,9 @@ extension RenderCore {
             telemetry.clearPixels = coverage.clear + (extra?.clear ?? 0)
             telemetry.drawPixels = coverage.draw + (extra?.draw ?? 0)
             telemetry.skippedDrawPixels = coverage.skipped + (extra?.skipped ?? 0)
+            telemetry.shadowPixels =
+                composition.blurredPixelCount(in: prepared.plan)
+                + (prefix?.blurredPixelCount(in: prepared.plan) ?? 0)
         }
         if let group = drawn.scene.group {
             telemetry.groupReadPixels = group.read.pixelCount
@@ -291,12 +294,7 @@ extension RenderCore {
         }
         telemetry.passCount = UInt64(graph.passes.count)
         telemetry.intermediateBytes = graph.intermediateBytes
-        for producer in graph.producers {
-            switch producer {
-            case .paint: telemetry.paintRequestCount += 1
-            case .shadow: telemetry.shadowMaterialCount += 1
-            }
-        }
+        telemetry.paintRequestCount = UInt64(graph.paintings.count)
         telemetry.uniqueTextureCount = UInt64(graph.imports.count) + telemetry.paintRequestCount
         telemetry.backdropBlurRegionCount = UInt64(drawn.backdropDraws)
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
@@ -308,7 +306,6 @@ extension RenderCore {
             telemetry.partialPaintRepaintCount = work.partial
             telemetry.fullPaintRepaintCount = work.whole
             telemetry.paintInPlaceCount = work.inPlace
-            telemetry.shadowRepaintCount = work.shadows
         }
         if Trace.enabled, let storage = frameDriver?.storage {
             Trace.plot("swift.nucleus.renderer.image_bytes", storage.heldBytes)
@@ -322,7 +319,6 @@ extension RenderCore {
             "swift.nucleus.renderer.paint_partial_repaints", telemetry.partialPaintRepaintCount)
         Trace.plot("swift.nucleus.renderer.paint_full_repaints", telemetry.fullPaintRepaintCount)
         Trace.plot("swift.nucleus.renderer.paints_in_place", telemetry.paintInPlaceCount)
-        Trace.plot("swift.nucleus.renderer.shadow_repaints", telemetry.shadowRepaintCount)
         Trace.plot("swift.nucleus.renderer.damage_regions", telemetry.damageRectCount)
         Trace.plot("swift.nucleus.renderer.damage_pixels", telemetry.damagePixelCount)
         telemetry.clientCommitToRenderNs = commitAges

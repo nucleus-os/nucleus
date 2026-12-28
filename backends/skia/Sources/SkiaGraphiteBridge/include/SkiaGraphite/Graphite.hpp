@@ -179,6 +179,18 @@ struct StyledRRect {
     Color borderLeftColor;
 };
 
+/// A rounded rectangle blurred by a Gaussian, whose deviation along each axis
+/// is positive. A unit of `radii` is `radiusScale` pixels along each axis.
+struct BlurredRRect {
+    RectF rect;
+    RRectRadii radii;
+    float deviationX = 1;
+    float deviationY = 1;
+    float radiusScaleX = 1;
+    float radiusScaleY = 1;
+    Color color;
+};
+
 /// The Porter-Duff / separable blend subset the compositor uses. Mirrors the
 /// `FramePlan` quad blend modes; lowered to `SkBlendMode` at the draw call.
 enum class BlendMode : int32_t {
@@ -624,6 +636,9 @@ public:
     /// outer and inset inner rounded rectangles, partitioned into four edge
     /// regions so unequal widths and colors remain exact at the corners.
     void drawStyledRRect(StyledRRect style, float alpha) const noexcept;
+    /// Draw the part of `shape` inside `area`, which holds whole pixels. Each
+    /// pixel follows from the shape alone, whichever areas it is drawn in.
+    void drawBlurredRRect(BlurredRRect shape, RectF area) const noexcept;
     /// Draw the `src` region of `image` into `dst`, or nothing where `src` is
     /// empty. Honors the paint's alpha, blend mode, blur, and saturation.
     void drawImageRect(

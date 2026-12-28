@@ -211,6 +211,82 @@ float4 shrunkFragment(Quad quad) : SV_Target {
     return sum / total * quad.color * quad.coverage(p, uint(quad.column.w));
 }
 
+// MARK: - Shadows
+
+// How far from a point, in deviations of the blur, a shape still matters to it.
+static const float blurReach = 3.5;
+// The part of a corner's radius before its arc leans by 45 degrees.
+static const float arcMiddle = 0.29289322;
+// Gauss-Legendre steps between -1 and 1: these and their negatives.
+static const float4 arcSteps = float4(0.18343464, 0.52553241, 0.79666648, 0.96028986);
+static const float4 arcWeights = float4(0.36268378, 0.31370665, 0.22238103, 0.10122854);
+
+// The share of a Gaussian of deviation one that lies below t (Abramowitz and
+// Stegun 7.1.28). Past eight deviations nothing is left to tell apart.
+float4 below(float4 t) {
+    float4 a = min(abs(t), 8) * 0.70710678;
+    float4 p = 1 + a * (0.0705230784 + a * (0.0422820123 + a * (0.0092705272
+        + a * (0.0001520143 + a * (0.0002765672 + a * 0.0000430638)))));
+    p *= p;
+    p *= p;
+    p *= p;
+    p *= p;
+    float4 tail = 0.5 / p;
+    return select(t < 0, tail, 1 - tail);
+}
+
+// What a corner's arc takes away beside the side p.x is measured from, where it
+// leans by less than 45 degrees and so changes slowly from step to step.
+float besideArc(float2 p, float2 radius) {
+    float first = clamp(p.y - blurReach, radius.y * arcMiddle, radius.y);
+    float last = clamp(p.y + blurReach, radius.y * arcMiddle, radius.y);
+    float middle = (first + last) * 0.5;
+    float reach = (last - first) * 0.5;
+    if (reach <= 0) return 0;
+    float4 whole = below(float4(p.x));
+    float sum = 0;
+    for (int side = -1; side <= 1; side += 2) {
+        float4 at = middle + arcSteps * (reach * float(side));
+        float4 up = 1 - at / radius.y;
+        float4 gap = radius.x * (1 - sqrt(max(1 - up * up, 0)));
+        float4 away = p.y - at;
+        sum += dot(arcWeights, exp(-0.5 * away * away) * (whole - below(p.x - gap)));
+    }
+    return sum * reach * 0.39894228;
+}
+
+// How much less a rounded corner covers at p than a square one. p goes inward
+// from the corner. All of it is in deviations of the blur.
+float cornerLoss(float2 p, float2 radius) {
+    float2 past = p - radius;
+    if (radius.x <= 0 || min(p.x, p.y) <= -blurReach || max(past.x, past.y) >= blurReach)
+        return 0;
+    float4 ends = below(float4(p, p - radius * arcMiddle));
+    return (ends.x - ends.z) * (ends.y - ends.w) + besideArc(p, radius)
+        + besideArc(p.yx, radius.yx);
+}
+
+// A rounded rectangle blurred by a Gaussian: the rectangle's own blur, which is
+// exact, less what each corner takes from it. Only pixels near a corner pay for
+// one. `scale` takes pixels to deviations, and then the units of the radii.
+float shadowCoverage(float2 p, float4 rect, float4 radii, float4 scale) {
+    float2 from = (p - rect.xy) * scale.xy;
+    float2 to = (rect.zw - p) * scale.xy;
+    float4 inside = below(float4(from, to));
+    float2 within = inside.xy + inside.zw - 1;
+    float covered = within.x * within.y - cornerLoss(from, radii.x * scale.zw)
+        - cornerLoss(float2(to.x, from.y), radii.y * scale.zw)
+        - cornerLoss(to, radii.z * scale.zw)
+        - cornerLoss(float2(from.x, to.y), radii.w * scale.zw);
+    return saturate(covered);
+}
+
+[shader("fragment")]
+float4 shadowFragment(Quad quad) : SV_Target {
+    return quad.color
+        * shadowCoverage(quad.position.xy, quad.edges, quad.radii, quad.texels);
+}
+
 // MARK: - Styled rectangles
 
 struct Styled {

@@ -31,6 +31,7 @@ struct DrawDivision {
             switch batch.program {
             case .shrunk: draws.append(Draw(shader: .shrunk, records: all))
             case .shape: draws.append(Draw(shader: .shape, records: all))
+            case .shadow: draws.append(Draw(shader: .shadow, records: all))
             case .styled: draws.append(Draw(shader: .styled, records: all))
             case .convert: draws.append(Draw(shader: .convert, records: all))
             case .fill, .quad: divide(all, of: frame.quads)

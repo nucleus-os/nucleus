@@ -310,7 +310,31 @@ private let side = 256
         #expect(differing(inPlace.pixels, textured.pixels) == 0)
     }
 
-    @Test func movingBackReusesTheStationaryStackAndTheShadow() throws {
+    /// Neither renderer has an image of a shadow. Graphite's shader and the
+    /// native one do the same arithmetic.
+    @Test func aShadowLooksTheSameFromEitherRenderer() throws {
+        let shown = try [false, true].map { native in
+            let stage = try Stage(native: native)
+            var scene = Transaction(contextId: compositorContextId)
+            var ground = Self.layer(1, nil, x: 0, y: 0, w: 256, h: 256)
+            ground.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.8, 0.7, 1))
+            var card = Self.layer(2, nil, x: 60.5, y: 48.25, w: 120, h: 90)
+            card.visualStyle = VisualStyle(
+                cornerRadii: (4, 12, 20, 40),
+                shadow: LayerShadow(
+                    offsetX: 6, offsetY: 14, blurRadius: 24, spreadRadius: 3,
+                    color: Color(0, 0, 0.2, 0.7)))
+            scene.created = [ground, card]
+            scene.inserted = (1...2).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
+            return try stage.show(scene)
+        }
+        #expect(zip(shown[0], shown[1]).allSatisfy { abs(Int($0) - Int($1)) <= 1 })
+        // The card is clear, so the shadow shows where it lies.
+        let middle = (107 * side + 126) * 4
+        #expect(shown[0][middle] != shown[0][0])
+    }
+
+    @Test func movingBackReusesTheStationaryStack() throws {
         let stage = try Stage(native: true)
         let composer = try #require(stage.core.composer as? MetalFrameComposer)
         var display = OutputColorState.sRGBDefault
@@ -333,8 +357,8 @@ private let side = 256
         setup.created.append(plate)
         setup.inserted = (1...41).map { LayerInserted(nodeId: $0, parentId: 0, index: .max) }
         let first = try stage.show(setup)
-        let painted = composer.painted
-        #expect(painted > 0 && composer.stores.storage.bytes(of: .shadow) > 0)
+        // Neither the layers nor the shadow has anything to paint first.
+        #expect(composer.painted == 0)
 
         func move(to x: Float) throws -> RenderFrameTelemetry {
             var edit = LayerPropertyUpdate(nodeId: 41)
@@ -353,7 +377,7 @@ private let side = 256
         #expect(differing(first, try stage.pixels()) > 0)
         let back = try move(to: 20)
         #expect(back.groupReadPixels > 0 && back.groupWritePixels == 0)
-        #expect(composer.painted == painted)
+        #expect(composer.painted == 0)
         #expect(differing(first, try stage.pixels()) == 0)
     }
 

@@ -117,7 +117,7 @@ before its target is acquired, and the presenter learns the range through
 `PresentationBackend.prepareTarget`, so a scene's backing store is 8-bit sRGB
 while it draws only sRGB colors and half-float extended sRGB while it draws
 anything beyond, switching between frames. The renderer's accumulator, paint
-and shadow textures, and snapshots follow the same range.
+textures and snapshots follow the same range.
 `WindowScene.displayHeadroom` reports how far above standard white the
 display shows colors.
 

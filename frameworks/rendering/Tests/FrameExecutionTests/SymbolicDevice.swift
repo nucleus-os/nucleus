@@ -37,7 +37,6 @@ import Testing
     private struct Sources {
         var clients: [PlanTextureReference: Image] = [:]
         var paintings: [PlanTextureReference: Source] = [:]
-        var shadows: [UInt64: Image] = [:]
         var commands: [PaintContentHandle: PaintContentStore.Content] = [:]
     }
 
@@ -68,7 +67,7 @@ import Testing
 
     /// What the recording being made draws, in order.
     private var recording: [() -> Void] = []
-    /// How much of that draws paintings and shadows, which comes first.
+    /// How much of that draws paintings, which comes first.
     private var painted = 0
     /// Recordings the device has yet to finish, which keep every image they
     /// read or draw.
@@ -184,8 +183,8 @@ import Testing
         bench.discardRecording()
     }
 
-    /// The paintings and shadows that were recorded are submitted by
-    /// themselves, and the frame that was to show them never is.
+    /// The paintings that were recorded are submitted by themselves, and the
+    /// frame that was to show them never is.
     func discardAllButPaintings() {
         let paintings = Array(recording.prefix(painted))
         for draw in paintings { draw() }
@@ -200,11 +199,9 @@ import Testing
         bench.finishWork(through: unfinished.first.map { $0.serial - 1 })
     }
 
-    /// Let go of what is cached to draw layers the scene dropped.
-    func release(_ dropped: DroppedLayers) {
-        let paintings = bench.content.stores.paintings
-        for id in dropped.layers { paintings.release(layer: id) }
-        for id in dropped.shadows { paintings.releaseShadows(ofLayer: id) }
+    /// Let go of what is cached to draw `layers`, which the scene dropped.
+    func release(_ layers: Set<UInt64>) {
+        for id in layers { bench.content.stores.releasePaintings(ofLayer: id) }
     }
 
     /// The context is lost, with everything drawn in it.
@@ -258,7 +255,6 @@ import Testing
         for (content, shown) in drawn {
             precondition(shown.layout.tiles.isEmpty, "no painting here is large")
             switch content {
-            case .shadow(let layer): sources.shadows[layer] = shown.parts.first?.image
             case .texture(let reference):
                 sources.paintings[reference] = shown.parts.first.map { part in
                     guard let place = shown.layout.place else { return .image(part.image) }
@@ -302,12 +298,6 @@ import Testing
                     height: drawing.place?.side ?? production.height, range: .standard),
                 draw: draw)
         }
-
-        func image(of shadow: ShadowKey) -> MadeImage<Image> {
-            device.make(
-                CompositionFormat(width: shadow.width, height: shadow.height, range: .standard)
-            ) { image in device.recording.append { SymbolicDevice.cast(shadow, into: image) } }
-        }
     }
 
     private static func source(of op: PlanOp, inPlace: Bool, among sources: Sources) -> Source {
@@ -320,10 +310,7 @@ import Testing
             }
             return sources.clients[reference].map { .image($0) }
                 ?? sources.paintings[reference] ?? .none
-        case .shadowQuad(let quad):
-            let image = quad.material.flatMap { sources.shadows[$0.layerId] }
-            return image.map { .image($0) } ?? .none
-        case .fillQuad, .visualStyle, .backdrop: return .none
+        case .fillQuad, .visualStyle, .shadowQuad, .backdrop: return .none
         }
     }
 
@@ -345,7 +332,7 @@ import Testing
                 }
             case .draw(let pieces):
                 for piece in pieces {
-                    precondition(piece.texel == nil, "no shadow here has a flat middle")
+                    precondition(!piece.isFlat, "no shadow here has a flat middle")
                     let op = plan.ops[piece.operation]
                     Self.draw(
                         op, from: Self.source(of: op, inPlace: piece.inPlace, among: sources),
@@ -426,7 +413,9 @@ import Testing
                 3, symbol(quad.dst), symbol(quad.backgroundColor), symbol(quad.borderWidths),
                 symbol(quad.cornerRadii), Self.symbol(quad.alpha))
         case .shadowQuad(let quad):
-            return mix(4, symbol(quad.dst), symbol(quad.src), Self.symbol(quad.alpha))
+            return mix(
+                4, symbol(quad.shape), symbol(quad.cornerRadii), symbol(quad.color),
+                Self.symbol(quad.blurSigma, quad.scale.x, quad.scale.y, quad.alpha))
         case .backdrop(let spec):
             return mix(
                 5, symbol(spec.region), symbol(spec.tintRgba),
@@ -469,8 +458,7 @@ import Testing
         let mapping: SourceMapping
         switch op {
         case .textureQuad(let quad): mapping = quad.mapping
-        case .shadowQuad(let quad): mapping = quad.mapping
-        case .fillQuad, .visualStyle, .backdrop: return nil
+        case .fillQuad, .visualStyle, .shadowQuad, .backdrop: return nil
         }
         precondition(mapping.transform == .none, "no content here is turned")
         let shown = mapping.destination
@@ -544,7 +532,7 @@ import Testing
         }
     }
 
-    // MARK: - Paintings and shadows
+    // MARK: - Paintings
 
     /// What a painting's commands leave in each pixel of a grid, by rows. Its
     /// columns and rows are in the painting's own units.
@@ -606,14 +594,6 @@ import Testing
             && Float(y) < rect.y + rect.h
     }
 
-    private static func cast(_ key: ShadowKey, into image: Image) {
-        let look = mix(
-            symbol(key.shape.x, key.shape.y, key.shape.z, key.shape.w),
-            symbol(key.cornerRadii.x, key.cornerRadii.y, key.cornerRadii.z, key.cornerRadii.w),
-            symbol(key.color.x, key.color.y, key.color.z, key.color.w), symbol(key.blurSigma))
-        for index in image.symbols.indices { image.symbols[index] = mix(look, UInt64(index)) }
-    }
-
     // MARK: - The whole scene
 
     /// What `scene` looks like on the output: every operation its layers lower
@@ -647,12 +627,7 @@ import Testing
         case .fillQuad(let quad): return (quad.dst, .none)
         case .visualStyle(let quad): return (quad.dst, .none)
         case .backdrop(let spec): return (spec.region, .none)
-        case .shadowQuad(let quad):
-            let key = ShadowKey(try #require(quad.material))
-            let image = filled(
-                Image(CompositionFormat(width: key.width, height: key.height, range: .standard)))
-            Self.cast(key, into: image)
-            return (quad.dst, .image(image))
+        case .shadowQuad(let quad): return (quad.dst, .none)
         case .textureQuad(let quad):
             let handle = try #require(quad.texture)
             guard quad.role == .paint else {

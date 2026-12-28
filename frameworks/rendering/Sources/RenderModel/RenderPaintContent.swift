@@ -11,11 +11,30 @@ package import NucleusGraphics
 internal import NucleusSynchronization
 
 extension PaintCommand {
-    /// Whether it fills a drawing of that size with one opaque color.
+    /// How near its drawing's far edge a command's has to be, in the command's
+    /// own space, to move with it to the last whole pixel.
+    package static let edgeTolerance: Float = 1 / 256
+
+    /// Whether it fills a drawing of that size with one opaque color, whatever
+    /// pixels the drawing lies on.
+    ///
+    /// Only what meets the drawing's far edges moves to its last whole pixel.
+    /// A rectangle that ends just past them can leave that pixel partly bare,
+    /// as can one that is mirrored, turned or no thicker than a point.
     fileprivate func isSolid(over width: Float, _ height: Float) -> Bool {
-        kind == .rect && !stroke && transform == nil && shading == .color && blurSigma == 0
-            && color.a >= 1 && alpha >= 1
-            && x <= 0 && y <= 0 && x + w >= width && y + h >= height
+        guard kind == .rect, !stroke, shading == .color, blurSigma == 0, color.a >= 1, alpha >= 1
+        else { return false }
+        // A graphics context gives every command a transform, most of them the
+        // identity.
+        let t = transform ?? PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+        guard t.a > 0, t.d > 0, t.b == 0, t.c == 0 else { return false }
+        func covers(
+            _ size: Float, from start: Float, _ length: Float, _ factor: Float, _ offset: Float
+        ) -> Bool {
+            start * factor + offset <= 0 && length * factor > 1
+                && abs(start + length - (size - offset) / factor) < Self.edgeTolerance
+        }
+        return covers(width, from: x, w, t.a, t.tx) && covers(height, from: y, h, t.d, t.ty)
     }
 }
 

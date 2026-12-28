@@ -183,6 +183,80 @@ enum CompositionShaders {
             }
             return color * amount;
         }
+
+        // How far from a point, in deviations of the blur, a shape matters to it.
+        constant float blurReach = 3.5f;
+        // The part of a corner's radius before its arc leans by 45 degrees.
+        constant float arcMiddle = 0.29289322f;
+        // Gauss-Legendre steps between -1 and 1: these and their negatives.
+        constant float4 arcSteps(0.18343464f, 0.52553241f, 0.79666648f, 0.96028986f);
+        constant float4 arcWeights(0.36268378f, 0.31370665f, 0.22238103f, 0.10122854f);
+
+        // A shadow is all polynomials, which take half as long where a product
+        // and a sum may become one step. One pipeline alone draws shadows, so a
+        // repair still rounds as the whole did.
+
+        // The share of a Gaussian of deviation one that lies below t (Abramowitz
+        // and Stegun 7.1.28). Past eight deviations nothing is left to tell apart.
+        float4 below(float4 t) {
+            #pragma METAL fp math_mode(fast)
+            float4 a = min(abs(t), 8.f) * 0.70710678f;
+            float4 p = 1 + a * (0.0705230784f + a * (0.0422820123f + a * (0.0092705272f
+                + a * (0.0001520143f + a * (0.0002765672f + a * 0.0000430638f)))));
+            p *= p;
+            p *= p;
+            p *= p;
+            p *= p;
+            float4 tail = 0.5f / p;
+            return select(1 - tail, tail, t < 0);
+        }
+        // What a corner's arc takes away beside the side p.x is measured from,
+        // where it leans by less than 45 degrees and so changes slowly.
+        float besideArc(float2 p, float2 radius) {
+            #pragma METAL fp math_mode(fast)
+            float first = clamp(p.y - blurReach, radius.y * arcMiddle, radius.y);
+            float last = clamp(p.y + blurReach, radius.y * arcMiddle, radius.y);
+            float middle = (first + last) * 0.5f, reach = (last - first) * 0.5f;
+            if (reach <= 0) return 0;
+            float4 whole = below(float4(p.x));
+            float sum = 0;
+            for (int side = -1; side <= 1; side += 2) {
+                float4 at = middle + arcSteps * (reach * side);
+                float4 up = 1 - at / radius.y;
+                float4 gap = radius.x * (1 - sqrt(max(1 - up * up, 0.f)));
+                float4 away = p.y - at;
+                sum += dot(arcWeights, exp(-0.5f * away * away) * (whole - below(p.x - gap)));
+            }
+            return sum * reach * 0.39894228f;
+        }
+        // How much less a rounded corner covers at p than a square one. p goes
+        // inward from the corner. All of it is in deviations of the blur.
+        float cornerLoss(float2 p, float2 radius) {
+            #pragma METAL fp math_mode(fast)
+            float2 past = p - radius;
+            if (radius.x <= 0 || min(p.x, p.y) <= -blurReach || max(past.x, past.y) >= blurReach)
+                return 0;
+            float4 ends = below(float4(p, p - radius * arcMiddle));
+            return (ends.x - ends.z) * (ends.y - ends.w) + besideArc(p, radius)
+                + besideArc(p.yx, radius.yx);
+        }
+        // The rectangle's own blur, which is exact, less what each corner takes
+        // from it. Only pixels near a corner pay for one.
+        fragment half4 shadowFragment(Vertex v [[stage_in]],
+                                      const device Quad* data [[buffer(1)]]) {
+            #pragma METAL fp math_mode(fast)
+            const device Quad& q = data[v.record];
+            float4 rect = q.edges, radii = q.radii, scale = q.texels;
+            float2 p = v.position.xy;
+            float2 from = (p - rect.xy) * scale.xy, to = (rect.zw - p) * scale.xy;
+            float4 inside = below(float4(from, to));
+            float2 within = inside.xy + inside.zw - 1;
+            float covered = within.x * within.y - cornerLoss(from, radii.x * scale.zw)
+                - cornerLoss(float2(to.x, from.y), radii.y * scale.zw)
+                - cornerLoss(to, radii.z * scale.zw)
+                - cornerLoss(float2(from.x, to.y), radii.w * scale.zw);
+            return half4(q.color * saturate(covered));
+        }
         fragment float4 styledFragment(Vertex v [[stage_in]],
                                        const device Styled* data [[buffer(1)]]) {
             const device Styled& s = data[v.record];

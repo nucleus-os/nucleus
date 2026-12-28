@@ -247,7 +247,7 @@ import Glibc
     /// that carried it: it was submitted as `serial`, or discarded when that
     /// is nil. A submitted recording fills its textures. A discarded one fills
     /// none, so what it was to fill is forgotten and made again: decoded
-    /// images are uploaded again, paint and shadows are rasterized again, the
+    /// images are uploaded again, paint is rasterized again, the
     /// final pass and the pointer are rebuilt, and the compositions it drew
     /// into are drawn whole. `drawing` is the output's frame it drew, if any.
     private func settleRecording(

@@ -10,7 +10,7 @@ import SkiaGraphiteBridge
 package import Vulkan
 import VulkanC
 
-/// Draws paintings and shadows with Graphite into the composer's own images.
+/// Draws paintings with Graphite into the composer's own images.
 ///
 /// Graphite keeps the text, path and blur machinery, and its atlases. What it
 /// draws for a frame is one recording, which the queue takes right before the
@@ -115,14 +115,6 @@ import VulkanC
             unsafe PaintProducer.draw(
                 production, as: drawing.key, over: previous, from: sources,
                 on: surface.getCanvas())
-        }
-    }
-
-    package func draw(
-        _ shadow: ShadowKey, into image: CompositionImage
-    ) throws(CompositionError) {
-        try unsafe fill(image) { surface throws(CompositionError) in
-            unsafe PaintProducer.draw(shadow, on: surface.getCanvas())
         }
     }
 

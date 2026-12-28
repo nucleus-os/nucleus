@@ -153,7 +153,7 @@ import Testing
             fractionalScale: 1, adaptiveSync: nil, color: .sRGBDefault)
     }
 
-    @Test func gpuDRM_shadowReusePreservesDisplayedPixels() async throws {
+    @Test func gpuDRM_aShadowFollowsItsLayerOnTheDisplay() async throws {
         let (presenter, store, output) = try await virtualDisplay()
         let paints = store.resourceHost.paintContents
         let red = Color(1, 0, 0, 1)
@@ -197,7 +197,8 @@ import Testing
                 }, "no writeback")
             let result = try show(output.id, of: store, on: presenter)
             let sample = try requireValue(result.telemetry, "no composition")
-            #expect(sample.shadowRepaintCount == (step == 0 || step == 3 ? 1 : 0))
+            // New paint beside a shadow that stays put leaves the shadow alone.
+            if step == 1 { #expect(sample.damagePixelCount == 64 * 64) }
             serve { captured != nil }
             let image = try requireValue(captured ?? nil, "no shadow frame")
             if step == 4 {

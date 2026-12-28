@@ -347,21 +347,21 @@ import Testing
         #expect(graph.images == [30, 31, 32])
         let texture = Self.texture(.paint, 3)
         #expect(graph.passes[1].contents == [.image(30), .image(31), texture])
-        #expect(graph.producers.map(\.samples) == [[.image(30), .image(32)]])
+        #expect(graph.paintings.map(\.samples) == [[.image(30), .image(32)]])
         #expect(graph.lastReader(of: .image(30)) == .pass(1))
         #expect(graph.lastReader(of: .image(31)) == .pass(1))
         // Its texture outlives it; the image is done with once that is made.
-        #expect(graph.lastReader(of: .image(32)) == .production(0))
+        #expect(graph.lastReader(of: .image(32)) == .painting(0))
         #expect(graph.lastReader(of: texture) == .pass(1))
 
         // An image that nothing imports is missed wherever it is read.
         func violation(images: [UInt64]) -> FrameGraph.Violation? {
             FrameGraph(
-                imports: graph.imports, images: images, producers: graph.producers,
+                imports: graph.imports, images: images, paintings: graph.paintings,
                 storage: graph.storage, passes: graph.passes
             ).violation
         }
-        #expect(violation(images: [30, 31]) == .missingContent(.production(0), .image(32)))
+        #expect(violation(images: [30, 31]) == .missingContent(.painting(0), .image(32)))
         #expect(violation(images: [30, 32]) == .missingContent(.pass(1), .image(31)))
         #expect(violation(images: [30, 31, 32, 33]) == .unusedContent(.image(33)))
     }
@@ -417,7 +417,7 @@ import Testing
         storage[.retained]?.held = half
         #expect(
             FrameGraph(
-                imports: hit.imports, producers: hit.producers, storage: storage,
+                imports: hit.imports, paintings: hit.paintings, storage: storage,
                 passes: hit.passes
             ).violation == .unwrittenRead(pass: 0, .retained))
     }

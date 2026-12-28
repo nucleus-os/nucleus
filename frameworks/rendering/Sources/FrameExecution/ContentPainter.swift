@@ -4,8 +4,8 @@ package import RenderModel
 internal import TimeConversion
 internal import Tracy
 
-/// Draws paintings and shadows into images of their own, on one device.
-/// `PaintedImages` decides which it draws, and how much of each.
+/// Draws paintings into images of their own, on one device. `PaintedImages`
+/// decides which it draws, and how much of each.
 package protocol ContentPainter<Image> {
     associatedtype Image
 
@@ -21,8 +21,6 @@ package protocol ContentPainter<Image> {
     func image(
         of production: PaintProduction, as drawing: PaintedImages<Image>.Drawing
     ) -> MadeImage<Image>
-
-    func image(of shadow: ShadowKey) -> MadeImage<Image>
 }
 
 extension PaintedImages {
@@ -64,10 +62,10 @@ extension PaintedImages {
         case refused
     }
 
-    /// Add to `images` those of every painting and shadow that `composition`
-    /// samples, where `painter` draws those that are missing. The recording
-    /// being made reads them all. A painting of `paints` that is drawn in place
-    /// needs none, and lets go of what it had. What cannot be made is left out.
+    /// Add to `images` those of every painting that `composition` samples,
+    /// where `painter` draws those that are missing. The recording being made
+    /// reads them all. A painting of `paints` that is drawn in place needs none,
+    /// and lets go of what it had. What cannot be made is left out.
     package func resolve(
         _ composition: FrameComposition, of plan: FramePlan,
         paints: [PaintContentHandle: PaintContentStore.Content], target: RenderTarget,
@@ -83,55 +81,40 @@ extension PaintedImages {
                 drawsInPlace(layerID: quad.layerId, outputID: output)
             }
         }
-        var times = ProducerTimes()
+        var time = PaintTime()
         var drawingNs: UInt64 = 0
         defer {
-            times.plot()
+            time.plot()
             if drawingNs > 0 { Trace.plot("swift.producer.paint.draw_ns", drawingNs) }
         }
-        images.reserveCapacity(images.count + composition.producers.count)
+        images.reserveCapacity(images.count + composition.paintings.count)
         var isComplete = true
-        for producer in composition.producers {
-            let shown: Outcome<Shown>
-            switch producer {
-            case .shadow(let material):
-                shown = times.shadows.time { drew in
-                    let key = ShadowKey(material)
-                    return shadow(key, layerID: material.layerId, outputID: output) {
-                        drew = true
-                        return painter.image(of: key)
-                    }.map { Shown($0, width: key.width, height: key.height) }
+        for request in composition.paintings {
+            let handle = PaintContentHandle(raw: request.reference.handle.raw)
+            let shown: Outcome<Shown> = time.measure { drew in
+                if let same = unchanged(request, scale: target.fractionalScale, outputID: output) {
+                    return .drawn(same)
                 }
-            case .paint(let request):
-                let handle = PaintContentHandle(raw: request.reference.handle.raw)
-                shown = times.paintings.time { drew in
-                    if let same = unchanged(
-                        request, scale: target.fractionalScale, outputID: output)
-                    {
-                        return .drawn(same)
+                guard let content = paints[handle] else { return .failed }
+                let production = request.production(
+                    content: content, scale: target.fractionalScale)
+                return paint(
+                    production,
+                    pictures: painter.dependencies(on: request.images, headroom: target.headroom),
+                    range: painter.range(of: content), shown: request.shown, outputID: output
+                ) { drawing in
+                    drew = true
+                    let start = Trace.enabled ? ContinuousClock.now : nil
+                    defer {
+                        if let start { drawingNs += elapsedNanoseconds(start, .now) }
                     }
-                    guard let content = paints[handle] else { return .failed }
-                    let production = request.production(
-                        content: content, scale: target.fractionalScale)
-                    return paint(
-                        production,
-                        pictures: painter.dependencies(
-                            on: request.images, headroom: target.headroom),
-                        range: painter.range(of: content), shown: request.shown, outputID: output
-                    ) { drawing in
-                        drew = true
-                        let start = Trace.enabled ? ContinuousClock.now : nil
-                        defer {
-                            if let start { drawingNs += elapsedNanoseconds(start, .now) }
-                        }
-                        return painter.image(of: production, as: drawing)
-                    }.map {
-                        Shown(width: production.width, height: production.height, parts: $0)
-                    }
+                    return painter.image(of: production, as: drawing)
+                }.map {
+                    Shown(width: production.width, height: production.height, parts: $0)
                 }
             }
             switch shown {
-            case .drawn(let shown) where !shown.parts.isEmpty: images[producer.content] = shown
+            case .drawn(let shown) where !shown.parts.isEmpty: images[request.content] = shown
             case .drawn, .failed: isComplete = false
             case .refused: return .refused
             }
@@ -140,37 +123,27 @@ extension PaintedImages {
     }
 }
 
-/// How long finding and drawing the content of one composition took, while a
+/// How long finding and drawing the paintings of one composition took, while a
 /// trace is recorded. Reporting each of a thousand labels would take longer
 /// than finding it.
-private struct ProducerTimes {
-    struct Time {
-        /// Of what was there, and of what had to be drawn.
-        private(set) var hit: UInt64 = 0
-        private(set) var miss: UInt64 = 0
+private struct PaintTime {
+    /// Of what was there, and of what had to be drawn.
+    private var hit: UInt64 = 0
+    private var miss: UInt64 = 0
 
-        mutating func time<Result>(_ body: (inout Bool) -> Result) -> Result {
-            var drew = false
-            guard Trace.enabled else { return body(&drew) }
-            let start = ContinuousClock.now
-            let result = body(&drew)
-            let elapsed = elapsedNanoseconds(start, .now)
-            if drew { miss += elapsed } else { hit += elapsed }
-            return result
-        }
-
-        func plot(hit hitName: String, miss missName: String) {
-            if hit > 0 { Trace.plot(hitName, hit) }
-            if miss > 0 { Trace.plot(missName, miss) }
-        }
+    mutating func measure<Result>(_ body: (inout Bool) -> Result) -> Result {
+        var drew = false
+        guard Trace.enabled else { return body(&drew) }
+        let start = ContinuousClock.now
+        let result = body(&drew)
+        let elapsed = elapsedNanoseconds(start, .now)
+        if drew { miss += elapsed } else { hit += elapsed }
+        return result
     }
 
-    var paintings = Time()
-    var shadows = Time()
-
     func plot() {
-        paintings.plot(hit: "swift.producer.paint.hit_ns", miss: "swift.producer.paint.miss_ns")
-        shadows.plot(hit: "swift.producer.shadow.hit_ns", miss: "swift.producer.shadow.miss_ns")
+        if hit > 0 { Trace.plot("swift.producer.paint.hit_ns", hit) }
+        if miss > 0 { Trace.plot("swift.producer.paint.miss_ns", miss) }
     }
 }
 

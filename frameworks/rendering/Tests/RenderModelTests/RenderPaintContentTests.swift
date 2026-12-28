@@ -134,7 +134,16 @@ import Testing
         #expect(!isOpaque { $0.kind = .image })
         #expect(!isOpaque { $0.shading = .linearGradient })
         #expect(!isOpaque { $0.blurSigma = 1 })
+        // Every command of a graphics context carries a transform.
+        #expect(isOpaque { $0.transform = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0) })
         #expect(!isOpaque { $0.transform = PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 1, ty: 0) })
+        #expect(!isOpaque { $0.transform = PaintTransform(a: 0.5, b: 0, c: 0, d: 1, tx: 0, ty: 0) })
+        #expect(!isOpaque { $0.transform = PaintTransform(a: 1, b: 1, c: 0, d: 1, tx: 0, ty: 0) })
+        #expect(
+            isOpaque {
+                $0.w = 20
+                $0.transform = PaintTransform(a: 2, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+            })
         // Something can erase it, or keep it from covering everything.
         var eraser = spot
         eraser.blend = .dstOut

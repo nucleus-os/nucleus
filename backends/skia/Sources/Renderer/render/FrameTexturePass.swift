@@ -37,7 +37,6 @@ package protocol FrameResourceResolver: AnyObject {
 
     var tiles: [PlanTextureReference: Tiles] = [:]
     var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
-    var shadows: [UInt64: nucleus.skia.Image] = unsafe [:]
     var paintings: [PaintContentHandle: Painting] = [:]
     /// Present only when a restore pass reads a materialized prefix.
     var prefix: nucleus.skia.Image?
@@ -46,17 +45,13 @@ package protocol FrameResourceResolver: AnyObject {
     /// The output's pixels per logical unit.
     var scale: Double = 1
 
-    /// Only client images and generated shadows can enter a retained stack.
+    /// Client images are the only images a retained stack can read.
     func supplies(_ prefix: FrameComposition) -> Bool {
+        guard prefix.paintings.isEmpty else { return false }
         for reference in prefix.imports {
             guard let image = unsafe textures[reference], unsafe image.isValid() else {
                 return false
             }
-        }
-        for producer in prefix.producers {
-            guard case .shadow(let shadow) = producer,
-                let image = unsafe shadows[shadow.layerId], unsafe image.isValid()
-            else { return false }
         }
         return true
     }
@@ -94,8 +89,6 @@ package protocol FrameResourceResolver: AnyObject {
         if found == .refused { return nil }
         for (content, shown) in drawn {
             switch content {
-            case .shadow(let layer):
-                unsafe resources.shadows[layer] = unsafe shown.parts.first?.image.image
             case .texture(let reference):
                 var tiles = unsafe FrameResources.Tiles(width: shown.width, height: shown.height)
                 for part in shown.parts {

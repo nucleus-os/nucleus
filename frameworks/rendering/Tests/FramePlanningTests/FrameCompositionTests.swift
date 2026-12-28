@@ -80,6 +80,36 @@ import Testing
         #expect(fragmented.valid == repair)
     }
 
+    /// Windows that overlap leave a fragmented rest of what lies beneath, and
+    /// so much of it is hidden that going around them pays.
+    @Test func overlappingWindowsHideWhatLiesUnderAllOfThem() {
+        let output = RegionRect(x: 0, y: 0, width: 1000, height: 1000)
+        var plan = FramePlan(FrameInfo(width: 1000, height: 1000))
+        plan.appendTextureQuad(Self.texture(.paint, 1, Self.rect(0, 0, 1000, 1000)))
+        var windows = Region()
+        var repair = Region()
+        for index in 0..<3 {
+            let at = Int32(100 + index * 200)
+            plan.appendTextureQuad(
+                Self.texture(
+                    .content, UInt64(index + 2), Self.rect(Float(at), Float(at), 400, 300),
+                    opaque: true))
+            windows.formUnion(Self.region(at, at, 400, 300))
+            // Each casts a shadow around it, so the repair reaches further.
+            repair.formUnion(Self.region(at - 20, at - 20, 440, 340))
+        }
+        let composition = FrameComposition(plan, output: output, repair: repair)
+        var beneath = Region()
+        for case .draw(let pieces) in composition.passes {
+            for piece in pieces where piece.operation == 0 {
+                beneath.formUnion(Region(piece.area))
+            }
+        }
+        #expect(beneath.rectangleCount > 4)
+        #expect(beneath == repair.subtracting(windows))
+        #expect(composition.violation(in: plan) == nil)
+    }
+
     /// A repair inside an opaque window needs nothing that lies under it,
     /// though the frame shows that elsewhere.
     @Test func anOpaqueWindowEndsTheNeedForWhatItCovers() {
@@ -97,7 +127,7 @@ import Testing
                 .draw([Self.piece(1, 18, 18, 20, 20), Self.piece(2, 20, 20, 10, 10)]),
             ])
         #expect(covered.clientSurfaceIDs == [2, 3])
-        #expect(covered.producers.isEmpty)
+        #expect(covered.paintings.isEmpty)
         #expect(covered.violation(in: plan) == nil)
 
         let edge = Self.region(5, 18, 20, 20)
@@ -111,7 +141,7 @@ import Testing
                     Self.piece(2, 20, 20, 5, 10),
                 ]),
             ])
-        #expect(shown.producers.count == 1)
+        #expect(shown.paintings.count == 1)
 
         let whole = FrameComposition(plan, output: Self.output, repair: nil)
         #expect(
@@ -222,20 +252,16 @@ import Testing
         }
     }
 
-    /// A window's shadow reads its image along the edges alone. The band and
-    /// the middle meet at the same pixels whatever a frame repairs, and
-    /// together draw each pixel once.
-    @Test func aShadowStretchesOneTexelOverItsFlatMiddle() throws {
+    /// A window's shadow is worked out along its edges alone. The band and the
+    /// middle meet at the same pixels whatever a frame repairs, and together
+    /// draw each pixel once.
+    @Test func aShadowTakesOneColorOverItsFlatMiddle() throws {
         // The shadow leaves the output on the right.
         let output = RegionRect(x: 0, y: 0, width: 400, height: 420)
         var plan = FramePlan(FrameInfo(width: 400, height: 420))
-        let material = ShadowMaterial(
-            layerId: 1, rasterWidth: 400, rasterHeight: 400,
-            shapeRect: Self.rect(20, 20, 360, 360), cornerRadii: (4, 4, 4, 4), blurSigma: 2,
-            color: (0, 0, 0, 1))
         let quad = ShadowQuad(
-            material: material, dst: Self.rect(5, 5, 400, 400), src: Self.rect(0, 0, 400, 400),
-            alpha: 1)
+            shape: Self.rect(25, 25, 390, 360), cornerRadii: (4, 4, 4, 4), blurSigma: 2,
+            color: (0, 0, 0, 1))
         plan.appendShadowQuad(quad)
         let flat = try #require(quad.flatMiddle)
         for repair: Region? in [
@@ -251,18 +277,17 @@ import Testing
             var middle = Region()
             var band = Region()
             for piece in pieces {
-                if let texel = piece.texel {
-                    #expect(texel == flat.texel)
+                if piece.isFlat {
                     middle.formUnion(Region(piece.area))
                 } else {
-                    #expect(composition.cuts(piece, in: plan))
                     band.formUnion(Region(piece.area))
                 }
             }
-            let shown = composition.area.intersection(Self.region(5, 5, 400, 400))
-            #expect(middle == shown.intersection(Region(flat.pixels)))
-            #expect(band == shown.subtracting(Region(flat.pixels)))
+            let shown = composition.area.intersection(Self.region(19, 19, 402, 372))
+            #expect(middle == shown.intersection(Region(flat)))
+            #expect(band == shown.subtracting(Region(flat)))
             #expect(composition.coverage.draw == shown.pixelCount)
+            #expect(composition.blurredPixelCount(in: plan) == band.pixelCount)
             #expect(composition.drawnOperationCount == 1)
         }
     }
@@ -311,23 +336,15 @@ import Testing
     /// handles of different kinds stay apart.
     @Test func contentIsNamedOnce() {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
-        let material = ShadowMaterial(
-            layerId: 1, rasterWidth: 8, rasterHeight: 8, shapeRect: Self.rect(2, 2, 4, 4),
-            cornerRadii: (0, 0, 0, 0), blurSigma: 1, color: (0, 0, 0, 1))
         for x in [Float(0), 20, 40] {
-            plan.appendShadowQuad(
-                ShadowQuad(
-                    material: material, dst: Self.rect(x, 0, 8, 8),
-                    src: Self.rect(0, 0, 8, 8), alpha: 1))
             plan.appendTextureQuad(Self.texture(.content, 7, Self.rect(x, 0, 10, 10)))
             plan.appendTextureQuad(Self.texture(.paint, 7, Self.rect(x, 0, 10, 10)))
         }
         let composition = FrameComposition(plan, output: Self.output, repair: nil)
         #expect(composition.clientSurfaceIDs == [7])
         #expect(
-            composition.producers.map(\.content) == [
-                .shadow(layer: 1),
-                .texture(PlanTextureReference(role: .paint, handle: PlanTextureHandle(raw: 7))),
+            composition.paintings.map(\.reference) == [
+                PlanTextureReference(role: .paint, handle: PlanTextureHandle(raw: 7))
             ])
         #expect(composition.violation(in: plan) == nil)
     }
@@ -346,7 +363,7 @@ import Testing
             repair: Region? = nil
         ) -> FrameComposition.Violation? {
             FrameComposition(
-                output: Self.output, repair: repair, imports: imports ?? [one], producers: [],
+                output: Self.output, repair: repair, imports: imports ?? [one], paintings: [],
                 passes: passes
             ).violation(in: plan)
         }
@@ -386,10 +403,10 @@ import Testing
                 violation([.clear(part), inside, .backdrop(filter)], repair: part)
                     == .misplacedFilter(1))
         }
-        // Only a shadow's flat middle shows one texel throughout.
-        var stretched = under
-        stretched.texel = Self.rect(0, 0, 1, 1)
-        #expect(violation([.clear(whole), .draw([stretched])]) == .misplacedPiece(0))
+        // Only a shadow's flat middle shows one color throughout.
+        var flat = under
+        flat.isFlat = true
+        #expect(violation([.clear(whole), .draw([flat])]) == .misplacedPiece(0))
     }
 
     /// Whatever a plan draws and a frame repairs, the passes hold together
@@ -548,7 +565,7 @@ import Testing
                 Issue.record("the painting was omitted")
                 return false
             }
-            #expect(composition.producers.isEmpty == draw.inPlace)
+            #expect(composition.paintings.isEmpty == draw.inPlace)
             return draw.inPlace
         }
         let around = RRectMask(rect: Self.rect(0, 0, 100, 100), radii: (12, 12, 12, 12))

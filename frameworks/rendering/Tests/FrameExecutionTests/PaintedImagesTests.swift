@@ -5,9 +5,9 @@ import Testing
 @testable import FrameExecution
 @testable import FramePlanning
 
-/// Which images paintings and shadows are drawn into, what of an older one
-/// still holds, and when each goes. The images here hold, for each pixel, the
-/// revision that drew it.
+/// Which images paintings are drawn into, what of an older one still holds,
+/// and when each goes. The images here hold, for each pixel, the revision that
+/// drew it.
 @Suite struct PaintedImagesTests {
     private struct Pixels: Equatable {
         let width: Int32
@@ -184,14 +184,6 @@ import Testing
         }
     }
 
-    private static func shadow(_ sigma: Float) -> ShadowKey {
-        ShadowKey(
-            ShadowMaterial(
-                layerId: 1, rasterWidth: 8, rasterHeight: 8,
-                shapeRect: PlanRect(x: 2, y: 2, w: 4, h: 4), cornerRadii: (1, 1, 1, 1),
-                blurSigma: sigma, color: (0, 0, 0, 1)))
-    }
-
     @Test func aPaintingIsDrawnOnceAndItsChangeAloneAfterThat() throws {
         let bench = Bench()
         let first = try #require(bench.paint(Self.production(1)))
@@ -324,38 +316,6 @@ import Testing
         #expect(bench.storage.takenBytes == 0)
     }
 
-    @Test func aShadowIsSharedUntilNothingCastsIt() throws {
-        let bench = Bench()
-        var drawn = 0
-        func cast(_ sigma: Float, layer: UInt64, output: UInt64 = 1) {
-            let outcome = bench.images.shadow(
-                Self.shadow(sigma), layerID: layer, outputID: output
-            ) {
-                drawn += 1
-                return .made(Pixels(width: 8, height: 8, revision: 1))
-            }
-            guard case .drawn = outcome else {
-                Issue.record("no shadow")
-                return
-            }
-        }
-        cast(4, layer: 1)
-        cast(4, layer: 2)
-        cast(4, layer: 1, output: 2)
-        #expect(drawn == 1 && bench.images.count == 1)
-        cast(5, layer: 1)
-        #expect(drawn == 2 && bench.images.count == 2)
-        bench.images.dropOutput(2)
-        bench.images.release(layer: 2)
-        #expect(bench.images.count == 1)
-        // A layer can lose its shadow and keep its painting.
-        _ = bench.paint(Self.production(1, layer: 1))
-        bench.images.releaseShadows(ofLayer: 1)
-        #expect(bench.images.count == 1)
-        bench.images.release(layer: 1)
-        #expect(bench.images.count == 0)
-    }
-
     /// An image whose recording is discarded was never drawn, and what it
     /// replaced is gone: its content is drawn whole again.
     @Test func aDiscardedRecordingsImagesLeave() throws {
@@ -363,10 +323,7 @@ import Testing
         _ = bench.paint(Self.production(1, layer: 1))
         bench.settle()
         _ = bench.paint(Self.production(1, layer: 2))
-        _ = bench.images.shadow(Self.shadow(4), layerID: 2, outputID: 1) {
-            .made(Pixels(width: 8, height: 8, revision: 1))
-        }
-        #expect(bench.images.count == 3)
+        #expect(bench.images.count == 2)
         bench.settle(submitted: false)
         #expect(bench.images.count == 1)
         _ = bench.images.takeWork()
@@ -431,17 +388,7 @@ import Testing
         }
         #expect(asked == 1)
 
-        // A shadow is no different, nor is a painting larger than all that
-        // images may take.
-        guard
-            case .refused = bench.images.shadow(
-                Self.shadow(4), layerID: 1, outputID: 1, draw: { .unavailable }),
-            case .failed = bench.images.shadow(
-                Self.shadow(4), layerID: 1, outputID: 1, draw: { .unsupported })
-        else {
-            Issue.record("a shadow comes to something else")
-            return
-        }
+        // Nor can a painting be made that is larger than all images may take.
         let small = Bench(budget: 8 * 8 * 4 - 1)
         #expect(small.paint(Self.production(1)) == [])
         #expect(!small.storage.isShort)
@@ -697,10 +644,10 @@ import Testing
         for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
         bench.settle()
         bench.finish()
-        bench.images.release(layer: 1)
-        bench.images.release(layer: 2)
+        bench.images.releasePaintings(ofLayer: 1)
+        bench.images.releasePaintings(ofLayer: 2)
         #expect(bench.storage.takenBytes == 256 * 256 * 4)
-        bench.images.release(layer: 3)
+        bench.images.releasePaintings(ofLayer: 3)
         #expect(bench.images.count == 0 && bench.storage.takenBytes == 0)
 
         for layer in 1...3 as ClosedRange<UInt64> { _ = bench.paint(1, layer: layer) }
@@ -728,7 +675,7 @@ import Testing
         bench.settle()
         let last = try #require(bench.paint(1, layer: count))
         #expect(last.number == 2)
-        for layer in 2..<count { bench.images.release(layer: layer) }
+        for layer in 2..<count { bench.images.releasePaintings(ofLayer: layer) }
         bench.settle()
         _ = bench.images.takeWork()
         _ = try #require(bench.paint(1, layer: 1))
@@ -764,7 +711,7 @@ import Testing
             }
             for layer in revisions.indices where !(first..<first + 20).contains(layer) {
                 if Int.random(in: 0..<3, using: &random) == 0 {
-                    bench.images.release(layer: UInt64(layer + 1))
+                    bench.images.releasePaintings(ofLayer: UInt64(layer + 1))
                 }
             }
             let isSubmitted = Int.random(in: 0..<5, using: &random) != 0
