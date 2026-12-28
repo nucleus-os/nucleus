@@ -150,7 +150,7 @@ package struct FrameDraws: Sendable {
     /// center along each axis, in pixels of the image. `glass` is also cut by
     /// `mask`. There `color` is the tint, `edges.z` the saturation, `edges.w`
     /// the material's opacity and `row.w` how far its grain goes.
-    package struct Quad: BitwiseCopyable, Equatable, Sendable {
+    @frozen package struct Quad: BitwiseCopyable, Equatable, Sendable {
         /// The whole pixels to draw.
         package var area = SIMD4<Float>()
         package var edges = SIMD4<Float>()
@@ -173,7 +173,7 @@ package struct FrameDraws: Sendable {
     }
 
     /// One instance of `Program.styled`, laid out like a `Quad`.
-    package struct Styled: BitwiseCopyable, Equatable, Sendable {
+    @frozen package struct Styled: BitwiseCopyable, Equatable, Sendable {
         package var area = SIMD4<Float>()
         package var rect: SIMD4<Float>
         package var radii: SIMD4<Float>
