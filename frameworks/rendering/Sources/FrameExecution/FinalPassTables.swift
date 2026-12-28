@@ -58,16 +58,27 @@ extension FinalPassParameters {
         }
     }
 
-    /// The encoding's number, and the one value it takes: the power of a gamma
+    /// The shader variant can be prepared before its display values are known.
+    /// Raw values are the selectors in the final-pass shaders.
+    package enum Transfer: UInt32, Sendable {
+        case sRGB = 0
+        case gamma = 1
+        case perceptualQuantizer = 2
+        case hybridLogGamma = 3
+        case toneCurves = 4
+        case cube = 5
+    }
+
+    /// The encoding's variant, and the one value it takes: the power of a gamma
     /// curve, or the signal's share of its peak that linear one stands for.
-    package var program: (encoding: Float, value: Float) {
+    package var program: (encoding: Transfer, value: Float) {
         switch encoding {
-        case .sRGB: (0, 1)
-        case .gamma(let exponent): (1, exponent)
-        case .perceptualQuantizer(let white): (2, white / 10_000)
-        case .hybridLogGamma(let white): (3, white / 1_000)
-        case .toneCurves: (4, 1)
-        case .cube: (5, 1)
+        case .sRGB: (.sRGB, 1)
+        case .gamma(let exponent): (.gamma, exponent)
+        case .perceptualQuantizer(let white): (.perceptualQuantizer, white / 10_000)
+        case .hybridLogGamma(let white): (.hybridLogGamma, white / 1_000)
+        case .toneCurves: (.toneCurves, 1)
+        case .cube: (.cube, 1)
         }
     }
 

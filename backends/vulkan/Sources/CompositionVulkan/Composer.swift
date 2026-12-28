@@ -150,9 +150,8 @@ package import VulkanC
 
     // MARK: - What frames draw with
 
-    /// What makes every pipeline that draws into images of `formats`, but for
-    /// conversions, so that no frame waits for one. Any thread can run it, while
-    /// frames are drawn too.
+    /// Prepare drawing into `formats`. Add the host's conversions before
+    /// running the preparation on any thread.
     package func preparation(for formats: [VkFormat]) -> PipelinePreparation {
         PipelinePreparation(maker: pipelines.maker, formats: formats)
     }

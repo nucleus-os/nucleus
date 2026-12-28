@@ -1,8 +1,8 @@
 #if os(Linux) || os(Android) || os(Windows)
-internal import FrameExecution
+package import FrameExecution
 internal import NucleusSynchronization
 internal import Vulkan
-internal import VulkanC
+package import VulkanC
 
 /// The pipelines that draw `FrameDraws`' records.
 ///
@@ -66,11 +66,26 @@ final class CompositionPipelines {
 package struct PipelinePreparation: Sendable {
     let maker: PipelineMaker
     let formats: [VkFormat]
+    private(set) var conversions: Set<PipelineMaker.Key> = []
+
+    /// Conversions replace the destination. Only prepare the variants this
+    /// host can request, independent of primaries, exponent and table contents.
+    package mutating func includeConversion(
+        _ transfer: FinalPassParameters.Transfer, hasRamp: Bool, into format: VkFormat
+    ) {
+        conversions.insert(
+            PipelineMaker.Key(
+                program: .convert, replaces: true, format: VK.bits(format),
+                steps: .init(encoding: transfer, hasRamp: hasRamp)))
+    }
 
     /// Make all of them. Returns how many there are. The first frame that needs
     /// one that fails makes it again, and says why.
     @discardableResult
-    package func run() -> Int { formats.reduce(0) { $0 + maker.prepare($1) } }
+    package func run() -> Int {
+        let draws = formats.reduce(0) { $0 + maker.prepare($1) }
+        return draws + conversions.count(where: maker.prepare)
+    }
 
     /// What a later run can make its pipelines from.
     package func cacheData() -> [UInt8] { maker.cacheData() }
@@ -157,12 +172,16 @@ package struct PipelinePreparation: Sendable {
             for replaces in [true, false] {
                 let key = Key(
                     program: program, replaces: replaces, format: VK.bits(format), steps: nil)
-                guard let pipeline = try? make(key) else { continue }
-                state.withLock { $0.prepared[key] = pipeline }
-                count += 1
+                if prepare(key) { count += 1 }
             }
         }
         return count
+    }
+
+    func prepare(_ key: Key) -> Bool {
+        guard let pipeline = try? make(key) else { return false }
+        state.withLock { $0.prepared[key] = pipeline }
+        return true
     }
 
     /// The pipeline that was prepared for `key`, if one was.
@@ -283,7 +302,8 @@ package struct PipelinePreparation: Sendable {
             // In the order of the shader's constants, each of which takes four
             // bytes.
             let values = [
-                steps.encoding, steps.hasRamp ? 1 : 0, UInt32(bitPattern: steps.noiseSize),
+                steps.encoding.rawValue, steps.hasRamp ? 1 : 0,
+                UInt32(FinalPassParameters.Table.noise.width),
             ]
             let entries = values.indices.map {
                 VkSpecializationMapEntry(constantID: UInt32($0), offset: UInt32($0) * 4, size: 4)

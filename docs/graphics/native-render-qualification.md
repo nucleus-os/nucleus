@@ -6063,8 +6063,39 @@ out directly with VRR. Automatic graphics clocks ranged from 210 to
 - **First use.** Each process compiled three pipelines on its first
   frame. Each native process compiled one more at serial 6, when
   conversion began. Recording the entire frame took 4.55–10.76 ms.
-  Check the conversion pipeline during display setup and on a preference
-  change. Recheck the first frame separately from animation.
+  This was before [preparing window conversions](#preparing-window-conversions).
+
+#### Preparing window conversions
+
+Prepare the transfer curve independently of its parameters. The Linux
+host can request an eight-bit scanout buffer with either the sRGB
+curve or a power law. The [window test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeWindowTests.swift)
+starts without conversion, requests Display P3 with the sRGB curve, then
+gamma 2.2 and 2.8, then returns through P3 to ordinary composition. On
+the RTX 4090 the pixels changed at each transition and matched each
+earlier image on return. The frame reports and the composer's pipeline
+count showed no additional compilation.
+
+Repeat the [application comparison](#applications-on-the-rtx-4090) with
+only `RendererComparisonTests/labelsChange`. Inspect each process from
+its first serial, including the frames before measured motion. Find the
+first `conversion = 1` in `nucleus_stages` and check `compiled_pipelines`
+and `record_total_ns` there and on every later conversion.
+
+On the same 4090 at 3840×2160 and 120 Hz nominal, both native windows
+first converted at serial 6 with zero compiles. Recording the frame took
+634 and 625 µs. Each of the four processes reported three compiles on
+serial 1 alone. Include those and the worker's preparation time in a
+separate cold-start comparison. This check moves work before conversion
+and leaves total startup cost open.
+
+The 1,000 measured frames all received presented feedback under VRR and
+direct scanout. Both renderers presented after the application's target,
+by a median 3.33 ms on native and 3.43 ms on Graphite. A positive
+difference alone cannot identify a missed refresh under VRR. Label
+recording still took 410 versus 403 µs at the median and 566 versus
+464 µs at the 95th percentile. Keep this workload in the comparison
+before effects.
 
 ## Adoption record
 

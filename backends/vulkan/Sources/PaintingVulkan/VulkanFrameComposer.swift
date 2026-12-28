@@ -54,7 +54,16 @@ import VulkanC
     package var work: Composer.Work { renderer.composer.work }
 
     package func warmup() -> @Sendable () -> Int {
+        #if os(Linux)
+        // A scanout preference may arrive after the first frame. The window
+        // host accepts SDR with either curve and encodes it into ARGB8888.
+        var windows = renderer.preparation(for: Self.windowFormats)
+        windows.includeConversion(.sRGB, hasRamp: false, into: VK_FORMAT_B8G8R8A8_UNORM)
+        windows.includeConversion(.gamma, hasRamp: false, into: VK_FORMAT_B8G8R8A8_UNORM)
+        let preparation = windows
+        #else
         let preparation = renderer.preparation(for: Self.windowFormats)
+        #endif
         let (cache, device, cachedBytes) = (gpu.pipelineCache, gpu.deviceIdentity, cachedBytes)
         return {
             let count = preparation.run()

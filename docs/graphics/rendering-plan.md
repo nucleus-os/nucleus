@@ -2,6 +2,7 @@
 
 Status: active. Phases 1 and 2 are complete.
 [Phase 3](#phase-3--own-submission-and-native-output) is in progress.
+Metal is next.
 The [Vulkan composer](native-render-qualification.md#composition-encoders)
 runs in tests alone. Production still composes through Graphite. The
 [qualified fixed primary](native-render-qualification.md#candidate-5-compositor-integration)
@@ -186,8 +187,9 @@ desktop fixture and its GPL implementation outside the SDK.
    relying on a Linux display-specific capability. Preserve the Android
    device minimum. Then run the
    [comparison before effects](native-render-qualification.md#native-composition-before-effects)
-   on Vulkan for both ready content and fresh paint. Metal inherits this
-   design, so settle its regressions first.
+   on Vulkan for both ready content and fresh paint. Before Metal, fix
+   defects in the shared drawing and lifetime contracts and avoidable work
+   the port would inherit. Track remaining device costs through Phase 3.
 3. **Complete Metal and compare it too.** Carry the same contract
    through Metal command buffers and drawable lifetimes. Choose binding
    and memory strategies on each device. Run the same comparison there.
@@ -219,7 +221,7 @@ with sync files on both sides. The [recorded commands](native-render-qualificati
 agree with the work the composer counts, and match Graphite's passes and
 submissions.
 
-Step 2 is under way. The native renderer draws a painting's rectangles,
+Step 2 is complete. The native renderer draws a painting's rectangles,
 strokes and images [in place](../../frameworks/rendering/Sources/FrameExecution/PaintingDraws.swift),
 without a texture or a submission of their own. Plain ones share a draw with
 the fills and images around them.
@@ -275,15 +277,12 @@ by name:
 The composer's pipelines are made on the
 [warm-up's](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
 thread before the first frame, and kept for later runs. A frame that still
-waits for one reports it, as it does Graphite's. Those that convert follow
-from the display's colors, so they need preparing where an output is set up.
-The [Linux window host](../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift)
-can encode a scanout candidate in the preferred display space. Every measured
-application frame during motion on the 4090 took that route. The
-[first converted frame](native-render-qualification.md#separating-queue-submission-from-recording)
-compiled one more pipeline in every native run. Prepare it before use and
-check changes of display preference. The catalog that Graphite compiles still
-serves its own composition, and lacks what paintings draw besides text.
+waits for one reports it, as it does Graphite's. Prepare the conversion
+variants each host can select. The Linux window composer prepares
+[both SDR curves](native-render-qualification.md#preparing-window-conversions)
+before it knows whether the window can scan out. Display primaries and
+gamma exponents remain draw data. Graphite's first-frame painting
+compiles still need separate coverage.
 
 The composer [times](../../backends/vulkan/Sources/CompositionVulkan/SubmissionTimer.swift)
 its submissions and passes between the same pipeline stages as Graphite, and
@@ -297,10 +296,17 @@ and reusable page locations, median recording and GPU times fell below
 Graphite's for a moving card, whole-window motion, charts and the table
 of 1,920 labels. For eight changing labels, [tighter rows](native-render-qualification.md#changing-labels-and-charts-on-vulkan)
 removed a second painting pass. Recording and GPU time at matching clocks
-still cost more. Before Metal, isolate the slow label frames outside the
-queue call, reduce the remaining cost of sparse edits and recheck small
-repairs across clock states.
-Preserve the table's gains and the lifetime of pages read by earlier frames.
+still cost more. Keep small repairs in the comparison on both devices.
+Before effects, isolate the slow label frames outside the Vulkan queue call
+and recheck sparse edits across clock states. Preserve the table's gains
+and the lifetime of pages read by earlier frames.
+
+Step 3 starts with a Metal frame from the same draw records and ready
+images. Verify conversion, partial repair, the rounded masks and drawable
+retirement first. Then order fresh paintings and composition on the
+[shared Metal queue](graphite-composition-audit.md#where-producer-ordering-can-fail)
+and check failure between the two submissions. Keep the production host
+on Graphite throughout the comparison.
 
 Take a rounded mask's coverage from the mask and the pixel alone, as the
 [pixel contract](rendering-architecture.md#pixel-contract) requires, so that

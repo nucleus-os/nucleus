@@ -77,9 +77,9 @@ import SkiaGraphiteBridge
         let (encoding, exponent) = parameters.program
         let uniforms: [Float] =
             m + [
-                encoding, exponent, Float(tables.curve.size), Float(tables.cube.size),
-                Float(tables.ramp.size), parameters.levels, parameters.headroom,
-                parameters.knee, Float(origin.x), Float(origin.y),
+                Float(encoding.rawValue), exponent, Float(tables.curve.size),
+                Float(tables.cube.size), Float(tables.ramp.size), parameters.levels,
+                parameters.headroom, parameters.knee, Float(origin.x), Float(origin.y),
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }

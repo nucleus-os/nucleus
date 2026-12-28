@@ -5,12 +5,9 @@ import FrameExecution
 /// conversion's shader reads, made once for as long as the output's color stays.
 package final class OutputConversion {
     /// What its pipeline is made for.
-    struct Steps: Hashable {
-        /// As `FinalPassParameters.program` numbers it.
-        let encoding: UInt32
+    struct Steps: Hashable, Sendable {
+        let encoding: FinalPassParameters.Transfer
         let hasRamp: Bool
-        /// The side of the threshold map, a power of two.
-        let noiseSize: Int32
     }
 
     let steps: Steps
@@ -36,9 +33,7 @@ package final class OutputConversion {
             SIMD4(matrix[index * 3], matrix[index * 3 + 1], matrix[index * 3 + 2], 0)
         }
         let program = parameters.program
-        steps = Steps(
-            encoding: UInt32(program.encoding), hasRamp: tables.ramp.size > 0,
-            noiseSize: noise.width)
+        steps = Steps(encoding: program.encoding, hasRamp: tables.ramp.size > 0)
         constants = CompositionPipelines.Constants(
             levels: parameters.levels, headroom: parameters.headroom, red: row(0), green: row(1),
             blue: row(2), exponent: program.value, knee: parameters.knee,

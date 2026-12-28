@@ -597,6 +597,44 @@ import WindowClientRender
         #expect(unprepared.waited == prepared.waited + UInt64(unprepared.made))
     }
 
+    /// A window can become eligible for scanout after it has started drawing,
+    /// move between displays and return to ordinary composition. Each change
+    /// must reach the buffer without compiling a pipeline on the frame thread.
+    @Test func gpuDRM_displayPreferencesUsePreparedConversions() throws {
+        let window = try Window(isNative: true)
+        defer { window.close() }
+        let composer = try requireValue(
+            window.core.composer as? VulkanFrameComposer, "no native renderer")
+        try window.lend(Self.color(0.2, 0.6, 0.4), named: "lent")
+        try window.settle()
+        let original = try window.pixels()
+        let made = composer.work.pipelines
+        let waited = window.compiled
+
+        var display = OutputColorState.sRGBDefault
+        display.primaries = .displayP3
+        func converted(_ transfer: OutputTransferFunction) throws -> [UInt8] {
+            display.transfer = transfer
+            window.core.setOutputColor(outputID: 1, color: display, targetBits: 8)
+            #expect(try window.show() == .submitted)
+            return try window.pixels()
+        }
+        let p3 = try converted(.sRGB)
+        let gamma = try converted(.gamma(2.2))
+        let lighter = try converted(.gamma(2.8))
+        // A difference from dithering alone would not prove the curve changed.
+        #expect(Self.difference(p3, original, beyond: 2).count > 0)
+        #expect(Self.difference(gamma, p3, beyond: 2).count > 0)
+        #expect(Self.difference(lighter, gamma, beyond: 2).count > 0)
+        #expect(try converted(.sRGB) == p3)
+        window.core.clearOutputColor(outputID: 1)
+        #expect(try window.show() == .submitted)
+        #expect(try window.pixels() == original)
+        #expect(composer.work.pipelines == made)
+        #expect(window.compiled == waited)
+        try window.expectNoValidationErrors()
+    }
+
     /// The queue has nothing of the paintings that Graphite refuses. A window
     /// that then stays idle does not take them for work the GPU never finishes.
     @Test func gpuDRM_nothingWaitsForPaintingsTheQueueNeverTook() throws {
