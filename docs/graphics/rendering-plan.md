@@ -632,7 +632,10 @@ can now consume the qualified samples and their coverage for the public report.
 Under way. The [replacement modules](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
 booted and passed initial display checks. On the fixed 4K 120 Hz
 control, .29 removed the observed wait for registration after idle
-and recovered calibrated timing after a long pause. Timed motion remains gated.
+and recovered calibrated timing after a long pause. [Independent cursor
+motion](../desktop/compositor/compositor-hardware-qualification.md#timed-primary-and-cursor-on-29)
+passed on that mode. The CRTC capability, device and mode replace the
+build pin. Recovery and display-path checks are under way.
 
 The driver's remaining observations, its recovery and the use of more planes
 need the same displays, modes and restarts, so qualify them together. Keep
@@ -665,11 +668,8 @@ and renderer builds.
    the timeline's predictions at other modes, on several displays with
    independent refresh rates, and on a driver that dates a completion with
    the refresh that shows it.
-5. Keep the [Candidate 5 timed cursor check](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
-   until the replacement pair passes physical checks for the clock,
-   image attribution, time thresholds and independent same-image cursor
-   motion. Then replace the build check with a versioned capability
-   that distinguishes the qualified behavior for the device and mode.
+5. Preserve the [versioned timed cursor capability](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+   for the qualified device and mode.
    Revalidate in the display adapter at join, rebind and resume. Refuse
    missing required support and fall back safely for optional features.
    Keep exact build identities in the evidence.

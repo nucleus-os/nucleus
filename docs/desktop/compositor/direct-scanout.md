@@ -268,8 +268,11 @@ and keeps only what an accepted commit showed.
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
 - A free CRTC takes a cursor-only commit at the commit deadline of the
-  next vblank, without changing the primary framebuffer. A pending flip
-  defers movement until it lands. A frame that reaches the display before
+  next vblank, without changing the primary framebuffer. The only move
+  allowed during a pending flip changes the position of the retained
+  cursor on a [qualified timed primary](compositor-hardware-qualification.md#timed-primary-and-cursor-on-29).
+  It requests no event or fence and establishes no cursor timestamp.
+  A frame that reaches the display before
   the deadline carries the newest cursor instead, with either a client or
   composed framebuffer.
 - An absent plane, oversized image or failed upload sends the frame

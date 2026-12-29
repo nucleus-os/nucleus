@@ -73,8 +73,8 @@ and passes the observation ticket through the paired KAPI. Two isolated
 builds on 7.3.0-15-generic produced identical archives and modules.
 All six C tests and the temporary-root signing, failed migration,
 replacement, fresh install and rollback rehearsal passed. The IDs below
-matched the running modules after replacement. Keep the timed cursor motion
-check pinned to Candidate 5 until the new pair passes the physical checks.
+matched the running modules after replacement. This pair lacks the
+independent cursor capability and uses the software wait.
 
 | Module | Loaded replacement build ID |
 | --- | --- |
@@ -114,14 +114,17 @@ FRL training warnings. A newly opened DRM file reported monotonic
 timestamps. After enabling atomic mode, all four CRTCs exposed the
 three immutable properties at revision 1 and both transient controls
 at zero with the ranges below. The active binding reported
-`timedMotionAdvertised=true` and `timedMotionQualified=false`.
+`timedMotionAdvertised=true` and `timedMotionQualified=false` before
+the [physical qualification](#timed-primary-and-cursor-on-29).
 
 The optional immutable CRTC property `NV_NUCLEUS_TIMED_CURSOR_ABI=1`
 advertises destination-only motion of the same cursor during a timed
 primary. Require one distinct property with range 0–1. Ignore malformed,
 missing or unknown revisions. Compare `timedMotionAdvertised` with
-`timedMotionQualified` at binding retirement. Keep the Candidate 5
-build check until the [physical controls](#timed-presentation) pass.
+`timedMotionQualified` at binding retirement. Resolve the property on
+the actual CRTC at every binding, including after resume. Require an
+available cursor plane and the qualified PCI device and mode below.
+Module build IDs identify the tested pair. They play no part in admission.
 
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
@@ -530,7 +533,7 @@ Require test-only success and real nonblocking refusal before the
 pending flip's acknowledgment.
 
 For the [integrated path](../../graphics/native-render-qualification.md#candidate-5-compositor-integration),
-check both the loaded build IDs and the scanout PCI device (10de:2684).
+record both loaded build IDs and check the scanout PCI device (10de:2684).
 Limit handoff to one active fixed progressive 3840 × 2160 output with
 4400 × 2250 totals and 1188000 kHz pixel clock. Require a drawn
 composition without overlay, writeback, modeset or cursor change and
@@ -538,6 +541,68 @@ room for its observation. Compare each explicit bound with first active
 and the threshold with GPU raster start. Match independent position
 stores to the pending submission. Keep the ordinary scheduler as a
 control and report how often a hardware wait was actually needed.
+
+#### Timed primary and cursor on .29
+
+On December 29 UTC, qualification builds from `102aa71ec` on the
+[verified .29 pair](#clock-and-boot-verification) used the fixed 4K
+120 Hz RTX 4090 and Dell control, automatic clocks, desktop applications
+open, no load workers. One static shell and a dark SHM window alternated
+two equal-area markers. With the ordinary scheduler the client rarely
+needs a hardware wait. For overlap only, let the fixture latch up to
+30 ms early. Aim three periods past a fresh reference and send motion
+4.85 ms before that boundary. Hold each combination separately, then
+read the blended checksum immediately after the position store and again
+after feedback. The one-shot query changes the head and can serialize
+behind an update. Its return time cannot date the sampled image.
+
+| Marker | x = 197, y = 199 | x = 213, y = 199 |
+| --- | --- | --- |
+| 0 | 2621674435 | 1539691286 |
+| 1 | 2945019739 | 1745825678 |
+
+- With the full output request, `20261229T050942.131Z-1500413336`
+  sampled only the new image. Even with a separate Vulkan timeline
+  delaying the input fence, `20261229T051525.945Z-1051470545` returned
+  after the signal every time. Neither establishes the order of motion.
+- Change just the primary framebuffer, input fence and transient timing
+  properties. In `20261229T051713.597Z-2398819063` all eight queries
+  returned **the old marker with the new cursor** before the independent
+  fence signaled. All eight held results then matched the new marker with
+  that cursor. The deliberately late fences exhausted observation coverage.
+  All 100 submissions still completed once.
+- With the ordinary render fence, `20261229T051822.030Z-2149167758`
+  repeated all eight intermediate and final matches. All 105 submissions
+  had one completion and one matching ready image. Each timed raster
+  followed the threshold by 7.833 ms within 1 µs. First active followed
+  the requested time by 5.835 ms with at most 24.681 µs uncertainty.
+  Without the intervening query, `20261229T051907.205Z-1176039276`
+  admitted 12 moves over eight primaries including four via x = 205.
+  All 36 conflicting requests passed validation and returned busy on
+  real submission.
+- With the capability check and guarded primary update in `5c91bbe6b`,
+  `20261229T052120.117Z-1118174174` used test-only scheduling to place
+  eight thresholds 500 µs before a raster and eight 500 µs after it.
+  The former caught that raster, the latter its successor. All 16 met
+  their client bounds by 2.501 or 5.834 ms with at most 41.120 µs
+  uncertainty. All 129 submissions completed once and matched ready
+  images. All 24 moves succeeded. Adding an event, a primary assignment
+  or a different cursor framebuffer to the next move passed 72 validation
+  checks and returned busy 72 times. The transient time always read zero.
+  Each batch admitted a valid threshold and both untimed controls and
+  rejected expired, distant and unchanged-buffer timed requests.
+
+Only an equivalent fixed composition may use this update. Keep the
+prior color program only after acceptance and forget it on color reset
+and retirement. Use a full request after a transition, capture, overlay
+or direct frame. The [display adapter](../../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
+keeps the cancellable wait on refusal. The earlier latch, delayed fence,
+checksum reads during submission and extra atomic requests were confined
+to the qualification builds. These checks establish no scheduling gain,
+independent cursor image replacement, cancellation after acceptance or
+timed motion in other modes.
+
+#### Atomic threshold controls
 
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image
