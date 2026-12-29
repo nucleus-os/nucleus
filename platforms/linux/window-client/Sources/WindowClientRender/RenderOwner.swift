@@ -28,7 +28,7 @@ struct SurfaceFrame: Sendable {
     let config: SurfaceConfiguration
     let geometry: UInt64
     var target: FrameTarget
-    let probe: WindowFrameProbe?
+    var probe: WindowFrameProbe?
     var retained = false
     /// How often this frame was drawn and found to show nothing new.
     var tries: UInt64 = 0
@@ -281,7 +281,8 @@ private final class RenderOwner {
         switch command {
         case .observe(let observer): observe = observer
         case .frame(let frames, let publication):
-            for frame in frames {
+            for var frame in frames {
+                frame.probe?.received = renderNow()
                 let id = frame.id
                 if outputs[id] == nil {
                     outputs[id] = WaylandBufferPresenter(
@@ -415,11 +416,14 @@ private final class RenderOwner {
         }
         let before = core.compiledRecordCount
         var measurement: (serial: UInt64, renderer: UInt64, work: WindowFrameProbe.Work)?
+        let rendering = frame.probe.map { _ in renderNow() }
         let submitted = core.renderReady(backend: presenter, adopted: publication) { report in
-            if frame.probe != nil, let telemetry = report.telemetry {
+            if let probe = frame.probe, let rendering, let telemetry = report.telemetry {
                 measurement = (
                     telemetry.frameSerial, telemetry.timings.totalNs,
-                    telemetry.windowWork(compiled: core.compiledRecordCount &- before)
+                    telemetry.windowWork(
+                        compiled: core.compiledRecordCount &- before, probe: probe,
+                        rendering: rendering, reported: renderNow())
                 )
             }
         }

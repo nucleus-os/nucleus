@@ -9,8 +9,17 @@ import SkiaGraphiteBridge
 import Tracy
 
 extension RenderFrameTelemetry {
-    package func windowWork(compiled: UInt64) -> WindowFrameProbe.Work {
+    package func windowWork(
+        compiled: UInt64, probe: WindowFrameProbe, rendering: UInt64, reported: UInt64
+    ) -> WindowFrameProbe.Work {
         var work = WindowFrameProbe.Work()
+        work.queued = probe.queued
+        work.received = probe.received
+        work.rendering = rendering
+        work.reported = reported
+        work.acquireNs = acquireTargetNs
+        work.recordNs = recordNs
+        work.finalizeNs = backendFinalizeNs
         work.compiled = compiled
         work.planned = operationCount
         work.visited = UInt64(planning.visited)

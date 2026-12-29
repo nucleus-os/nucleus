@@ -855,11 +855,38 @@ edits and all 250 frames of the timing check.
 | Plain | Text | 2.80 | 3.61 | 15.68 |
 | Motion | Move | 1.98 | 2.84 | 15.60 |
 
-Subtract the renderer duration from the publication-to-submit interval
-of each edit before taking a median. That leaves 1.09 ms for large text,
-1.30 ms for Rows wrap and 1.01 ms for motion. Measure thread handoff,
-scene adoption and preparation outside the timed renderer span before
-assigning this time to any one stage.
+### Publication to submission
+
+Observation field 19 times the composer inside recording. Planning (9)
+and damage, including the repair walk (20), precede it. Fields 30–33
+mark enqueue, receipt by the render owner, entry to the render core and
+its output report. Fields 34–36 time target acquisition, recording and
+backend finalization. Recording **includes** the composer. Use the end of
+submission (8) to measure work after the report. Subtract intervals per
+frame before computing percentiles. A retry shares the publication's
+handoff but has its own rendering interval. Field 16 is the fixture's
+capture point, before scene publication on Linux and after it on Mac.
+
+**December 29 UTC.** Both fixed 120 Hz workstations above used ordinary
+desktop load and automatic clocks. Mac workspace run
+`20261229T222800.194Z-4238310859` and Linux session run
+`20261229T222754.550Z-3949909257` each showed all 1,800 edits.
+All submissions had ordered timestamps. Medians in µs follow.
+
+| Host and edit | Enqueue to receipt | Receipt to core | Plan | Damage | Composer | Other recording | Remaining core |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac motion | 53 | 70 | 181 | 234 | 672 | 149 | 331 |
+| Mac large text | 61 | 92 | 187 | 295 | 1,574 | 152 | 342 |
+| Mac Rows wrap | 27 | 66 | 345 | 324 | 1,552 | 164 | 358 |
+| Linux motion | 13 | 25 | 27 | 35 | 105 | 22 | 68 |
+| Linux large text | 5 | 20 | 34 | 66 | 265 | 29 | 78 |
+| Linux Rows wrap | 5 | 20 | 81 | 72 | 271 | 30 | 92 |
+
+Receipt to core includes adoption and any wait for the target. Remaining
+core time excludes plan, damage, acquisition, recording and finalization.
+It includes admission, scene synchronization and presentation. The handoff
+accounts for little of the interval on either host. Keep the render owner
+independent and investigate the work shared by both planners.
 
 ## Layout performance
 

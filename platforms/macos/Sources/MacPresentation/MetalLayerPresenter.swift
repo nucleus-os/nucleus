@@ -186,10 +186,19 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         var outcome = OutputRenderOutcome.blocked
         observedSubmission = nil
         let before = core.compiledRecordCount
-        var measurement: RenderFrameTelemetry?
+        let rendering = probe.map { _ in FrameTarget.nanoseconds(CACurrentMediaTime()) }
+        var measurement: (renderer: UInt64, work: WindowFrameProbe.Work)?
         core.renderReady(backend: self, adopted: scene) {
             outcome = $0.outcome
-            if probe != nil { measurement = $0.telemetry }
+            if let probe, let rendering, let telemetry = $0.telemetry {
+                measurement = (
+                    telemetry.timings.totalNs,
+                    telemetry.windowWork(
+                        compiled: core.compiledRecordCount &- before, probe: probe,
+                        rendering: rendering,
+                        reported: FrameTarget.nanoseconds(CACurrentMediaTime()))
+                )
+            }
         }
         if let probe, let id = observedSubmission {
             probe.observe(
@@ -197,8 +206,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 .submitted(
                     revision: revision, target: target,
                     end: FrameTarget.nanoseconds(CACurrentMediaTime()),
-                    renderer: measurement?.timings.totalNs,
-                    work: measurement?.windowWork(compiled: core.compiledRecordCount &- before)))
+                    renderer: measurement?.renderer, work: measurement?.work))
         }
         // A frame drawn again shows a revision the core already counts as
         // shown, so only its own outcome tells whether it is still due.

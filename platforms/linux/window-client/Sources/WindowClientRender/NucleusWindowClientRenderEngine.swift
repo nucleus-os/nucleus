@@ -422,6 +422,7 @@ package final class WindowRenderShutdown {
             output.requested = false
             output.busy = true
             output.target = nil
+            output.probe?.queued = renderNow()
             frames.append(
                 SurfaceFrame(
                     id: id, routes: output.routes,

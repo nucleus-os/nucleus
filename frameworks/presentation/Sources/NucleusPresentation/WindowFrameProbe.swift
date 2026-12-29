@@ -72,6 +72,16 @@ package struct WindowFrameProbe: Sendable {
         package var resolveNs: UInt64 = 0
         package var compositeNs: UInt64 = 0
         package var submitNs: UInt64 = 0
+        /// Host clock boundaries for the publication, followed by this
+        /// attempt's entry into the render core and its output report.
+        package var queued: UInt64?
+        package var received: UInt64?
+        package var rendering: UInt64?
+        package var reported: UInt64?
+        package var acquireNs: UInt64 = 0
+        /// Includes the composer, excludes planning and damage.
+        package var recordNs: UInt64 = 0
+        package var finalizeNs: UInt64 = 0
 
         package init() {}
     }
@@ -88,6 +98,10 @@ package struct WindowFrameProbe: Sendable {
         case discarded, cancelled
     }
 
+    /// These travel by value with the publication. A retry keeps the
+    /// original handoff even when the renderer takes a new target.
+    package var queued: UInt64?
+    package var received: UInt64?
     package let observe: @Sendable (ID, Event) -> Void
 
     package init(observe: @escaping @Sendable (ID, Event) -> Void) {

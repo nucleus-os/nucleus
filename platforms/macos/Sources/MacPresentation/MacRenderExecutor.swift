@@ -4,6 +4,7 @@ import Metal
 import NucleusPresentation
 import NucleusRendering
 import NucleusSynchronization
+import QuartzCore
 import Renderer
 import RendererMetal
 import RenderModel
@@ -200,6 +201,8 @@ final class MacRenderExecutor: Sendable {
                     core.detachOutputGeometry(outputID: id)
                     _ = inbox.withLock { $0.windows.remove(id) }
                 case .publish(let id, let scene, let probe, let headroom, let target):
+                    var probe = probe
+                    probe?.received = FrameTarget.nanoseconds(CACurrentMediaTime())
                     core.setOutputHeadroom(outputID: id, headroom: headroom)
                     core.adopt(scene)
                     publication = scene

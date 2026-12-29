@@ -203,6 +203,7 @@ package final class MutationWindow: View {
                     }
                 }
                 for sample in attempts {
+                    if sample.end != nil && !Self.ordered(sample) { valid = false }
                     if let callback = sample.target?.callbackNanoseconds, callback >= edit.start {
                         toCallback.append(callback - edit.start)
                     }
@@ -294,6 +295,15 @@ package final class MutationWindow: View {
         FileHandle.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 
+    private static func ordered(_ sample: WindowFrameHistory.Sample) -> Bool {
+        guard let work = sample.work, let queued = work.queued,
+            let received = work.received, let rendering = work.rendering,
+            let reported = work.reported, let end = sample.end
+        else { return false }
+        return queued <= received && received <= rendering
+            && rendering <= reported && reported <= end
+    }
+
     /// Store the observations in the test log after measurement. A missing
     /// timestamp stays empty, including presentation on receipt-only hosts.
     private static func record(_ sample: WindowFrameHistory.Sample, edit: Edit) -> String {
@@ -319,6 +329,9 @@ package final class MutationWindow: View {
             sample.retirement?.composition?.lowerBound, sample.retirement?.composition?.upperBound,
             sample.work?.targetPixels, sample.work?.passes,
             sample.work.map { $0.directTarget ? 1 : 0 },
+            sample.work?.queued, sample.work?.received,
+            sample.work?.rendering, sample.work?.reported,
+            sample.work?.acquireNs, sample.work?.recordNs, sample.work?.finalizeNs,
         ]
         let breakdown = stages.map { $0.map(String.init) ?? "" }.joined(separator: ",")
         return "observation \(edit.change.rawValue),\(data),\(outcome),\(breakdown)"
