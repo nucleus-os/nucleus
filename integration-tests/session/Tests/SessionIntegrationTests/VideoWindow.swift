@@ -198,8 +198,8 @@ final class VideoWindow {
         let rows = (height + 127) / 128 * 128
         try unsafe show(
             format: 0x3033_4241, modifier: 0x0300_0000_0060_6014,  // AB30
-            encoding: nil, bitsPerPixel: 32, columns: width, rows: rows, planes: 1
-        ) { bytes, pitch in
+            encoding: nil, bitsPerPixel: 32, rows: rows
+        ) { bytes, pitch, _ in
             for row in 0..<rows {
                 let start = unsafe bytes.baseAddress! + row * pitch
                 unsafe start.bindMemory(to: UInt32.self, capacity: width)
@@ -213,13 +213,13 @@ final class VideoWindow {
         let wide = encoding.bits > 8
         try unsafe show(
             format: wide ? 0x3031_3050 : 0x3231_564E, modifier: 0,  // P010, NV12
-            encoding: encoding, bitsPerPixel: wide ? 16 : 8, columns: width,
-            rows: height * 3 / 2, planes: 2
-        ) { bytes, pitch in
+            encoding: encoding, bitsPerPixel: wide ? 16 : 8, rows: height * 3 / 2
+        ) { bytes, pitch, chroma in
             for row in 0..<(height * 3 / 2) {
                 let (even, odd) =
                     row < height ? (sample.x, sample.x) : (sample.y, sample.z)
-                let start = unsafe bytes.baseAddress! + row * pitch
+                let offset = row < height ? row * pitch : chroma + (row - height) * pitch
+                let start = unsafe bytes.baseAddress! + offset
                 if wide {
                     // Two 10-bit codes at the top of their 16 bits.
                     unsafe start.bindMemory(to: UInt32.self, capacity: width / 2)
@@ -234,16 +234,21 @@ final class VideoWindow {
 
     private func show(
         format: UInt32, modifier: UInt64, encoding: VideoEncoding?, bitsPerPixel: Int,
-        columns: Int, rows: Int, planes: Int,
-        fill: (UnsafeMutableRawBufferPointer, _ pitch: Int) -> Void
+        rows: Int, fill: (UnsafeMutableRawBufferPointer, _ pitch: Int, _ chroma: Int) -> Void
     ) throws {
+        // This NVIDIA fixture imports both video planes into Vulkan before
+        // scanout. Each occupies whole 64 KiB pages. Reserve padding for both
+        // before learning the pitch, then place chroma after the last luma page.
+        let page = 64 * 1024
+        let rowBytes = width * bitsPerPixel / 8
+        let padding = encoding == nil ? 0 : (2 * page + rowBytes - 1) / rowBytes
         var handle: UInt32 = 0
         var pitch: UInt32 = 0
         var size: UInt64 = 0
         try #require(
             unsafe drmModeCreateDumbBuffer(
-                device.rawValue, UInt32(columns), UInt32(rows), UInt32(bitsPerPixel), 0, &handle,
-                &pitch, &size) == 0, "no display memory")
+                device.rawValue, UInt32(width), UInt32(rows + padding), UInt32(bitsPerPixel),
+                0, &handle, &pitch, &size) == 0, "no display memory")
         var descriptor: Int32 = -1
         let exported = unsafe drmPrimeHandleToFD(
             device.rawValue, handle, UInt32(DRM_CLOEXEC | DRM_RDWR), &descriptor)
@@ -253,7 +258,9 @@ final class VideoWindow {
         let mapped = unsafe mmap(
             nil, Int(size), PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0)
         try #require(unsafe mapped != MAP_FAILED, "could not map display memory")
-        unsafe fill(UnsafeMutableRawBufferPointer(start: mapped, count: Int(size)), Int(pitch))
+        let chroma = (height * Int(pitch) + page - 1) / page * page
+        unsafe fill(
+            UnsafeMutableRawBufferPointer(start: mapped, count: Int(size)), Int(pitch), chroma)
         unsafe munmap(mapped, Int(size))
 
         let params = nextID
@@ -261,10 +268,11 @@ final class VideoWindow {
         nextID += 2
         var create = WireBuilder()
         create.message(object: dmabuf, opcode: 1) { $0.newId(params) }
-        for plane in 0..<planes {
+        let offsets = encoding == nil ? [0] : [0, chroma]
+        for (plane, offset) in offsets.enumerated() {
             create.message(object: params, opcode: 1) {
                 $0.uint(UInt32(plane))
-                $0.uint(UInt32(plane * height) * pitch)
+                $0.uint(UInt32(offset))
                 $0.uint(pitch)
                 $0.uint(UInt32(modifier >> 32))
                 $0.uint(UInt32(truncatingIfNeeded: modifier))
@@ -278,7 +286,7 @@ final class VideoWindow {
             $0.uint(0)
         }
         create.message(object: params, opcode: 0) { _ in }
-        if planes == 2 {
+        if offsets.count == 2 {
             try peer.send(create, fds: memory, memory)
         } else {
             try peer.send(create, fds: memory)

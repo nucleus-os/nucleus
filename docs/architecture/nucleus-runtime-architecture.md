@@ -948,7 +948,12 @@ The [DMA-BUF layout](../../frameworks/rendering/Sources/DmaBufLayout/DmaBufImage
 separates dimensions, format, modifier, planes and intended use from
 the Vulkan image, acquire wait and attachment release. The caller owns
 borrowed descriptors. The Vulkan import consumes one duplicate per
-distinct descriptor, including on failure. A Wayland buffer owns one
+distinct descriptor, including on failure. When linear video planes
+share memory, verify the device's mapped extents before binding. Both
+planes must fit the image allocation at the declared offsets and pitches
+without overlap, including any padding. Refuse an incompatible import
+even when KMS could show it. The compositor must still be able to sample
+it after a transition. A Wayland buffer owns one
 identity for its immutable planes and layout and names the connection
 that made it. Each device owner keeps what it made for a live identity:
 the Vulkan device one sampling import, starting with the import that

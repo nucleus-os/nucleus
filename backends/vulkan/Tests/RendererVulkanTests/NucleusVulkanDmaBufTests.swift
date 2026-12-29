@@ -19,6 +19,7 @@ private enum DmaBufImportFailure: Sendable {
 private enum FakeDmaBufImporter {
     struct State: Sendable {
         var failure = DmaBufImportFailure.none
+        var chromaOffset: UInt64 = 0
         var events: [String] = []
     }
 
@@ -33,9 +34,10 @@ private enum FakeDmaBufImporter {
         unsafe OpaquePointer(bitPattern: 0x2222)!
     }
 
-    static func reset(failure: DmaBufImportFailure) {
+    static func reset(failure: DmaBufImportFailure, chromaOffset: UInt64 = 0) {
         state.withLock {
             $0.failure = failure
+            $0.chromaOffset = chromaOffset
             $0.events.removeAll(keepingCapacity: true)
         }
     }
@@ -106,6 +108,15 @@ private enum FakeDmaBufImporter {
                 }
                 unsafe properties?.pointee.memoryTypeBits = 1
                 return VK_SUCCESS
+            },
+            getImageSubresourceLayout: { _, _, part, layout in
+                let luma =
+                    unsafe part?.pointee.aspectMask
+                    == VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT.rawValue
+                let offset = FakeDmaBufImporter.state.withLock(\.chromaOffset)
+                unsafe layout?.pointee.offset = luma ? 0 : offset
+                unsafe layout?.pointee.rowPitch = 64
+                unsafe layout?.pointee.size = 2_048
             },
             getImageMemoryRequirements: { _, _, requirements in
                 FakeDmaBufImporter.state.withLock {
@@ -249,6 +260,35 @@ private enum FakeDmaBufImporter {
                 "create-image", "memory-requirements", "memory-properties",
                 "allocate-memory", "bind-memory", "destroy-image", "free-memory",
             ])
+    }
+
+    /// The 16 luma rows end at 1024. This device maps 2048 bytes per
+    /// plane and reports a total of 4096, even for explicit offsets.
+    @Test func sharedVideoFitsBothMappedPlanesBeforeImport() {
+        for offset: UInt64 in [1_024, 2_048, 3_072, .max - 1_024] {
+            let pipe = descriptorWithPipe()
+            defer { _ = close(pipe.writeFD) }
+            let descriptor = DmaBufImageDescriptor(
+                fd: pipe.value.fd, width: 16, height: 16, drmFormat: DrmFourcc.nv12, modifier: 0,
+                planes: [
+                    DmaBufPlane(offset: 0, rowPitch: 64), DmaBufPlane(offset: offset, rowPitch: 64),
+                ])
+            FakeDmaBufImporter.reset(failure: .none, chromaOffset: offset)
+            if let image = importDmaBufImage(
+                device: fakeDevice, operations: FakeDmaBufImporter.operations,
+                descriptor: descriptor)
+            {
+                #expect(offset == 2_048)
+                _ = consume image
+            } else {
+                #expect(offset != 2_048)
+                #expect(
+                    FakeDmaBufImporter.events == [
+                        "create-image", "memory-requirements", "destroy-image",
+                    ])
+            }
+            #expect(readerClosed(pipe.writeFD))
+        }
     }
 
     @Test func invalidAndPartiallyAliasedPlaneLayoutsCloseEveryUniqueFd() {

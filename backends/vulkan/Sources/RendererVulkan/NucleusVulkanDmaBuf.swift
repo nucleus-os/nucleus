@@ -273,6 +273,7 @@ package func withDmaBufImportImageInfo<R>(
     let bindImageMemory: PFN_vkBindImageMemory
     let bindImageMemory2: PFN_vkBindImageMemory2
     let getMemoryFdProperties: PFN_vkGetMemoryFdPropertiesKHR
+    let getImageSubresourceLayout: PFN_vkGetImageSubresourceLayout
     let getImageMemoryRequirements: PFN_vkGetImageMemoryRequirements
     let getImageMemoryRequirements2: PFN_vkGetImageMemoryRequirements2
 
@@ -284,6 +285,7 @@ package func withDmaBufImportImageInfo<R>(
             let bindImageMemory = unsafe dispatch.vkBindImageMemory,
             let bindImageMemory2 = unsafe dispatch.vkBindImageMemory2,
             let getMemoryFdProperties = unsafe dispatch.vkGetMemoryFdPropertiesKHR,
+            let getImageSubresourceLayout = unsafe dispatch.vkGetImageSubresourceLayout,
             let getImageMemoryRequirements =
                 unsafe dispatch.vkGetImageMemoryRequirements,
             let getImageMemoryRequirements2 =
@@ -297,6 +299,7 @@ package func withDmaBufImportImageInfo<R>(
             bindImageMemory: bindImageMemory,
             bindImageMemory2: bindImageMemory2,
             getMemoryFdProperties: getMemoryFdProperties,
+            getImageSubresourceLayout: getImageSubresourceLayout,
             getImageMemoryRequirements: getImageMemoryRequirements,
             getImageMemoryRequirements2: getImageMemoryRequirements2)
     }
@@ -309,6 +312,7 @@ package func withDmaBufImportImageInfo<R>(
         bindImageMemory: @escaping PFN_vkBindImageMemory,
         bindImageMemory2: @escaping PFN_vkBindImageMemory2,
         getMemoryFdProperties: @escaping PFN_vkGetMemoryFdPropertiesKHR,
+        getImageSubresourceLayout: @escaping PFN_vkGetImageSubresourceLayout,
         getImageMemoryRequirements:
             @escaping PFN_vkGetImageMemoryRequirements,
         getImageMemoryRequirements2:
@@ -321,6 +325,7 @@ package func withDmaBufImportImageInfo<R>(
         unsafe self.bindImageMemory = unsafe bindImageMemory
         unsafe self.bindImageMemory2 = unsafe bindImageMemory2
         unsafe self.getMemoryFdProperties = unsafe getMemoryFdProperties
+        unsafe self.getImageSubresourceLayout = unsafe getImageSubresourceLayout
         unsafe self.getImageMemoryRequirements = unsafe getImageMemoryRequirements
         unsafe self.getImageMemoryRequirements2 = unsafe getImageMemoryRequirements2
     }
@@ -405,8 +410,7 @@ func importDmaBufImage(
     defer { if !ok { unsafe destroyImage(device, image, nil) } }
 
     var memories: [VkDeviceMemory] = unsafe []
-    // Distinct fds ⇒ each plane imports its own dedicated memory; a shared fd ⇒ one
-    // memory covers every plane (imported once, below).
+    // Separate planes each import their own memory. A shared fd binds once.
     let separatePlaneMemory = distinctPlaneFds.count > 1
 
     func allocateImportedMemory(fdIndex: Int, requirements: VkMemoryRequirements) -> VkDeviceMemory?
@@ -505,6 +509,29 @@ func importDmaBufImage(
     } else {
         var requirements = VkMemoryRequirements()
         unsafe getImageMemoryRequirements(device, image, &requirements)
+        if descriptor.modifier == 0, DrmFourcc.isYCbCr(descriptor.drmFormat) {
+            // A driver can accept the explicit offsets but map each plane
+            // through its last whole page. Check the actual footprints before
+            // binding both planes in one allocation, even for direct scanout.
+            func footprint(_ index: Int) -> Range<UInt64>? {
+                var part = VkImageSubresource()
+                part.aspectMask = dmaBufPlaneAspect(index).rawValue
+                var layout = VkSubresourceLayout()
+                unsafe operations.getImageSubresourceLayout(device, image, &part, &layout)
+                let plane = descriptor.planes[index]
+                guard layout.offset == plane.offset, layout.rowPitch == plane.rowPitch,
+                    layout.size > 0, layout.size <= requirements.size,
+                    layout.offset <= requirements.size - layout.size
+                else { return nil }
+                return layout.offset..<(layout.offset + layout.size)
+            }
+            guard descriptor.planes.count == 2, let luma = footprint(0),
+                let chroma = footprint(1), !luma.overlaps(chroma)
+            else {
+                logDmaBufImportFailure(descriptor, "invalid-shared-video-layout")
+                return nil
+            }
+        }
         guard let memory = unsafe allocateImportedMemory(fdIndex: 0, requirements: requirements)
         else {
             return nil
