@@ -451,9 +451,7 @@ extension SessionTests {
         /// frame.
         @Test func aSessionLocksWithoutADisplayAndShowsNoWindowOnTheNext() async throws {
             try await TestSession.run(configuration: DeviceLossTests.locking) { session in
-                let color = DeviceLossTests.idleColor
-                let idle = try DeliveryClient(
-                    session, width: 560, height: 400, verifyPixels: false, fill: color)
+                let idle = try DeviceLossTests.openWindow(in: session)
                 let first = try #require(try session.outputs().first)
                 try await session.awaitQuiet(first.id)
                 session.keyboard.strike(42)

@@ -75,8 +75,7 @@ extension SessionTests {
         func aRequestEndsWithItsApplication() async throws {
             try await TestSession.run(configuration: DeviceLossTests.locking) { session in
                 let fill = 0xFF30_5070 as UInt32
-                let client = try DeliveryClient(
-                    session, width: 560, height: 400, verifyPixels: false, fill: fill)
+                let client = try DeviceLossTests.openWindow(in: session, fill: fill)
                 defer { withExtendedLifetime(client) {} }
                 let output = try #require(try session.outputs().first?.id)
                 try await session.awaitQuiet(output)

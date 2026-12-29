@@ -438,6 +438,16 @@ extension SessionTests {
             {"config_version": 1, "shell": {"idle_timeout_seconds": 4}}
             """
 
+        /// Start the idle interval with the test's first interaction.
+        /// Bringing up the shell can consume most of the four seconds.
+        static func openWindow(in session: TestSession, fill: UInt32 = idleColor) throws
+            -> DeliveryClient
+        {
+            session.keyboard.strike(42)  // Shift
+            return try DeliveryClient(
+                session, width: 560, height: 400, verifyPixels: false, fill: fill)
+        }
+
         /// A locked session stays locked when the device is lost: the
         /// display shows the lock screen again once the device is replaced,
         /// and never a window, and no client draws anything new.
@@ -445,8 +455,7 @@ extension SessionTests {
             try await TestSession.run(configuration: Self.locking, deviceLoss: true) {
                 session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
-                let idle = try DeliveryClient(
-                    session, width: 560, height: 400, verifyPixels: false, fill: Self.idleColor)
+                let idle = try Self.openWindow(in: session)
                 let held = try DeliveryClient(
                     session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
                     gpu: true)

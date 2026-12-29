@@ -253,9 +253,7 @@ extension SessionTests {
         /// locked, and shows none of its windows from its first frame.
         @Test func aLockedSessionStaysLockedAcrossAVTSwitch() async throws {
             try await TestSession.run(configuration: DeviceLossTests.locking) { session in
-                let client = try DeliveryClient(
-                    session, width: 560, height: 400, verifyPixels: false,
-                    fill: DeviceLossTests.idleColor)
+                let client = try DeviceLossTests.openWindow(in: session)
                 defer { withExtendedLifetime(client) {} }
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 try await session.awaitQuiet(output)

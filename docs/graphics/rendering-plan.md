@@ -582,8 +582,8 @@ recompiled two, then zero on repeat. Full frame planning remains separate.
 
 ## Phase 9 — Derive demand per output
 
-First resolve the [virtual display visibility failures](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
-with the existing demand policy. Keep the opening frame, lock and
+The [virtual display opening checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
+pass with the existing demand policy. Keep the opening frame, lock and
 recovery cases passing as demand becomes selective.
 
 Replace the [desktop's broadcast of scene and animation demand](../../desktop/compositor/Sources/RenderServerRuntime/DisplayFrameDemand.swift)

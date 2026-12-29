@@ -69,9 +69,7 @@ extension SessionTests {
                 // Only a virtual display writes back what it shows.
                 let source: ControlCaptureSource =
                     TestSession.tier == .kms ? .writeback : .composited
-                let window = try DeliveryClient(
-                    session, width: 560, height: 400, verifyPixels: false,
-                    fill: DeviceLossTests.idleColor)
+                let window = try DeviceLossTests.openWindow(in: session)
                 try await session.awaitQuiet(output)
                 let desktop = try session.capture(output, source: source)
                 try #require(DeviceLossTests.showsWindows(desktop), "the window is not shown")
