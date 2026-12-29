@@ -19,7 +19,8 @@ cross-GPU path. Check all CRTCs on the same atomic file.
 | Complete image ABI and monotonic clock | Dated refresh for prediction where applicable. Matched image or receipt for feedback | Qualify hardware thresholds, independent motion and plane conversion separately |
 | Unreadable, partial, incompatible or mixed controllers | Reject the device before use | Recheck every binding and after resume |
 
-Stock 620.85.02 physical qualification is open. An unused adapter, a render-only
+See [stock and enhanced 620.85.02](#stock-and-enhanced-nvidia-6208502)
+for the physical evidence. An unused adapter, a render-only
 node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
@@ -47,8 +48,8 @@ Build, sign and verify both display modules together using the
 The Research Candidate 21 pair built twice byte for byte on Linux
 7.3.0-15-generic. The temporary tree passed signing, failed migration,
 replacement, fresh install and rollback. Both loaded modules matched
-the staged build. Keep 7.3.0-11-generic on stock drivers. Recovery
-boot and live rollback remain open. Verify the running build IDs before
+the staged build. Keep 7.3.0-11-generic on stock drivers. Booting that
+recovery entry remains open. Verify the running build IDs before
 measuring. Vblank defaults on. A one-boot `nvidia-drm.vblank=0`
 override on .29 removes all five properties. Expect completion-only
 feedback. A reported clock property with value zero is a partial or
@@ -98,8 +99,8 @@ warnings before the session. They did not recur through the
 [window timing and independent client runs](../../graphics/render-benchmarking.md#window-timing-after-driver-replacement).
 In `20261229T034634.807Z-1946584300` the stationary output added no
 presentations in ten seconds. Six isolated cursor positions repeated
-three distinct checksums without composition. This leaves independent
-motion during a timed flip and physical rollback open.
+three distinct checksums without composition. This earlier pair left
+independent motion during a timed flip and physical rollback unmeasured.
 
 Driver [`56e32e3`](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
 (`620.85.02.nucleus29`) orders a single fixed, observed flip before
@@ -110,10 +111,10 @@ with 108 modeset and 300 DRM imports. The loaded IDs matched after
 replacement on December 29 UTC. Verification confirmed both import
 sets, vblank enabled and stock selection on 7.3.0-11-generic.
 
-| Module | Loaded .29 build ID |
-| --- | --- |
-| nvidia-modeset | `791c70f45dba60d1a9534457a831c1b6fd59ed45` |
-| nvidia-drm | `76a7267668f2871c1ee641c5ca350d26598f7d65` |
+| Module | Loaded .29 build ID | Loaded stock build ID after rollback |
+| --- | --- | --- |
+| nvidia-modeset | `791c70f45dba60d1a9534457a831c1b6fd59ed45` | `2f730013628d4765fefc38035624eb4345105dcb` |
+| nvidia-drm | `76a7267668f2871c1ee641c5ca350d26598f7d65` | `ed758c3bce33760c6c633162afd12a5480785389` |
 
 The RTX 4090 at 01:00.0 rendered and scanned out to the Dell S2725QC
 over HDMI-A-2 at fixed 3840 × 2160, 120 Hz, VRR off, automatic clocks.
@@ -745,11 +746,60 @@ Use the [physical trials](../../graphics/render-benchmarking.md#window-timing-af
 for window timing.
 
 Requalify each new production pair. Leave physical unplug and reconnect,
-sleep and wake, recovery or rollback boots, disabled vblank startup,
+sleep and wake, the separate recovery boot, disabled vblank on .29,
 HDR switching, actual GPU loss, other timings and independent physical
 outputs unmeasured on this pair. Retain [earlier attended results](#seat-lane-on-2026-12-24)
 under their original configurations. A recovery entry selected on disk
 and a temporary-root installation rehearsal do not establish a recovery boot.
+
+### Stock and enhanced NVIDIA 620.85.02
+
+On December 29 UTC the compositor from `fc1c93dfe` ran first with .29,
+then with Ubuntu's unmodified 620.85.02 DKMS modules after rollback.
+The second revision, `9a498f895`, changed the video fixture, inspector
+and documentation only. Both boots used kernel 7.3.0-15-generic, GSP
+and userspace 620.85.02, automatic clocks and ordinary desktop load.
+The RTX 4090 at 01:00.0 rendered and drove the Dell S2725QC at 3840 ×
+2160, 120 Hz. The connector name changed from HDMI-A-2 to HDMI-A-1.
+Match the [running modules](#clock-and-boot-verification), PCI device
+and monitor across boots. The spare RTX 4070 Ti drove no output.
+
+Enhanced run `20261229T060931.421Z-2689893265` passed all 16 checks.
+Each of 3,076 submissions completed once. Of these, 1,478 used matched
+image times and 1,598 used receipt estimates. Two matched images had
+raw flip dates later than receipt. Classify the image independently of
+the flip date with the [frame inspector](../../../tools/frame-inspector.sql).
+The final video fixture on .29 (`20261229T061636.115Z-3827124258`)
+again matched all 12 direct video checksums to their RGB references.
+
+After rollback the running build IDs and source versions matched both
+stock files in `updates/dkms`. Vblank notifications were off by default.
+Run `20261229T062003.159Z-2189376115` attached in completion mode with
+explicit fences, a 10-bit link and explicit AB30 modifiers. The full
+stock run `20261229T062019.575Z-971687699` passed the same 16 checks.
+
+| Stock path | Observation | Limit |
+| --- | --- | --- |
+| Timing | 3,540 primary completions and 144 cursor flips used receipt time. 3,521 primary dates fell between acceptance and receipt. All raw primary counts were zero | No phase, retrace count, hardware date, image observation or deadline score. One final submission was unresolved in the deliberately killed compositor |
+| Client deadlines | All nine timed markers used the software wait. Minimum acceptance and receipt margins were 112 µs and 316 µs. Wayland reported no period, count, clock or rate claim | Completion only. No physical first-active time or independent motion during a hardware wait |
+| Direct scanout and overlay | 1,633 direct completions. 372 frames during rotation, two distinct checksums. All nine held markers agreed. Five bare and five covered reads identified two pictures each, with disjoint sets | Matching client colors and verified storage. Kitty needed composition at scales 1 and 1.75 |
+| Conversion | Vulkan composed night light and all 12 video controls. Each decoded pixel agreed with the RGB reference within one 8-bit code before output conversion. The link distinguished each neighboring color | Rounding and dithering can change the link checksum. No claim of bit-exact output or stock plane conversion |
+| Variable refresh and idle | 1,966 completions in variable mode. The slow fullscreen client passed the off-grid cadence check. A stationary ten-second hold added no presentation | Delivery cadence only |
+| Session and handoff | Hotkey, login, VT return, lock preservation and compositor replacement passed. No stale plane color state after teardown. The observer confirmed normal brightness and color on return | One monitor and a normal return to the running desktop |
+
+The trace recorded no data loss. Each completed primary matched one
+acceptance, completion, feedback offer and desktop report. The remaining
+acceptance was submission 6 in the process terminated by the recovery
+test. Keep it unresolved. Fifteen stock and fourteen enhanced CRC queries
+logged errors. Both runs had successful reads for every comparison.
+No new overlapping mapping errors, driver assertions or Xids appeared.
+See [window timing](../../graphics/render-benchmarking.md#stock-nvidia-completion-and-window-timing)
+for the separate application workload and click endpoints.
+
+Keep stock with vblank enabled, .29 with vblank disabled, the separate
+recovery kernel, HDR, physical hotplug, sleep, real GPU loss and other
+display combinations outside these results. Repeat the
+[admission checks](#admission-checks) after driver changes.
 
 ## Procedure
 

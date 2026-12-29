@@ -248,6 +248,37 @@ with the installed shell across 22 ordinary events each. The deliberately
 delayed second clicks took 506.07 and 511.59 ms respectively. These
 results carry the same limitations as the earlier trials.
 
+### Stock NVIDIA completion and window timing
+
+Use the [same display and kernel](../desktop/compositor/compositor-hardware-qualification.md#stock-and-enhanced-nvidia-6208502)
+for both driver configurations. Run `ApplicationSceneTests/windowFrameTiming`
+and `ResponseTests/nativeFrameResponse` on the physical seat without
+tracing. Both trials timed and retired all 250 animation steps with no
+discards or history loss. The measured interval runs from the frame
+callback to client submission. The seat ran the card at fixed 120 Hz
+and verified p99 against its 8.33 ms period. Neither trial established
+any of the 249 refresh gaps.
+
+| Driver and run | Median / p99 / max (ms) | Renderer p99 (ms) | Application feedback |
+| --- | --- | --- | --- |
+| .29 · `20261229T061219.079Z-1157200065` | 1.15 / 1.66 / 1.78 | 0.27 | 250 estimated presentations |
+| Stock · `20261229T062616.757Z-1146615540` | 1.18 / 1.60 / 1.98 | 0.25 | 250 receipts, no presentation dates |
+
+The first stock trial had no timing summary or reported click effects.
+The fixture required presentation evidence before reporting any work.
+The [recorder](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+in `066f6d496` reports completion separately. It keeps the application's
+budget unknown on stock. The test obtains the period from the seat.
+
+Each shell showed the expected pixels on all 23 clicks. Exclude the
+deliberately delayed second click for each nearest-rank median.
+On stock, input to **completion** took 4.19 ms with the fixture and
+6.37 ms with the installed shell. The delayed clicks took 504.87 and
+509.01 ms. With .29, input to **estimated presentation** took 9.05
+and 10.38 ms respectively, with delayed clicks of 505.65 and 504.98 ms.
+The endpoints differ. These values cannot rank visible latency or
+establish the time light reached the viewer.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)
@@ -530,7 +561,9 @@ response. Using the last flip would have reported 107.145 ms.
   what told when the frame appeared: the driver's image observation, a
   counted or uncounted event, or only its receipt. A `timing` of
   `refresh before` dates the refresh before the one that shows the frame,
-  as the admitted NVIDIA driver does. Positive `target_error_ns`
+  as the enhanced NVIDIA path does. On stock NVIDIA, `completion only`
+  excludes every raw date and count from prediction and measurement.
+  Positive `target_error_ns`
   means the frame appeared after the target. A small error against an
   event alone does not establish visible latency. Report missing references
   separately using the [refresh comparison](native-render-qualification.md#physical-refresh-comparison).

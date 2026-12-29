@@ -68,13 +68,21 @@ changing refresh policy breaks coverage. Only a host-supplied target
 supports variable-rate error.
 
 Both hosts passed the [physical frame budgets](render-benchmarking.md#window-timing-after-driver-replacement).
-Preserve the separate counts of timed, retired, shown and discarded
+Preserve the separate counts of timed, retired, shown, receipt-only and discarded
 frames and unknown gaps in the downstream report. The
 [fixture](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
 admits a response only when its handler changed the marker and the
 publication carries the event. Keep that marker on replacement while
 the effect persists. This qualifies a controlled response. It supplies
 no general inference about arbitrary application input.
+
+On a [completion-only display](../desktop/compositor/compositor-hardware-qualification.md#stock-and-enhanced-nvidia-6208502)
+the client reports `receipt_ns` from the event to the first completion
+carrying its marker. Leave visibility and slot coverage unknown even
+if a later presentation has a date. A controlled fixed-mode seat can
+compare callback-to-submit duration to the independently configured
+period. Keep the client's own budget unknown when feedback supplies
+no period. Check the resulting pixels separately.
 
 ## Shared renderer matrix
 

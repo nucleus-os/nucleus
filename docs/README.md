@@ -174,9 +174,9 @@ verification below.
       and the clock shared by the cursor and desktop.
     - Check [window timing](graphics/application-render-qualification.md#window-timing-checks)
       separately from refresh coverage and [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility).
-      The [NVIDIA compatibility plan](desktop/compositor/nvidia-compatibility-plan.md)
-      qualifies stock scanout separately from
-      [calibrated presentation](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
+      [Stock and enhanced NVIDIA 620.85.02](desktop/compositor/compositor-hardware-qualification.md#stock-and-enhanced-nvidia-6208502)
+      share a display clock. Stock supplies completion, while the
+      enhanced driver can also date the image.
       The driver owns observations and Nucleus owns policy.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
