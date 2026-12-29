@@ -484,14 +484,15 @@ private func animationCompletionWorkload(
 private func damageRegionWorkload(
     rectangleCount: Int
 ) -> BenchmarkWorkload {
-    BenchmarkWorkload(
+    let limit = 8
+    return BenchmarkWorkload(
         category: "render-model",
         name: "damage-region-simplification-\(rectangleCount)",
         inputSize: UInt64(rectangleCount),
         seed: 0x4441_4d41_4745_5247,
         budgets: [
             .exact("rectangles_before", UInt64(rectangleCount)),
-            .exact("rectangles_after", 1),
+            .maximum("rectangles_after", UInt64(limit)),
             .exact("coverage_checks_failed", 0),
         ],
         body: {
@@ -503,14 +504,18 @@ private func damageRegionWorkload(
                     height: 8)
             }
             let exact = Region(rectangles: rectangles)
-            let conservative = exact.bounded(to: 8)
+            let conservative = exact.bounded(to: limit)
             var failedCoverage: UInt64 = 0
             for rectangle in rectangles where !conservative.contains(rectangle) {
                 failedCoverage &+= 1
             }
-            guard conservative.bounds == exact.bounds else {
+            guard let bounds = exact.bounds, conservative.bounds == bounds else {
                 throw BenchmarkFailure.semantic(
                     "conservative damage changed the aggregate bounds")
+            }
+            guard !conservative.contains(bounds) else {
+                throw BenchmarkFailure.semantic(
+                    "bounded damage needlessly redraws every gap in the grid")
             }
             var checksum = UInt64(exact.rectangleCount)
             checksum.mix(UInt64(conservative.rectangleCount))
