@@ -166,6 +166,21 @@ import Testing
         }
     }
 
+    @Test func inputCanChangeAtTheSamePresentationTime() async throws {
+        let (stage, _, time, _, session) = try await handedOver()
+        let instant = ScrollStage.ms(time + 1)
+        let scene = try stage.frame(at: instant)
+        let first = try shown(scene, at: instant)
+        session.drag(x: 0, y: 20, at: instant)
+        // Within one frame the axes and followers must agree. Once other
+        // frames displace that reading, resampling can see newer input.
+        #expect(try shown(scene, at: instant).offset == first.offset)
+        for step in UInt64(1)...4 { _ = try shown(scene, at: instant + step * 1_000_000) }
+        let second = try shown(scene, at: instant)
+        #expect(first.offset == 20 && second.offset == 40)
+        #expect(try #require(second.thumb) > #require(first.thumb))
+    }
+
     @Test func fingersMoveContentWhileTheUIIsBusy() async throws {
         let (stage, list, time, _, session) = try await handedOver()
         let scene = try stage.frame(at: ScrollStage.ms(time + 1))

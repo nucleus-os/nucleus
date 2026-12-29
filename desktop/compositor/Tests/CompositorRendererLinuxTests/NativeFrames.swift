@@ -118,7 +118,7 @@ final class HeldProducer {
     var composer: Composer { renderer.composer }
 
     private let scene = CompiledScene()
-    private(set) var snapshot: RenderSnapshot
+    var snapshot: RenderSnapshot
     private var clientRevision: UInt64 = 0
     /// The pointer the display shows, and the one it was given last.
     private var shownCursor: OutputCursor?

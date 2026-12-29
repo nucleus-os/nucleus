@@ -52,15 +52,15 @@ private struct PaintConsumers {
 
 /// One scene as a frame's walk reads it. It shares the publication's pages
 /// and never changes, so frames of different displays walk it on any thread
-/// while the scene it came from moves on. The first change made while a view
-/// is held copies the two tables.
+/// while the scene it came from moves on. Edits detach only the pages
+/// leading to changed records. Keep clips sparse.
 package struct CompiledView: Sendable {
     // The view borrows the same pages and descriptions as the publication.
     // Its last reader returns their credit.
     fileprivate var lease: SnapshotLease?
     fileprivate(set) var tree = LayerTree()
-    fileprivate(set) var records: [UInt64: CompiledLayer] = [:]
-    fileprivate(set) var clips: [UInt64: RenderClip] = [:]
+    fileprivate(set) var records = LayerIndex<CompiledLayer>()
+    fileprivate(set) var clips = LayerIndex<RenderClip>()
 }
 
 /// One mutable index per renderer. Only the latest complete tree is held.
@@ -80,7 +80,7 @@ package final class CompiledScene {
     @discardableResult
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
         view.lease = scene.lease
-        let ids: Set<UInt64>
+        var ids: Set<UInt64>
         if source !== scene.source {
             view = CompiledView(lease: scene.lease)
             propertyConsumers = [:]
@@ -88,11 +88,12 @@ package final class CompiledScene {
             paintsByDependency = [:]
             source = scene.source
             ids = Set(scene.tree.layers.keys)
-            view.records.reserveCapacity(ids.count)
-        } else if revision == scene.revision {
-            return 0
-        } else if revision == scene.baseRevision {
-            ids = scene.changed
+        } else if revision == scene.revision || revision == scene.baseRevision {
+            // Two displays can sample the same revision at different times.
+            // Restore anything only the old sample changed, too.
+            ids = revision == scene.revision ? [] : scene.changed
+            ids.formUnion(view.tree.layers.changed)
+            ids.formUnion(scene.tree.layers.changed)
         } else {
             ids = scene.tree.layers.detachedIDs(from: view.tree.layers)
         }

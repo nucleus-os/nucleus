@@ -183,9 +183,9 @@ verification below.
     - [Phase 7](graphics/rendering-plan.md#phase-7--schedule-from-one-timeline)
       is complete. The cursor and desktop schedule from one display timeline.
     - [Phase 8](graphics/rendering-plan.md#phase-8--compile-animation-samples-incrementally)
-      is under way. Update only the layers a sample changes and their dependents.
+      is complete. Animation samples update changed records and their dependents.
     - [Phase 9](graphics/rendering-plan.md#phase-9--derive-demand-per-output)
-      uses those dependencies to wake only affected outputs.
+      is under way. Use those dependencies to wake only affected outputs.
     - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
       gives each accepted display submission one identity through completion,
       feedback and release.

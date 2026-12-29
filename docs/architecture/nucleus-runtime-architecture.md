@@ -677,6 +677,17 @@ Attach inherited opacity, placement and clipping per appearance. Recompute
 geometry when resizing or output alignment changes its bounds. A translated
 parent leaves its children's local records intact.
 
+Sampling preserves the publication's source, revision and model delta.
+The sampled tree records the layers written by animation and property
+links separately. Recompile the union of those writes in both samples
+so returning to the model removes old overrides. Time alone cannot
+identify a scroll reading. Across publications add the model delta
+when its base matches. Otherwise compare shared pages in both directions
+or rebuild for a new source. Model layers, compiled records and sparse
+clips share the [same page structure](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift).
+A held view keeps its pages and publication lease until its last reader
+finishes.
+
 Index immutable paint lists by image, text and runtime effect. Track
 material roles and scale-dependent raster producers separately. Image
 replacement under the same handle evicts affected native paint textures.

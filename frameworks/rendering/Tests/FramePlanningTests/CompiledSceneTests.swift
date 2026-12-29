@@ -48,6 +48,118 @@ import Testing
         #expect(scene.view.records.count == 3)
     }
 
+    @Test(arguments: [128, 1024])
+    func animationSamplesRecompileOnlyMotionAndItsFollowers(_ count: Int) throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        try populate(store, count: count)
+        var links = Transaction(contextId: compositorContextId)
+        links.linkChanges = [
+            PropertyLinkChange(
+                layer: 90, property: .positionX,
+                link: .init(inputs: [.property(.init(3, .positionX))], expression: .input()))
+        ]
+        try store.ingest(links).get()
+        store.addAnimation(
+            layerId: 3,
+            AnimationRecord(
+                id: AnimationID(raw: 1), layerId: 3,
+                animation: .basic(
+                    BasicAnimation(
+                        keyPath: .positionX, fromValue: 3, toValue: 35, duration: 1,
+                        timingFunction: .linear))))
+        let base = try #require(store.publish())
+        let scene = CompiledScene()
+        let paints = store.resourceHost.paintContents
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: 1, logicalRect: .init(width: 64, height: 64),
+                pixelSize: .init(width: 64, height: 64), fractionalScale: 1))
+        let frame = FrameInfo(outputId: 1, width: 64, height: 64)
+        var previous: [LayerAppearance: DrawnAppearance]?
+        func check(_ snapshot: RenderSnapshot, visits: Int) {
+            let visited = scene.update(snapshot, paints: paints)
+            #expect(visited == visits)
+            let plan = scene.view.buildFramePlan(
+                damage: snapshot.damage, target: target, frame: frame)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage, target: target, frame: frame)
+            #expect(plan.drawn == fresh.drawn)
+            #expect(plan.clientDraws == fresh.clientDraws)
+            let actual = plan.damage(since: previous, preservesContents: true)
+            let reference = fresh.damage(since: previous, preservesContents: true)
+            #expect(actual.presented == reference.presented && actual.repair == reference.repair)
+            previous = fresh.drawn
+        }
+
+        check(base, visits: count)
+        let early = try #require(base.samplingAnimations(at: 250_000_000))
+        let late = try #require(base.samplingAnimations(at: 750_000_000))
+        check(late, visits: 2)
+        let held = scene.view
+        check(early, visits: 2)
+        #expect(held.records[3]?.local?.localMatrix != scene.view.records[3]?.local?.localMatrix)
+        let copied = try #require(scene.view.records.detachedStorage(from: held.records))
+        // The first leaf has IDs 1–15, the follower's leaf has IDs 80–95.
+        #expect(copied.records == 31)
+        #expect(copied.pages <= 32)
+        let sampled = try #require(early.tree.layers.detachedStorage(from: base.tree.layers))
+        #expect(sampled.records == copied.records)
+        let replay = held.buildFramePlan(target: target, frame: frame)
+        let fresh = PresentationWalk.buildFramePlan(tree: late.tree, target: target, frame: frame)
+        #expect(replay.drawn == fresh.drawn)
+        check(base, visits: 2)
+        check(base, visits: 0)
+
+        // The next model delta and the last sample can touch disjoint layers.
+        check(late, visits: 2)
+        var edit = Transaction(contextId: compositorContextId)
+        var move = LayerPropertyUpdate(nodeId: UInt64(count - 1))
+        move.position = Point2D(x: 7, y: 17)
+        edit.propertyUpdates = [move]
+        try store.ingest(edit).get()
+        check(try #require(store.publish()), visits: 3)
+    }
+
+    @Test func sampledClipsSurviveAReplacedBranch() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        try populate(store, count: 128)
+        let paints = store.resourceHost.paintContents
+        let scene = CompiledScene()
+        var tx = Transaction(contextId: compositorContextId)
+        for id in UInt64(3)...128 {
+            var update = LayerPropertyUpdate(nodeId: id)
+            update.clip = RenderClip(
+                rect: (0, 0, 8, 6), radii: (1, 1, 1, 1), antiAlias: true, transform: .identity)
+            tx.propertyUpdates.append(update)
+        }
+        tx.linkChanges = [
+            PropertyLinkChange(
+                layer: 3, property: .width,
+                link: .init(inputs: [.cycle(.init(period: 1_000_000_000))], expression: .input()))
+        ]
+        tx.detached = [LayerDetached(nodeId: 4)]
+        tx.inserted = [LayerInserted(nodeId: 4, parentId: 3, index: 0)]
+        try store.ingest(tx).get()
+        let base = try #require(store.publish())
+        let sample = try #require(base.samplingAnimations(at: 250_000_000))
+        scene.update(base, paints: paints)
+        let held = scene.view
+        #expect(scene.update(sample, paints: paints) == 1)
+        #expect(held.clips[3] != scene.view.clips[3])
+        #expect(scene.view.clips.detachedStorage(from: held.clips)?.records == 13)
+
+        var drop = Transaction(contextId: compositorContextId)
+        drop.removed = [LayerRemoved(nodeId: 3)]
+        try store.ingest(drop).get()
+        _ = store.publish()
+        let after = try #require(store.publish())
+        #expect(scene.update(after, paints: paints) <= 15)
+        #expect(scene.view.records[4] == nil && scene.view.clips[3] == nil)
+        #expect(held.records[4] != nil && held.clips[3] != nil)
+        #expect(scene.update(sample, paints: paints) <= 15)
+        #expect(scene.view.records[4] != nil && scene.view.clips[3] != held.clips[3])
+    }
+
     @Test func sharedPaintAndReplacement() throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         let paints = store.resourceHost.paintContents

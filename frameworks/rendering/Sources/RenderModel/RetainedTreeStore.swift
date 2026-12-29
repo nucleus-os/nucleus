@@ -1,6 +1,20 @@
 package import NucleusAnimation
 
 extension LayerTree {
+    /// A scroll session receives input independently of the presentation clock.
+    var samplesInput: Bool {
+        for id in layers.animated {
+            for record in get(id)?.animations ?? [] {
+                if case .scroll(let scroll) = record.animation,
+                    case .session = scroll.track.source
+                {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     /// The tree as a frame at `time` shows it. This one keeps its values.
     func samplingAnimations(at time: UInt64) -> LayerTree {
         var copy = self
@@ -35,13 +49,14 @@ package struct RenderSnapshot: Sendable {
 
     /// Sample only the presentation copy. The publishing store still owns
     /// animation lifecycle, transaction completion and the model values.
-    /// Retain the same resource lease. A separate source keeps a compiled
-    /// presentation sample from becoming the publisher's next baseline.
+    /// Keep the publisher's identity and delta. Sampling writes into the
+    /// copy's drained layer table, so its own edits stay separate.
     package func samplingAnimations(at time: UInt64) -> RenderSnapshot? {
-        guard isAnimating, time != presentationNs else { return nil }
+        guard isAnimating, time != presentationNs || tree.samplesInput else { return nil }
         return RenderSnapshot(
-            lease: lease, source: Source(), revision: revision,
-            baseRevision: nil, presentationNs: time, tree: tree.samplingAnimations(at: time),
+            lease: lease, source: source, revision: revision,
+            baseRevision: baseRevision, presentationNs: time,
+            tree: tree.samplingAnimations(at: time),
             changed: changed, damage: damage,
             rootContexts: rootContexts, rootLayers: rootLayers,
             lockComposition: lockComposition, lockGeneration: lockGeneration)
@@ -356,7 +371,7 @@ package final class RetainedTreeStore {
     /// The tree as the frame prepared last shows it.
     package var presentedTree: LayerTree {
         guard hasActiveAnimations else { return tree }
-        if let lastSample, lastSample.time == frameNs { return tree }
+        if lastSample?.time == frameNs, !tree.samplesInput { return tree }
         return tree.samplingAnimations(at: frameNs)
     }
 

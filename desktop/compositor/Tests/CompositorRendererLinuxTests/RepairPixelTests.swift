@@ -334,6 +334,38 @@ import Testing
         try compareWithRedraws(seed: seed, steps: 170, isDirect: true)
     }
 
+    @Test func gpuHeadless_repairAcrossSamplesOfOnePublication() throws {
+        var scene = Self.scene()
+        // Move the window, its shadow and its nested glass together.
+        scene.animationsAdded = [
+            AnimationRecord(
+                id: AnimationID(raw: 1), layerId: 4,
+                animation: .basic(
+                    BasicAnimation(
+                        keyPath: .positionX, fromValue: 38, toValue: 73, duration: 1,
+                        timingFunction: .linear)))
+        ]
+        try withNativeFrames(scene, side: Self.side, scale: 1.25) { frames in
+            frames.target.materialBlur = Self.blur
+            try frames.commit(ClientImage().rgba)
+            let image = try frames.makeImage()
+            let history = FinalPassHistory()
+            let base = frames.snapshot
+            let early = try #require(base.samplingAnimations(at: 250_000_000))
+            let late = try #require(base.samplingAnimations(at: 750_000_000))
+            var partial = false
+            for (step, sample) in [base, late, early, base].enumerated() {
+                frames.snapshot = sample
+                let frame = frames.prepare()
+                let rendered = try frames.render(frame, into: image, history: history)
+                if rendered.written != nil { partial = true }
+                guard try frames.compare(image, frames.redraw(), "sample \(step)") else { return }
+                frames.answer()
+            }
+            #expect(partial)
+        }
+    }
+
     private func compareWithRedraws(seed: UInt64, steps: Int, isDirect: Bool) throws {
         let copied = 12
         let converted = 82..<88

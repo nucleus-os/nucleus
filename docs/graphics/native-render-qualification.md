@@ -46,6 +46,25 @@ change of sample. Require two visits for the mover and follower, two
 to restore the model, zero for its repeat and three when a separate
 model edit follows a sample. These counts cover recompilation alone.
 
+The updated compiler met those counts with both 128 and 1,024 layers
+(Linux `20261229T023325.691Z-853497385`). While an earlier view was
+held, both the sampled tree and compiled index detached two leaf arrays
+with 31 occupied slots in total per index. Changing a clip
+detached 13 clip slots. Previously an edit detached the entire compiled
+dictionary. These are counts of populated slots, excluding spare capacity
+and allocator overhead. The walk that builds a frame still visits the
+target's hierarchy and allocates its plan. Initial compilation still
+builds the entire index.
+
+The [scroll check](../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
+kept a frame's reading stable and picked up new input at the same instant
+after that reading expired (Mac `20261229T024050.207Z-687926385`).
+The optimized Linux headless and virtual DRM suites passed in
+`20261229T023643.469Z-3260147582`. In `20261229T024139.065Z-3218689581`
+a [window with nested glass](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RepairPixelTests.swift)
+matched a whole redraw byte for byte through out-of-order samples and
+return to the model. These controls make no timing claim.
+
 ### Output demand
 
 Step [two outputs](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputClockTests.swift)

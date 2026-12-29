@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 through 7 are complete.
-[Phase 8](#phase-8--compile-animation-samples-incrementally) is under way.
+Status: active. Phases 1 through 8 are complete.
+[Phase 9](#phase-9--derive-demand-per-output) is under way.
 [Window frame timing](#phase-12--qualify-window-frame-timing) remains open.
 The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
 for resize, display changes and moving glass do not block this sequence.
@@ -569,32 +569,16 @@ ends at receipt. Phase 12 qualifies what a window can report.
 
 ## Phase 8 — Compile animation samples incrementally
 
-Start at an immutable publication. Preserve its source and base revision
-when [sampling the tree](../../frameworks/rendering/Sources/RenderModel/RetainedTreeStore.swift)
-for an application window or desktop output. Two targets can sample the
-same publication at different times and hold both results. A new sample
-must leave the publication and earlier samples intact.
+Complete. A [sample](../../frameworks/rendering/Sources/RenderModel/RetainedTreeStore.swift)
+retains its publication and tracks its own writes. The
+[compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+restores the preceding sample's overrides, applies the next sample and
+accounts for intervening model edits. Held views share unchanged pages.
 
-1. Track which local values each sample changes, including linked motion
-   and authorized scroll input. Include the previous sample's changes
-   when a value returns to the model or an animation ends.
-2. In the [scene compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
-   combine those changes with a publication delta only when its base
-   matches. Across skipped or reordered revisions compare shared storage
-   in both directions, including removals. Rebuild on unrelated sources
-   or when a complete difference cannot be established.
-3. Update the affected records and their dependents. Preserve drawing,
-   clips, effect inputs and the existing damage and repair rules. Keep
-   publication cost separate from sampling and compilation.
-4. Repeat with an earlier compiled view still in use. If changing two
-   records copies a whole table, share unchanged storage across views.
-   Measure this before changing the representation.
-
-**Exit.** The [sample comparisons](native-render-qualification.md#animation-samples)
-match a fresh walk and a full redraw. With the change and its dependencies
-fixed, growing the static scene adds no layer visits or whole-table
-copies to the ordinary sample update. Report remaining walks and
-allocations by stage.
+The [sample comparisons](native-render-qualification.md#animation-samples)
+matched a fresh walk and a full redraw. Moving one layer and its follower
+recompiled two records at both scene sizes. Returning to the model
+recompiled two, then zero on repeat. Full frame planning remains separate.
 
 ## Phase 9 — Derive demand per output
 
