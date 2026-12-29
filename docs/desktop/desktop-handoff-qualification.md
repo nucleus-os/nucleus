@@ -368,6 +368,12 @@ now open the content with the normal timeout. Once the test can observe
 it, press Shift and set the four-second timeout through live configuration.
 Keep the same visibility and recovery checks.
 
+The optimized four-seat rerun `20261229T043700.080Z-1490129590` accepted
+the explicit reload but failed the idle checks for device loss, process
+replacement, output removal and video wake. Verify the shell's adoption
+of the new timeout and its idle notification before judging recovery.
+The control response alone cannot establish that the session locked.
+
 Open evidence:
 
 - A locker other than the shell that dies while the shell runs leaves the

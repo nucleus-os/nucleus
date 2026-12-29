@@ -3272,6 +3272,18 @@ callback on these fences. This trace predates hint markers. Check
 [offer and hint times](render-benchmarking.md#frame-inspector) before
 considering any driver response. Queue delay remains unknown.
 
+Run `20261229T041907.923Z-2581284834` repeated the held composed and
+direct markers and exercised resize and replacement after eight seconds
+idle on the same driver and output. All 772 submissions completed once.
+All 759 projections matched ready images with at least 33.078 µs dispatch
+margin beyond uncertainty. Eleven unsupported and two missing results
+used receipt. The resize test attributed 322 of 323 composed frames to
+one semaphore each. Of 292 matched, accepted deadline requests, 288 had a
+unique fence and returned before both signal and deadline. Two render
+completions missed their deadline by up to 1.057 ms. A successful ioctl
+does not establish driver action. The semaphore still lacks the callback,
+and the trace cannot separate queueing from execution.
+
 ##### Advance notice after idle
 
 On the physical RTX 4090 at 3840×2160 and 120 Hz, idle eight seconds

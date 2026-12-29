@@ -468,6 +468,16 @@ for a surviving `bound_ns`. Only a commit with
 `earliest_ptimer` exercises hardware enforcement. Check deferred requests
 and the subsequent untimed submission separately.
 
+On December 29 UTC, run `20261229T043419.038Z-3407091166` on
+`620.85.02.nucleus28` at fixed 3840 × 2160, 120 Hz on the RTX 4090
+matched all nine checksums and feedback times. Each image reached the
+first eligible refresh within 1.034 µs of the prediction, 1.042–7.293 ms
+after the lower bound. Projection uncertainty was at most 36.687 µs for
+those markers. Five bounds survived to commit and four expired before
+latch. All 94 projections matched ready images. No commit carried
+`earliest_ptimer`. This establishes userspace timing for the tested
+sequence. Hardware enforcement and independent cursor motion remain open.
+
 On the [physical marker run](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention),
 alternate explicit Wayland deadlines and untimed controls. Replace one
 timed update before submission and require discard of its feedback.
