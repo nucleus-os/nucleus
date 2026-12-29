@@ -31,7 +31,7 @@ private final class Wake: AsyncRenderWakeSink {
     var deliveries = 0
     for tick in 1...10_000 as ClosedRange<UInt64> {
         for id in 1...2 as ClosedRange<UInt64> {
-            for reply in [RenderReply.idle(id), .posted(id, [:]), .settled(tick)]
+            for reply in [RenderReply.idle(id), .posted(id, []), .settled(tick)]
             where replies.add(reply) { deliveries += 1 }
         }
         // Every buffer handed back is told.

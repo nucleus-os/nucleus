@@ -87,30 +87,47 @@ extension SessionTests {
             try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 try await session.awaitQuiet(output, quiet: 1)
-                let overlay = TestEventRecorder(session.client)
-                try await overlay.awaitWatching()
+                // A panel or wallpaper update may present before the
+                // overlay. Follow the first frame with visible lettering
+                // over the plain background, below the panel.
+                func showsOverlay(_ frame: TestRecordedFrame) -> Bool {
+                    let image = frame.capture
+                    var changed = 0
+                    for y in (image.height / 10)..<(image.height / 3) {
+                        let background = image.color(x: 0, y: y)
+                        for x in (image.width / 4)..<(image.width * 3 / 4)
+                        where !image.color(x: x, y: y).isNear(background, tolerance: 40) {
+                            changed += 1
+                            if changed >= 32 { return true }
+                        }
+                    }
+                    return false
+                }
+                let recorder = TestRecorder(session.client, output: output, width: 480)
+                try await recorder.awaitRecording()
+                try await recorder.awaitFrame { !showsOverlay($0) }
                 let asked = monotonicNS()
                 try session.perform(.toggleHotkeyOverlay)
-                let shown = try await overlay.awaitEvent(timeoutSeconds: 5) {
-                    $0.kind == .framePresented && $0.output == output
-                        && $0.presentation?.composition != nil
+                var opened: TestRecordedFrame?
+                try await recorder.awaitFrame { frame in
+                    guard showsOverlay(frame) else { return false }
+                    opened = frame
+                    return true
                 }
-                _ = overlay.stop()
+                let shown = try #require(opened)
                 if TestSession.measures {
                     let presented = try #require(shown.presentation?.presentationNanoseconds)
+                    try #require(presented >= asked)
                     let answered = Double(presented - asked) / 1e6
                     TestSession.report("Hotkey overlay answered_ms=\(answered)")
                     #expect(answered <= 100, "the hotkey overlay took \(answered) ms to show")
                 }
                 // It has the keyboard, and Escape closes it.
-                let closing = TestEventRecorder(session.client)
-                try await closing.awaitWatching()
                 session.keyboard.strike(1)
-                _ = try await closing.awaitEvent(timeoutSeconds: 5) {
-                    $0.kind == .framePresented && $0.output == output
-                        && $0.presentation?.composition != nil
+                try await recorder.awaitFrame {
+                    $0.frame > shown.frame && !showsOverlay($0)
                 }
-                _ = closing.stop()
+                _ = try recorder.stop()
             }
         }
     }

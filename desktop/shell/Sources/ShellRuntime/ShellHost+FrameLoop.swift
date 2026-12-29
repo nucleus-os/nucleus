@@ -129,10 +129,12 @@ extension ShellHost {
         // asks for its own next frame while it has work for one.
         if engine.externalImages.awaitingRelease { renderWorkDue = true }
         if readinessReporter != nil {
-            engine.watchImages(
-                Set(wallpaperSurfaces.values.compactMap { $0.product.imageView.image?.id }))
+            engine.watchedImages = Set(
+                wallpaperSurfaces.values.compactMap { $0.product.imageView.image?.id })
+            engine.onPosted = { [weak self] id, resident in
+                self?.noteStartupPresentations([id], resident: resident)
+            }
         }
-        engine.onPosted = { [weak self] ids in self?.noteStartupPresentations(ids) }
         engine.renderDueSurfaces(
             targets: targets,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
@@ -152,7 +154,7 @@ extension ShellHost {
     }
 
     private func noteStartupPresentations(
-        _ postedOutputIDs: Set<UInt64>
+        _ postedOutputIDs: Set<UInt64>, resident: Set<UInt64>
     ) {
         guard readinessReporter != nil, !postedOutputIDs.isEmpty,
             policyChannel == nil || policyReady,
@@ -179,7 +181,7 @@ extension ShellHost {
                 renderOutputID: surfaceRegistry.renderOutputID(
                     for: record.surfaceID),
                 contentReady: record.product.imageView.image.map {
-                    engine.imageResidency(for: $0.id) == .resident
+                    resident.contains($0.id)
                 } ?? false)
         }
         let bars = barSurfaces.values.map { record in
@@ -202,6 +204,8 @@ extension ShellHost {
     /// Tell the supervisor, once, that the shell shows all it can.
     func reportReady() {
         guard let reporter = readinessReporter else { return }
+        engine.onPosted = nil
+        engine.watchedImages.removeAll()
         do {
             try reporter.report(.shellReady)
             readinessReporter = nil

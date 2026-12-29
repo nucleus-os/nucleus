@@ -33,7 +33,7 @@ struct SurfaceFrame: Sendable {
     /// How often this frame was drawn and found to show nothing new.
     var tries: UInt64 = 0
     let ticking: Bool
-    let watched: Set<UInt64>
+    let watched: Set<UInt64>?
 }
 
 /// Qualification barriers run only on the renderer, outside mailbox locks.
@@ -61,7 +61,7 @@ enum RenderCommand: Sendable {
 enum RenderReply: Sendable {
     case due(UInt64, FrameTarget)
     case idle(UInt64)
-    case posted(UInt64, [UInt64: RenderImageResidency])
+    case posted(UInt64, Set<UInt64>)
     case settled(UInt64)
     case lost
     case released(UInt64)
@@ -189,13 +189,9 @@ private final class RenderOwner {
     /// scroll. Each keeps its surface's turn for the next movement.
     private var waiting: [UInt64: SurfaceFrame] = [:]
     private var revisions = OutputRevisions()
-    /// The surfaces whose submission carries what the UI published, rather
-    /// than one more sample of it.
-    private var announced: Set<UInt64> = []
     private var settledRevision: UInt64?
     private var plans: [UInt64: SurfaceFrame] = [:]
     private var latest: ScenePublication?
-    private var images: Set<UInt64> = []
     private var observe: (@Sendable (WindowRenderMilestone) -> Void)?
     // The rendering context counts unfinished submissions. Never hold a
     // frame, buffer, or callback on presentation while awaiting retirement.
@@ -295,7 +291,6 @@ private final class RenderOwner {
                         mailbox?.send(.event(id, key, event))
                     }
                 }
-                images = frame.watched
                 let c = frame.config
                 if geometry[id] != frame.geometry {
                     core.attachOutputGeometry(
@@ -326,7 +321,6 @@ private final class RenderOwner {
             turns.remove(id)
             waiting[id] = nil
             revisions.remove(id)
-            announced.remove(id)
             core.detachOutputGeometry(outputID: id)
             if outputs.isEmpty { latest = nil; core.releaseSceneBaseline() }
         case .event(let id, let key, let event):
@@ -334,19 +328,13 @@ private final class RenderOwner {
             presenter.receive(key, event)
             let clock = presenter.frameClock
             if case .submission(let outcome) = event {
-                if let revision = revisions.finish(id, committed: outcome == .committed) {
+                if let frame = revisions.finish(id, committed: outcome == .committed) {
                     if outcome == .committed {
-                        observe?(.committed(revision))
-                        if announced.remove(id) != nil || !images.isEmpty {
-                            mailbox.report(
-                                .posted(
-                                    id,
-                                    Dictionary(
-                                        uniqueKeysWithValues: images.map {
-                                            ($0, core.imageResidency(for: $0))
-                                        })))
+                        observe?(.committed(frame.revision))
+                        if let resident = frame.resident {
+                            mailbox.report(.posted(id, resident))
                         }
-                        settle(revision)
+                        settle(frame.revision)
                     } else {
                         geometry[id] = nil
                         mailbox.report(.idle(id))
@@ -440,8 +428,10 @@ private final class RenderOwner {
                         revision: publication.scene.revision, target: frame.target,
                         end: renderNow(), renderer: sample.renderer))
             }
-            revisions.submit(publication.scene.revision, to: id)
-            if !frame.retained { announced.insert(id) }
+            // A different surface can upload a decoded image before the
+            // Wayland reply. Only this draw can attest to what it used.
+            let resident = frame.watched?.filter { core.imageResidency(for: $0) == .resident }
+            revisions.submit(publication.scene.revision, to: id, resident: resident)
             observe?(.retiring(publication.scene.revision))
             return
         }

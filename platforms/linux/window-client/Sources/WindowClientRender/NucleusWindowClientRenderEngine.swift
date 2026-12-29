@@ -7,7 +7,7 @@ import NucleusDiagnostics
 package import NucleusUI
 import TextBackend
 package import RenderModel
-package import Renderer
+internal import Renderer
 internal import RendererVulkan
 internal import Drm
 internal import Gbm
@@ -215,12 +215,17 @@ package final class WindowRenderShutdown {
     private var roots: [UInt64: [UInt64]] = [:]
     private var nextOutputID: UInt64 = 1
     fileprivate var headroomHandlers: [UInt64: (Float) -> Void] = [:]
-    private var residency: [UInt64: RenderImageResidency] = [:]
-    package var onPosted: ((Set<UInt64>) -> Void)?
+    package var watchedImages: Set<UInt64> = []
+    package var onPosted: ((UInt64, Set<UInt64>) -> Void)?
     /// Whether the host has work for the next frame, and must be woken as a
     /// surface becomes ready for one. A host says so each time it goes to wait.
     package var awaitsFrame = true {
-        didSet { if receiver.setAwaited(awaitsFrame) { receiver.deliver() } }
+        didSet {
+            // Publishing for a ready surface can consume the host's request
+            // while a sibling still waits for its previous frame callback.
+            let pending = awaitsFrame || outputs.values.contains(where: \.requested)
+            if receiver.setAwaited(pending) { receiver.deliver() }
+        }
     }
     private var stopped = false
     package private(set) var deviceLost = false
@@ -276,15 +281,14 @@ package final class WindowRenderShutdown {
             guard let output = outputs[id] else { return }
             output.busy = false
             output.target = target
-            if awaitsFrame { mailbox.uiWake.signalRenderWork() }
+            if awaitsFrame || output.requested { mailbox.uiWake.signalRenderWork() }
         case .idle(let id):
             guard let output = outputs[id] else { return }
             output.busy = false
             if output.requested { mailbox.uiWake.signalRenderWork() }
-        case .posted(let id, let statuses):
+        case .posted(let id, let resident):
             guard outputs[id] != nil else { return }
-            for (key, status) in statuses where residency[key] != nil { residency[key] = status }
-            onPosted?([id])
+            onPosted?(id, resident)
         case .lost:
             deviceLost = true
             mailbox.uiWake.signalRenderWork()
@@ -424,7 +428,8 @@ package final class WindowRenderShutdown {
                     state: state.attached(output.attachment), config: output.config,
                     geometry: output.geometry,
                     target: target, probe: output.probe,
-                    ticking: ticking.contains { $0.contains(id) }, watched: Set(residency.keys)))
+                    ticking: ticking.contains { $0.contains(id) },
+                    watched: onPosted == nil ? nil : watchedImages))
             output.probe = nil
         }
         mailbox.send(.frame(frames, publication))
@@ -438,15 +443,6 @@ package final class WindowRenderShutdown {
 
     package func observeRendering(_ observer: @escaping @Sendable (WindowRenderMilestone) -> Void) {
         mailbox.send(.observe(observer))
-    }
-
-    package func watchImages(_ handles: Set<UInt64>) {
-        residency = Dictionary(
-            uniqueKeysWithValues: handles.map { ($0, residency[$0] ?? .unknown) })
-    }
-
-    package func imageResidency(for handle: UInt64) -> RenderImageResidency {
-        return residency[handle] ?? .unknown
     }
 }
 
