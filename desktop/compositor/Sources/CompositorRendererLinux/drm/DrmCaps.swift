@@ -9,7 +9,6 @@
 
 import CompositorDrmC
 import Drm
-import Glibc
 
 /// The display file establishes the timing contract once. A new binding
 /// resolves the current property IDs and qualifies optional motion afresh.
@@ -36,38 +35,19 @@ struct DrmDisplayAdmission: Equatable, Sendable {
         timing == .flip || props.imageTiming != nil
     }
 
-    /// The first two timed drivers expose identical CRTC properties. Only
-    /// the second permits independent motion. Check the loaded pair once
-    /// per binding, never the package on disk or a render node number.
-    func supportsTimedMotion(fd: Int32, mode: DrmModeInfo) -> Bool {
-        guard timing == .image, mode.isProgressive, mode.vscan <= 1,
-            mode.hdisplay == 3840, mode.vdisplay == 2160, mode.clock == 1_188_000,
-            mode.htotal == 4400, mode.vtotal == 2250
-        else { return false }
+    /// Resolve the current CRTC and the device that owns this binding.
+    func supportsTimedMotion(fd: Int32, mode: DrmModeInfo, props: AtomicProps) -> Bool {
+        guard timing == .image, let image = props.imageTiming else { return false }
         var found: drmDevicePtr?
         guard unsafe drmGetDevice2(fd, 0, &found) == 0, let node = unsafe found else {
             return false
         }
         defer { unsafe drmFreeDevice(&found) }
         guard unsafe node.pointee.bustype == DRM_BUS_PCI,
-            let pci = unsafe node.pointee.deviceinfo.pci,
-            unsafe pci.pointee.vendor_id == 0x10de, unsafe pci.pointee.device_id == 0x2684
+            let pci = unsafe node.pointee.deviceinfo.pci
         else { return false }
-        return Self.buildID("nvidia_drm") == "25f9db7988aff390b02fb3c9ec373b2980e6db8f"
-            && Self.buildID("nvidia_modeset") == "8cac54feaad7155c548a55eb3092083cb15ca4b5"
-    }
-
-    private static func buildID(_ module: String) -> String? {
-        let path = "/sys/module/\(module)/notes/.note.gnu.build-id"
-        let fd = path.withCString { unsafe open($0, O_RDONLY | O_CLOEXEC) }
-        guard fd >= 0 else { return nil }
-        defer { _ = close(fd) }
-        // One little-endian GNU ELF note with a 20-byte descriptor.
-        var note = [UInt8](repeating: 0, count: 37)
-        guard unsafe read(fd, &note, 37) == 36,
-            note.prefix(16).elementsEqual([4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 71, 78, 85, 0])
-        else { return nil }
-        return note[16..<36].map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+        return unsafe image.qualifiesTimedMotion(
+            vendor: pci.pointee.vendor_id, device: pci.pointee.device_id, mode: mode)
     }
 
     static func admit(
@@ -116,6 +96,13 @@ struct DrmImageTiming: Sendable, Equatable {
     /// The driver permits destination-only moves during a timed primary.
     /// Device and mode qualification are separate.
     let advertisesTimedMotion: Bool
+
+    func qualifiesTimedMotion(vendor: UInt16, device: UInt16, mode: DrmModeInfo) -> Bool {
+        advertisesTimedMotion && vendor == 0x10de && device == 0x2684
+            && mode.isProgressive && mode.vscan <= 1
+            && mode.hdisplay == 3840 && mode.vdisplay == 2160 && mode.clock == 1_188_000
+            && mode.htotal == 4400 && mode.vtotal == 2250
+    }
 
     init?(_ entries: [DrmPropertyEntry]) {
         func unique(_ name: String) -> DrmPropertyEntry? {

@@ -136,6 +136,50 @@ import Testing
             vrrCapable: vrrCapable, commitIDs: ids)
     }
 
+    @Test func aTimedFlipOnlyReplacesAnEquivalentComposedPrimary() {
+        let output = Self.makeOutput()
+        var frame = DrmOutput.Proposal(
+            state: .init(framebufferID: 1, inFenceFD: 4, vrrEnabled: false, cursor: nil),
+            modeset: false, requiresTest: false, composed: true)
+        func properties(_ frame: DrmOutput.Proposal) -> [UInt32: UInt64]? {
+            guard var builder = AtomicRequestBuilder(),
+                output.addTimedPrimary(frame, into: &builder)
+            else { return nil }
+            return Dictionary(
+                uniqueKeysWithValues: builder.entries.map { ($0.propertyId, $0.value) })
+        }
+        func accept(_ proposal: DrmOutput.Proposal) {
+            let result = output.submit(proposal, retaining: Frame(), cursor: nil) { _, _, _ in 0 }
+            #expect(result == 0)
+            #expect(output.notePageFlipComplete(cookie: output.pendingCookie ?? 0, crtc: 0))
+        }
+        output.noteBlockingModeset(retaining: Frame())
+        #expect(properties(frame) == nil)
+        accept(frame)
+        frame.state.framebufferID = 2
+        frame.state.inFenceFD = 9
+        #expect(properties(frame) == [20: 2, 30: 9])
+        var changes = [DrmOutput.Proposal](repeating: frame, count: 6)
+        changes[0].composed = false
+        changes[1].state.vrrEnabled = true
+        changes[2].state.planeColor = .init(pipeline: nil, settings: [])
+        changes[3].state.writeback = .init(framebufferID: 3, outFencePointer: 0)
+        changes[4].state.overlay = .init(
+            framebufferID: 9, area: RegionRect(x: 0, y: 0, width: 12, height: 12), planeColor: nil)
+        changes[5].state.inFenceFD = -1
+        for change in changes { #expect(properties(change) == nil) }
+        let refusal = output.submit(changes[0], retaining: Frame(), cursor: nil) { _, _, _ in
+            -EINVAL
+        }
+        #expect(refusal == -EINVAL)
+        #expect(properties(frame) != nil)
+        accept(changes[0])
+        #expect(properties(frame) == nil)
+        accept(frame)
+        output.forgetComposition()
+        #expect(properties(frame) == nil)
+    }
+
     @Test func scanoutCommitAssembly() {
         let output = Self.makeOutput()
 

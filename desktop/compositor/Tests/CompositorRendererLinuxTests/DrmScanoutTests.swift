@@ -72,7 +72,24 @@ import Testing
         #expect(rebound.imageTiming?.earliest == 53)
         let motion = DrmPropertyEntry(
             id: 14, value: 1, name: "NV_NUCLEUS_TIMED_CURSOR_ABI", immutable: true, range: 0...1)
-        #expect(discover(complete + [motion]).imageTiming?.advertisesTimedMotion == true)
+        let qualified = try #require(discover(complete + [motion]).imageTiming)
+        let mode = DrmModeInfo(
+            clock: 1_188_000, hdisplay: 3840, htotal: 4400,
+            vdisplay: 2160, vtotal: 2250, vrefresh: 120, name: "3840x2160")
+        #expect(qualified.qualifiesTimedMotion(vendor: 0x10de, device: 0x2684, mode: mode))
+        #expect(!qualified.qualifiesTimedMotion(vendor: 0x10de, device: 0x2782, mode: mode))
+        #expect(!qualified.qualifiesTimedMotion(vendor: 0x1002, device: 0x2684, mode: mode))
+        var others = [DrmModeInfo](repeating: mode, count: 7)
+        others[0].clock /= 2
+        others[1].htotal += 1
+        others[2].vtotal += 1
+        others[3].hdisplay /= 2
+        others[4].vdisplay /= 2
+        others[5].vscan = 2
+        others[6].flags = 1 << 4  // DRM_MODE_FLAG_INTERLACE
+        for other in others {
+            #expect(!qualified.qualifiesTimedMotion(vendor: 0x10de, device: 0x2684, mode: other))
+        }
         var invalid = [DrmPropertyEntry](repeating: motion, count: 6)
         invalid[0].id = 0
         invalid[1].id = clock.id
@@ -84,6 +101,8 @@ import Testing
             let props = discover(replacement + optional)
             #expect(driver.accepts(props))
             #expect(props.imageTiming?.advertisesTimedMotion == false)
+            let timing = try #require(props.imageTiming)
+            #expect(!timing.qualifiesTimedMotion(vendor: 0x10de, device: 0x2684, mode: mode))
         }
         for index in complete.indices {
             var malformed = complete

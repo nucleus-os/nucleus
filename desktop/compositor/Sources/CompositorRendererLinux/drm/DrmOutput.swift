@@ -289,6 +289,19 @@ final class DrmOutput {
 
     // MARK: - Commit assembly
 
+    private func addPrimaryBuffer(
+        into builder: inout AtomicRequestBuilder, fbId: UInt32, inFenceFd: Int32
+    ) {
+        let p = props.primaryPlaneProps
+        builder.add(
+            objectId: planeId, propertyId: p.fbId, value: UInt64(fbId), label: "plane.FB_ID")
+        if p.inFenceFd != 0, inFenceFd >= 0 {
+            builder.add(
+                objectId: planeId, propertyId: p.inFenceFd,
+                value: UInt64(UInt32(bitPattern: inFenceFd)), label: "plane.IN_FENCE_FD")
+        }
+    }
+
     /// Populate the primary-plane state for a full-output scanout. Mirrors
     /// `KmsAtomicState.addPlaneState` (FB/CRTC ids, zeroed source origin, 16.16
     /// source size, full-output CRTC rect). A YCbCr framebuffer sets what the
@@ -298,8 +311,7 @@ final class DrmOutput {
         decoding: DrmDecodingProperties.Setting?
     ) {
         let p = props.primaryPlaneProps
-        builder.add(
-            objectId: planeId, propertyId: p.fbId, value: UInt64(fbId), label: "plane.FB_ID")
+        addPrimaryBuffer(into: &builder, fbId: fbId, inFenceFd: inFenceFd)
         builder.add(
             objectId: planeId, propertyId: p.crtcId, value: UInt64(crtcId), label: "plane.CRTC_ID")
         builder.add(objectId: planeId, propertyId: p.srcX, value: 0, label: "plane.SRC_X")
@@ -325,11 +337,6 @@ final class DrmOutput {
         } else if p.colorRange != 0 {
             builder.add(
                 objectId: planeId, propertyId: p.colorRange, value: 1, label: "plane.COLOR_RANGE")
-        }
-        if p.inFenceFd != 0, inFenceFd >= 0 {
-            builder.add(
-                objectId: planeId, propertyId: p.inFenceFd,
-                value: UInt64(UInt32(bitPattern: inFenceFd)), label: "plane.IN_FENCE_FD")
         }
     }
 
@@ -563,6 +570,17 @@ final class DrmOutput {
         vrr.requestedFor(clientFillsOutput: clientFillsOutput)
     }
 
+    /// A composed primary always uses the binding's full extent and format.
+    /// Only its color program can vary. Cursor ownership and position are
+    /// checked independently at submission.
+    struct FixedComposition: Equatable {
+        let color: DrmPlaneColorSolution?
+    }
+
+    private var composition: FixedComposition?
+
+    func forgetComposition() { composition = nil }
+
     /// A test borrows the acquire fence and never arms an output fence or
     /// a flip. Plane assignments, mode permissions and writeback destination
     /// are identical to those used by the following real request.
@@ -570,6 +588,14 @@ final class DrmOutput {
         var state: DrmAtomicOutputState.Active
         let modeset: Bool
         let requiresTest: Bool
+        var composed = false
+
+        var fixedComposition: FixedComposition? {
+            guard composed, !state.vrrEnabled, state.writeback == nil, state.overlay == nil else {
+                return nil
+            }
+            return FixedComposition(color: state.planeColor)
+        }
 
         func request(testing: Bool) -> DrmAtomicOutputState.Active {
             var active = state
@@ -578,12 +604,25 @@ final class DrmOutput {
         }
     }
 
+    /// A timed flip changes only the primary buffer and its fence. Resending
+    /// the whole pipeline also orders other channels behind that buffer.
+    /// Leave transitions to the ordinary, cancellable software wait.
+    func addTimedPrimary(_ proposal: Proposal, into builder: inout AtomicRequestBuilder) -> Bool {
+        guard let composition, proposal.fixedComposition == composition,
+            !proposal.modeset, active, supportsInFence, proposal.state.inFenceFD >= 0
+        else { return false }
+        addPrimaryBuffer(
+            into: &builder, fbId: proposal.state.framebufferID, inFenceFd: proposal.state.inFenceFD)
+        return true
+    }
+
     /// Stage of the last atomic attempt. A VRR retry can replace it.
     private(set) var lastAttempt = "pipeline"
 
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         observe: Bool, earliestPTimer: UInt64? = nil,
+        composed: Bool = false,
         requiresTest: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
@@ -595,12 +634,15 @@ final class DrmOutput {
                 framebufferID: fbId, inFenceFD: inFenceFd,
                 vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
                 planeColor: planeColor, overlay: overlay), modeset: modeset,
-            requiresTest: requiresTest)
+            requiresTest: requiresTest, composed: composed)
         return submit(proposal, retaining: buffer, cursor: cursor?.reservation) {
             state, flags, cookie in
-            guard var builder = AtomicRequestBuilder(),
-                addAtomicState(.active(state), into: &builder)
-            else { return -EINVAL }
+            guard var builder = AtomicRequestBuilder() else { return -EINVAL }
+            if earliestPTimer != nil {
+                guard addTimedPrimary(proposal, into: &builder) else { return -EINVAL }
+            } else if !addAtomicState(.active(state), into: &builder) {
+                return -EINVAL
+            }
             guard
                 builder.addTiming(
                     crtc: crtcId, props: props, observe: observe, earliestPTimer: earliestPTimer)
@@ -641,6 +683,7 @@ final class DrmOutput {
                         requestedVrr: variable, pageFlipEvent: true, modeset: proposal.modeset),
                     cookie)
                 if result == 0 {
+                    composition = proposal.fixedComposition
                     noteScanoutCommitAccepted(
                         cookie: cookie, retaining: buffer, cursor: cursor, requestedVrr: variable)
                     if attempt > 0 { vrr.noteFixedFallback() }
@@ -782,6 +825,7 @@ final class DrmOutput {
             lifecycleState == .disabled
                 || lifecycleState == .drainingReady)
         lifecycleState = .disabled
+        forgetComposition()
         frontScanout = nil
         pendingScanout = nil
         frontCursor = nil

@@ -254,7 +254,8 @@ private final class CoveredBuffer {
         prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
             refreshNs: mode.vblankPeriodNs,
-            supportsTimedMotion: admission.supportsTimedMotion(fd: fd, mode: mode))
+            supportsTimedMotion: cursorPlane != nil
+                && admission.supportsTimedMotion(fd: fd, mode: mode, props: drm.props))
         let color = attachment.color
         func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
             pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
@@ -418,6 +419,7 @@ private final class CoveredBuffer {
         guard !colorClearings.isEmpty,
             isLost || !bindings.values.contains(where: \.drm.pageFlipPending)
         else { return }
+        for binding in bindings.values { binding.drm.forgetComposition() }
         let cleared = !isLost && DrmColorReset.clear(fd: fd) != nil
         for answer in colorClearings { answer.give(cleared ? .complete : .failed) }
         colorClearings = []
@@ -705,6 +707,7 @@ private final class CoveredBuffer {
             modeset: needsModeset,
             observe: observe,
             earliestPTimer: threshold,
+            composed: !offer.isClientBuffer,
             // The plane takes the cursor from the image in the same commit.
             requiresTest: offer.isClientBuffer
                 || (binding.cursor.imageHoldsCursor && cursorPlan.isOnPlane),
