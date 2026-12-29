@@ -13,7 +13,7 @@ package final class TestClient {
     package let executable: String
     /// The unit the session runs the client in.
     package let unit: String
-    /// The client's main process.
+    /// Zero if the application ended before the launcher read its PID.
     package let processID: pid_t
 
     init(executable: String, launched: ControlLaunched, log: URL) {
@@ -24,7 +24,11 @@ package final class TestClient {
     }
 
     /// Whether the client's main process still runs.
-    package var isRunning: Bool { kill(processID, 0) == 0 || errno == EPERM }
+    package var isRunning: Bool {
+        // kill(0, 0) checks the calling process group.
+        guard processID > 0 else { return false }
+        return kill(processID, 0) == 0 || errno == EPERM
+    }
 
     /// What the client wrote to its standard output and error.
     package var log: String {
