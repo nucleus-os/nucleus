@@ -65,6 +65,33 @@ import UITestSupport
         #expect(child.parentView === next)
     }
 
+    @Test(arguments: [false, true]) func reparentBeforeTheOldParentFinishesDestruction(
+        arranged: Bool
+    ) async {
+        let branch = View(flow: .row)
+        let leaf = View()
+        branch.addArrangedSubview(leaf)
+        var destroyed = false
+        releaseElsewhere(
+            {
+                let parent = Probe()
+                parent.onDestroy = { destroyed = true }
+                parent.addArrangedSubview(branch)
+                parent.arrange(in: Rect(width: 120, height: 24))
+                return parent
+            }())
+        #expect(!destroyed && branch.superview == nil)
+
+        let next = View(flow: .row)
+        if arranged { next.addArrangedSubview(branch) } else { next.addSubview(branch) }
+        #expect(branch.superview === next)
+        #expect(next.arrangedSubviews.count == (arranged ? 1 : 0))
+        while !destroyed { await Task.yield() }
+        #expect(branch.superview === next)
+        #expect(next.arrangedSubviews.count == (arranged ? 1 : 0))
+        #expect(leaf.layoutRoot === (arranged ? next : branch))
+    }
+
     @Test func destroyedViewIsAbsentFromItsOwnLinks() {
         let child = View()
         var seen: View? = child

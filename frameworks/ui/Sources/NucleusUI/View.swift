@@ -537,17 +537,20 @@ open class View: Responder, Accessible, ~Sendable {
             attachment.store.remove(attachment.slot)
         }
         guard !childViews.isEmpty else { return }
-        for child in childViews {
-            // The link already reads as nil, but still holds this address.
+        // The link reads as nil from the last release. A child can already
+        // have another parent by the time this isolated deinit runs.
+        for child in childViews where owns(child) {
             child.parentLink = ViewLink(nil)
-            if layoutAttachment != nil, child.childSlot.participates {
-                child.childSlot = .ordinary
-                if child.usesLayoutSolver { child.layoutNeedsUpdate = true }
-            }
+            child.clearOrphanedMembership()
         }
         var children: [View] = []
         swap(&children, &childViews)
         uiContext.releaseChildren(&children)
+    }
+
+    private func clearOrphanedMembership() {
+        if childSlot.participates && usesLayoutSolver { layoutNeedsUpdate = true }
+        childSlot = .ordinary
     }
 
     public func addSubview(_ child: View) {
@@ -594,7 +597,12 @@ open class View: Responder, Accessible, ~Sendable {
             owner != nil || child.parentWindow != nil || child.owningViewController != nil
         let compareAppearance = hasAppearanceOverrides || attached
         let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
-        if attached { child.detachFromSwiftTree() }
+        if attached {
+            child.detachFromSwiftTree()
+        } else if child.childSlot != .ordinary {
+            // Its former parent has been released but has yet to clear the slot.
+            child.clearOrphanedMembership()
+        }
         if index == childViews.endIndex {
             appendNativeChild(child)
         } else {
