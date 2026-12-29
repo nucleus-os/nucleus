@@ -124,7 +124,10 @@ private func textDocumentWorkload(paragraphCount: Int) -> BenchmarkWorkload {
 private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
     let height = 480.0
     let minimumRowHeight = 24.0
-    let cellHeight = 72.0
+    let minimumCellHeight = 64.0
+    // Each six-cell row includes all four revisions. Its tallest measured
+    // cell determines the row height, even with a fixed fallback size.
+    let gridRowHeight = minimumCellHeight + 3
     // These offsets advance in one direction without an idle preparation
     // turn. Keep at most two viewports behind the visible one. The first
     // row can meet the top edge partway through.
@@ -140,7 +143,7 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
             .exact("list_rows", UInt64(itemCount)),
             .exact("grid_items", UInt64(itemCount)),
             .maximum("list_maximum_materialized", preparedRows(minimumRowHeight)),
-            .maximum("grid_maximum_materialized", 6 * preparedRows(cellHeight)),
+            .maximum("grid_maximum_materialized", 6 * preparedRows(gridRowHeight)),
             .maximum("list_measurement_cache", 2_048),
             .maximum("grid_measurement_cache", 4_096),
         ],
@@ -190,11 +193,11 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
                 let grid = VirtualGridView()
                 grid.frame = Rect(x: 0, y: 0, width: 640, height: height)
                 grid.columns = .adaptive(minimumWidth: 96, maximumCount: 8)
-                grid.cellSizing = .fixedHeight(cellHeight)
+                grid.cellSizing = .fixedHeight(72)
                 grid.makeCell = { View() }
                 grid.measureCellHeight = { item, _ in
                     gridMeasurements &+= 1
-                    return 64 + Double(item.revision)
+                    return minimumCellHeight + Double(item.revision)
                 }
                 grid.applySnapshot(snapshot)
                 grid.layoutIfNeeded()
