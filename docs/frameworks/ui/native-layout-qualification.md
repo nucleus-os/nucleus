@@ -448,7 +448,8 @@ concerns wakes before a frame attempt.
 | Large | Move | 4 | 1 | 8 | 2 | 23 | 2 |
 | Rows | Move | 4 | 1 | 2 | 2 | 17 | 2 |
 
-**Physical repeat.** Linux `20261229T200731.390Z-1511819313` and macOS
+**Physical repeat before the [display handoff change](#display-handoff-latency).**
+Linux `20261229T200731.390Z-1511819313` and macOS
 `20261229T200736.227Z-2855306684` used the same selectors, hardware and
 120 Hz settings as above. All 120 edits per row reached submission,
 retirement and an attributed presentation with no lost, discarded,
@@ -487,6 +488,100 @@ Eligible application misses remain unknown on both hosts. No adjacent
 pair supplied enough evidence. These diagnostic trials establish the
 work counts for the fixture. They cannot set a migration allowance,
 measure reactor wakes or establish p99.9.
+
+### Display handoff latency
+
+**December 29, 2026 UTC.** Use the same Swift list, physical displays,
+120 Hz modes, automatic clocks and ordinary desktop load as above.
+Measure the time between successive shown submissions across the
+interleaved edits separately from the latency of each edit. A pipeline
+can show an edit every 8.33 ms while each edit takes several refreshes.
+Keep discards in the attempt count. Only compare shown times from the
+same run, window generation, output, refresh and source.
+
+The [fixture](../../../integration-tests/rendering/Sources/RendererScenes/MutationWindow.swift)
+also records the publication probe, host deadline, target, renderer
+duration, damage, accumulation, resolution, composition and submission
+durations after the original observation fields. Interpret the probe as
+the host's capture point. Blank fields mean unavailable. Compute
+percentiles on complete intervals. The stage medians below describe
+separate distributions.
+
+Requesting one frame of latency from the Metal display link alone
+left large text edits at 23.89 ms median in `20261229T202320.443Z-327090642`.
+The probe fired 0.82 ms after the edit. Rendering used a callback
+8.20 ms after the edit, and submission finished at 12.14 ms. Every
+one of the 1,080 edits used a later callback.
+
+With the [current drawable](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+available to the UI reply, all 1,080 edits in each Mac trial started
+inside their rendering turn. Large text edits in the combined run
+reached submission in 4.65 ms. GPU retirement came 1.17 ms later.
+The display link supplied a deadline 7.37 ms and a presentation target
+15.70 ms from the callback. Shown times were within 0.014 ms of
+the target at the median. Faster drawing leaves more time before the
+deadline. An earlier presentation would need an earlier display opportunity.
+
+On Linux the first two trials, `20261229T203320.897Z-700006845` and
+`20261229T203617.669Z-1418753723`, showed every edit. Four edits in the
+first and three in the second took longer than 16.67 ms. The slowest
+took 26.09 ms despite submission after 0.64 ms. A separate trace
+identified [display work missing from the frame cost](../../graphics/native-render-qualification.md#one-start-rule).
+
+**Combined runs.** Run the two physical lanes above with
+`--filter 'ApplicationSceneTests/(mutationToPresentation|windowFrameTiming)'`.
+The Linux run with commit work included was `20261229T204131.641Z-1803567251`.
+The Mac run was `20261229T203357.967Z-1850418049`. Each row has 120
+distinct edits, revisions, submissions and successful retirements.
+Times in ms use estimated Wayland feedback or drawable timestamps.
+The first Linux callback per case includes the wait for the start
+signal. The mutation starts after it.
+
+| Host | Case | Edit | Shown | Edit to submit p50 | Callback to submit p99 | Edit to presentation p50 / p95 / p99 / max |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| Linux | Small | Text | 120 | 0.67 | 1.75 | 9.45 / 9.98 / 10.02 / 10.02 |
+| Linux | Small | Wrap | 120 | 0.73 | 1.66 | 9.49 / 9.96 / 10.07 / 10.09 |
+| Linux | Small | Move | 120 | 0.41 | 1.15 | 9.46 / 9.98 / 10.05 / 10.10 |
+| Linux | Large | Text | 120 | 0.65 | 1.26 | 9.38 / 9.83 / 10.17 / 10.20 |
+| Linux | Large | Wrap | 120 | 0.71 | 1.23 | 9.43 / 9.83 / 10.14 / 10.16 |
+| Linux | Large | Move | 120 | 0.40 | 0.96 | 9.38 / 9.82 / 10.11 / 10.12 |
+| Linux | Rows | Text | 120 | 0.63 | 2.24 | 9.37 / 9.87 / 9.99 / 10.00 |
+| Linux | Rows | Wrap | 120 | 0.76 | 1.41 | 9.34 / 9.89 / 10.02 / 10.06 |
+| Linux | Rows | Move | 120 | 0.37 | 0.79 | 9.31 / 9.85 / 9.98 / 9.98 |
+| Mac | Small | Text | 120 | 4.61 | 5.25 | 15.58 / 15.65 / 15.68 / 16.41 |
+| Mac | Small | Wrap | 120 | 5.02 | 5.76 | 15.53 / 15.65 / 16.00 / 16.49 |
+| Mac | Small | Move | 120 | 2.42 | 2.81 | 15.56 / 15.68 / 15.92 / 15.93 |
+| Mac | Large | Text | 120 | 4.65 | 5.54 | 15.62 / 15.73 / 15.77 / 16.46 |
+| Mac | Large | Wrap | 120 | 5.20 | 5.84 | 15.56 / 15.63 / 16.02 / 16.49 |
+| Mac | Large | Move | 120 | 2.57 | 3.13 | 15.55 / 15.74 / 16.01 / 16.03 |
+| Mac | Rows | Text | 120 | 4.72 | 5.35 | 15.62 / 15.74 / 15.80 / 16.59 |
+| Mac | Rows | Wrap | 119 | 5.72 | 6.47 | 15.60 / 15.94 / 16.09 / 16.51 |
+| Mac | Rows | Move | 120 | 2.12 | 2.83 | 15.77 / 15.95 / 15.99 / 16.01 |
+
+Linux recorded 359 intervals of 8.33 ms and zero compositor deadline
+misses per case. The Mac showed the small and large cases at 120 Hz.
+One rows wrap ended submission 91 µs beyond its deadline and was
+discarded. The other 359 edits showed at 119.67 frames/s with one
+16.67 ms gap. No record was lost or left pending. In a separate Mac
+list run, `20261229T203650.877Z-2859244467`, large text edits took
+15.60 / 15.65 / 16.44 / 23.95 ms. One large wrap was discarded.
+Six of 1,079 shown edits across the cases took longer than 16.67 ms.
+All six showed one refresh after the host target.
+
+These trials establish the handoff and observed cadence. The hosts
+still lack independent counts or bounded error for eligible application
+misses. Discards have no latency sample. The trials set no latency
+guarantee and measure neither physical input nor panel response.
+See also the [moving card control](../../graphics/render-benchmarking.md#window-timing-after-the-display-handoff-change).
+
+**Checks.** The shared planning, UI, renderer, Wayland and browser checks
+passed in `20261229T203116.039Z-1178526867`. The Mac checks completed in
+`20261229T203247.344Z-1035921797`. The Vulkan and Metal pixel comparisons
+passed in `20261229T203151.623Z-2751858814` and
+`20261229T203301.873Z-3529620656`. Linux clock and display tests passed
+in `20261229T204120.119Z-1020474977`. In the two-output virtual test
+`20261229T204328.570Z-3929787316`, the untouched output made no frame
+attempt. This test does not count individual reactor wakes.
 
 ## Layout performance
 

@@ -246,8 +246,10 @@ Run `nucleus-peer collider test MacHostTests.macos-arm64 apple-gpu.MacPresentati
 from Linux.
 The [offscreen layer test](../../platforms/macos/Tests/MacPresentationTests/MacPresentationTests.swift)
 changed scale and rate preference, replaced geometry repeatedly, resumed
-after a reentrant pause and withheld the next UI response. At least three more
-frames completed from one retained animation. Hold recording after
+after a reentrant pause and withheld the next UI response. One retained
+animation filled all three drawables, including the requesting tick
+when available. Count from publication because the first frame can
+submit before the UI receives the next tick. Hold recording after
 selection and retirement in the first completion callback independently.
 Require main-actor rearming inside each hold. A detached offscreen layer
 stopped returning drawables after three presentations, including after

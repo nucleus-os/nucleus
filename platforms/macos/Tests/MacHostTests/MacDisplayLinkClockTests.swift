@@ -1,6 +1,6 @@
 #if os(macOS)
 import NucleusPresentation
-import MacPresentation
+@testable import MacPresentation
 import QuartzCore
 import Testing
 
@@ -22,6 +22,34 @@ import Testing
         #expect(target.deadlineNanoseconds == 100_004_000_000)
         #expect(target.hostSupplied)
         #expect(!target.reachable(at: 100_010_000_000).hostSupplied)
+    }
+
+    @Test func aLatePublicationCostsOneTurnAndPreservesTheNextRequest() {
+        let current = FrameTarget(presentation: 10, deadline: 9, previous: nil)
+        let next = FrameTarget(presentation: 11, deadline: 10, previous: nil)
+        #expect(current.accepts(reply: current, at: 8_999_999_999))
+        #expect(!current.accepts(reply: current, at: 9_000_000_000))
+        #expect(!next.accepts(reply: current, at: 9_000_000_001))
+        let untimed = FrameTarget.immediate(10)
+        #expect(!untimed.accepts(reply: untimed, at: 8))
+
+        var demand = MacFrameDemand()
+        demand.requested = true
+        let first = demand.takeRequest(animating: false)
+        let duplicate = demand.takeRequest(animating: false)
+        #expect(first && !duplicate)
+        demand.requested = true
+        demand.drawing = .reply
+        let overdue = demand.takeRequest(animating: false)
+        #expect(!overdue)
+        #expect(demand.requested && demand.needsDraw)
+        demand.drawing = .none
+        let following = demand.takeRequest(animating: false)
+        #expect(following)
+        demand.drawing = .reply
+        demand.requested = true
+        let simultaneous = demand.takeRequest(animating: true)
+        #expect(simultaneous && demand.needsDraw)
     }
 
     @Test func aTickCanNameAPresentationWithoutAnIntervalOrDeadline() {

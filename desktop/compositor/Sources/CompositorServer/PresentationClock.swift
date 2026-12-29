@@ -89,8 +89,8 @@ package struct FrameTiming: Sendable, Equatable {
 ///
 /// The output's display predicts its refreshes and sends the prediction with
 /// each completion. A frame starts ahead of the refresh it aims at by what the
-/// slowest of the last frames took to draw plus the commit margin, so it shows
-/// the newest content that still makes that refresh. A frame asked for later
+/// slowest of the last frames took to draw and submit plus the commit margin.
+/// This shows the newest content that still makes that refresh. A frame asked for later
 /// than that starts at once, and aims at the first refresh it makes if it takes
 /// as long as the last one did. Where nothing is predicted it starts at once
 /// too. At variable refresh the target is the earliest moment the panel accepts
@@ -126,8 +126,8 @@ package struct PresentationClock: Sendable {
     /// slow frame keeps the lead up through the motion it starts.
     package static let costWindow = 64
     /// What those frames cost, oldest first: the time from the deadline to
-    /// start each until it was ready to commit. The timer's wake-up latency
-    /// counts. What a finished frame waited for the display does not.
+    /// start each until it was ready, plus work to commit it. Include timer
+    /// wake-up latency and exclude time held for a presentation date or flip.
     private var costsNs: [UInt64] = []
     /// What the slowest of them cost.
     package var compositionCostNs: UInt64 { costsNs.max() ?? 0 }
@@ -494,7 +494,8 @@ package struct PresentationClock: Sendable {
     /// commit is not the one this clock awaits.
     @discardableResult
     package mutating func completed(
-        _ id: DisplaySubmissionID, readyNs: UInt64?, on timeline: RefreshTimeline, nowNs: UInt64
+        _ id: DisplaySubmissionID, readyNs: UInt64?, commitWorkNs: UInt64 = 0,
+        on timeline: RefreshTimeline, nowNs: UInt64
     ) -> FrameTiming? {
         guard let flying = flight, flying.id == id else { return nil }
         var timing = flying.timing
@@ -507,7 +508,7 @@ package struct PresentationClock: Sendable {
         // costs the frame as much as a slow render.
         if lastCompleted != nil, let readyNs, readyNs >= timing.scheduledNs {
             if costsNs.count == Self.costWindow { costsNs.removeFirst() }
-            costsNs.append(readyNs - timing.scheduledNs)
+            costsNs.append(readyNs - timing.scheduledNs + commitWorkNs)
         }
         lastCompleted = timing
         take(timeline)

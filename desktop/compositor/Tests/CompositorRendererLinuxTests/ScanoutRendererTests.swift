@@ -327,8 +327,8 @@ import Testing
             id: .init(outputID: offer.outputID, outputGeneration: generation, serial: 1),
             frameSerial: offer.composedSerial,
             time: .init(timestampNs: 1, sequence: 1, refreshCount: nil),
-            timeline: RefreshTimeline(refreshNs: 16_666_667), offeredNs: 1, acceptedNs: 1,
-            renderCompleteNs: nil, cursor: nil)
+            timeline: RefreshTimeline(refreshNs: 16_666_667), offeredNs: 1, commitStartNs: 1,
+            acceptedNs: 1, renderCompleteNs: nil, cursor: nil)
     }
 
     /// A client commits while a frame that shows it is prepared away from the

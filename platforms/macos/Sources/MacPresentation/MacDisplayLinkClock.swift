@@ -3,6 +3,23 @@ package import NucleusPresentation
 import TimeConversion
 package import QuartzCore
 
+/// One pending request from the application and one reason to redraw
+/// the existing scene. A publication can satisfy its own display tick.
+/// If it missed that tick, use the next one to catch up before taking
+/// another request. Independent animation still drives both owners.
+struct MacFrameDemand {
+    enum Drawing { case none, redraw, reply }
+    var drawing = Drawing.none
+    var requested = false
+    var needsDraw: Bool { drawing != .none }
+
+    mutating func takeRequest(animating: Bool) -> Bool {
+        guard requested, drawing != .reply || animating else { return false }
+        requested = false
+        return true
+    }
+}
+
 extension CAFrameRateRange {
     /// Every rate up to a screen's maximum, which it prefers, or the default
     /// for a screen that states none. A display link raises an exception for
@@ -16,6 +33,13 @@ extension CAFrameRateRange {
 }
 
 extension FrameTarget {
+    /// A drawable stays with the update that supplied it. A late reply
+    /// still publishes, but the next update supplies the rendering target.
+    func accepts(reply: Self, at now: UInt64) -> Bool {
+        guard self == reply, let deadlineNanoseconds else { return false }
+        return now < deadlineNanoseconds
+    }
+
     package init(presentation: Double, deadline: Double, previous: UInt64?) {
         let target = Self.nanoseconds(presentation)
         let limit = Self.nanoseconds(deadline)

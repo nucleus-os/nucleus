@@ -1834,6 +1834,25 @@ Linux delivers surface ticks directly to rendering. macOS runs a
 A link whose layer has no free drawable puts its update off. The end of an
 AppKit transaction can then deliver that update on the main thread. The
 presenter skips it, because the next refresh returns to the Metal thread.
+
+Use the current display opportunity when it has no earlier work.
+On [Wayland](../../platforms/linux/window-client/Sources/WindowClientRender/FrameTurns.swift)
+a still scene leaves the tick for the UI. On
+[Metal](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+the render thread keeps at most one unused update drawable for the
+requested UI turn. The UI receives only the target. Its publication
+can start rendering to that drawable if it names the same target, the
+attachment still matches and the submission deadline has yet to pass.
+The next update or reconfiguration drops the offer. Submission checks
+the attachment again after recording. GPU retirement and presentation
+feedback retain their own identities.
+
+An overdue publication gets the next available turn. For a still
+scene, keep a fresh UI request armed for the following turn so one late
+response cannot put every later response a refresh behind. Independent
+motion can sample the last accepted scene while the UI is busy. Neither
+owner waits for the other.
+
 Android binds [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
 to each view's render looper. During continuous work the looper requests
 the next vsync before recording. It cancels that reservation at idle
@@ -2068,10 +2087,13 @@ everything in the frame is sampled at that presentation's time.
   says when something showed.
 - **One rule starts a frame.** The compositor latches client commits as far
   ahead of the refresh it aims at as the slowest of the last 64 frames took,
-  plus a 1 ms commit margin. The time counts from the deadline to start the
-  frame until it was ready to commit: when the display heard of it, or when
-  its render finished if that came later. What a finished frame waits for the
-  display is no part of it. A frame asked for later than that starts at once,
+  plus a 1 ms commit margin. Count from the deadline to start the frame
+  through readiness, the later of the offer and render completion. Add
+  the part of the successful [display commit](../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutExchange.swift)
+  after readiness. Leave out any hold before that attempt for a previous
+  flip, a client fence or an earliest presentation time. Measure readiness,
+  acceptance and presentation separately. A frame asked for later than
+  the deadline starts at once,
   and aims at the first refresh it makes if it takes as long as the last
   frame did, so one slow frame costs those after it no refresh they can
   make. Until a frame was measured the lead is half a refresh. The refresh

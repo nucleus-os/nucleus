@@ -22,12 +22,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var attachment: MacAttachment?
     private var link: CAMetalDisplayLink?
     private var previous: UInt64?
-    private var requested = false
-    private var dirty = false
+    private var demand = MacFrameDemand()
     private var sampling = false
     private var changingRange = false
     var publication: ScenePublication?
-    private var offered: (any CAMetalDrawable)?
+    /// At most one unused update, confined to this render loop. Its UI
+    /// reply can draw until the deadline or the next update, whichever
+    /// arrives first. No thread waits for that reply.
+    private var offered: (target: FrameTarget, drawable: any CAMetalDrawable)?
     private var acquired: (any CAMetalDrawable)?
     /// Whether submitted commands present the acquired drawable.
     private var isPresented = false
@@ -48,6 +50,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         link?.invalidate()
         link = nil
         previous = nil
+        offered = nil
+        demand = MacFrameDemand()
+        sampling = false
         attachment = nil
         publication = nil
         probe = nil
@@ -68,11 +73,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             fractionalScale: value.scale)
         guard value.visible else { return }
         let clock = CAMetalDisplayLink(metalLayer: value.layer)
+        clock.preferredFrameLatency = 1
         clock.preferredFrameRateRange = CAFrameRateRange(upTo: value.maximumFPS)
         clock.delegate = self
         link = clock
-        requested = true
-        dirty = true
+        demand.requested = true
+        demand.drawing = .redraw
         clock.add(to: .current, forMode: .default)
     }
 
@@ -81,7 +87,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// must eventually sleep even if every drawable is discarded.
     func discarded(_ generation: UInt64, serial: UInt64) {
         guard let attachment, attachment.generation == generation,
-            attachment.output.gate.usage.submitted == serial, !dirty, !sampling,
+            attachment.output.gate.usage.submitted == serial, !demand.needsDraw, !sampling,
             discardRetries < 3
         else { return }
         discardRetries += 1
@@ -89,7 +95,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func arm() {
-        requested = true
+        demand.requested = true
         link?.isPaused = false
     }
 
@@ -102,7 +108,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// attachment draws it anyway.
     func redraw(_ generation: UInt64) {
         guard attachment?.generation == generation else { return }
-        dirty = true
+        if !demand.needsDraw { demand.drawing = .redraw }
         link?.isPaused = false
     }
 
@@ -110,7 +116,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         publication = scene
         self.probe = probe
         discardRetries = 0
-        dirty = true
+        if !demand.needsDraw { demand.drawing = .redraw }
         link?.isPaused = false
     }
 
@@ -124,33 +130,54 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         guard link === self.link, let attachment, !changingRange,
             attachment.output.gate.accepts(attachment.generation)
         else { return }
-        let start = probe == nil ? nil : FrameTarget.nanoseconds(CACurrentMediaTime())
+        offered = nil
+        let start = FrameTarget.nanoseconds(CACurrentMediaTime())
         var target = FrameTarget(
             presentation: update.targetPresentationTimestamp,
             deadline: update.targetTimestamp, previous: previous)
         target.callbackNanoseconds = start
         previous = target.presentationNanoseconds
         let output = attachment.output
-        if output.gate.offer(target, generation: attachment.generation, requested: requested) {
+        if publication == nil { demand.drawing = .none }
+        sampling = publication?.scene.isAnimating == true
+        let wantsUI = demand.takeRequest(animating: sampling)
+        if output.gate.offer(target, generation: attachment.generation, requested: wantsUI) {
             Task { @MainActor in output.deliver() }
         }
-        requested = false
         defer {
-            link.isPaused = changingRange || !(requested || dirty || sampling)
+            link.isPaused =
+                changingRange
+                || !(demand.requested || demand.needsDraw || sampling || offered != nil)
             if link.isPaused { previous = nil }
         }
-        guard let publication else { dirty = false; sampling = false; return }
-        let sample = publication.sampled(at: target.presentationNanoseconds)
-        sampling = publication.scene.isAnimating
-        guard dirty || sampling, output.gate.usage.outstanding < 2 else { return }
+        guard demand.needsDraw || sampling || wantsUI, output.gate.usage.outstanding < 2 else {
+            return
+        }
         let texture = update.drawable.texture
         guard texture.width == Int(max(1, (attachment.width * attachment.scale).rounded())),
             texture.height == Int(max(1, (attachment.height * attachment.scale).rounded())),
             texture.pixelFormat == (attachment.extended ? .rgba16Float : .bgra8Unorm)
         else { return }
-        offered = update.drawable
+        offered = (target, update.drawable)
+        // A retained animation or an earlier pending publication owns the
+        // turn immediately, even if the UI actor is stuck.
+        if demand.needsDraw || sampling { render(attachment, target: target) }
+    }
+
+    func renderReply(to target: FrameTarget) {
+        demand.drawing = .reply
+        guard let attachment, let current = offered?.target,
+            attachment.output.gate.accepts(attachment.generation),
+            current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
+        else { return }
+        render(attachment, target: target)
+    }
+
+    private func render(_ attachment: MacAttachment, target: FrameTarget) {
         defer { offered = nil; acquired = nil }
-        let scene = sample ?? publication
+        guard let publication else { return }
+        let output = attachment.output
+        let scene = publication.sampled(at: target.presentationNanoseconds) ?? publication
         let revision = scene.scene.revision
         if let observe = output.gate.observe, output.gate.usage.submitted == 0 {
             observe(.recording)
@@ -177,8 +204,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         // shown, so only its own outcome tells whether it is still due.
         switch outcome {
         case .submitted, .unchanged:
-            guard dirty else { return }
-            dirty = false
+            guard demand.needsDraw else { return }
+            demand.drawing = .none
             guard core.everyOutputShows(revision) else { return }
             Task { @MainActor in
                 if output.gate.accepts(attachment.generation) {
@@ -186,12 +213,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 }
             }
         case .blocked, .rejected, .failed, .offered:
-            dirty = true
+            demand.drawing = .redraw
         }
     }
 
     func presentableOutputIDs() -> [UInt64] { [outputID] }
-    func wantsPresent(_ outputID: UInt64) -> Bool { dirty || sampling }
+    func wantsPresent(_ outputID: UInt64) -> Bool { demand.needsDraw || sampling }
     func isReadyToPresent(_ outputID: UInt64) -> Bool {
         outputID == self.outputID && offered != nil && acquired == nil && !changingRange
     }
@@ -205,7 +232,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {
-        guard isReadyToPresent(outputID), let drawable = offered else { return nil }
+        guard isReadyToPresent(outputID), let drawable = offered?.drawable else { return nil }
         acquired = drawable
         isPresented = false
         return MetalFrameTarget(texture: drawable.texture, presentation: self)

@@ -19,6 +19,7 @@ package final class MutationWindow: View {
     private struct Edit {
         let change: Change
         let start: UInt64
+        var published: UInt64?
         var layout = MutationList.Work()
         var publication = ViewPublicationMetrics()
     }
@@ -53,6 +54,9 @@ package final class MutationWindow: View {
             guard let self, !idle, let edit = edits.last,
                 self.window?.windowScene?.lastPublicationMetrics.commits == 1
             else { return nil }
+            if edits[edits.count - 1].published == nil {
+                edits[edits.count - 1].published = DispatchTime.now().uptimeNanoseconds
+            }
             return WindowFrameProbe { [history] id, event in
                 guard id.window == window else { return }
                 history.withLock {
@@ -154,6 +158,7 @@ package final class MutationWindow: View {
             var latency: [UInt64] = []
             var toCallback: [UInt64] = []
             var toSubmit: [UInt64] = []
+            var afterSubmit: [UInt64] = []
             var receipt: [UInt64] = []
             for edit in group {
                 let attempts = byEdit[edit.start] ?? []
@@ -172,6 +177,9 @@ package final class MutationWindow: View {
                         toCallback.append(callback - edit.start)
                     }
                     if let end = sample.end, end >= edit.start { toSubmit.append(end - edit.start) }
+                    if let end = sample.end, let shown = sample.shown, shown.time >= end {
+                        afterSubmit.append(shown.time - end)
+                    }
                     lines.append(Self.record(sample, edit: edit))
                 }
                 valid = valid && edit.publication.commits == 1
@@ -200,6 +208,7 @@ package final class MutationWindow: View {
             line += " plan_ns=\(Self.times(work.map(\.planNs)))"
             line += " to_callback_ns=\(Self.times(toCallback)) callback_count=\(toCallback.count)"
             line += " to_submit_ns=\(Self.times(toSubmit))"
+            line += " submit_to_shown_ns=\(Self.times(afterSubmit))"
             line += " measures=\(group.map(\.layout.measured).max() ?? 0)"
             line += " arranged=\(group.map(\.layout.arranged).max() ?? 0)"
             line += " frames=\(group.map(\.layout.changed).max() ?? 0)"
@@ -225,6 +234,12 @@ package final class MutationWindow: View {
         }
         let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))
         var result = "mutation \(variant.rawValue) clean=\(clean) submissions=\(submittedCount)"
+        // The three edit kinds interleave. Measure delivery in submission
+        // order across them all, independently of per-edit response time.
+        let intervals = zip(presented, presented.dropFirst()).compactMap { first, second in
+            second.presentationInterval(since: first)
+        }
+        result += " interval_ns=\(Self.times(intervals)) intervals=\(intervals.count)"
         result += " retired=\(retired) shown=\(presented.count) receipts=\(receipts.count)"
         result += " discarded=\(dropped.count) cancelled=\(cancelled.count)"
         result += " pending=\(pending.count) lost=\(history.lostEvents)"
@@ -252,7 +267,14 @@ package final class MutationWindow: View {
         case .cancelled: outcome = "cancelled,"
         case .pending: outcome = "pending,"
         }
-        return "observation \(edit.change.rawValue),\(data),\(outcome)"
+        let stages: [UInt64?] = [
+            edit.published, sample.target?.deadlineNanoseconds,
+            sample.target?.presentationNanoseconds, sample.renderer,
+            sample.work?.damageNs, sample.work?.accumulatorNs, sample.work?.resolveNs,
+            sample.work?.compositeNs, sample.work?.submitNs,
+        ]
+        let breakdown = stages.map { $0.map(String.init) ?? "" }.joined(separator: ",")
+        return "observation \(edit.change.rawValue),\(data),\(outcome),\(breakdown)"
     }
 
     private static func times(_ values: [UInt64]) -> String {

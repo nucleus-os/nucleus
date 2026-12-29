@@ -155,6 +155,13 @@ replacement even when several edits write one leaf. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
 tested against the repair, excluding internal bounds tests.
 
+During repair the walk resolves a command leaf once and examines its
+operations in reverse order. A disjoint branch skips to its first index.
+A retained edit supplies pairs of old and new appearances directly to
+the same damage calculation. Only the full walk reconstructs reordering
+and removals. Compare against the full walk with changes on either side
+of page boundaries and pending filter reads crossing them.
+
 Giving every sibling an independent painting exposed 129 and 4,097
 frame-time registry lookups on macOS in `20261229T200053.445Z-300843846`.
 Sharing immutable descriptions from the compiled scene took both to
@@ -3262,6 +3269,25 @@ On strips after idle, the first few cold frames can cost a full refresh. The
 five rules then needed ten updates to return to the next refresh. Aiming by
 the last frame returns with the first cheap one. This was not measured on that
 workload.
+
+**Display commit cost, December 29 UTC.** The [list under glass](../frameworks/ui/native-layout-qualification.md#display-handoff-latency)
+exposed three late direct frames in trace `20261229T203726.786Z-1739117790`
+on the RTX 4090 at fixed 4K 120 Hz. Join `nucleus_frames`, `nucleus_stages`
+and `nucleus_image_audit` by process, output, generation and submission
+in the [inspector](render-benchmarking.md#frame-inspector). Submissions
+220, 399 and 1395 were ready 682, 673 and 561 µs before target but
+accepted only 337, 178 and 49 µs before it. All three projected image
+times matched the window feedback and landed one refresh late. Their
+commit spans averaged 436 µs against 108 µs on 1,098 on-time direct
+frames. This trace establishes no universal cutoff.
+
+Keep the same rule and margin. Include the successful commit attempt
+after readiness in the cost. [Check](../../desktop/compositor/Tests/CompositorRendererLinuxTests/DrmEventsTests.swift)
+that a display hold adds no cost and overlapping work counts once.
+[Verify](../../desktop/compositor/Tests/CompositorServerTests/PresentationClockTests.swift)
+that the next tick moves earlier while the reported readiness and
+acceptance times stay intact. The earlier replay used only time through
+readiness.
 
 ##### First frames and pointer motion on one timeline
 

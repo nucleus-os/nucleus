@@ -59,6 +59,13 @@ import Testing
         let samples = history.samples.values.sorted { $0.id.serial < $1.id.serial }
         #expect(samples.allSatisfy { $0.duration == 4 && $0.renderer == 2 })
         #expect(samples[1].missed(since: samples[0]) == 0)
+        #expect(samples[1].presentationInterval(since: samples[0]) == 10)
+        #expect(samples[2].presentationInterval(since: samples[1]) == 30)
+        #expect(samples[1].presentationInterval(since: samples[2]) == nil)
+        #expect(samples[3].presentationInterval(since: samples[2]) == nil)
+        #expect(samples[4].presentationInterval(since: samples[2]) == nil)
+        #expect(samples[5].presentationInterval(since: samples[4]) == nil)
+        #expect(samples[6].presentationInterval(since: samples[4]) == nil)
         #expect(samples[2].missed(since: samples[1]) == 2)
         #expect(samples[3].missed(since: samples[2]) == nil)
         #expect(samples[4].missed(since: samples[2]) == nil)

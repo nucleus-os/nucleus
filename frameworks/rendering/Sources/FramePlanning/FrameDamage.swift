@@ -60,75 +60,96 @@ package struct FrameDamage: Sendable {
     ) -> FrameDamage {
         let bounds = RegionRect(
             x: 0, y: 0, width: Int32(clamping: width), height: Int32(clamping: height))
-        let target = Region(bounds)
-        /// The union of `rects` inside the target.
-        func region(of rects: [RegionRect]) -> Region {
-            Region(rectangles: rects.compactMap { $0.intersection(bounds) })
-        }
-        var whole = FrameDamage(repair: target, presented: target, full: true)
-        guard !forceFull, let previous else { return whole }
-        whole.compared = drawn.count + previous.count
-
-        var changes: [PlacedChange] = []
-        func change(_ area: RegionRect, order: Int, isContent: Bool = false) {
-            guard let area = area.intersection(bounds) else { return }
-            changes.append(PlacedChange(area, order: order, isContent: isContent))
-        }
+        var changes = Changes(bounds: bounds)
+        guard !forceFull, let previous else { return changes.whole }
+        changes.compared = drawn.count + previous.count
         for (id, old) in previous where drawn[id] == nil {
             // It lay right below the first layer above it that is left.
             let above = previous.lazy.filter { $0.value.order > old.order }
                 .compactMap { drawn[$0.key]?.order }.min()
-            change(old.coverage, order: (above ?? drawn.count) - 1)
+            changes.add(old.coverage, order: (above ?? drawn.count) - 1)
         }
+        // Moving between windows or changing order can change the input
+        // to a material even when none of the individual drawings changed.
+        var moved = reordered(drawn, previous)
         for (id, new) in drawn {
             guard let old = previous[id] else {
-                change(new.coverage, order: new.order)
+                changes.add(new.coverage, order: new.order)
                 continue
             }
+            changes.compare(old, new)
+            if old.window != new.window { moved += [old.coverage, new.coverage] }
+        }
+        for area in moved { changes.add(area, order: -1) }
+        return changes.finish(
+            backdrops: backdrops, kept: moved.isEmpty ? kept : FilteredSources(),
+            cursorDamage: cursorDamage)
+    }
+
+    /// Both a full comparison and edits in stable slots feed the same
+    /// damage and filter propagation. Only a full comparison needs to
+    /// reconstruct order or look for removed layers.
+    struct Changes {
+        let bounds: RegionRect
+        var compared = 0
+        var areas: [PlacedChange] = []
+
+        var whole: FrameDamage {
+            let target = Region(bounds)
+            var result = FrameDamage(repair: target, presented: target, full: true)
+            result.compared = compared
+            return result
+        }
+
+        mutating func add(_ area: RegionRect, order: Int, isContent: Bool = false) {
+            guard let area = area.intersection(bounds) else { return }
+            areas.append(PlacedChange(area, order: order, isContent: isContent))
+        }
+
+        mutating func compare(_ old: DrawnAppearance, _ new: DrawnAppearance) {
             // A client surface keeps one texture handle across its buffers,
             // so new pixels show only as a content change.
             if old.coverage == new.coverage, old.composition == new.composition {
                 switch new.content {
                 case .none where old.drawing == new.drawing: break
                 case .within(let areas):
-                    for area in areas { change(area, order: new.order, isContent: true) }
+                    for area in areas { add(area, order: new.order, isContent: true) }
                 // The shadow stays as it is, and is worked out for every pixel.
                 case .none, .all:
-                    change(
+                    add(
                         new.contentArea ?? new.coverage, order: new.order,
                         isContent: new.contentArea != nil)
                 }
             } else {
-                change(old.coverage, order: new.order)
-                change(new.coverage, order: new.order)
+                add(old.coverage, order: new.order)
+                add(new.coverage, order: new.order)
             }
         }
-        // What lies beneath a backdrop can be other layers than before, though
-        // none of them changed: in another order, or now part of its window or
-        // no longer. Then nothing that was kept holds.
-        var moved = reordered(drawn, previous)
-        for (id, new) in drawn {
-            guard let old = previous[id], old.window != new.window else { continue }
-            moved += [old.coverage, new.coverage]
+
+        func finish(
+            backdrops: [PlacedBackdrop], kept: FilteredSources,
+            cursorDamage: [FrameCopyRegion]
+        ) -> FrameDamage {
+            let filtered = BackdropRepair(
+                changes: areas, backdrops: backdrops, kept: kept,
+                output: bounds)
+            if filtered.repair == Region(bounds) { return whole }
+            // The cursor is above the composition, which stays as it is under it.
+            var presented = filtered.presented
+            for rect in cursorDamage {
+                if let area = RegionRect(
+                    x: rect.x, y: rect.y, width: rect.width,
+                    height: rect.height
+                ).intersection(bounds) {
+                    presented.formUnion(area)
+                }
+            }
+            var damage = FrameDamage(
+                repair: filtered.repair, presented: presented.bounded(to: maximumRectangles),
+                full: false, usable: filtered.usable)
+            damage.compared = compared
+            return damage
         }
-        for area in moved { change(area, order: -1) }
-        let filtered = BackdropRepair(
-            changes: changes, backdrops: backdrops,
-            kept: moved.isEmpty ? kept : FilteredSources(), output: bounds)
-        let repair = filtered.repair
-        if repair == target { return whole }
-        // The cursor is above the composition, which stays as it is under it.
-        var presented = filtered.presented
-        presented.formUnion(
-            region(
-                of: cursorDamage.map {
-                    RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                }))
-        var damage = FrameDamage(
-            repair: repair, presented: presented.bounded(to: maximumRectangles), full: false,
-            usable: filtered.usable)
-        damage.compared = whole.compared
-        return damage
     }
 
     /// Where drawing order changed: the coverage of the fewest appearances

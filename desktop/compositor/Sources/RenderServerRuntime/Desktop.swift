@@ -461,7 +461,8 @@ extension Desktop: OutputPresentationSink {
         var timing: FrameTiming?
         if let display, display.clock.flight?.id == presentation.id {
             timing = display.clock.completed(
-                presentation.id, readyNs: presentation.readyNs, on: presentation.timeline,
+                presentation.id, readyNs: presentation.readyNs,
+                commitWorkNs: presentation.commitWorkNs, on: presentation.timeline,
                 nowNs: backend.time.nowNs)
             frameDemand.didComplete(display, timing: timing)
         }

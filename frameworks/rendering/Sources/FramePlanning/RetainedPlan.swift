@@ -223,17 +223,16 @@ extension FramePlan {
                 since: previous.drawn, preservesContents: preservesContents,
                 kept: kept, cursorDamage: cursorDamage)
         }
-        var before: [LayerAppearance: DrawnAppearance] = [:]
-        var after: [LayerAppearance: DrawnAppearance] = [:]
+        var changes = FrameDamage.Changes(bounds: bounds)
+        guard !frame.fullDamage && preservesContents else { return changes.whole }
         for id in retained.changed {
-            before[id] = previous.drawing(id)
-            after[id] = drawing(id)
+            guard let before = previous.drawing(id), let after = drawing(id) else {
+                return changes.whole
+            }
+            changes.compare(before, after)
+            changes.compared += 2
         }
-        return FrameDamage.plan(
-            drawn: after, previous: before,
-            backdrops: placedBackdrops, kept: kept,
-            forceFull: frame.fullDamage || !preservesContents,
-            width: frame.width, height: frame.height, cursorDamage: cursorDamage)
+        return changes.finish(backdrops: placedBackdrops, kept: kept, cursorDamage: cursorDamage)
     }
 
     /// A retained stack can save only work the repair would otherwise do.

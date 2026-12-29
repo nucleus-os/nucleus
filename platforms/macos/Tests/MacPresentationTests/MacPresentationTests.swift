@@ -111,6 +111,7 @@ let patience = Duration.seconds(180)
                 #expect(layer.drawableSize == CGSize(width: 256, height: 96))
                 output.setVisible(true)
             } else if received == 2 {
+                #expect(output.gate.usage.submitted == 0)
                 output.publish(
                     target: target, contextID: context.id.rawValue,
                     root: root.id.rawValue, input: [])
@@ -119,14 +120,16 @@ let patience = Duration.seconds(180)
                 break
             }
         }
-        // Hold the third UI response. Multiple completed submissions must
-        // come from the one retained animation published above.
-        let baseline = output.gate.usage.submitted
+        // Never answer another tick. One publication must fill all
+        // three drawables, including the one that requested it if still
+        // available. No drawable returns to this unattached layer.
+        let capacity = UInt64(layer.maximumDrawableCount)
+        #expect(capacity == 3)
         let limit = ContinuousClock.now + patience
-        while output.gate.usage.completed < baseline + 3 && ContinuousClock.now < limit {
+        while output.gate.usage.completed < capacity && ContinuousClock.now < limit {
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(output.gate.usage.completed >= baseline + 3)
+        #expect(output.gate.usage.completed >= capacity)
         var markers = probe.markers.stream.makeAsyncIterator()
         let (firstSerial, firstRevision) = try #require(await markers.next())
         var retired = [firstSerial: firstRevision]

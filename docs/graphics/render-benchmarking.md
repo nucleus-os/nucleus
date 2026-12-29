@@ -248,6 +248,25 @@ with the installed shell across 22 ordinary events each. The deliberately
 delayed second clicks took 506.07 and 511.59 ms respectively. These
 results carry the same limitations as the earlier trials.
 
+### Window timing after the display handoff change
+
+The [December 29 UTC list runs](../frameworks/ui/native-layout-qualification.md#display-handoff-latency)
+also ran the moving card on the same two physical displays with
+automatic clocks, ordinary desktop load and no tracing. Both timed,
+showed and retired all 250 steps. Both passed the 8.33 ms p99 budget.
+No discards, receipts or lost history. Eligible refresh misses remain
+unknown on both paths.
+
+| Application path and run | Callback to submission median / p99 / max (ms) | Renderer p99 (ms) |
+| --- | ---: | ---: |
+| Linux session `20261229T204131.641Z-1803567251` | 0.58 / 0.81 / 1.37 | 0.23 |
+| Mac `20261229T203357.967Z-1850418049` | 3.34 / 3.78 / 4.28 | 1.48 |
+
+The single local AppKit click at rest reached a drawable in 39.96 ms.
+It includes the wait to get a turn. The list starts its mutation
+inside a turn. Neither measures physical input to light. These runs
+did not repeat the separate Linux click fixture.
+
 ### Stock NVIDIA completion and window timing
 
 Use the [same display and kernel](../desktop/compositor/compositor-hardware-qualification.md#stock-and-enhanced-nvidia-6208502)
@@ -3795,8 +3814,9 @@ or no skipped grid interval. A timer can arm before demand arrives.
 Demand during an outstanding commit can precede arming. Compare the
 earliest permitted time with the cutoff to measure how much earlier
 work would have to arrive. Count a previous refresh as a candidate
-only if the measured start-to-ready duration and commit margin also
-fit. Confirm any improvement with actual flips.
+only if the measured start-to-ready duration, subsequent
+[commit work](native-render-qualification.md#one-start-rule) and commit
+margin also fit. Confirm any improvement with actual flips.
 
 The records below come from a virtual 60 Hz display. At 3840 × 2160 the
 [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)

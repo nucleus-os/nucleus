@@ -363,6 +363,9 @@ package struct ScanoutFlip: Sendable {
     package var variableRefresh: Bool { timeline.isVariable }
     /// When the display heard of the frame, on `CLOCK_MONOTONIC`.
     package let offeredNs: UInt64
+    /// The successful commit attempt, after any wait for a fence, a
+    /// previous flip or an earliest presentation time.
+    let commitStartNs: UInt64
     /// When the commit returned.
     package let acceptedNs: UInt64
     /// When the GPU finished what the desktop drew of the frame; nil where a
@@ -371,7 +374,13 @@ package struct ScanoutFlip: Sendable {
     /// Cursor position attributable to this flip. Nil if hidden or an
     /// independent move leaves its position at flip time unknown.
     package let cursor: CursorPlace?
-    /// When the frame was ready to commit. What it then waited for the display
-    /// is no part of what it cost.
+    /// When the frame was ready to commit.
     package var readyNs: UInt64 { max(offeredNs, renderCompleteNs ?? 0) }
+
+    /// Charge only the part of the commit after readiness. The clock
+    /// already counts work through readyNs, including any overlap.
+    package var commitWorkNs: UInt64 {
+        let start = max(readyNs, commitStartNs)
+        return acceptedNs > start ? acceptedNs - start : 0
+    }
 }

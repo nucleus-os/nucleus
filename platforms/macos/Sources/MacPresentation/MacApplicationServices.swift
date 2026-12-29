@@ -137,7 +137,7 @@ package final class MacApplicationServices {
             if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
             return true
         }
-        executor.send(.publish(id, scene, WindowFrameProbe.capture?(id, input), headroom))
+        executor.send(.publish(id, scene, WindowFrameProbe.capture?(id, input), headroom, target))
         return false
     }
 

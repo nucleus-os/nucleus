@@ -47,6 +47,19 @@ package struct WindowFrameHistory: Sendable {
             return time - aimed
         }
 
+        /// The observed time between two visible results. There can be
+        /// several submissions in that interval. It says nothing about
+        /// which refreshes were eligible.
+        package func presentationInterval(since previous: Sample) -> UInt64? {
+            guard let run, run == previous.run, id.window == previous.id.window,
+                id.generation == previous.id.generation, id.serial > previous.id.serial,
+                let first = previous.shown, let last = shown, first.source == last.source,
+                let output = first.output, output == last.output, first.refresh == last.refresh,
+                last.time >= first.time
+            else { return nil }
+            return last.time - first.time
+        }
+
         /// A missing sample breaks the chain. Never infer eligibility
         /// from elapsed time alone or charge a coalesced update twice.
         package func missed(since previous: Sample) -> UInt64? {

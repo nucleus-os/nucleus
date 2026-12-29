@@ -164,6 +164,8 @@ package struct OutputPresentation: Sendable, Equatable {
     /// When the frame was ready to commit: its offer to the display, or the
     /// completion of its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
+    /// Work to submit the ready image, excluding any wait for the display.
+    package var commitWorkNs: UInt64
     /// Where the cursor plane shows the cursor from this flip on; nil where
     /// it shows none.
     package var cursor: CursorPlace?
@@ -172,7 +174,8 @@ package struct OutputPresentation: Sendable, Equatable {
         id: DisplaySubmissionID,
         presentationNs: UInt64, sequence: UInt64, refreshCount: UInt64?,
         timeline: RefreshTimeline, hardwareFlip: Bool,
-        readyNs: UInt64?, cursor: CursorPlace? = nil, receiptOnly: Bool = false
+        readyNs: UInt64?, commitWorkNs: UInt64 = 0, cursor: CursorPlace? = nil,
+        receiptOnly: Bool = false
     ) {
         self.id = id
         self.presentationNs = presentationNs
@@ -182,6 +185,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.hardwareFlip = hardwareFlip
         self.receiptOnly = receiptOnly
         self.readyNs = readyNs
+        self.commitWorkNs = commitWorkNs
         self.cursor = cursor
     }
 }

@@ -26,6 +26,11 @@ extension RenderFrameTelemetry {
         work.backdropRegions = backdropBlurRegionCount
         work.materialReadPixels = materialReadPixels
         work.planNs = timings.planNs
+        work.damageNs = timings.damageNs
+        work.accumulatorNs = timings.accumulatorNs
+        work.resolveNs = timings.resolveNs
+        work.compositeNs = timings.compositeNs
+        work.submitNs = timings.submitNs
         return work
     }
 }

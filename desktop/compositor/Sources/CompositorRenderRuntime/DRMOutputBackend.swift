@@ -311,7 +311,7 @@ package final class DRMOutputBackend: OutputBackend {
                 id: flip.id, presentationNs: time.timestampNs,
                 sequence: time.sequence, refreshCount: time.refreshCount,
                 timeline: flip.timeline, hardwareFlip: true, readyNs: flip.readyNs,
-                cursor: flip.cursor, receiptOnly: !time.isVblank)
+                commitWorkNs: flip.commitWorkNs, cursor: flip.cursor, receiptOnly: !time.isVblank)
         }
         runtime.onOutputFlipped = { [weak self] flip in
             self?.presentationSink?.outputCompleted(presentation(flip, flip.time))

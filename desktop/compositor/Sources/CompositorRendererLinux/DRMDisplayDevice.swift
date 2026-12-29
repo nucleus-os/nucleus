@@ -14,6 +14,7 @@ final class DisplayBinding {
         let timed: Bool
         let id: DisplaySubmissionID
         let offeredNs: UInt64
+        let commitStartNs: UInt64
         let acceptedNs: UInt64
         /// The composed frame's serial; nil for a client's buffer.
         let composedSerial: UInt64?
@@ -649,6 +650,7 @@ private final class CoveredBuffer {
     private func submit(_ waiting: DisplayBinding.WaitingFrame, threshold: UInt64?)
         -> ScanoutAnswer?
     {
+        let commitStartNs = rendererMonotonicNowNs()
         let offer = waiting.offer
         let commit = waiting.commit
         func refused(_ reason: String, cursor: CursorPlan? = nil) -> ScanoutAnswer {
@@ -762,7 +764,8 @@ private final class CoveredBuffer {
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
             timed: threshold != nil, id: accepted.id,
-            offeredNs: waiting.offeredNs, acceptedNs: accepted.acceptedNs,
+            offeredNs: waiting.offeredNs, commitStartNs: commitStartNs,
+            acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
             drawn: offer.drawn)
         return .accepted(accepted)
@@ -932,7 +935,8 @@ private final class CoveredBuffer {
         let flip = ScanoutFlip(
             id: pending.id, frameSerial: pending.composedSerial,
             time: time, timeline: binding.timeline,
-            offeredNs: pending.offeredNs, acceptedNs: pending.acceptedNs,
+            offeredNs: pending.offeredNs, commitStartNs: pending.commitStartNs,
+            acceptedNs: pending.acceptedNs,
             renderCompleteNs: renderCompleteNs, cursor: cursor)
         report(.flipped(flip))
         switch admission.timing {

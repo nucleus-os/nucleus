@@ -67,7 +67,22 @@ import Testing
             id: .init(outputID: 1, outputGeneration: 2, serial: id), frameSerial: nil,
             time: .init(timestampNs: 10, sequence: id, refreshCount: 99),
             timeline: RefreshTimeline(refreshNs: 8_333_333, isVariable: variable),
-            offeredNs: 7, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
+            offeredNs: 7, commitStartNs: 7, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
+    }
+
+    @Test func commitWorkExcludesWaitingAndWorkAlreadyTimed() {
+        func work(_ drawn: UInt64?) -> UInt64 {
+            let sample = flip(1)
+            return ScanoutFlip(
+                id: sample.id, frameSerial: nil, time: sample.time, timeline: sample.timeline,
+                offeredNs: 10, commitStartNs: 90, acceptedNs: 95, renderCompleteNs: drawn,
+                cursor: nil
+            ).commitWorkNs
+        }
+        #expect(work(nil) == 5)
+        #expect(work(20) == 5)
+        #expect(work(93) == 2)
+        #expect(work(97) == 0)
     }
 
     private func projection(_ id: UInt64, _ active: UInt64) -> nucleus_drm_image {

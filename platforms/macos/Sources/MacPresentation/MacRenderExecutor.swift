@@ -17,7 +17,7 @@ final class MacRenderExecutor: Sendable {
         case redraw(UInt64, UInt64)
         case discarded(UInt64, UInt64, UInt64)
         case detach(UInt64)
-        case publish(UInt64, ScenePublication, WindowFrameProbe?, Float)
+        case publish(UInt64, ScenePublication, WindowFrameProbe?, Float, FrameTarget)
         case dropBaseline
         case image(UInt64, MetalClientImage)
         case release(UInt64)
@@ -199,13 +199,14 @@ final class MacRenderExecutor: Sendable {
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)
                     _ = inbox.withLock { $0.windows.remove(id) }
-                case .publish(let id, let scene, let probe, let headroom):
+                case .publish(let id, let scene, let probe, let headroom, let target):
                     core.setOutputHeadroom(outputID: id, headroom: headroom)
                     core.adopt(scene)
                     publication = scene
                     for output in outputs.values {
                         output.adopt(scene, probe: output.outputID == id ? probe : nil)
                     }
+                    outputs[id]?.renderReply(to: target)
                 case .dropBaseline:
                     publication = nil
                     for output in outputs.values { output.publication = nil }

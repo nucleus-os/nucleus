@@ -100,6 +100,27 @@ extension PresentationClock {
 
     // MARK: When a frame starts
 
+    @Test func theLeadIncludesCommitWorkButExcludesTheDisplayHold() throws {
+        var clock = Self.clock()
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        let request = FrameRequestID(serial: 1)
+        let aimed = clock.tick(nowNs: tick, as: request)
+        let target = try #require(aimed)
+        let ready = tick + 500_000
+        let accepted = tick + 6_000_000
+        clock.submitted(nowNs: accepted)
+        var timeline = clock.timeline
+        timeline.completed(acceptedNs: accepted, datedNs: target, isFrame: true)
+        let timing = clock.completed(
+            request.submission, readyNs: ready, commitWorkNs: 300_000, on: timeline, nowNs: target)
+        #expect(timing?.readyNs == ready)
+        #expect(timing?.commitNs == accepted)
+        #expect(clock.leadNs == 800_000 + Self.margin)
+        clock.request(.surfaceDamage, nowNs: target)
+        #expect(clock.nextTickNs == target + Self.refresh - 800_000 - Self.margin)
+    }
+
     @Test func damageBeforeTheDeadlinePresentsAtTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh

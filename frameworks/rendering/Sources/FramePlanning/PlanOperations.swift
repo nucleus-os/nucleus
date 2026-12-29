@@ -6,6 +6,11 @@ internal import RenderModel
 /// always needs a visit because it can add reads lower in the stack.
 package struct PlanOperations: RandomAccessCollection, Sendable {
     private static let capacity = 16
+    /// A leaf to examine back to front, or a disjoint branch to skip.
+    struct Run {
+        var start: Int
+        var commands: [PlanOp]
+    }
     private struct Page: Sendable {
         var commands: [PlanOp] = []
         var children: [Page] = []
@@ -65,21 +70,21 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
             measure()
         }
 
-        /// The first index of a suffix that cannot affect this repair.
-        func skip(
-            _ index: Int, outside pixels: Region,
+        func run(
+            at index: Int, start: Int, touching pixels: Region?,
             pending: [(source: Int, reads: RegionRect)]
-        ) -> Int {
-            if !filter, let bounds,
+        ) -> Run {
+            if let pixels, !filter, let bounds,
                 !pixels.rectangles.contains(where: { $0.intersection(bounds) != nil }),
                 !pending.contains(where: { $0.reads.intersection(bounds) != nil })
             {
-                return 0
+                return Run(start: start, commands: [])
             }
-            guard !children.isEmpty else { return index + 1 }
+            guard !children.isEmpty else { return Run(start: start, commands: commands) }
             let child = index / stride
-            return child * stride
-                + children[child].skip(index % stride, outside: pixels, pending: pending)
+            return children[child].run(
+                at: index % stride, start: start + child * stride,
+                touching: pixels, pending: pending)
         }
     }
 
@@ -121,11 +126,12 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         }
     }
 
-    func skipping(
-        from end: Int, outside pixels: Region,
+    func run(
+        endingAt end: Int, touching pixels: Region?,
         pending: [(source: Int, reads: RegionRect)]
-    ) -> Int {
-        root?.skip(end - 1, outside: pixels, pending: pending) ?? end
+    ) -> Run {
+        root?.run(at: end - 1, start: 0, touching: pixels, pending: pending)
+            ?? Run(start: 0, commands: flat)
     }
 }
 
