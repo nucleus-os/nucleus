@@ -1,5 +1,6 @@
 internal import NucleusRendering
 import NucleusGraphics
+import CompositorDisplayPlanning
 import CompositorDrmC
 import Testing
 
@@ -253,20 +254,28 @@ import Testing
         #expect(plane.shown == first)
     }
 
+    /// An output that refreshes every 16 ms, and last did at `flipNs`.
+    private static func timeline(
+        flippedAt flipNs: UInt64?, variable: Bool = false
+    ) -> RefreshTimeline {
+        var timeline = RefreshTimeline(refreshNs: 16_000_000, isVariable: variable)
+        if let flipNs { timeline.completed(acceptedNs: flipNs, datedNs: flipNs, isFrame: true) }
+        return timeline
+    }
+
     @Test func thePlaneCommitsAMarginBeforeTheNextVblankItCanMake() {
-        let margin = PlaneCursor.commitMarginNs
+        let margin = RefreshTimeline.commitMarginNs
         let plane = PlaneCursor()
         func commitNs(_ now: UInt64, lastFlip: UInt64?, variable: Bool = false) -> UInt64 {
-            plane.commitNs(
-                nowNs: now, lastFlipNs: lastFlip, refreshNs: 16_000_000, variableRefresh: variable)
+            plane.commitNs(nowNs: now, on: Self.timeline(flippedAt: lastFlip, variable: variable))
         }
         #expect(commitNs(5_000_000, lastFlip: nil) == 5_000_000)
         #expect(commitNs(5_000_000, lastFlip: 1_000_000) == 17_000_000 - margin)
         // Past the deadline the next vblank is the earliest.
         #expect(commitNs(16_500_000, lastFlip: 1_000_000) == 33_000_000 - margin)
         #expect(commitNs(100_000_000, lastFlip: 1_000_000) == 113_000_000 - margin)
-        // A grid that old has drifted: the plane commits at once.
-        let stale = 1_000_000 + PlaneCursor.gridLifetimeNs + 1
+        // A flip that old predicts nothing: the plane commits at once.
+        let stale = 1_000_000 + RefreshTimeline.lifetimeNs + 1
         #expect(commitNs(stale, lastFlip: 1_000_000) == stale)
         // At variable refresh the panel takes a flip a refresh after the last,
         // or as soon as a later commit reaches it.
@@ -278,14 +287,13 @@ import Testing
     /// aims at is the one it could make when the cursor became due, so a late
     /// wake commits at once instead of aiming a refresh further every time.
     @Test func aLateWakeCommitsAtOnce() {
-        let margin = PlaneCursor.commitMarginNs
+        let margin = RefreshTimeline.commitMarginNs
         var plane = PlaneCursor()
         plane.authorize(
             .init(plan: .plane(Self.image(generation: 1))),
             nowNs: 5_000_000, refreshNs: 16_000_000)
         func commitNs(_ now: UInt64, lastFlip: UInt64 = 1_000_000) -> UInt64 {
-            plane.commitNs(
-                nowNs: now, lastFlipNs: lastFlip, refreshNs: 16_000_000, variableRefresh: false)
+            plane.commitNs(nowNs: now, on: Self.timeline(flippedAt: lastFlip))
         }
         #expect(commitNs(5_000_000) == 17_000_000 - margin)
         #expect(commitNs(16_300_000) == 16_300_000)
@@ -304,7 +312,7 @@ import Testing
     /// the frame makes its deadline or misses that vblank anyway.
     @Test(arguments: [false, true])
     func aFrameAskedForWithTheCursorHoldsAnImmediateCommit(variable: Bool) {
-        let margin = PlaneCursor.commitMarginNs
+        let margin = RefreshTimeline.commitMarginNs
         let image = Self.image(generation: 1)
         var plane = PlaneCursor()
         let asked: UInt64 = 100_000_000
@@ -313,10 +321,16 @@ import Testing
             .init(plan: .plane(image), withFrame: true),
             nowNs: asked, refreshNs: refresh)
         func commitNs(_ now: UInt64, lastFlip: UInt64?) -> UInt64 {
-            plane.commitNs(
-                nowNs: now, lastFlipNs: lastFlip, refreshNs: refresh, variableRefresh: variable)
+            plane.commitNs(nowNs: now, on: Self.timeline(flippedAt: lastFlip, variable: variable))
         }
-        // No grid: the plane waits for the frame, a refresh at most.
+        // No grid: the plane waits for the frame, a refresh at most, however
+        // often the cursor moves meanwhile.
+        #expect(commitNs(asked, lastFlip: nil) == asked + refresh)
+        for step in 1...3 {
+            plane.authorize(
+                .init(plan: .plane(Self.image(generation: 1, x: Int32(step))), withFrame: true),
+                nowNs: asked + UInt64(step) * refresh / 2, refreshNs: refresh)
+        }
         #expect(commitNs(asked, lastFlip: nil) == asked + refresh)
         #expect(commitNs(asked + 2 * refresh, lastFlip: nil) == asked + 2 * refresh)
         // A vblank ahead: its deadline, or at variable refresh the frame.

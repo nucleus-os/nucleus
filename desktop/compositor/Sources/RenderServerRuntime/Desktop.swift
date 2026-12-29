@@ -66,7 +66,6 @@ package final class Desktop<Backend: OutputBackend> {
     private struct Completion {
         var timing: FrameTiming?
         let refreshNs: UInt32
-        let receiptOnly: Bool
     }
     private var completions: [AcceptedFrame: Completion] = [:]
 
@@ -159,8 +158,10 @@ package final class Desktop<Backend: OutputBackend> {
     /// requests (input, damage) are already flags in the clocks. The loop
     /// calls this before it chooses how long to sleep, so a turn that leaves
     /// the tree animating wakes by the next refresh whatever its events and
-    /// frames did.
+    /// frames did. A cursor that something besides input changed, such as a
+    /// client, reaches the displays here.
     package func armFrames() {
+        defer { server.settleCursor() }
         frameDemand.armAnimations()
         wayland.armLatches()
         let held = server.layout.displays.filter { $0.clock.awaiting == .publication }
@@ -426,10 +427,7 @@ extension Desktop: OutputPresentationSink {
                 Trace.plot("frame.target", timing.targetNs)
                 Trace.plot("frame.armed_ns", timing.armedNs)
                 Trace.plot("frame.earliest_ns", timing.earliestNs)
-                if let cutoff = timing.previousCutoffNs {
-                    Trace.plot("frame.previous_cutoff_ns", cutoff)
-                }
-                if let phase = timing.phaseNs { Trace.plot("frame.phase_ns", phase) }
+                if let refreshed = timing.refreshedNs { Trace.plot("frame.phase_ns", refreshed) }
                 Trace.plot("frame.scheduled", timing.scheduledNs)
                 Trace.plot("frame.latch", timing.latchNs)
                 if let scene = timing.sceneNs { Trace.plot("frame.scene", scene) }
@@ -440,10 +438,7 @@ extension Desktop: OutputPresentationSink {
         }
         if let display,
             display.clock.submitted(
-                reply.request, revision: frame.revision,
-                path: !submission.directScanout
-                    ? .composed : reply.decision?.overlayPlane == true ? .covered : .direct,
-                acceptedNs: submission.acceptedNs,
+                reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
                 compiledPipelines: submission.compiledPipelines)
         {
             frameDemand.didSubmit(display)
@@ -479,11 +474,9 @@ extension Desktop: OutputPresentationSink {
         let display = server.layout.display(id: outputID)
         var timing: FrameTiming?
         if let display, display.clock.awaitsFlip(of: request) {
-            let nowNs = backend.time.nowNs
-            display.clock.setVariableRefresh(presentation.variableRefresh, nowNs: nowNs)
-            timing = display.clock.presented(
-                request, atNs: presentation.presentationNs, readyNs: presentation.readyNs,
-                nowNs: nowNs, receiptOnly: presentation.receiptOnly)
+            timing = display.clock.completed(
+                request, readyNs: presentation.readyNs, on: presentation.timeline,
+                nowNs: backend.time.nowNs)
             frameDemand.didComplete(display, timing: timing)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
@@ -491,8 +484,7 @@ extension Desktop: OutputPresentationSink {
         let key = AcceptedFrame(
             outputID: outputID, outputGeneration: presentation.outputGeneration,
             submissionID: presentation.submissionID)
-        completions[key] = Completion(
-            timing: timing, refreshNs: refreshNs, receiptOnly: presentation.receiptOnly)
+        completions[key] = Completion(timing: timing, refreshNs: refreshNs)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
@@ -504,12 +496,10 @@ extension Desktop: OutputPresentationSink {
         if !presentation.receiptOnly,
             outputs.bindings[outputID] == presentation.outputGeneration,
             let display = server.layout.display(id: outputID),
-            var timing = completion.timing
+            let completed = completion.timing
         {
-            if completion.receiptOnly {
-                timing = display.clock.imagePresented(timing, atNs: presentation.presentationNs)
-                completion.timing = timing
-            }
+            let timing = display.clock.presented(completed, atNs: presentation.presentationNs)
+            completion.timing = timing
             frameDemand.didPresent(display, atNs: presentation.presentationNs, timing: timing)
         }
         let refreshNs = completion.refreshNs
@@ -568,19 +558,12 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputPhase(outputID: UInt64, timestampNs: UInt64, imageErrorNs: UInt64?) {
-        server.layout.display(id: outputID)?.clock.observePhase(
-            atNs: timestampNs, imageErrorNs: imageErrorNs, nowNs: backend.time.nowNs)
-    }
-
     package func outputCursorPresented(_ presentation: OutputCursorPresentation) {
         // A retirement waits for every flip of the outputs it disables.
         outputs.retryDraining()
         guard let display = server.layout.display(id: presentation.outputID) else { return }
+        display.clock.follow(presentation.timeline)
         observation.noteCursorPresented(presentation)
-        if presentation.isVblank {
-            display.clock.cursorPresented(atNs: presentation.presentationNs)
-        }
         wayland.noteCursorPresented(outputID: presentation.outputID)
     }
 

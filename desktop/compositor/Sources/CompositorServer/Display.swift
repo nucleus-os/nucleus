@@ -104,8 +104,9 @@ package final class Display {
     /// Replace the output's state, retuning its frame clock to the mode.
     package func apply(_ state: OutputState) {
         precondition(state.id == id, "a display's state keeps its id")
+        let changesRefresh = state.refreshIntervalNs != self.state.refreshIntervalNs
         self.state = state
-        clock.setRefresh(state.refreshIntervalNs, nowNs: now())
+        if changesRefresh { clock.setRefresh(state.refreshIntervalNs, nowNs: now()) }
     }
 
 }

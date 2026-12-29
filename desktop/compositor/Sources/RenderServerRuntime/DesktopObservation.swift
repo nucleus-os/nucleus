@@ -280,7 +280,6 @@ package final class DesktopObservation: DesktopModelObserver {
                 outcome: outcome,
                 requestedNanoseconds: timing.requestedNs, armedNanoseconds: timing.armedNs,
                 earliestNanoseconds: timing.earliestNs,
-                previousCutoffNanoseconds: timing.previousCutoffNs,
                 targetNanoseconds: timing.targetNs, scheduledNanoseconds: timing.scheduledNs,
                 startNanoseconds: timing.latchNs, sceneNanoseconds: timing.sceneNs,
                 commitNanoseconds: timing.commitNs, readyNanoseconds: timing.readyNs,

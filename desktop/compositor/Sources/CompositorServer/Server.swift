@@ -430,6 +430,8 @@ package final class NucleusCompositorServer {
     package weak var scenePublisher: (any CurrentScenePublisher)?
     /// The backend's display planes, once its outputs can come up.
     package weak var displayPlanes: (any DisplayPlanes)?
+    /// The cursor looks different from what the displays last heard.
+    var cursorChanged = false
     /// The color temperature night light shifts every output's white to, in
     /// kelvin, which every frame carries; nil when night light is off.
     package private(set) var nightLightKelvin: Double?

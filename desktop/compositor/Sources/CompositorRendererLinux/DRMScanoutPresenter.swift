@@ -278,11 +278,10 @@ struct PresentedDisplay {
     /// frame counts as discarded.
     package var onOutputFlipped: (@MainActor (ScanoutFlip) -> Void)?
     package var onOutputVisible: (@MainActor (ScanoutFlip, ScanoutFlip.Time) -> Void)?
-    package var onPhase: (@MainActor (UInt64, ScanoutPhase) -> Void)?
-    /// A commit of the cursor plane alone flipped, which shows the cursor at
-    /// the place given, or none. Without a time nothing tells when it showed.
+    /// A commit of the cursor plane alone completed, which shows the cursor at
+    /// the place given, or none.
     package var onCursorFlipped:
-        (@MainActor (_ outputID: UInt64, ScanoutFlip.Time, CursorPlace?) -> Void)?
+        (@MainActor (_ outputID: UInt64, ScanoutFlip.Time, RefreshTimeline, CursorPlace?) -> Void)?
     /// The cursor plane refused the image the desktop authorized, which only
     /// a frame shows from now on.
     package var onCursorRefused: (@MainActor (_ outputID: UInt64) -> Void)?
@@ -377,18 +376,13 @@ struct PresentedDisplay {
 
     func hear(_ report: DisplayReport, from path: String) {
         switch report {
-        case .phase(let id, let generation, let phase):
-            guard outputs[id]?.generation == generation, state.admitsPresentation,
-                outputs[id]?.isStale == false
-            else { return }
-            onPhase?(id, phase)
         case .flipped(let flip):
             land(flip.outputID, flip.outputGeneration)
             onOutputFlipped?(flip)
             onOutputReady?(flip.outputID, flip.outputGeneration)
         case .visible(let flip, let time):
             onOutputVisible?(flip, time)
-        case .cursorFlipped(let outputID, let generation, let time, let place):
+        case .cursorFlipped(let outputID, let generation, let time, let timeline, let place):
             guard outputs[outputID]?.generation == generation else { return }
             if Trace.enabled {
                 let zone = Trace.beginZone("desktop.cursor")
@@ -404,7 +398,7 @@ struct PresentedDisplay {
                 Trace.plot("frame.feedback_ns", rendererMonotonicNowNs())
                 zone.end()
             }
-            onCursorFlipped?(outputID, time, place)
+            onCursorFlipped?(outputID, time, timeline, place)
         case .cursorRefused(let outputID, let generation, let image):
             guard outputs[outputID]?.generation == generation else { return }
             if let authorization = outputs[outputID]?.cursor.refusePlane(image) {
@@ -533,23 +527,18 @@ struct PresentedDisplay {
 
     /// Authorize `outputID` to show `image` from now on; nil hides it. Its
     /// display shows it on the cursor plane by itself, at the first vblank it
-    /// can make. Returns whether only a frame shows the cursor: the plane does not take
+    /// can make, or in the frame that `withFrame` says the output is to show.
+    /// Returns whether only a frame shows the cursor: the plane does not take
     /// it, or the frame holds a cursor that has to go.
-    package func authorizeCursor(_ image: OutputCursor?, outputID: UInt64) -> Bool {
-        authorizeCursor(image, withFrame: false, outputID: outputID)
-        return outputs[outputID]?.cursor.needsFrame ?? true
-    }
-
-    /// Authorize `image` on `outputID`, as a move or with a frame asked for
-    /// with it.
-    private func authorizeCursor(
+    @discardableResult
+    package func authorizeCursor(
         _ image: OutputCursor?, withFrame: Bool, outputID: UInt64
-    ) {
-        guard let generation = outputs[outputID]?.generation,
-            let authorization = outputs[outputID]?.cursor.authorize(
-                image, withFrame: withFrame)
-        else { return }
-        tell(authorization, outputID: outputID, generation: generation)
+    ) -> Bool {
+        guard let generation = outputs[outputID]?.generation else { return true }
+        if let authorization = outputs[outputID]?.cursor.authorize(image, withFrame: withFrame) {
+            tell(authorization, outputID: outputID, generation: generation)
+        }
+        return outputs[outputID]?.cursor.needsFrame ?? true
     }
 
     /// Have the display of `outputID`'s binding `generation` take

@@ -307,18 +307,13 @@ package final class DRMOutputBackend: OutputBackend {
             else { return }
             presentationSink?.outputReady(outputID: outputID, request: request)
         }
-        runtime.onPhase = { [weak self] id, phase in
-            self?.presentationSink?.outputPhase(
-                outputID: id, timestampNs: phase.timestampNs, imageErrorNs: phase.errorNs)
-        }
         func presentation(_ flip: ScanoutFlip, _ time: ScanoutFlip.Time) -> OutputPresentation {
             OutputPresentation(
                 outputID: flip.outputID, outputGeneration: flip.outputGeneration,
                 submissionID: flip.submissionID, presentationNs: time.timestampNs,
                 sequence: time.sequence, refreshCount: time.refreshCount,
-                variableRefresh: flip.variableRefresh,
-                hardwareFlip: true, readyNs: flip.readyNs, cursor: flip.cursor,
-                receiptOnly: !time.isVblank)
+                timeline: flip.timeline, hardwareFlip: true, readyNs: flip.readyNs,
+                cursor: flip.cursor, receiptOnly: !time.isVblank)
         }
         runtime.onOutputFlipped = { [weak self] flip in
             self?.presentationSink?.outputCompleted(presentation(flip, flip.time))
@@ -326,19 +321,21 @@ package final class DRMOutputBackend: OutputBackend {
         runtime.onOutputVisible = { [weak self] flip, time in
             self?.presentationSink?.outputPresented(presentation(flip, time))
         }
-        runtime.onCursorFlipped = { [weak self] outputID, time, place in
+        runtime.onCursorFlipped = { [weak self] outputID, time, timeline, place in
             self?.presentationSink?.outputCursorPresented(
                 OutputCursorPresentation(
                     outputID: outputID, presentationNs: time.timestampNs, sequence: time.sequence,
-                    isVblank: time.isVblank, place: place))
+                    timeline: timeline, place: place))
         }
         runtime.onCursorRefused = { [weak self] outputID in
             self?.presentationSink?.outputCursorRefused(outputID: outputID)
         }
     }
 
-    package func authorizeCursor(_ cursor: OutputCursor?, outputID: UInt64) -> Bool {
-        presenter?.authorizeCursor(cursor, outputID: outputID) ?? true
+    package func authorizeCursor(
+        _ cursor: OutputCursor?, withFrame: Bool, outputID: UInt64
+    ) -> Bool {
+        presenter?.authorizeCursor(cursor, withFrame: withFrame, outputID: outputID) ?? true
     }
 
     package func scanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {

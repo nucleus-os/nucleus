@@ -82,6 +82,8 @@ private final class RequestScene {
 
     private func receive() {
         client.pump()
+        // As the session's loop does once it has served its clients.
+        desktop.server.settleCursor()
         do {
             events += try client.receiveEvents().messages
         } catch {
@@ -304,7 +306,7 @@ private final class RequestScene {
             #expect(try scene.clock(1).composing?.request == current)
             #expect(try scene.clock(1).flight == nil)
             #expect(try scene.clock(1).acknowledgedRevision == nil)
-            #expect(try scene.clock(1).lastFlipNs == nil)
+            #expect(try scene.clock(1).timeline.refreshedNs == nil)
         }
         scene.release()
         #expect(try scene.clock(1).awaitsFlip(of: current))
@@ -476,8 +478,8 @@ private final class RequestScene {
             outputID: 1, outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
             presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
-            variableRefresh: false,
-            hardwareFlip: true, readyNs: nil, receiptOnly: receiptOnly)
+            timeline: try scene.clock(1).timeline, hardwareFlip: true, readyNs: nil,
+            receiptOnly: receiptOnly)
         scene.desktop.outputCompleted(completion)
         #expect(try scene.clock(1).flight == nil)
         #expect(scene.presented(commit) == 0)
@@ -593,6 +595,7 @@ private final class RequestScene {
                     pixels: [value, value, value, 255], width: 1, height: 1, hotPixelX: 0,
                     hotPixelY: 0, scale: 1))
             server.updateCursor()
+            server.settleCursor()
         }
         replaceImage(1)
         scene.movePointer(toX: 400, y: 300)
@@ -648,6 +651,7 @@ private final class RequestScene {
                 pixels: [2, 2, 2, 255], width: 1, height: 1, hotPixelX: 0,
                 hotPixelY: 0, scale: 1))
         server.updateCursor()
+        server.settleCursor()
         let revoked = server.cursor.generation
         let commits = scene.backend.cursorCommits.count
 

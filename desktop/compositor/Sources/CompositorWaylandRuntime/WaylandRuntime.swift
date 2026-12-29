@@ -135,8 +135,11 @@ package final class WaylandRuntime {
     }
 
     /// Service a bounded round of ready sources. The host flushes once
-    /// after the rest of this batch's content changes are visible.
+    /// after the rest of this batch's content changes are visible. The
+    /// displays hear at once of a cursor that a client changed or a lock took
+    /// away.
     package func dispatch(until deadline: ContinuousClock.Instant) {
+        defer { host.server.settleCursor() }
         host.runtime.router.display.dispatch(until: deadline)
         host.server.drainChanges()
     }
@@ -147,9 +150,11 @@ package final class WaylandRuntime {
 
     /// Run one input device's event as a libinput event arrives: through the
     /// shortcut tap, the pointer and keyboard model, and delivery, closing
-    /// the pointer frame it belongs to when `pointerFrame` is set.
+    /// the pointer frame it belongs to when `pointerFrame` is set. The displays
+    /// then show where it left the cursor.
     package func dispatchInputEvent(_ record: WireEventRecord, pointerFrame: Bool) {
         guard let input = host.input else { return }
+        defer { host.server.settleCursor() }
         guard input.dispatchHID(record) else { return }
         if pointerFrame { input.deliverPointerFrame() }
     }

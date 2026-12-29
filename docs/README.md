@@ -156,9 +156,10 @@ verification below.
     - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
     - **Phase 6** is complete: frames reuse filtered content, and every host
       and the browser compose natively.
-    - **Phase 7** is under way: scheduling and feedback use
-      [one display timeline](graphics/rendering-architecture.md#one-display-timeline),
-      on the observations the driver is already qualified for.
+    - **Phase 7** is under way: the cursor and the desktop schedule from
+      [one display timeline](graphics/rendering-architecture.md#one-display-timeline).
+      [Window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+      is left.
     - **Phase 8** qualifies the driver's other observations, recovery,
       [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
       and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).

@@ -435,20 +435,16 @@ response. Using the last flip would have reported 107.145 ms.
   an ordinary completion needed receipt time. The image result can
   still supply presentation timing. Only `receipt_only=1` in
   `nucleus_frames` marks approximate feedback excluded from latency.
-- Inspect `nucleus_refresh_requests` by process, output, generation and
-  cookie. A queued request with no reply remains unresolved. A reply with
-  zero `estimate_ns` failed timing validation. A positive value can still
-  be superseded by a flip. Look for `sequence estimate` at target selection
-  when no accepted flip explains the phase. Never join the request to an
-  image by sequence number.
 - Read `phase_source` and `phase_age_ns` at target selection separately
-  from `evidence` at completion. The latter distinguishes receipt,
-  uncounted events, counted events and agreement with a fresh CRTC
-  sample at microsecond event precision. A repeated `probe_ns` means
-  the same query result. Count a query once per binding. A later
-  retrace never supplies the frame's counter. Positive `target_error_ns`
-  means the event followed the target. Neither counter agreement nor a
-  small error establishes visible latency. Report missing references
+  from `evidence` at completion. The former names what dated the refresh
+  the target was predicted from: a frame, a commit of the cursor plane
+  alone, or nothing, where the frame started at once. The latter names
+  what told when the frame appeared: the driver's image observation, a
+  counted or uncounted event, or only its receipt. A `timing` of
+  `refresh before` dates the refresh before the one that shows the frame,
+  as the admitted NVIDIA driver does. Positive `target_error_ns`
+  means the frame appeared after the target. A small error against an
+  event alone does not establish visible latency. Report missing references
   separately using the [refresh comparison](native-render-qualification.md#physical-refresh-comparison).
 - Join `nucleus_frames`, `nucleus_views`, `nucleus_stages`, `nucleus_gpu`
   and `nucleus_transfers` by process (`upid`), output, generation and
@@ -2771,7 +2767,7 @@ protocol allowances.
 The first 37 protocol-pressure responses exceeded 21 ms. The startup
 composition estimate reached 15.96 ms. Selecting a later target can
 lengthen a response without missing that target. Keep the cold responses
-in the distribution. Check the admission cutoff and the start of the
+in the distribution. Check the start of the
 cost window separately from steady-state throughput.
 
 Two more ten-pair replays, `20261217T055412.654Z` and
@@ -2836,10 +2832,10 @@ the input interval changes where the next commit falls within the refresh.
 
 Keep the same workload and separate observed scheduling delay from
 composition. In `20261217T055222.346Z` an early 15.96 ms scheduled-to-ready
-cost kept the fixed clock rejecting otherwise useful targets. Six idle
+cost kept the clock of that time rejecting otherwise useful targets. Six idle
 and 37 loaded protocol responses exceeded 21 ms. The [clock](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
-now retains a single peak for wakeup but stops using it for admission
-after one cheaper frame. A repeated peak still counts.
+now starts a frame early enough for that peak, but aims a frame asked for
+late by the last cost alone.
 
 In `20261217T061742.033Z` protocol response p99 was 15.408 / 15.458 ms
 idle / loaded, with zero / one over 21 ms. Combined loaded key p99
@@ -3013,8 +3009,7 @@ The clock used the same cap for choosing a target and starting work. It
 left up to 1 ms unused after the previous flip even when the cost history
 called for the full interval.
 
-Keep the late-wakeup tolerance for choosing a target. Allow a phased,
-fixed-refresh output to spend the full interval composing when needed.
+Let a fixed-refresh output spend the full interval composing when needed.
 Never start before the demand or timer. With the optimized protocol
 implementation held fixed, three timing sessions ran with the revised
 clock, then three with the earlier clock. Each session timed 500 frames

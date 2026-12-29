@@ -2,7 +2,8 @@
 
 Status: active. Phases 1 to 6 are complete, and
 [Phase 7](#phase-7--schedule-and-report-from-one-timeline) is
-under way. Nobody has watched a native window resize, change displays or
+under way: the desktop schedules from one timeline, and the report of a
+window's frame times is left. Nobody has watched a native window resize, change displays or
 move glass on a Mac's display. That is deferred and holds nothing up: all
 three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
 The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
@@ -543,41 +544,33 @@ than with Graphite.
 
 ## Phase 7 — Schedule and report from one timeline
 
-Schedule by observations that are qualified. On the patched driver those are
-the clock, the image and the earliest time of
-[one primary at fixed 4K 120 Hz](native-render-qualification.md#candidate-5-compositor-integration).
-Elsewhere the timeline reports an unknown phase and scheduling stays as it
-is: at another mode, under variable refresh, on several displays and after
-idle. [Phase 8](#phase-8--qualify-hardware-display-paths-and-hosts) qualifies
-those, and the timeline takes each up without a change of its own.
+The desktop's scheduling is done. What is left is the report to a window.
 
-Use [one display timeline](rendering-architecture.md#one-display-timeline)
-per binding. Evaluate predictions against observations at the original
-decision instant before driving deadlines. Project a rational fixed
-period from a qualified anchor. Bound drift and expire confidence when
-error consumes the margin. Reacquire on demand, serve first input promptly
-and keep physical counts unknown across gaps. Model VRR by eligibility
-and minimum spacing. Preserve the current bounded work and readiness
-history independently of phase.
+- **[One timeline](rendering-architecture.md#one-display-timeline)** per output
+  binding predicts the refreshes the cursor plane, the fences and the
+  desktop's frames aim at. The kernel's own completion times date it, on
+  `CLOCK_MONOTONIC`. It replaced separate predictions for the cursor and the
+  desktop, the refresh requests sent to the driver after idle and the raster
+  observations that scheduled frames.
+- **The cursor goes with the frame** when both are due. Alone it commits as
+  before.
+- **[One start rule](native-render-qualification.md#one-start-rule)** replaced
+  five.
+- **The driver's image observation** tells an application when its frame
+  appeared and holds back an update that asked for a time. It schedules
+  nothing else. No prediction is reported as a presentation.
 
-Replace independent cursor and desktop phase updates with one immutable
-snapshot carrying generation, source, order, uncertainty and expiry.
-Keep issued targets immutable. Use hardware thresholds only for qualified
-explicit earliest times. Preserve replaceability before submission and
-ordinary interaction at the earliest feasible opportunity. Check public
-Wayland feedback and [window frame timing](application-render-qualification.md#window-frame-timing)
-through coalescing and migration. Preserve unknown refresh and clear
-unsupported clock and rate claims. Report a missed fixed target only
-against its original uninterrupted grid. Exercise a third-party compositor
+The [display run](native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline)
+records the first frame after idle, pointer motion and late frames.
+
+Still open: check public Wayland feedback and
+[window frame timing](application-render-qualification.md#window-frame-timing)
+through coalescing and migration, with a third-party compositor
 and a GPU producer alongside the native clients. Deliver the qualified samples to
 [desktop foundations](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
 
-**Exit.** Compare on the same driver and physical workload, including
-first input after idle, CPU and GPU contention and stalled clients.
-Report prediction coverage, missed eligible slots, latency tails and
-power. Reject gains from deferred input, deeper queues or selective
-attribution. No unqualified timestamp becomes a presentation claim. An
-output whose driver reports nothing runs as before.
+**Exit.** The window frame timing gate passes on both hosts. No estimated
+timestamp becomes a presentation claim.
 
 ## Phase 8 — Qualify hardware, display paths and hosts
 
@@ -595,9 +588,12 @@ recovery outside application and renderer builds.
    refusal. Follow the exported render fence to its owner. Establish whether
    a useful deadline arrives before changing driver behavior. Separate queue
    delay, execution, signal delivery, atomic admission and hardware latch.
-2. Qualify [retrace after idle](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
-   against an independent reference. Bound clock conversion, wrap and
-   discontinuities. Measure interrupts, wakeups and energy. Keep automatic
+2. Find what holds the driver's commit call for
+   [2.9 to 4.8 ms after five seconds idle](native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline),
+   where it otherwise takes 0.07 ms, and whether the first frame can avoid it.
+   Scheduling needs no count of refreshes across idle, so qualify
+   [retrace continuity](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
+   only for a consumer that does. Keep automatic
    clocks and no persistent polling.
 3. Use ordered contributors to propose [plane assignments](../desktop/compositor/direct-scanout.md#plane-eligibility)
    only on capable hardware. Preserve whole-image composition on refusal.
@@ -605,9 +601,10 @@ recovery outside application and renderer builds.
    contention. Keep uncovered direct scanout free of composition work.
 4. Match per-layer starts to applied images through slot reuse,
    interleaved cursor changes, promotion, mixed planes, VRR and multiple
-   outputs. Preserve unknown results where no unique match exists. Compare
-   the timeline with today's scheduling on each configuration before it
-   takes effect there, independent refresh rates included.
+   outputs. Preserve unknown results where no unique match exists. Check
+   the timeline's predictions at other modes, on several displays with
+   independent refresh rates, and on a driver that dates a completion with
+   the refresh that shows it.
 5. Repeat handoff, stale color state, suspend, hotplug, compositor
    death, loss, rollback and cold boot, with frames in flight on each path.
    Use the [archived controls](native-render-qualification.md#nvidia-display-baseline)

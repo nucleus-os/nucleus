@@ -1,3 +1,4 @@
+internal import CompositorDisplayPlanning
 import CompositorDrmC
 import Glibc
 
@@ -59,166 +60,62 @@ struct DrmSequenceExtender: Sendable, Equatable {
     }
 }
 
-/// Only a matched commit reaches this state. A bad sample loses timing
+/// Only a matched commit reaches this state. A bad date loses timing
 /// evidence, never the completion. Codes are consumed by frame-inspector.sql.
 struct DrmPresentationEventState: Sendable, Equatable {
     enum Rejection: UInt64 {
-        case none, missing, conversion, beforeCommit, future, repeated, regressed
-        // Older traces use 7 for an uncounted estimate.
-        case cursorAcknowledgment = 8, primaryAcknowledgment
+        case none, missing, conversion, beforeCommit, future
+        // Older traces use 5 to 9 for what no driver path reports any more.
+        /// The driver dates completions with the refresh before the one that
+        /// shows the commit, so the date tells no presentation.
+        case refreshBefore = 10
     }
 
     private var retraces = DrmSequenceExtender()
-    private var lastTimestampNs: UInt64?
     private var flips: UInt64 = 0
     private(set) var rejection = Rejection.none
 
-    /// On the observation path the ordinary event retires the commit.
-    /// Only a separate image observation can identify its scanout.
-    mutating func acknowledge(receivedNs: UInt64, cursor: Bool) -> ScanoutFlip.Time {
-        flips += 1
-        rejection = cursor ? .cursorAcknowledgment : .primaryAcknowledgment
-        return .init(timestampNs: receivedNs, sequence: flips, refreshCount: nil, isVblank: false)
-    }
-
+    /// The commit of a frame, or else of the cursor plane alone, accepted at
+    /// `acceptedNs` completed. Its date moves `timeline`, and tells when the
+    /// commit showed unless the driver has `datedBefore` that. The time is the
+    /// receipt then, as without a usable date.
     mutating func complete(
         _ raw: DrmPageFlipEvent, clock: DrmPresentationClock, acceptedNs: UInt64,
-        receivedNs: UInt64
+        receivedNs: UInt64, datedBefore: Bool = false, isFrame: Bool,
+        on timeline: inout RefreshTimeline
     ) -> ScanoutFlip.Time {
         flips += 1
-        let normalized = clock.normalize(raw.timestampNs)
+        // The refresh before a commit's is at most one before its acceptance.
+        let reachNs = datedBefore ? 2 &* timeline.refreshNs : 0
+        // The kernel dates a refresh at its first visible line. The event of a
+        // commit shown there comes in the blanking before it, which is shorter
+        // than half a refresh.
+        let aheadNs = datedBefore ? 0 : timeline.refreshNs / 2
+        var datedNs: UInt64?
         if raw.timestampNs == 0 {
             rejection = .missing
-        } else if let timestamp = normalized {
-            if timestamp > receivedNs {
+        } else if let date = clock.normalize(raw.timestampNs) {
+            if date > receivedNs &+ aheadNs {
                 rejection = .future
-            } else if let lastTimestampNs, timestamp <= lastTimestampNs {
-                rejection = timestamp == lastTimestampNs ? .repeated : .regressed
-            } else if timestamp < acceptedNs {
+            } else if date &+ reachNs < acceptedNs {
                 rejection = .beforeCommit
             } else {
-                rejection = .none
+                rejection = datedBefore ? .refreshBefore : .none
+                datedNs = date
             }
         } else {
             rejection = .conversion
         }
-        guard rejection == .none, let timestamp = normalized else {
-            lastTimestampNs = receivedNs
+        timeline.completed(
+            acceptedNs: acceptedNs, datedNs: datedNs, before: datedBefore, isFrame: isFrame)
+        guard rejection == .none, let datedNs else {
             return .init(
                 timestampNs: receivedNs, sequence: flips, refreshCount: nil, isVblank: false)
         }
-        lastTimestampNs = timestamp
         // A repeated or backward count supplies no MSC. It cannot erase
         // an independently usable event time. Zero can also be a real wrap.
         let unknown = raw.sequence == 0 && retraces.lastRaw == nil
         let count = unknown ? nil : retraces.extend(raw.sequence)
-        return .init(timestampNs: timestamp, sequence: flips, refreshCount: count)
-    }
-}
-
-/// Renew expired fixed-refresh phase only on demand. Throttle attempts
-/// independently of replies so a lost or refused request cannot spin.
-struct DrmRefreshRequest {
-    private var lastAttemptNs: UInt64?
-    private(set) var pending: (cookie: UInt64, start: UInt64, target: UInt64)?
-
-    mutating func demand(
-        nowNs: UInt64, phaseNs: UInt64? = nil, cookie: UInt64, queue: () -> UInt64?
-    ) {
-        if let phaseNs, nowNs <= phaseNs || nowNs - phaseNs <= PlaneCursor.gridLifetimeNs {
-            return
-        }
-        if let lastAttemptNs, nowNs >= lastAttemptNs,
-            nowNs - lastAttemptNs <= PlaneCursor.gridLifetimeNs
-        {
-            return
-        }
-        lastAttemptNs = nowNs
-        pending = nil
-        if let target = queue() { pending = (cookie, nowNs, target) }
-    }
-
-    /// A sequence can jump across idle. It identifies the requested event,
-    /// never the number of physical refreshes or the frame displayed.
-    mutating func receive(
-        cookie: UInt64, sequence: UInt64, timestampNs: UInt64, nowNs: UInt64, refreshNs: UInt64,
-        blankNs: UInt64
-    ) -> UInt64? {
-        guard let request = pending, cookie == request.cookie else { return nil }
-        pending = nil
-        guard sequence != 0, sequence >= request.target, refreshNs > 0,
-            timestampNs > request.start, nowNs >= request.start,
-            (nowNs - request.start) / 2 < refreshNs
-        else { return nil }
-        if timestampNs > nowNs {
-            guard timestampNs - nowNs <= blankNs else { return nil }
-        } else if nowNs - timestampNs >= refreshNs {
-            return nil
-        }
-        return timestampNs
-    }
-}
-
-/// Probe only on demand after the first modeset has taken effect. A query
-/// describes the CRTC now, never the identity of a completed flip.
-struct DrmRetraceProbe {
-    enum State: UInt64 {
-        case unknown, unsupported, inactive, stale, candidate, advancing, failed
-    }
-
-    struct Sample {
-        let active: Bool
-        let count: UInt64
-        let timestampNs: Int64
-    }
-
-    private(set) var state = State.unknown
-    private(set) var attempts = 0
-    private var previous: Sample?
-    private(set) var sample: Sample?
-    private(set) var error: Int32 = 0
-    private(set) var queriedNs: UInt64 = 0
-
-    var needsSample: Bool {
-        attempts < 3 && state != .unsupported && state != .advancing
-    }
-
-    mutating func probe(fd: Int32, crtc: UInt32) {
-        guard needsSample else { return }
-        var value = drm_crtc_get_sequence()
-        value.crtc_id = crtc
-        // The synchronous ioctl borrows the kernel ABI record for this call.
-        let result = unsafe nucleus_drm_get_sequence(fd, &value)
-        let code = result == 0 ? 0 : rendererErrno()
-        observe(
-            Sample(
-                active: value.active != 0, count: value.sequence, timestampNs: value.sequence_ns),
-            error: code, nowNs: rendererMonotonicNowNs())
-    }
-
-    mutating func observe(_ value: Sample, error: Int32, nowNs: UInt64) {
-        guard needsSample else { return }
-        attempts += 1
-        queriedNs = nowNs
-        self.error = error
-        sample = error == 0 ? value : nil
-        if error != 0 {
-            state = error == EOPNOTSUPP || error == ENOTTY ? .unsupported : .failed
-            previous = nil
-        } else if !value.active {
-            state = .inactive
-            previous = nil
-        } else if value.timestampNs <= 0 || UInt64(value.timestampNs) > nowNs {
-            state = .stale
-            previous = nil
-        } else {
-            if let previous {
-                let advanced = value.count > previous.count
-                state = advanced && value.timestampNs > previous.timestampNs ? .advancing : .stale
-            } else {
-                state = .candidate
-            }
-            previous = value
-        }
+        return .init(timestampNs: datedNs, sequence: flips, refreshCount: count)
     }
 }

@@ -101,7 +101,9 @@ struct DisplayDriverPolicy {
         return properties.map(DrmPlaneDecoding.properties)
     }
 
-    /// The ordinary event on this driver only acknowledges ownership.
+    /// This driver completes a commit as soon as it took it, and dates the
+    /// completion with the refresh before the one that shows it. A separate
+    /// observation of the image tells when a frame showed.
     var usesImageTiming: Bool { isNvidia }
 
     /// The first two timed drivers expose identical CRTC properties. Only
@@ -137,9 +139,6 @@ struct DisplayDriverPolicy {
         else { return nil }
         return note[16..<36].map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
     }
-
-    /// Only the admitted NVIDIA clock has a measured idle sequence path.
-    var requestsIdleRefresh: Bool { isNvidia }
 
     static func admit(
         driver: String?, path: String, monotonic: Bool, crtcs: () -> [[DrmPropertyEntry]]

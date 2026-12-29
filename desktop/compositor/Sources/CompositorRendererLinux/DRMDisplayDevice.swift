@@ -13,10 +13,11 @@ final class DisplayBinding {
     struct AcceptedFrame {
         let timed: Bool
         let submissionID: UInt64
+        let offeredNs: UInt64
         let acceptedNs: UInt64
-        /// The composed frame's serial, and the fence that signals it drawn.
-        /// Nil for a client's buffer.
+        /// The composed frame's serial; nil for a client's buffer.
         let composedSerial: UInt64?
+        /// See `ScanoutOffer.drawn`.
         let drawn: SyncFile?
     }
 
@@ -58,9 +59,14 @@ final class DisplayBinding {
     var images = DrmImageRequests()
     var visibility = DrmVisibility()
     let cursorPlane: DrmCursorPlane?
-    /// The vblank period of its mode, the shortest at variable refresh.
-    let refreshNs: UInt64
-    let blankNs: UInt64
+    /// When the output refreshes: what its cursor plane's commits, its frames'
+    /// fences and the desktop aim at.
+    var timeline: RefreshTimeline
+    /// The last image the driver observed on `timeline`, by which a frame that
+    /// may not show before a time is held or submitted.
+    private(set) var image: ImageTime?
+    /// Frames accepted before then showed on another timeline.
+    private var timelineSinceNs: UInt64 = 0
     /// Another DRM master may have changed what the kernel holds of it. It
     /// shows nothing more, and its output needs a new one.
     var isStale = false
@@ -78,23 +84,6 @@ final class DisplayBinding {
     /// which waits until then to try again.
     var cursorHeldUntilNs: UInt64?
     var presentationEvents = DrmPresentationEventState()
-    var retraceProbe = DrmRetraceProbe()
-    var refreshRequest = DrmRefreshRequest()
-    var refreshDemand = false
-    var phase: ScanoutPhase?
-    private(set) var phaseSinceNs: UInt64 = 0
-
-    func resetPhase() {
-        phase = nil
-        phaseSinceNs = rendererMonotonicNowNs()
-        refreshRequest = DrmRefreshRequest()
-    }
-
-    func phaseNs(at now: UInt64) -> UInt64? {
-        if !drm.vrr.enabled, let phase, phase.current(at: now) { return phase.timestampNs }
-        return drm.props.crtcObserve == 0 ? vblanks.lastNs : nil
-    }
-    var vblanks = VblankPhase()
     /// The capture that waits for a commit, the one whose commit awaits its
     /// flip, and the flipped one that the controller still writes.
     var waitingCapture: WritebackCapture?
@@ -103,14 +92,26 @@ final class DisplayBinding {
 
     init(
         outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?,
-        refreshNs: UInt64, blankNs: UInt64
+        refreshNs: UInt64
     ) {
         self.outputID = outputID
         self.generation = generation
         self.drm = drm
         self.cursorPlane = cursorPlane
-        self.refreshNs = refreshNs
-        self.blankNs = blankNs
+        timeline = RefreshTimeline(refreshNs: refreshNs)
+    }
+
+    /// Refresh on a timeline that nothing shown before tells of.
+    func beginTimeline() {
+        timeline = timeline.restarted(isVariable: drm.vrr.enabled)
+        image = nil
+        timelineSinceNs = rendererMonotonicNowNs()
+    }
+
+    /// The driver observed when a frame accepted at `acceptedNs` appeared.
+    func observed(_ image: ImageTime, acceptedNs: UInt64) {
+        guard !timeline.isVariable, acceptedNs >= timelineSinceNs else { return }
+        self.image = image
     }
 
     // Count unresolved observations even on device loss. Never await an
@@ -125,13 +126,6 @@ final class DisplayBinding {
                     + " rasterMiss=\(images.rasterMiss) expired=\(images.expired)"
                     + " outstanding=\(images.outstanding)")
         }
-    }
-
-    /// When the cursor plane may commit alone, from `nowNs`.
-    func cursorCommitNs(nowNs: UInt64) -> UInt64 {
-        cursor.commitNs(
-            nowNs: nowNs, lastFlipNs: phaseNs(at: nowNs), refreshNs: refreshNs,
-            variableRefresh: drm.vrr.enabled)
     }
 
     /// Answer the flipped capture if the controller wrote it by now.
@@ -179,7 +173,6 @@ private final class CoveredBuffer {
     /// Bindings that show nothing yet, by generation.
     private var prepared: [UInt64: DisplayBinding] = [:]
     private let commitIDs = DrmCommitIDs()
-    private var nextRefreshCookie: UInt64 = 1
 
     /// The session is paused or ends: nothing is shown until `resume`.
     private(set) var isSuspended = false
@@ -254,7 +247,7 @@ private final class CoveredBuffer {
             height: cursorPlaneSize.height)
         prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
-            refreshNs: mode.vblankPeriodNs, blankNs: mode.verticalBlankNs)
+            refreshNs: mode.vblankPeriodNs)
         prepared[generation]?.supportsTimedMotion = driverPolicy.supportsTimedMotion(
             fd: fd, mode: mode)
         let color = attachment.color
@@ -412,11 +405,7 @@ private final class CoveredBuffer {
     /// display.
     func showAgain() {
         guard suspensions.isEmpty else { return }
-        for binding in bindings.values {
-            binding.retraceProbe = DrmRetraceProbe()
-            binding.resetPhase()
-            binding.refreshDemand = false
-        }
+        for binding in bindings.values { binding.beginTimeline() }
         isSuspended = false
     }
 
@@ -526,15 +515,12 @@ private final class CoveredBuffer {
         let waiting = DisplayBinding.WaitingFrame(
             offer: offer, commit: commit,
             earliestNs: commit.bounds.earliestNs(for: offer.contributions),
-            offeredNs: Trace.enabled ? rendererMonotonicNowNs() : 0,
+            offeredNs: rendererMonotonicNowNs(),
             answer: answer)
         let undrawn = waiting.undrawn
-        let now = rendererMonotonicNowNs()
         if !undrawn.isEmpty,
-            let deadline = PlaneCursor.presentationNs(
-                nowNs: now,
-                lastFlipNs: binding.phaseNs(at: now),
-                refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
+            let deadline = binding.timeline.frameRefresh(
+                reachedAt: waiting.offeredNs &+ RefreshTimeline.commitMarginNs)
         {
             // A commit would have the kernel give the fence the vblank it
             // aims at. The display waits for the fence itself instead.
@@ -543,7 +529,13 @@ private final class CoveredBuffer {
             }
         }
         binding.waiting = waiting
-        binding.refreshDemand = true
+    }
+
+    /// The frame the desktop asked for on the binding `generation` of
+    /// `outputID` came to nothing the display could show. A cursor that waited
+    /// to go with it goes alone.
+    func frameCameToNothing(outputID: UInt64, generation: UInt64) {
+        binding(outputID, generation)?.cursor.frameAnswered()
     }
 
     /// Answer the frame `binding` waits with as refused for `reason`.
@@ -565,10 +557,10 @@ private final class CoveredBuffer {
             let undrawn = waiting.undrawn
             if !undrawn.isEmpty {
                 wait.descriptors += undrawn.map(\.fileDescriptor)
-            } else if let hold = ScanoutPhase.deferUntil(
+            } else if let hold = ImageTime.deferUntil(
                 earliestNs: waiting.earliestNs, now: nowNs,
-                phase: binding.drm.vrr.enabled || waiting.requestedVrr(on: binding.drm)
-                    ? nil : binding.phase, refreshNs: binding.refreshNs)
+                image: waiting.requestedVrr(on: binding.drm) ? nil : binding.image,
+                refreshNs: binding.timeline.refreshNs)
             {
                 var wake = hold.releaseNs
                 if binding.supportsTimedMotion, bindings.count == 1, binding.drm.active,
@@ -608,7 +600,7 @@ private final class CoveredBuffer {
         else { return nil }
         if let held = binding.cursorHeldUntilNs, held > nowNs { return held }
         binding.cursorHeldUntilNs = nil
-        let commitNs = binding.cursorCommitNs(nowNs: nowNs)
+        let commitNs = binding.cursor.commitNs(nowNs: nowNs, on: binding.timeline)
         guard commitNs <= nowNs else { return commitNs }
         commitCursor(plan, on: binding, nowNs: nowNs)
         return binding.cursorHeldUntilNs
@@ -627,7 +619,7 @@ private final class CoveredBuffer {
         if Trace.enabled {
             if let earliest = waiting.earliestNs { Trace.plot("frame.bound_ns", earliest) }
             if let threshold { Trace.plot("frame.earliest_ptimer", threshold) }
-            if waiting.offeredNs != 0 { Trace.plot("frame.offered_ns", waiting.offeredNs) }
+            Trace.plot("frame.offered_ns", waiting.offeredNs)
             Trace.plot("frame.request_id", offer.requestID)
             Trace.plot("frame.output", offer.outputID)
             Trace.plot("frame.generation", offer.generation)
@@ -735,10 +727,7 @@ private final class CoveredBuffer {
                     + "errno=\(rendererErrno()) modeset=\(needsModeset)")
             return refused("commit")
         }
-        if wasVariable != binding.drm.vrr.enabled {
-            binding.resetPhase()
-            binding.refreshDemand = !binding.drm.vrr.enabled
-        }
+        if wasVariable != binding.drm.vrr.enabled { binding.beginTimeline() }
         guard let submissionID = binding.drm.pendingCookie else {
             preconditionFailure("accepted scanout has no commit identity")
         }
@@ -753,10 +742,10 @@ private final class CoveredBuffer {
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
-            timed: threshold != nil,
-            submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
+            timed: threshold != nil, submissionID: accepted.submissionID,
+            offeredNs: waiting.offeredNs, acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
-            drawn: offer.isClientBuffer ? nil : fence)
+            drawn: offer.drawn)
         return .accepted(accepted)
     }
 
@@ -785,7 +774,7 @@ private final class CoveredBuffer {
     func authorize(_ authorization: CursorAuthorization, outputID: UInt64, generation: UInt64) {
         guard let binding = binding(outputID, generation) else { return }
         binding.cursor.authorize(
-            authorization, nowNs: rendererMonotonicNowNs(), refreshNs: binding.refreshNs)
+            authorization, nowNs: rendererMonotonicNowNs(), refreshNs: binding.timeline.refreshNs)
         if !isSuspended, !binding.isStale, binding.pending?.timed == true {
             binding.cursor.moveAuthorized { image in
                 let moved = binding.drm.movePendingCursor(x: image.x, y: image.y)
@@ -796,81 +785,11 @@ private final class CoveredBuffer {
                 return moved
             }
         }
-        if binding.cursor.due != nil { binding.refreshDemand = true }
-    }
-
-    /// Queue only after servicing the current work. No poll, wakeup timer or
-    /// additional commit is needed. libdrm returns the target synchronously.
-    private func requestRefresh(_ binding: DisplayBinding) {
-        binding.refreshDemand = false
-        guard !isSuspended, !binding.isStale, binding.drm.active,
-            clock.kernelUsesMonotonic, driverPolicy.requestsIdleRefresh,
-            !binding.drm.vrr.enabled
-        else {
-            binding.resetPhase()
-            return
-        }
-        let cookie = nextRefreshCookie
-        let crtc = binding.drm.crtcId
-        let now = rendererMonotonicNowNs()
-        binding.refreshRequest.demand(nowNs: now, phaseNs: binding.phaseNs(at: now), cookie: cookie)
-        {
-            nextRefreshCookie += 1
-            var target: UInt64 = 0
-            let flags = UInt32(DRM_CRTC_SEQUENCE_RELATIVE | DRM_CRTC_SEQUENCE_NEXT_ON_MISS)
-            let rc = unsafe drmCrtcQueueSequence(fd, crtc, flags, 1, &target, cookie)
-            if Trace.enabled {
-                let zone = Trace.beginZone("display.refresh.request")
-                Trace.plot("frame.output", binding.outputID)
-                Trace.plot("frame.generation", binding.generation)
-                Trace.plot("refresh.cookie", cookie)
-                Trace.plot("refresh.queued", UInt64(rc == 0 ? 1 : 0))
-                zone.end()
-            }
-            return rc == 0 ? target : nil
-        }
-    }
-
-    func receivedSequence(cookie: UInt64, sequence: UInt64, timestampNs: UInt64) {
-        guard !isLost, !isSuspended,
-            let binding = bindings.values.first(where: {
-                $0.refreshRequest.pending?.cookie == cookie
-            }),
-            !binding.isStale, binding.drm.active, !binding.drm.vrr.enabled
-        else { return }
-        let now = rendererMonotonicNowNs()
-        let estimate = binding.refreshRequest.receive(
-            cookie: cookie, sequence: sequence, timestampNs: timestampNs,
-            nowNs: now, refreshNs: binding.refreshNs, blankNs: binding.blankNs)
-        if Trace.enabled {
-            let zone = Trace.beginZone("display.refresh.receive")
-            Trace.plot("frame.output", binding.outputID)
-            Trace.plot("frame.generation", binding.generation)
-            Trace.plot("refresh.cookie", cookie)
-            Trace.plot("refresh.timestamp_ns", timestampNs)
-            Trace.plot("refresh.received_ns", now)
-            Trace.plot("refresh.estimate_ns", estimate ?? 0)
-            zone.end()
-        }
-        guard let estimate else { return }
-        publish(ScanoutPhase(timestampNs: estimate), on: binding)
-    }
-
-    private func publish(_ phase: ScanoutPhase, on binding: DisplayBinding) {
-        guard !isSuspended, !isLost, !binding.isStale, !binding.drm.vrr.enabled,
-            phase.supersedes(binding.phase)
-        else { return }
-        binding.phase = phase
-        report(.phase(binding.outputID, binding.generation, phase))
     }
 
     private func deliver(_ event: DisplayReport, on binding: DisplayBinding) {
-        // A late image still belongs to its client, even after a refresh
-        // policy transition invalidated its scheduling evidence.
-        if case .visible(let flip, let time) = event, let image = time.image,
-            flip.acceptedNs >= binding.phaseSinceNs
-        {
-            publish(ScanoutPhase(timestampNs: time.timestampNs, image: image), on: binding)
+        if case .visible(let flip, let time) = event, let image = time.image {
+            binding.observed(image, acceptedNs: flip.acceptedNs)
         }
         report(event)
     }
@@ -893,7 +812,7 @@ private final class CoveredBuffer {
                     outputID: binding.outputID, generation: binding.generation,
                     image: image.generation))
         } else {
-            binding.cursorHeldUntilNs = nowNs &+ binding.refreshNs
+            binding.cursorHeldUntilNs = nowNs &+ binding.timeline.refreshNs
         }
     }
 
@@ -948,17 +867,10 @@ private final class CoveredBuffer {
         }
         guard binding.cursorFlipPending || binding.pending != nil else { return }
         let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
-        let time: ScanoutFlip.Time
-        if driverPolicy.usesImageTiming {
-            time = binding.presentationEvents.acknowledge(
-                receivedNs: receivedNs, cursor: binding.cursorFlipPending)
-        } else {
-            time = binding.presentationEvents.complete(
-                event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs)
-        }
-        if !isSuspended && !binding.isStale {
-            binding.retraceProbe.probe(fd: fd, crtc: binding.drm.crtcId)
-        }
+        let time = binding.presentationEvents.complete(
+            event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs,
+            datedBefore: driverPolicy.usesImageTiming, isFrame: !binding.cursorFlipPending,
+            on: &binding.timeline)
         let renderCompleteNs = binding.pending?.drawn?.signalTimestampNs()
         if Trace.enabled {
             let zone = Trace.beginZone("display.flip")
@@ -983,43 +895,27 @@ private final class CoveredBuffer {
             Trace.plot("frame.raw_sequence", UInt64(event.sequence))
             if let count = time.refreshCount { Trace.plot("frame.msc", count) }
             Trace.plot("frame.rejection", binding.presentationEvents.rejection.rawValue)
-            Trace.plot("frame.period_ns", binding.refreshNs)
-            Trace.plot("frame.vrr", UInt64(binding.drm.vrr.enabled ? 1 : 0))
-            let probe = binding.retraceProbe
-            Trace.plot("frame.probe", probe.state.rawValue)
-            Trace.plot("frame.probe_ns", probe.queriedNs)
-            Trace.plot("frame.probe_errno", Int64(probe.error))
-            if let sample = probe.sample {
-                Trace.plot("frame.probe_count", sample.count)
-                Trace.plot("frame.probe_time", sample.timestampNs)
-            }
+            Trace.plot("frame.period_ns", binding.timeline.refreshNs)
+            Trace.plot("frame.vrr", UInt64(binding.timeline.isVariable ? 1 : 0))
             zone.end()
         }
         let cursor = binding.cursor.cursorAtFlip.map { CursorPlace(x: $0.x, y: $0.y) }
         if binding.cursorFlipPending {
             binding.cursorFlipPending = false
-            var shown = time
-            if time.isVblank {
-                let (presentationNs, isVblank) = binding.vblanks.cursorFlipped(
-                    atNs: time.timestampNs, committedNs: binding.cursorCommittedNs,
-                    refreshNs: binding.refreshNs, variableRefresh: binding.drm.vrr.enabled)
-                shown = ScanoutFlip.Time(
-                    timestampNs: presentationNs, sequence: time.sequence,
-                    refreshCount: isVblank ? time.refreshCount : nil, isVblank: isVblank)
-            }
             binding.visibility.cursor(
                 .cursorFlipped(
-                    outputID: outputID, generation: generation, time: shown, place: cursor),
+                    outputID: outputID, generation: generation, time: time,
+                    timeline: binding.timeline, place: cursor),
                 now: receivedNs, report: { deliver($0, on: binding) })
             return
         }
-        if time.isVblank { binding.vblanks.frameFlipped(atNs: time.timestampNs) }
         guard let pending = binding.pending.take() else { return }
         let flip = ScanoutFlip(
             outputID: outputID, outputGeneration: generation,
             submissionID: pending.submissionID, frameSerial: pending.composedSerial,
-            time: time, variableRefresh: binding.drm.vrr.enabled,
-            acceptedNs: pending.acceptedNs, renderCompleteNs: renderCompleteNs, cursor: cursor)
+            time: time, timeline: binding.timeline,
+            offeredNs: pending.offeredNs, acceptedNs: pending.acceptedNs,
+            renderCompleteNs: renderCompleteNs, cursor: cursor)
         report(.flipped(flip))
         if !driverPolicy.usesImageTiming {
             report(.visible(flip, time))
@@ -1093,12 +989,7 @@ extension DRMDisplayDevice: ThreadResident {
                 wait.timeoutNs = min(wait.timeoutNs ?? sleepNs, sleepNs)
             }
         }
-        if !isLost {
-            for binding in bindings.values where binding.refreshDemand {
-                requestRefresh(binding)
-            }
-            wait.descriptors.append(fd)
-        }
+        if !isLost { wait.descriptors.append(fd) }
         // The kernel says nothing once it is no longer busy.
         if !suspensions.isEmpty, !bindings.values.contains(where: \.drm.pageFlipPending) {
             wait.timeoutNs = min(wait.timeoutNs ?? 5_000_000, 5_000_000)

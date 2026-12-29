@@ -67,6 +67,10 @@ struct FramePass: Sendable {
             outcome: drawing.outcome, copies: drawing.copies, decision: decision)
         result.decision?.reason = reason
         guard let offer = drawing.offer else {
+            display.post { [request] device in
+                device.frameCameToNothing(
+                    outputID: request.outputID, generation: request.generation)
+            }
             answer.give(FrameAnswer(result: result))
             return
         }

@@ -1,4 +1,4 @@
-internal import CompositorDisplayPlanning
+package import CompositorDisplayPlanning
 internal import FrameExecution
 internal import FramePlanning
 internal import NucleusGraphics
@@ -175,6 +175,12 @@ struct ScanoutOffer: Sendable {
     }
     /// The composed frame's serial; nil for a client's buffer.
     var composedSerial: UInt64? { isClientBuffer ? nil : frame.serial }
+    /// Signals once the desktop's own drawing is done: the composed frame, or
+    /// what covers a client's buffer. Nil where a client's buffer shows alone.
+    /// How long the client draws is no cost of the desktop's.
+    var drawn: SyncFile? {
+        if case .composed(_, let fence) = image { fence } else { cover?.fence }
+    }
 }
 
 /// What asking for a frame came to before its display saw anything.
@@ -249,17 +255,15 @@ struct AcceptedScanout: Sendable {
 
 /// What the display says without being asked.
 enum DisplayReport: Sendable {
-    /// Fixed-rate timing only. No image, submission or presentation count.
-    case phase(UInt64, UInt64, ScanoutPhase)
     /// The commit completed and the next one can proceed.
     case flipped(ScanoutFlip)
     /// Ordered client feedback, independently of commit readiness.
     case visible(ScanoutFlip, ScanoutFlip.Time)
-    /// A commit of the cursor plane alone is on the screen, with the cursor at
-    /// `place`. The time is nil when the kernel reported none a presentation
-    /// can carry.
+    /// A commit of the cursor plane alone completed, with the cursor at
+    /// `place`. The output refreshes as `timeline` has it from here on.
     case cursorFlipped(
-        outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time, place: CursorPlace?)
+        outputID: UInt64, generation: UInt64, time: ScanoutFlip.Time, timeline: RefreshTimeline,
+        place: CursorPlace?)
     /// The cursor plane does not take the authorized image of generation
     /// `image`, which a frame has to hold.
     case cursorRefused(outputID: UInt64, generation: UInt64, image: UInt64)
@@ -282,20 +286,14 @@ package struct CursorPlace: Sendable, Equatable {
     }
 }
 
-/// Fixed-rate phase for one binding. A sequence is a temporary estimate.
-/// Only a matched image supplies a GPU raster reference and clock bound.
-package struct ScanoutPhase: Sendable, Equatable {
-    package let timestampNs: UInt64
-    struct Image: Sendable, Equatable {
-        let raster: UInt64
-        let errorNs: UInt64
-    }
-    var image: Image?
-    package var errorNs: UInt64? { image?.errorNs }
-
-    func current(at now: UInt64) -> Bool {
-        now >= timestampNs && now - timestampNs <= PlaneCursor.gridLifetimeNs
-    }
+/// When an image's first line appeared, as the driver observed it. It says when
+/// a client's frame showed, and ties the hardware's raster time, which a commit
+/// for a requested time names, to `CLOCK_MONOTONIC`.
+package struct ImageTime: Sendable, Equatable {
+    let activeNs: UInt64
+    let raster: UInt64
+    /// How far off `activeNs` can be.
+    let errorNs: UInt64
 
     struct Delay {
         let releaseNs: UInt64
@@ -305,44 +303,35 @@ package struct ScanoutPhase: Sendable, Equatable {
 
     /// The first instant at which a flip can no longer catch an excluded
     /// refresh. Keep this wait cancellable on the display thread. Without a
-    /// recent fixed-primary observation only the client's time is safe.
+    /// recent `image` at fixed refresh only the client's time is safe.
     static func deferUntil(
-        earliestNs: UInt64?, now: UInt64, phase: Self?, refreshNs: UInt64
+        earliestNs: UInt64?, now: UInt64, image: Self?, refreshNs: UInt64
     ) -> Delay? {
         guard let earliestNs, now < earliestNs else { return nil }
-        guard let phase, let image = phase.image, refreshNs > 0,
-            phase.current(at: now), earliestNs - phase.timestampNs <= PlaneCursor.gridLifetimeNs
+        guard let image, refreshNs > 0, now >= image.activeNs,
+            earliestNs - image.activeNs <= RefreshTimeline.lifetimeNs
         else { return Delay(releaseNs: earliestNs) }
 
         // Include clock fit error and allow 500 ppm of drift over the
         // projection. A refresh whose lower bound equals the request is safe.
-        let span = earliestNs - phase.timestampNs
+        let span = earliestNs - image.activeNs
         let uncertainty = image.errorNs + (span + 1_999) / 2_000
         let lastExcluded = (span + uncertainty - 1) / refreshNs * refreshNs
         let release = min(span, lastExcluded + uncertainty)
-        guard release > now - phase.timestampNs else { return nil }
-        var delay = Delay(releaseNs: phase.timestampNs + release)
+        guard release > now - image.activeNs else { return nil }
+        var delay = Delay(releaseNs: image.activeNs + release)
         // Submit only in the final refresh before the excluded start. The
         // hardware compares raster time, not monotonic first-active time.
         // A threshold 500 us inside that raster excludes it without holding
         // the following one. Leave close calls to the cancellable wait.
-        let elapsed = now - phase.timestampNs
+        let elapsed = now - image.activeNs
         guard lastExcluded > elapsed + 500_000,
             lastExcluded + uncertainty < span,
             image.raster <= UInt64.max - lastExcluded - 500_000
         else { return delay }
-        delay.submitNs = phase.timestampNs + max(lastExcluded, 6_000_000) - 6_000_000
+        delay.submitNs = image.activeNs + max(lastExcluded, 6_000_000) - 6_000_000
         delay.earliestPTimer = image.raster + lastExcluded + 500_000
         return delay
-    }
-
-    /// Delayed feedback can still describe a presented frame, but cannot
-    /// rewind the grid. Keep hardware phase until it expires.
-    func supersedes(_ old: Self?) -> Bool {
-        guard let old else { return true }
-        if image == nil, old.image != nil, old.current(at: timestampNs) { return false }
-        return timestampNs > old.timestampNs
-            || (timestampNs == old.timestampNs && image != nil && old.image == nil)
     }
 }
 
@@ -355,9 +344,11 @@ package struct ScanoutFlip: Sendable {
         package let sequence: UInt64
         /// Extended CRTC retrace counter, absent when DRM supplies none.
         package let refreshCount: UInt64?
-        /// Whether the existing clock can use this event for phase.
+        /// Whether `timestampNs` is when the commit showed, rather than when
+        /// the display heard that it completed.
         package var isVblank = true
-        var image: ScanoutPhase.Image?
+        /// The driver's observation the time comes from, if one does.
+        var image: ImageTime?
     }
 
     package let outputID: UInt64
@@ -367,16 +358,20 @@ package struct ScanoutFlip: Sendable {
     /// The composed frame's serial; nil for a client's buffer.
     package let frameSerial: UInt64?
     package let time: Time
-    package let variableRefresh: Bool
-    /// When the commit returned, on `CLOCK_MONOTONIC`.
+    /// When the output refreshes from here on.
+    package let timeline: RefreshTimeline
+    package var variableRefresh: Bool { timeline.isVariable }
+    /// When the display heard of the frame, on `CLOCK_MONOTONIC`.
+    package let offeredNs: UInt64
+    /// When the commit returned.
     package let acceptedNs: UInt64
-    /// When the GPU finished a composed frame; nil for a client's buffer, or
-    /// where its fence tells no time.
+    /// When the GPU finished what the desktop drew of the frame; nil where a
+    /// client's buffer showed alone, or where the fence tells no time.
     package let renderCompleteNs: UInt64?
     /// Cursor position attributable to this flip. Nil if hidden or an
     /// independent move leaves its position at flip time unknown.
     package let cursor: CursorPlace?
-    /// When the frame could flip: once committed, which waits for it to be
-    /// drawn.
-    package var readyNs: UInt64 { max(acceptedNs, renderCompleteNs ?? 0) }
+    /// When the frame was ready to commit. What it then waited for the display
+    /// is no part of what it cost.
+    package var readyNs: UInt64 { max(offeredNs, renderCompleteNs ?? 0) }
 }

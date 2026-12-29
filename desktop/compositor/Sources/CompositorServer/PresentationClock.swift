@@ -1,3 +1,5 @@
+package import CompositorDisplayPlanning
+
 /// Why an output needs a frame.
 package struct RedrawReasons: OptionSet, Sendable, Equatable {
     package let rawValue: UInt16
@@ -38,15 +40,12 @@ package struct FrameTiming: Sendable, Equatable {
     package var requestedNs: UInt64?
     /// When the clock selected this target and the earliest permitted start.
     package var armedNs: UInt64
-    /// Anchor when the target was chosen. A later cursor event can change
-    /// the output phase before this frame reaches the display.
-    package var phaseNs: UInt64?
-    /// Only a fixed target survives as evidence for a miss, and only
-    /// while the output stays on the grid on which we issued it.
-    fileprivate var fixedGrid: UInt64?
     package var earliestNs: UInt64
-    /// Last eligible start for the preceding vblank, if the grid skipped it.
-    package var previousCutoffNs: UInt64?
+    /// The dated refresh the target counts from; nil where none predicted one.
+    package var refreshedNs: UInt64?
+    /// Only a predicted refresh of a fixed grid survives as evidence for a
+    /// miss, and only while the output stays on that grid.
+    fileprivate var fixedGrid: UInt64?
     /// The presentation the frame aimed at.
     package var targetNs: UInt64
     /// When the clock meant composition to start: the repaint deadline.
@@ -57,142 +56,46 @@ package struct FrameTiming: Sendable, Equatable {
     package var sceneNs: UInt64?
     /// When the frame was committed to the display.
     package var commitNs: UInt64?
-    /// How the display took the frame.
-    package var path = FramePath.composed
     /// GPU pipelines compiled while composing the frame.
     package var compiledPipelines: UInt64 = 0
-    /// When the frame was ready to flip, once it presented, if the backend
+    /// When the frame was ready to commit, once it completed, if the backend
     /// could tell.
     package var readyNs: UInt64?
-    /// Primary completion is activity even when visibility is unknown.
-    fileprivate var completionNs: UInt64?
-    /// When the frame presented. A receipt alone leaves this unknown.
+    /// When the desktop heard that the commit completed.
+    fileprivate var completedNs: UInt64?
+    /// When the frame presented; nil while nothing told.
     package fileprivate(set) var presentationNs: UInt64?
-    /// The decision that fed missedFrames. Only an image on the same
-    /// fixed grid as its issued target has a deadline to judge.
+    /// The decision that fed `missedFrames`; nil where the frame had no
+    /// predicted refresh to miss, or nothing told when it showed.
     package fileprivate(set) var missedDeadline: Bool?
 
     init(
         request: FrameRequestID, requestedNs: UInt64?, armedNs: UInt64, earliestNs: UInt64,
-        previousCutoffNs: UInt64?, targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64
+        refreshedNs: UInt64?, targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64
     ) {
         self.request = request
         self.requestedNs = requestedNs
         self.armedNs = armedNs
         self.earliestNs = earliestNs
-        self.previousCutoffNs = previousCutoffNs
+        self.refreshedNs = refreshedNs
         self.targetNs = targetNs
         self.scheduledNs = scheduledNs
         self.latchNs = latchNs
     }
 }
 
-/// How an output's image reached it, which decides what work a frame costs.
-package enum FramePath: CaseIterable, Sendable, Equatable {
-    /// Drawn whole.
-    case composed
-    /// A client's buffer, beneath a drawn picture of what covers it.
-    case covered
-    /// A client's buffer alone.
-    case direct
-}
-
-/// What the recent frames of one path cost, from the deadline to start each
-/// until it was ready to flip.
-struct FrameCosts: Sendable {
-    /// The recent costs, oldest overwritten.
-    private var recentNs: [UInt64] = []
-    /// Finalization spikes can recur 128 presentations apart. Keep the
-    /// preceding window for wake-up only. It cannot defer newly ready work
-    /// to another vblank, or delay a variable-refresh presentation.
-    private var previousNs: [UInt64] = []
-    /// Where the next cost is written in `recentNs`.
-    private var nextIndex = 0
-    /// A just-observed expensive frame needs its full allowance immediately.
-    /// Once cheaper work succeeds, require a second observation before one
-    /// outlier can keep rejecting ready damage. Wake-up still covers the max.
-    private(set) var historyNs: UInt64 = 0
-    /// After a quiet second, keep the old costs for waking and for the
-    /// first target. Cap admission at the peak since idle or recovery,
-    /// plus the margin. The historical estimate can still be cheaper.
-    private var burstPeakNs: UInt64?
-
-    var count: Int { recentNs.count }
-    var longestNs: UInt64 { recentNs.max() ?? 0 }
-    var longestToWakeForNs: UInt64 { max(longestNs, previousNs.max() ?? 0) }
-    var admissionNs: UInt64 {
-        guard let peak = burstPeakNs else { return historyNs }
-        let margin = PresentationClock.commitMarginNs
-        return min(historyNs, peak + min(margin, UInt64.max - peak))
-    }
-
-    /// The longest of the last four costs when each took longer than a
-    /// refresh, and nil otherwise. No start makes the next vblank then. One
-    /// slow frame alone says nothing about the frame after it.
-    func sustainedOverrunNs(refreshNs: UInt64) -> UInt64? {
-        let recent = latest(4)
-        guard let least = recent.min(), least > refreshNs else { return nil }
-        return recent.max()
-    }
-
-    /// The last `count` costs, or none while there are fewer.
-    private func latest(_ count: Int) -> [UInt64] {
-        guard recentNs.count >= count else { return [] }
-        let window = PresentationClock.costWindow
-        return (1...count).map { recentNs[(nextIndex + window - $0) % window] }
-    }
-
-    mutating func endBurst() { burstPeakNs = nil }
-
-    mutating func record(_ costNs: UInt64, startsBurst: Bool, refreshNs: UInt64) {
-        let window = PresentationClock.costWindow
-        if recentNs.count < window {
-            recentNs.append(costNs)
-        } else {
-            let retiring = recentNs[nextIndex]
-            if previousNs.count < window {
-                previousNs.append(retiring)
-            } else {
-                previousNs[nextIndex] = retiring
-            }
-            recentNs[nextIndex] = costNs
-        }
-        nextIndex = (nextIndex + 1) % window
-        var largest: UInt64 = 0
-        var second: UInt64 = 0
-        for sample in recentNs {
-            second = max(second, min(largest, sample))
-            largest = max(largest, sample)
-        }
-        historyNs = max(second, costNs)
-        if startsBurst {
-            burstPeakNs = costNs
-        } else if let peak = burstPeakNs {
-            burstPeakNs = recoveredPeak(after: peak, refreshNs: refreshNs) ?? max(peak, costNs)
-        }
-    }
-
-    /// Cold GPU work can take a whole refresh, then fall to a fraction
-    /// of one. Require four consecutive cheap samples before retiring
-    /// that peak for admission. Keep all samples for the wake deadline.
-    private func recoveredPeak(after peak: UInt64, refreshNs: UInt64) -> UInt64? {
-        guard peak >= refreshNs, let slowest = latest(4).max(), slowest <= refreshNs / 4
-        else { return nil }
-        return slowest
-    }
-}
-
 /// One output's frame clock: when its next frame presents, and when the
 /// compositor must start composing it to make that presentation.
 ///
-/// The clock keeps the output's vblank grid: the mode's period, phased by
-/// each flip's kernel timestamp. A timer wakes the compositor ahead of the
-/// vblank by the longest recent composition plus a margin. Ready work on
-/// an idle output can spend that wake-up margin to make the same vblank.
-/// A commit that misses the latch waits for the next frame.
-/// Under variable refresh the target is
-/// the earliest moment the panel accepts after the last flip, or the moment
-/// the frame can be ready, whichever is later.
+/// The output's display predicts its refreshes and sends the prediction with
+/// each completion. A frame starts ahead of the refresh it aims at by what the
+/// slowest of the last frames took to draw plus the commit margin, so it shows
+/// the newest content that still makes that refresh. A frame asked for later
+/// than that starts at once, and aims at the first refresh it makes if it takes
+/// as long as the last one did. Where nothing is predicted it starts at once
+/// too. At variable refresh the target is the earliest moment the panel accepts
+/// after the last frame, or the moment the frame can be ready, whichever is
+/// later.
 ///
 /// A frame wanted only for a capture has no vblank to catch: it composes at
 /// once, and no sooner than a refresh after the last frame that presented
@@ -211,85 +114,26 @@ package struct PresentationClock: Sendable {
         package let timing: FrameTiming
     }
 
-    /// The time between a frame's commit and the vblank it must catch,
-    /// beyond its composition.
-    package static let commitMarginNs: UInt64 = 1_000_000
-
+    /// When the output refreshes, as its display last said.
+    package private(set) var timeline: RefreshTimeline
     /// The mode's refresh period; under variable refresh, the shortest
     /// interval the panel accepts.
-    package private(set) var refreshNs: UInt64
-    /// Whether the output presents when a frame is ready rather than on the
-    /// mode's fixed grid.
-    package private(set) var variableRefresh = false
-    /// The latest flip's timestamp, which phases the grid. Nil until the
-    /// first flip after a mode is set.
-    package private(set) var lastFlipNs: UInt64?
+    package var refreshNs: UInt64 { timeline.refreshNs }
+    /// Counts the grids the output has refreshed on.
     private var grid: UInt64 = 0
-    private var refreshEstimateNs: UInt64?
-    package private(set) var imageErrorNs: UInt64?
-    /// On the observed fixed grid the acknowledged primary can still be
-    /// waiting for its first scan. Reserve at most one opportunity. The
-    /// receipt neither phases the grid nor earns presentation credit.
-    private var primaryReceiptNs: UInt64?
 
-    /// The display thread orders observations within the live binding.
-    /// Only an image establishes presentation history. A sequence after
-    /// idle can phase the next plan without reviving the previous burst.
-    package mutating func observePhase(atNs time: UInt64, imageErrorNs: UInt64?, nowNs: UInt64) {
-        guard !suspended, !variableRefresh, time > lastFlipNs ?? 0,
-            time >= refreshEstimateNs ?? 0
-        else { return }
-        if let imageErrorNs {
-            guard nowNs >= time, nowNs - time >= imageErrorNs, nowNs - time <= Self.idleNs
-            else { return }
-            lastFlipNs = time
-            self.imageErrorNs = imageErrorNs
-            refreshEstimateNs = nil
-            // Completion can arm a successor before visibility arrives.
-            // Rephase only work that has not become due yet.
-            if let armed, armed.tickNs > nowNs { rearm(nowNs: nowNs) }
-        } else {
-            refreshEstimateNs = time
-        }
-    }
-
-    private func phase(at now: UInt64) -> UInt64? {
-        guard !variableRefresh, let estimate = refreshEstimateNs, estimate > lastFlipNs ?? 0,
-            now >= estimate, now - estimate <= Self.idleNs
-        else {
-            if imageErrorNs != nil, let anchor = lastFlipNs, now > anchor,
-                now - anchor > Self.idleNs
-            {
-                return nil
-            }
-            return lastFlipNs
-        }
-        return estimate
-    }
-    /// How many recent frames' composition costs the lead covers: about a
-    /// second at 60 Hz, so one slow frame keeps the lead up through the
-    /// motion it starts.
+    /// How many recent frames the lead covers: about a second at 60 Hz, so one
+    /// slow frame keeps the lead up through the motion it starts.
     package static let costWindow = 64
-    /// What each path's recent frames cost. A path keeps its costs while
-    /// another shows the output, so a cheap direct frame never shortens the
-    /// lead of the composition that follows it.
-    private var costs: [FramePath: FrameCosts] = [:]
-    /// The path the display last took, which the next frame is expected to
-    /// take too.
-    package private(set) var path = FramePath.composed
-    private var pathCosts: FrameCosts { costs[path] ?? FrameCosts() }
-    /// The longest deadline-to-flip-ready time among the path's last
-    /// `costWindow` frames: what a frame must be composed ahead of its vblank
-    /// for, the timer's wake-up latency and the display's commit included.
-    package var compositionCostNs: UInt64 { pathCosts.longestNs }
-    package var admissionCostNs: UInt64 { pathCosts.admissionNs }
+    /// What those frames cost, oldest first: the time from the deadline to
+    /// start each until it was ready to commit. The timer's wake-up latency
+    /// counts. What a finished frame waited for the display does not.
+    private var costsNs: [UInt64] = []
+    /// What the slowest of them cost.
+    package var compositionCostNs: UInt64 { costsNs.max() ?? 0 }
 
+    /// How long without a frame leaves an output idle.
     private static let idleNs: UInt64 = 1_000_000_000
-
-    private func followsIdle(_ start: UInt64) -> Bool {
-        guard let completion = lastCompleted?.completionNs, start > completion else { return false }
-        return start - completion > Self.idleNs
-    }
 
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
@@ -304,7 +148,7 @@ package struct PresentationClock: Sendable {
     package private(set) var armed:
         (
             targetNs: UInt64, tickNs: UInt64, armedNs: UInt64, earliestNs: UInt64,
-            previousCutoffNs: UInt64?, phaseNs: UInt64?
+            refreshedNs: UInt64?
         )?
     /// The frame being composed: its request, when it latched and what it
     /// aims at. Only a reply to that request settles it.
@@ -327,7 +171,7 @@ package struct PresentationClock: Sendable {
     /// The scene revision a submission or a proven unchanged image last
     /// showed here. Other outputs may still need the same revision.
     package private(set) var acknowledgedRevision: UInt64?
-    /// The last primary completion, independent of cursor and phase updates.
+    /// The last frame that completed since the mode was set.
     package private(set) var lastCompleted: FrameTiming?
     /// The commit awaiting its flip.
     package private(set) var flight: Flight?
@@ -343,73 +187,41 @@ package struct PresentationClock: Sendable {
     package private(set) var missedFrames: UInt64 = 0
 
     package init(refreshNs: UInt64) {
-        self.refreshNs = max(refreshNs, 1)
+        timeline = RefreshTimeline(refreshNs: refreshNs)
     }
 
     // MARK: Timing
 
-    /// On a phased fixed display, work arriving in the wake-up margin
-    /// can start immediately. Reserve the measured cost with the commit
-    /// margin as a floor. Keep one margin of tolerance after the previous
-    /// flip even when the last composition overran a full refresh.
-    var targetLeadNs: UInt64 { selectionLead(at: lastCompleted?.completionNs ?? 0) }
+    /// How long before the refresh it aims at a frame starts: as long as the
+    /// slowest of the last `costWindow` frames took, and the commit margin.
+    package var leadNs: UInt64 { allowance(for: costsNs.max()) }
 
-    /// Invert the lead for timestamped updates. When the interval straddles
-    /// idle, the longer historical allowance starts only after that boundary.
+    /// What a frame that starts later than that is given: as long as the last
+    /// one took, and the commit margin. One slow frame alone then costs the
+    /// frames after it no refresh they can make.
+    private var expectedNs: UInt64 { allowance(for: costsNs.last) }
+
+    /// Half a refresh until a frame was measured.
+    private func allowance(for costNs: UInt64?) -> UInt64 {
+        costNs.map { $0 &+ RefreshTimeline.commitMarginNs } ?? refreshNs / 2
+    }
+
+    /// The first presentation a frame composed no earlier than `earliest` is
+    /// expected to make.
+    package func target(composingNoEarlierThan earliest: UInt64) -> UInt64 {
+        let committedNs = earliest &+ expectedNs
+        return timeline.frameRefresh(reachedAt: committedNs) ?? committedNs
+    }
+
+    /// When a frame can start so that it aims no earlier than `targetNs`, for a
+    /// commit that may not show before.
     package func startForTarget(_ targetNs: UInt64) -> UInt64 {
-        let lead = targetLeadNs
-        let start = targetNs - min(targetNs, lead)
-        guard followsIdle(start), let completion = lastCompleted?.completionNs else { return start }
-        let idleLead = selectionLead(at: start)
-        return max(completion + Self.idleNs + 1, targetNs - min(targetNs, idleLead))
+        targetNs - min(targetNs, expectedNs)
     }
 
-    private func selectionLead(at start: UInt64) -> UInt64 {
-        let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
-        if !variableRefresh, lastCompleted != nil {
-            // Aim where the frame can present, so it is drawn for the time it
-            // shows at, rather than at a vblank it always misses.
-            if let overrun = pathCosts.sustainedOverrunNs(refreshNs: refreshNs) { return overrun }
-            let cost = followsIdle(start) ? pathCosts.historyNs : admissionCostNs
-            return min(max(Self.commitMarginNs, cost), most)
-        }
-        return min(desiredLeadNs, most)
-    }
-
-    private var desiredLeadNs: UInt64 {
-        let cost = compositionCostNs
-        return cost + min(Self.commitMarginNs, UInt64.max - cost)
-    }
-
-    /// A fixed target may use the entire interval after the preceding
-    /// vblank. Do not spend the late-wakeup tolerance waiting when a frame
-    /// already needs that time. VRR and unphased outputs have no such grid.
-    package var leadNs: UInt64 {
-        if variableRefresh || lastCompleted == nil { return targetLeadNs }
-        if let overrun = pathCosts.sustainedOverrunNs(refreshNs: refreshNs) {
-            return overrun + min(Self.commitMarginNs, UInt64.max - overrun)
-        }
-        let cost = min(refreshNs, pathCosts.longestToWakeForNs)
-        let measured = cost + min(Self.commitMarginNs, refreshNs - cost)
-        // Bring-up is excluded and the next flip can be an empty repaint.
-        // Split the interval between collecting damage and composing until
-        // two samples exist. Never advance the cutoff for new damage or
-        // keep waking early on a backend without readiness timestamps.
-        if pathCosts.count < 2, lastCompleted?.readyNs != nil {
-            return max(measured, refreshNs / 2)
-        }
-        return measured
-    }
-
-    func schedule(composingNoEarlierThan earliest: UInt64, ready: Bool = true)
-        -> (targetNs: UInt64, tickNs: UInt64)
-    {
+    func schedule(composingNoEarlierThan earliest: UInt64) -> (targetNs: UInt64, tickNs: UInt64) {
         let target = target(composingNoEarlierThan: earliest)
-        // Warm costs can underestimate the first frame after idle. Give
-        // ready work the selected refresh interval, never an earlier one.
-        let useFullInterval =
-            ready && !variableRefresh && followsIdle(earliest) && lastCompleted?.readyNs != nil
-        return (target, max(earliest, target - min(target, useFullInterval ? refreshNs : leadNs)))
+        return (target, max(earliest, target - min(target, leadNs)))
     }
 
     /// When the clock next composes a frame, nil when nothing is armed.
@@ -428,7 +240,8 @@ package struct PresentationClock: Sendable {
         if let flight {
             notBefore = max(nowNs, flight.timing.targetNs)
         } else {
-            let presenting = lastCompleted != nil && !followsIdle(nowNs)
+            let presenting =
+                lastCompleted?.completedNs.map { nowNs <= $0 || nowNs - $0 <= Self.idleNs } ?? false
             guard presenting || !demand.isEmpty || timerNs != nil else { return nil }
         }
         return schedule(composingNoEarlierThan: notBefore).tickNs
@@ -445,52 +258,27 @@ package struct PresentationClock: Sendable {
         !demand.isEmpty || armed != nil || composing != nil
     }
 
-    /// The first presentation a frame composed no earlier than `notBeforeNs`
-    /// can make.
-    package func target(composingNoEarlierThan notBeforeNs: UInt64) -> UInt64 {
-        let earliest = notBeforeNs &+ selectionLead(at: notBeforeNs)
-        guard let phase = phase(at: notBeforeNs) else { return earliest }
-        if variableRefresh { return max(earliest, phase &+ refreshNs) }
-        guard earliest > phase else { return phase &+ refreshNs }
-        let periods = (earliest - phase + refreshNs - 1) / refreshNs
-        let candidate = phase &+ periods &* refreshNs
-        if let receipt = primaryReceiptNs, phase <= receipt, candidate > receipt,
-            candidate - receipt <= refreshNs
-        {
-            return candidate &+ refreshNs
-        }
-        return candidate
+    /// Whether the output is to show something new in a frame that has yet to
+    /// start, and that nothing holds back.
+    package var expectsFrame: Bool {
+        composing == nil && awaiting == nil && !suspended && !demand.isEmpty && !copiesOnly
     }
 
     // MARK: Mode
 
-    /// A new mode: its period replaces the old one, the grid waits for the
-    /// next flip to phase it, and costs measured in the old mode are dropped.
+    /// A new mode, whose first completion dates its timeline. Costs measured
+    /// in the old mode are dropped.
     package mutating func setRefresh(_ refreshNs: UInt64, nowNs: UInt64) {
-        let refreshNs = max(refreshNs, 1)
-        guard refreshNs != self.refreshNs else { return }
-        self.refreshNs = refreshNs
-        grid &+= 1
-        lastCompleted = nil
-        primaryReceiptNs = nil
-        costs = [:]
-        imageErrorNs = nil
-        refreshEstimateNs = nil
-        lastFlipNs = nil
+        begin(RefreshTimeline(refreshNs: refreshNs, isVariable: timeline.isVariable))
+        costsNs = []
         rearm(nowNs: nowNs)
     }
 
-    /// Present on the mode's fixed grid, or as soon as a frame is ready.
-    package mutating func setVariableRefresh(_ enabled: Bool, nowNs: UInt64) {
-        guard enabled != variableRefresh else { return }
-        endBursts()
-        variableRefresh = enabled
+    /// Nothing the output did before tells of `timeline`.
+    private mutating func begin(_ timeline: RefreshTimeline) {
+        self.timeline = timeline
         grid &+= 1
-        primaryReceiptNs = nil
-        if imageErrorNs != nil { lastFlipNs = nil }
-        imageErrorNs = nil
-        refreshEstimateNs = nil
-        rearm(nowNs: nowNs)
+        lastCompleted = nil
     }
 
     // MARK: Demand
@@ -535,11 +323,9 @@ package struct PresentationClock: Sendable {
         armed = nil
         composing = FrameTiming(
             request: request, requestedNs: requestedNs, armedNs: frame.armedNs,
-            earliestNs: frame.earliestNs,
-            previousCutoffNs: frame.previousCutoffNs, targetNs: frame.targetNs,
-            scheduledNs: frame.tickNs, latchNs: nowNs)
-        composing?.phaseNs = frame.phaseNs
-        if !variableRefresh, frame.phaseNs != nil { composing?.fixedGrid = grid }
+            earliestNs: frame.earliestNs, refreshedNs: frame.refreshedNs,
+            targetNs: frame.targetNs, scheduledNs: frame.tickNs, latchNs: nowNs)
+        if !timeline.isVariable, frame.refreshedNs != nil { composing?.fixedGrid = grid }
         composingDemand = demand.isEmpty ? .timer : demand
         demand = []
         requestedNs = nil
@@ -559,19 +345,16 @@ package struct PresentationClock: Sendable {
     // changes nothing here.
 
     /// The display accepted `request` at `acceptedNs`, showing `revision`,
-    /// by `path`, having compiled `compiledPipelines` GPU pipelines.
+    /// having compiled `compiledPipelines` GPU pipelines.
     @discardableResult
     package mutating func submitted(
-        _ request: FrameRequestID, revision: UInt64, path: FramePath, acceptedNs: UInt64,
-        compiledPipelines: UInt64
+        _ request: FrameRequestID, revision: UInt64, acceptedNs: UInt64, compiledPipelines: UInt64
     ) -> Bool {
         guard var timing = composing, timing.request == request else { return false }
-        timing.path = path
         timing.commitNs = acceptedNs
         timing.compiledPipelines = compiledPipelines
         resetRetry()
         composing = nil
-        self.path = path
         acknowledgedRevision = revision
         submittedSerial &+= 1
         flight = Flight(serial: submittedSerial, timing: timing)
@@ -636,22 +419,14 @@ package struct PresentationClock: Sendable {
     /// credit the old one still owes settle nothing here: the new one has
     /// shown no frame, and what the old one was composing is wanted again. A
     /// frame armed before the change aims at a presentation that may be long
-    /// past. The new binding may drive another mode or device: its first flip
-    /// phases the grid, and its own frames say what a frame costs.
+    /// past. The new binding may drive another mode or device: its first
+    /// completion dates its timeline, and its own frames say what a frame costs.
     package mutating func rebound(nowNs: UInt64) {
         restoreDemand()
         awaiting = nil
         flight = nil
         acknowledgedRevision = nil
-        grid &+= 1
-        lastCompleted = nil
-        lastFlipNs = nil
-        primaryReceiptNs = nil
-        imageErrorNs = nil
-        refreshEstimateNs = nil
-        costs = [:]
-        path = .composed
-        rearm(nowNs: nowNs)
+        setRefresh(refreshNs, nowNs: nowNs)
     }
 
     private mutating func restoreDemand() {
@@ -660,10 +435,6 @@ package struct PresentationClock: Sendable {
         composingDemand = []
         requestedNs = composing.requestedNs ?? requestedNs
         self.composing = nil
-    }
-
-    private mutating func endBursts() {
-        for path in FramePath.allCases { costs[path]?.endBurst() }
     }
 
     private mutating func resetRetry() {
@@ -678,70 +449,64 @@ package struct PresentationClock: Sendable {
         flight?.timing.request == request
     }
 
-    /// The frame committed for `request` presented at `presentationNs`.
-    /// `readyNs` is when it was ready to flip: its commit, or its render's
-    /// completion if later. Returns the frame's timing, or nil when the
-    /// flip is not the one this clock awaits.
+    /// The commit of the frame composed for `request` completed, and the
+    /// output refreshes as `timeline` says from here on. `readyNs` is when the
+    /// frame was ready to commit. Returns the frame's timing, or nil when the
+    /// commit is not the one this clock awaits.
     @discardableResult
-    package mutating func presented(
-        _ request: FrameRequestID, atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64,
-        receiptOnly: Bool = false
+    package mutating func completed(
+        _ request: FrameRequestID, readyNs: UInt64?, on timeline: RefreshTimeline, nowNs: UInt64
     ) -> FrameTiming? {
         guard let flying = flight, flying.timing.request == request else { return nil }
-        let serial = flying.serial
         var timing = flying.timing
-        let scheduledNs = timing.scheduledNs
         timing.readyNs = readyNs
-        timing.completionNs = presentationNs
+        timing.completedNs = nowNs
         flight = nil
-        presentedSerial = max(presentedSerial, serial)
-        // Exclude bring-up once. Subsequent primary readiness measures
-        // work even if no image ever established phase.
-        let startsBurst = followsIdle(timing.earliestNs)
-        primaryReceiptNs =
-            receiptOnly && !variableRefresh && (imageErrorNs != nil || refreshEstimateNs != nil)
-            ? presentationNs : nil
-        if !receiptOnly {
-            accountPresentation(&timing, atNs: presentationNs)
-            lastFlipNs = presentationNs
-            imageErrorNs = nil
-        }
-        if lastCompleted != nil, let readyNs, readyNs >= scheduledNs {
-            // From the deadline, not the latch: a timer that wakes late
-            // costs the frame as much as a slow render.
-            let costNs = readyNs - scheduledNs
-            costs[timing.path, default: FrameCosts()].record(
-                costNs, startsBurst: !variableRefresh && startsBurst, refreshNs: refreshNs)
-        } else {
-            endBursts()
+        presentedSerial = max(presentedSerial, flying.serial)
+        // The first frame of a mode also pays for bringing the output up. A
+        // cost counts from the deadline, not the latch: a timer that wakes late
+        // costs the frame as much as a slow render.
+        if lastCompleted != nil, let readyNs, readyNs >= timing.scheduledNs {
+            if costsNs.count == Self.costWindow { costsNs.removeFirst() }
+            costsNs.append(readyNs - timing.scheduledNs)
         }
         lastCompleted = timing
+        take(timeline)
         arm(nowNs: nowNs)
         return timing
     }
 
-    /// The binding consumed the completion exactly once and later matched
-    /// its image. Charge the original target even if a successor has flown.
-    /// Phase and ownership have already been handled independently.
-    @discardableResult
-    package mutating func imagePresented(
-        _ completed: FrameTiming, atNs active: UInt64
-    ) -> FrameTiming {
-        var timing = completed
-        accountPresentation(&timing, atNs: active)
-        if lastCompleted?.request == timing.request {
-            primaryReceiptNs = nil
-            lastCompleted = timing
-        }
-        return timing
+    /// A commit of the cursor plane alone completed, and dated the output's
+    /// `timeline`. Its report can follow that of a frame completed later, whose
+    /// timeline then stands, whether or not that one dates a refresh.
+    package mutating func follow(_ timeline: RefreshTimeline) {
+        guard !suspended, timeline.refreshNs == refreshNs,
+            timeline.revision > self.timeline.revision
+        else { return }
+        take(timeline)
     }
 
-    private mutating func accountPresentation(_ timing: inout FrameTiming, atNs active: UInt64) {
-        timing.presentationNs = active
-        guard timing.fixedGrid == grid else { return }
-        let missed = active > timing.targetNs && active - timing.targetNs > refreshNs / 2
-        timing.missedDeadline = missed
-        if missed { missedFrames &+= 1 }
+    private mutating func take(_ timeline: RefreshTimeline) {
+        if timeline.isVariable != self.timeline.isVariable { grid &+= 1 }
+        self.timeline = timeline
+    }
+
+    /// The frame of `completed` showed at `shownNs`, which can be known only
+    /// after its successor started. Returns its timing, judged against the
+    /// refresh it aimed at.
+    @discardableResult
+    package mutating func presented(
+        _ completed: FrameTiming, atNs shownNs: UInt64
+    ) -> FrameTiming {
+        var timing = completed
+        timing.presentationNs = shownNs
+        if timing.fixedGrid == grid {
+            let missed = shownNs > timing.targetNs && shownNs - timing.targetNs > refreshNs / 2
+            timing.missedDeadline = missed
+            if missed { missedFrames &+= 1 }
+        }
+        if lastCompleted?.request == timing.request { lastCompleted = timing }
+        return timing
     }
 
     /// The backend abandoned the submission before it flipped. Preserve
@@ -753,37 +518,22 @@ package struct PresentationClock: Sendable {
         self.request(.surfaceDamage, nowNs: nowNs)
     }
 
-    // MARK: The cursor
-
-    /// The display flipped its cursor plane alone at `presentationNs`, which
-    /// phases the grid as a frame's flip does.
-    package mutating func cursorPresented(atNs presentationNs: UInt64) {
-        guard presentationNs > lastFlipNs ?? 0 else { return }
-        lastFlipNs = presentationNs
-    }
-
     // MARK: Suspension
 
     /// Withhold the output from presentation. Its demand waits for resume;
     /// any request or commit in flight is abandoned with the pipeline.
     package mutating func suspend() {
         suspended = true
-        grid &+= 1
-        lastCompleted = nil
-        primaryReceiptNs = nil
-        imageErrorNs = nil
-        refreshEstimateNs = nil
+        begin(timeline.restarted(isVariable: timeline.isVariable))
         armed = nil
         restoreDemand()
         flight = nil
     }
 
-    /// Present again: the grid waits for the first flip, and a frame repaints
-    /// the output.
+    /// Present again: a frame repaints the output, and its completion dates
+    /// the timeline.
     package mutating func resume(nowNs: UInt64) {
         suspended = false
-        endBursts()
-        lastFlipNs = nil
         request(.recovery, nowNs: nowNs)
     }
 
@@ -809,30 +559,30 @@ package struct PresentationClock: Sendable {
         } else {
             return
         }
-        var next = schedule(
-            composingNoEarlierThan: notBefore, ready: !demand.isEmpty && !copiesOnly)
+        var next = schedule(composingNoEarlierThan: notBefore)
         // An animation shows what its presentation time gives. One that changed
-        // nothing for a presentation has nothing more for it.
-        if demand == .animation, let settled = lastUnchangedTargetNs, next.targetNs <= settled {
+        // nothing for a presentation has nothing more before the next, also
+        // where a capture copies the output meanwhile. Another output's
+        // animation asks here too, for as long as it runs, where nothing may be
+        // left to predict a refresh.
+        if demand.contains(.animation), demand.isSubset(of: [.animation, .screencopy]),
+            let settled = lastUnchangedTargetNs,
+            next.targetNs < settled &+ refreshNs
+        {
             next.targetNs = settled &+ refreshNs
             next.tickNs = max(notBefore, next.targetNs - min(next.targetNs, leadNs))
         }
         if copiesOnly {
             // Nothing to latch and no vblank to catch: compose now, at the
             // output's pace when the last frame also presented nothing.
-            let paced = lastUnchangedNs.map { $0 &+ refreshNs } ?? notBefore
-            next.tickNs = min(next.tickNs, max(notBefore, paced))
+            next.tickNs = max(notBefore, lastUnchangedNs.map { $0 &+ refreshNs } ?? 0)
+            next.targetNs = target(composingNoEarlierThan: next.tickNs)
         }
         if let armed, armed.tickNs <= next.tickNs { return }
-        // The previous target can fall on the other side of the idle
-        // boundary. Its cutoff is the last start before we advance past it.
-        var cutoff: UInt64?
-        let reference = phase(at: notBefore)
-        if !variableRefresh, let phase = reference, next.targetNs > phase,
-            next.targetNs - phase > refreshNs
-        {
-            cutoff = startForTarget(next.targetNs - refreshNs + 1) - 1
-        }
-        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff, reference)
+        let isPredicted = timeline.predicts(from: notBefore &+ expectedNs)
+        armed = (
+            next.targetNs, next.tickNs, nowNs, notBefore,
+            isPredicted ? timeline.refreshedNs : nil
+        )
     }
 }

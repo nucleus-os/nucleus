@@ -180,6 +180,7 @@ package final class WaylandRouterTestFixture {
     /// needs memory from the renderer.
     package func dispatchClients() {
         runtime.dispatchClientsNonBlocking()
+        desktop.server.settleCursor()
         desktop.backend.takeTurn()
     }
 

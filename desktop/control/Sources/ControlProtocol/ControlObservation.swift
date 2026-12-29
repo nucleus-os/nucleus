@@ -92,8 +92,6 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     /// When the clock selected the target and when work could first start.
     package var armedNanoseconds: UInt64
     package var earliestNanoseconds: UInt64
-    /// Cutoff for the immediately preceding refresh if the fixed grid skipped it.
-    package var previousCutoffNanoseconds: UInt64?
     /// The presentation the frame aimed at.
     package var targetNanoseconds: UInt64
     /// When composition was due to start: the repaint deadline.
@@ -112,7 +110,6 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     package init(
         generation: UInt64, submission: UInt64, path: Path, outcome: Outcome,
         requestedNanoseconds: UInt64?, armedNanoseconds: UInt64, earliestNanoseconds: UInt64,
-        previousCutoffNanoseconds: UInt64?,
         targetNanoseconds: UInt64, scheduledNanoseconds: UInt64, startNanoseconds: UInt64,
         sceneNanoseconds: UInt64?, commitNanoseconds: UInt64?, readyNanoseconds: UInt64?,
         compiledPipelines: UInt64
@@ -124,7 +121,6 @@ package struct ControlComposition: Codable, Equatable, Sendable {
         self.requestedNanoseconds = requestedNanoseconds
         self.armedNanoseconds = armedNanoseconds
         self.earliestNanoseconds = earliestNanoseconds
-        self.previousCutoffNanoseconds = previousCutoffNanoseconds
         self.targetNanoseconds = targetNanoseconds
         self.scheduledNanoseconds = scheduledNanoseconds
         self.startNanoseconds = startNanoseconds

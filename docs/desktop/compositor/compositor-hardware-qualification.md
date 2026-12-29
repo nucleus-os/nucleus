@@ -1711,7 +1711,7 @@ considering that optimization.
 `CursorMotionTests` in the seat lane moves the pointer a thousand times a
 second and reports compositor feedback. On the NVIDIA observation path
 cursor-only feedback dates receipt. Run `isolatedCursorFeedback` with
-tracing to [check position identity and phase renewal](../../graphics/native-render-qualification.md#fixed-refresh-cursor-feedback).
+tracing to [check position identity and commits per refresh](../../graphics/native-render-qualification.md#fixed-refresh-cursor-feedback).
 Measure the actual transition independently before reporting visibility.
 
 ### Cursor motion on 2026-12-21
@@ -1739,6 +1739,10 @@ expected changed none of this, which settled the
 [policy](../../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication).
 The client's frames were composed, so motion over a directly scanned out
 game is unmeasured.
+
+The [comparison on driver 620.85.02](../../graphics/native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline)
+is the baseline for that driver. Its moves report receipt, so its times are
+not comparable with these.
 
 ## Cadence across displays
 

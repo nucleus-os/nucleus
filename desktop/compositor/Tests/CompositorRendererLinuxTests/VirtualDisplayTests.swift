@@ -578,7 +578,7 @@ import Testing
         var flips = 0
         var cursorFlips = 0
         presenter.onOutputFlipped = { _ in flips += 1 }
-        presenter.onCursorFlipped = { flipped, _, _ in if flipped == id { cursorFlips += 1 } }
+        presenter.onCursorFlipped = { flipped, _, _, _ in if flipped == id { cursorFlips += 1 } }
         func cursor(_ x: Int32) -> OutputCursor {
             OutputCursor(
                 pixels: [0, 0, 255, 255], width: 1, height: 1, x: x, y: 0, generation: 1)
@@ -595,13 +595,13 @@ import Testing
             let before = cursorFlips
             #expect(
                 !presenter.authorizeCursor(
-                    cursor(Int32(step) * 10), outputID: id))
+                    cursor(Int32(step) * 10), withFrame: false, outputID: id))
             serve { cursorFlips > before }
             #expect(cursorFlips == before + 1, "the cursor waited for the renderer")
         }
         #expect(held == nil && flips == 1)
         // A move of the cursor the frame waits behind.
-        #expect(!presenter.authorizeCursor(cursor(40), outputID: id))
+        #expect(!presenter.authorizeCursor(cursor(40), withFrame: false, outputID: id))
         release.signal()
         serve { held != nil && flips == 2 }
         #expect(held?.outcome == .submitted)
@@ -613,6 +613,44 @@ import Testing
             device.bindings[id].map { ($0.cursor.shown?.x, $0.cursor.due == nil) }
         }
         #expect(shown?.0 == 40 && shown?.1 == true)
+        await shutDown(presenter)
+    }
+
+    /// Where nothing predicts a refresh, the cursor plane waits for the frame
+    /// the desktop asked for with the cursor. A frame that turns out to show
+    /// nothing new lets it go at once.
+    @Test func gpuDRM_theCursorGoesAloneOnceItsFrameShowsNothingNew() async throws {
+        let (presenter, store, output) = try await virtualDisplay()
+        let id = output.id
+        var flips = 0
+        var cursorFlips = 0
+        presenter.onOutputFlipped = { _ in flips += 1 }
+        presenter.onCursorFlipped = { flipped, _, _, _ in if flipped == id { cursorFlips += 1 } }
+        func cursor(_ x: Int32) -> OutputCursor {
+            OutputCursor(
+                pixels: [0, 0, 255, 255], width: 1, height: 1, x: x, y: 0, generation: 1)
+        }
+        #expect(try show(id, of: store, on: presenter, cursor: cursor(0)).outcome == .submitted)
+        serve { flips == 1 }
+
+        // A period far longer than the test keeps the wait from ending by itself.
+        let waits = try await presenter.onDisplay { device in
+            guard let binding = device.bindings[id], let shown = binding.cursor.authorized
+            else { return false }
+            binding.beginTimeline()
+            binding.cursor.authorize(
+                .init(plan: shown, withFrame: true), nowNs: rendererMonotonicNowNs(),
+                refreshNs: 600_000_000_000)
+            return true
+        }
+        #expect(waits)
+        #expect(!presenter.authorizeCursor(cursor(10), withFrame: false, outputID: id))
+        let due = try await presenter.onDisplay { $0.bindings[id]?.cursor.due != nil }
+        #expect(due && cursorFlips == 0)
+
+        #expect(try show(id, of: store, on: presenter, cursor: cursor(10)).outcome == .unchanged)
+        serve { cursorFlips > 0 }
+        #expect(cursorFlips == 1 && flips == 1)
         await shutDown(presenter)
     }
 
@@ -631,7 +669,7 @@ import Testing
         var flips = 0
         var cursorFlips = 0
         presenter.onOutputFlipped = { _ in flips += 1 }
-        presenter.onCursorFlipped = { flipped, _, _ in if flipped == id { cursorFlips += 1 } }
+        presenter.onCursorFlipped = { flipped, _, _, _ in if flipped == id { cursorFlips += 1 } }
         func cursor(_ x: Int32) -> OutputCursor {
             OutputCursor(
                 pixels: [0, 0, 255, 255], width: 1, height: 1, x: x, y: 0, generation: 1)
@@ -670,7 +708,7 @@ import Testing
             let before = cursorFlips
             #expect(
                 !presenter.authorizeCursor(
-                    cursor(Int32(step) * 10), outputID: id))
+                    cursor(Int32(step) * 10), withFrame: false, outputID: id))
             serve { cursorFlips > before }
             #expect(cursorFlips == before + 1, "the cursor waited for the GPU")
         }
@@ -680,7 +718,7 @@ import Testing
             // An unsatisfied time must leave the plane available after
             // drawing finishes. Retirement cancels the outstanding offer.
             let before = cursorFlips
-            #expect(!presenter.authorizeCursor(cursor(40), outputID: id))
+            #expect(!presenter.authorizeCursor(cursor(40), withFrame: false, outputID: id))
             serve { cursorFlips > before }
             #expect(cursorFlips == before + 1 && result == nil && flips == 1)
             #expect(suspend(presenter) == .complete)
@@ -690,8 +728,10 @@ import Testing
             await presenter.end()
             return
         }
-        #expect(!presenter.authorizeCursor(cursor(40), outputID: id))
-        if locks { #expect(!presenter.authorizeCursor(nil, outputID: id)) }
+        #expect(!presenter.authorizeCursor(cursor(40), withFrame: false, outputID: id))
+        if locks {
+            #expect(!presenter.authorizeCursor(nil, withFrame: false, outputID: id))
+        }
         try work.release()
         serve { result != nil && flips == 2 }
         #expect(result?.outcome == .submitted && flips == 2)
@@ -971,7 +1011,7 @@ import Testing
         #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
         #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
         // The frame holds the cursor, so only another frame can take it away.
-        #expect(presenter.authorizeCursor(nil, outputID: output))
+        #expect(presenter.authorizeCursor(nil, withFrame: false, outputID: output))
         let hidden = try scanout(nil)
         #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }

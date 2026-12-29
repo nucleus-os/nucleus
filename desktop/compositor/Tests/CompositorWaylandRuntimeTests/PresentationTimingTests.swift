@@ -1,3 +1,4 @@
+import CompositorDisplayPlanning
 import CompositorServer
 import CompositorServerTypes
 import CompositorWindowScene
@@ -10,7 +11,7 @@ import WaylandTestSupport
 
 extension PresentationClock {
     /// Compose `serial`'s frame at the next deadline after `nowNs` and flip
-    /// it at `presentationNs`, which phases the output's grid as the
+    /// it at `presentationNs`, which dates the output's timeline as the
     /// backend's presentation does.
     fileprivate mutating func flip(
         _ serial: UInt64, composingFrom nowNs: UInt64, atNs presentationNs: UInt64,
@@ -19,8 +20,11 @@ extension PresentationClock {
         let frame = FrameRequestID(serial: serial)
         request(.surfaceDamage, nowNs: nowNs)
         guard let tickNs = nextTickNs, tick(nowNs: tickNs, as: frame) != nil else { return }
-        submitted(frame, revision: 0, path: .composed, acceptedNs: tickNs, compiledPipelines: 0)
-        presented(frame, atNs: presentationNs, readyNs: readyNs, nowNs: presentationNs)
+        submitted(frame, revision: 0, acceptedNs: tickNs, compiledPipelines: 0)
+        var refreshed: RefreshTimeline = timeline
+        refreshed.completed(acceptedNs: tickNs, datedNs: presentationNs, isFrame: true)
+        let shown = completed(frame, readyNs: readyNs, on: refreshed, nowNs: presentationNs)
+        if let shown { presented(shown, atNs: presentationNs) }
     }
 }
 
@@ -222,7 +226,8 @@ private final class TimingScene {
     func latch(
         on outputID: UInt64, aimingAt target: UInt64, sampling: () -> Void = {}
     ) -> [WireMessage] {
-        clock = max(clock, target - 2_000_000)
+        let leadNs = server.layout.display(id: outputID)?.clock.leadNs ?? 0
+        clock = max(clock, target - leadNs)
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
         graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: target])

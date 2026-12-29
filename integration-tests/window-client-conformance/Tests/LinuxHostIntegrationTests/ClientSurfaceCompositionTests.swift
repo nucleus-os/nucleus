@@ -218,7 +218,7 @@ struct ClientSurfaceCompositionTests {
                     break
                 }
             }
-            let flipNs = try #require(display.clock.lastFlipNs)
+            let flipNs = try #require(display.clock.lastCompleted?.presentationNs)
             #expect(
                 flipNs - committedNs < 2 * refreshNs,
                 "flipped \(flipNs - committedNs) ns after the commit; composition costs \(display.clock.compositionCostNs) ns"

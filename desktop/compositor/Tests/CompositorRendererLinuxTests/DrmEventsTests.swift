@@ -1,3 +1,4 @@
+import CompositorDisplayPlanning
 import CompositorDrmC
 import FramePlanning
 import Glibc
@@ -25,10 +26,10 @@ import Testing
     }
 
     @Test func explicitBoundsExcludeOnlyPossiblyEarlyRefreshes() {
-        let phase = ScanoutPhase(timestampNs: 0, image: .init(raster: 900, errorNs: 100))
+        let image = ImageTime(activeNs: 0, raster: 900, errorNs: 100)
         func wake(_ earliest: UInt64?, at now: UInt64) -> UInt64? {
-            ScanoutPhase.deferUntil(
-                earliestNs: earliest, now: now, phase: phase, refreshNs: 10_000_000)?.releaseNs
+            ImageTime.deferUntil(
+                earliestNs: earliest, now: now, image: image, refreshNs: 10_000_000)?.releaseNs
         }
         #expect(wake(nil, at: 1) == nil)
         #expect(wake(1, at: 1) == nil)
@@ -38,19 +39,19 @@ import Testing
         #expect(wake(12_000_000, at: 10_006_100) == nil)
         #expect(wake(.max, at: 2_000_000_000) == .max)
         #expect(
-            ScanoutPhase.deferUntil(
-                earliestNs: 12_000_000, now: 5_000_000, phase: nil, refreshNs: 10_000_000)?
+            ImageTime.deferUntil(
+                earliestNs: 12_000_000, now: 5_000_000, image: nil, refreshNs: 10_000_000)?
                 .releaseNs
                 == 12_000_000)
     }
 
     @Test func hardwareThresholdUsesTheExcludedRasterAndNeverWraps() {
         func delay(_ raster: UInt64, now: UInt64 = 102_000_000, due: UInt64 = 110_000_000)
-            -> ScanoutPhase.Delay?
+            -> ImageTime.Delay?
         {
-            ScanoutPhase.deferUntil(
+            ImageTime.deferUntil(
                 earliestNs: due, now: now,
-                phase: .init(timestampNs: 100_000_000, image: .init(raster: raster, errorNs: 100)),
+                image: ImageTime(activeNs: 100_000_000, raster: raster, errorNs: 100),
                 refreshNs: 8_333_333)
         }
         #expect(delay(50)?.submitNs == 102_333_333)
@@ -65,7 +66,8 @@ import Testing
         ScanoutFlip(
             outputID: 1, outputGeneration: 2, submissionID: id, frameSerial: nil,
             time: .init(timestampNs: 10, sequence: id, refreshCount: 99),
-            variableRefresh: variable, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
+            timeline: RefreshTimeline(refreshNs: 8_333_333, isVariable: variable),
+            offeredNs: 7, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)
     }
 
     private func projection(_ id: UInt64, _ active: UInt64) -> nucleus_drm_image {
@@ -96,17 +98,7 @@ import Testing
         #expect(times.map(\.timestampNs) == [20])
         #expect(times.first?.refreshCount == nil)
         #expect(times.first?.isVblank == true)
-        #expect(times.first?.image == .init(raster: 123, errorNs: 3))
-    }
-
-    @Test func idleSequenceCannotDisplaceFreshImagePhase() {
-        let primary = ScanoutPhase(timestampNs: 10, image: .init(raster: 100, errorNs: 1))
-        #expect(!ScanoutPhase(timestampNs: 11).supersedes(primary))
-        #expect(primary.supersedes(ScanoutPhase(timestampNs: 10)))
-        #expect(!primary.supersedes(ScanoutPhase(timestampNs: 11)))
-        let idle = 11 + PlaneCursor.gridLifetimeNs
-        #expect(!primary.current(at: idle))
-        #expect(ScanoutPhase(timestampNs: idle).supersedes(primary))
+        #expect(times.first?.image == ImageTime(activeNs: 20, raster: 123, errorNs: 3))
     }
 
     @Test func missingImageCannotOvertakeOrStrandLaterFeedback() {
@@ -118,14 +110,16 @@ import Testing
             case .visible(let flip, let time):
                 times.append(time)
                 order.append(flip.submissionID)
-            case .cursorFlipped(_, _, let time, _): order.append(time.sequence)
+            case .cursorFlipped(_, _, let time, _, _): order.append(time.sequence)
             default: Issue.record("unexpected report")
             }
         }
         queue.request(1, covered: false)
         queue.complete(flip(1), receipt: 15)
         queue.cursor(
-            .cursorFlipped(outputID: 1, generation: 2, time: flip(2).time, place: nil),
+            .cursorFlipped(
+                outputID: 1, generation: 2, time: flip(2).time, timeline: flip(2).timeline,
+                place: nil),
             now: 16, report: record)
         queue.request(3, covered: false)
         queue.complete(flip(3), receipt: 30)
@@ -222,7 +216,7 @@ import Testing
                     let p = unsafe owner.assumingMemoryBound(to: nucleus_drm_image.self)
                     unsafe p.pointee.cookie = record.cookie
                     unsafe p.pointee.status = record.status
-                }, nil)
+                })
             #expect(rc == 0)
             #expect(result.raster == image.cookie)
             #expect(result.cookie == image.cookie)
@@ -231,7 +225,7 @@ import Testing
         for invalid in [0, 7, size + 1] {
             image.base.length = UInt32(invalid)
             try #require(unsafe write(ends[1], &image, size) == size)
-            let rc = nucleus_drm_handle_event(ends[0], nil, nil, nil, nil)
+            let rc = nucleus_drm_handle_event(ends[0], nil, nil, nil)
             #expect(rc == -1)
         }
     }
@@ -277,116 +271,6 @@ import Testing
         #expect(requests.outstanding == 0)
     }
 
-    @Test func sequenceDispatchKeepsTheFullCookieAndTimestamp() throws {
-        var ends = [Int32](repeating: -1, count: 2)
-        try #require(unsafe pipe(&ends) == 0)
-        defer {
-            _ = close(ends[0])
-            _ = close(ends[1])
-        }
-        var event = drm_event_crtc_sequence()
-        let size = MemoryLayout<drm_event_crtc_sequence>.size
-        event.base.type = UInt32(DRM_EVENT_CRTC_SEQUENCE)
-        event.base.length = UInt32(size)
-        event.user_data = 0x1_0000_0001
-        event.sequence = 0x2_0000_0002
-        event.time_ns = 12_345_678_901
-        let sent = unsafe write(ends[1], &event, size)
-        try #require(sent == size)
-        var received = drm_event_crtc_sequence()
-        // The reader borrows the stack destination only for this synchronous call.
-        let rc = unsafe nucleus_drm_handle_event(ends[0], nil, &received, nil) {
-            destination, cookie, sequence, time in
-            guard let destination = unsafe destination else { return }
-            let value = unsafe destination.assumingMemoryBound(to: drm_event_crtc_sequence.self)
-            unsafe value.pointee.user_data = cookie
-            unsafe value.pointee.sequence = sequence
-            unsafe value.pointee.time_ns = Int64(time)
-        }
-        #expect(rc == 0)
-        #expect(received.user_data == event.user_data)
-        #expect(received.sequence == event.sequence)
-        #expect(received.time_ns == event.time_ns)
-    }
-
-    @Test func continuousDemandRenewsExpiredPhaseWithoutPolling() {
-        var state = DrmRefreshRequest()
-        let lifetime = PlaneCursor.gridLifetimeNs
-        var requests = 0
-        func demand(_ now: UInt64, phase: UInt64?) {
-            state.demand(nowNs: now, phaseNs: phase, cookie: now) {
-                requests += 1
-                return nil
-            }
-        }
-        demand(1, phase: nil)
-        demand(lifetime, phase: 100)
-        demand(lifetime + 100, phase: 100)
-        #expect(requests == 1)
-        demand(lifetime + 101, phase: 100)
-        demand(lifetime + 102, phase: 100)
-        #expect(requests == 2)
-        demand(2 * lifetime + 102, phase: 2 * lifetime)
-        #expect(requests == 2)
-    }
-
-    @Test func lostReplyExpiresWithoutCreditForAnIdleCountJump() {
-        var state = DrmRefreshRequest()
-        var requests = 0
-        func queue() -> UInt64? {
-            requests += 1
-            return 700
-        }
-        state.demand(nowNs: 100, cookie: 1, queue: queue)
-        state.demand(nowNs: 102, cookie: 2, queue: queue)
-        #expect(requests == 1)
-        let now = PlaneCursor.gridLifetimeNs + 103
-        state.demand(nowNs: now, cookie: 3, queue: queue)
-        #expect(requests == 2)
-        func reply(_ cookie: UInt64) -> UInt64? {
-            state.receive(
-                cookie: cookie, sequence: 2_100, timestampNs: now + 5, nowNs: now + 7,
-                refreshNs: 10, blankNs: 0)
-        }
-        #expect(reply(1) == nil)
-        #expect(reply(3) == now + 5)
-        #expect(reply(3) == nil)
-        state.demand(nowNs: now + 9, cookie: 4, queue: queue)
-        #expect(requests == 2)
-    }
-
-    @Test func earlyReplyIsBoundedByVerticalBlank() {
-        for lead in [UInt64(281_498), 333_333, 333_334] {
-            var state = DrmRefreshRequest()
-            state.demand(nowNs: 1, cookie: 42) { 12 }
-            let stamp = 4_000_000 + lead
-            let estimate = state.receive(
-                cookie: 42, sequence: 12, timestampNs: stamp, nowNs: 4_000_000,
-                refreshNs: 8_333_333, blankNs: 333_333)
-            #expect(estimate == (lead <= 333_333 ? stamp : nil))
-        }
-    }
-
-    @Test func staleOrUnusableReferenceNeverRetriesInsideTheBurst() {
-        for (sequence, stamp, receipt) in [
-            (UInt64(0), UInt64(102), UInt64(103)), (6, 102, 103), (7, 99, 103),
-            (7, 104, 103), (7, 101, 111), (7, 119, 121),
-        ] {
-            var state = DrmRefreshRequest()
-            state.demand(nowNs: 100, cookie: 1) { 7 }
-            let result = state.receive(
-                cookie: 1, sequence: sequence, timestampNs: stamp, nowNs: receipt,
-                refreshNs: 10, blankNs: 0)
-            #expect(result == nil)
-            state.demand(nowNs: 123, cookie: 2) { 8 }
-            #expect(state.pending == nil)
-        }
-        var unsupported = DrmRefreshRequest()
-        unsupported.demand(nowNs: 1, cookie: 1) { nil }
-        unsupported.demand(nowNs: 2, cookie: 2) { 7 }
-        #expect(unsupported.pending == nil)
-    }
-
     @Test func flipDispatchKeepsTheFullCommitID() throws {
         var ends = [Int32](repeating: -1, count: 2)
         try #require(unsafe pipe(&ends) == 0)
@@ -417,7 +301,7 @@ import Testing
                 unsafe value.pointee.crtc_id = crtc
                 unsafe value.pointee.tv_sec = UInt32(time / 1_000_000_000)
                 unsafe value.pointee.tv_usec = UInt32(time % 1_000_000_000 / 1_000)
-            }, &received, nil, nil)
+            }, &received, nil)
         #expect(rc == 0)
         #expect(received.user_data == event.user_data)
         #expect(received.sequence == event.sequence)

@@ -68,12 +68,6 @@ static inline int nucleus_drm_commit(int fd, drmModeAtomicReqPtr req, uint32_t f
     return drmModeAtomicCommit(fd, req, flags, (void *)(uintptr_t)cookie);
 }
 
-/* Swift cannot import the _IOWR expression. Keep the active bit which
- * drmCrtcGetSequence omits. */
-static inline int nucleus_drm_get_sequence(int fd, struct drm_crtc_get_sequence *sample) {
-    return drmIoctl(fd, DRM_IOCTL_CRTC_GET_SEQUENCE, sample);
-}
-
 /* Independently installed driver ABI. Status 1 carries a projected
  * first active line. The two raw GPU timers never substitute for it. */
 typedef struct {
@@ -85,13 +79,11 @@ typedef struct {
 _Static_assert(sizeof(nucleus_drm_image) == 64, "image observation v1");
 #define NUCLEUS_DRM_IMAGE 0x80004e01u
 typedef void (*nucleus_drm_image_cb)(void *, nucleus_drm_image);
-typedef void (*nucleus_drm_sequence_cb)(void *, uint64_t, uint64_t, uint64_t);
 
 /* One reader for all event types. DRM returns whole records, but neither
  * alignment nor the length of an unknown extension is ours to assume. */
 static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb flip,
-                                           void *owner, nucleus_drm_image_cb image,
-                                           nucleus_drm_sequence_cb sequence) {
+                                           void *owner, nucleus_drm_image_cb image) {
     unsigned char buf[4096];
     ssize_t count = read(fd, buf, sizeof buf);
     if (count < 0) return -1;
@@ -108,11 +100,6 @@ static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb flip
             memcpy(&e, buf + off, sizeof e);
             if (flip) flip(owner, e.user_data, e.tv_sec * 1000000000ull +
                            e.tv_usec * 1000ull, e.sequence, e.crtc_id);
-        } else if (header.type == DRM_EVENT_CRTC_SEQUENCE) {
-            struct drm_event_crtc_sequence e;
-            if (header.length != sizeof e) goto invalid;
-            memcpy(&e, buf + off, sizeof e);
-            if (sequence) sequence(owner, e.user_data, e.sequence, e.time_ns);
         } else if (header.type == NUCLEUS_DRM_IMAGE && header.length == sizeof(nucleus_drm_image)) {
             nucleus_drm_image e;
             memcpy(&e, buf + off, sizeof e);

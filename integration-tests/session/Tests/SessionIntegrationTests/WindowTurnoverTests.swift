@@ -381,6 +381,44 @@ extension SessionTests {
             }
         }
 
+        /// Drag a window a short way after the display has shown nothing new for
+        /// a while. The first frame of each drag is the one to look at. The
+        /// longer spells tell how long the display's refreshes stay where the
+        /// last one put them. Everything shown is dark gray.
+        @Test(.seatTier)
+        func dragsAfterIdle() async throws {
+            let configuration = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: configuration) { session in
+                let client = try DeliveryClient(
+                    session, width: 480, height: 300, verifyPixels: false, fill: 0xff_34_34_34)
+                let window = try await session.awaitWindow {
+                    $0.title == DeliveryClient.title && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(
+                    dx: Int32((window.frame.x + window.frame.width / 2).rounded()),
+                    dy: Int32((window.frame.y + 14).rounded()))
+                var dx: Int32 = 2
+                for idle in [1500, 1500, 1500, 1500, 1500, 1500, 5000, 12000, 30000] {
+                    try await session.awaitQuiet(output)
+                    try await Task.sleep(for: .milliseconds(idle))
+                    let start = monotonicNS()
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    for _ in 0..<20 {
+                        session.pointer.move(dx: dx, dy: 0)
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                    session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+                    TestSession.report("Drag after \(idle) ms start=\(start) end=\(monotonicNS())")
+                    dx = -dx
+                }
+                withExtendedLifetime(client) {}
+            }
+        }
+
         /// Exercise a new allocation on a stable surface separately from
         /// replacing the entire client at the same size. All content stays
         /// dark gray. Only size, lifetime and the progress strip change.

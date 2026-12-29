@@ -123,21 +123,23 @@ package struct OutputPresentation: Sendable, Equatable {
     package var outputID: UInt64
     package var outputGeneration: UInt64
     package var submissionID: UInt64
-    /// Presentation estimate on `CLOCK_MONOTONIC`.
+    /// When the frame showed, on `CLOCK_MONOTONIC`.
     package var presentationNs: UInt64
     /// Flip order for observers and recordings.
     package var sequence: UInt64
     /// Vertical retrace counter for presentation feedback, when known.
     package var refreshCount: UInt64?
+    /// When the output refreshes from here on.
+    package var timeline: RefreshTimeline
     /// Whether the presentation was timed by variable refresh rather than the
     /// mode's fixed rate.
-    package var variableRefresh: Bool
+    package var variableRefresh: Bool { timeline.isVariable }
     package var hardwareFlip: Bool
-    /// Only the time of receipt is available. Retire the submission
-    /// without using this sample to phase the output.
+    /// Nothing told when the frame showed: `presentationNs` is when the display
+    /// heard that its commit completed.
     package var receiptOnly: Bool
-    /// When the frame was ready to flip: its commit, or the completion of
-    /// its render if later. Nil when the backend cannot tell.
+    /// When the frame was ready to commit: its offer to the display, or the
+    /// completion of its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
     /// Where the cursor plane shows the cursor from this flip on; nil where
     /// it shows none.
@@ -146,7 +148,7 @@ package struct OutputPresentation: Sendable, Equatable {
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
         presentationNs: UInt64, sequence: UInt64, refreshCount: UInt64?,
-        variableRefresh: Bool, hardwareFlip: Bool,
+        timeline: RefreshTimeline, hardwareFlip: Bool,
         readyNs: UInt64?, cursor: CursorPlace? = nil, receiptOnly: Bool = false
     ) {
         self.outputID = outputID
@@ -155,7 +157,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.presentationNs = presentationNs
         self.sequence = sequence
         self.refreshCount = refreshCount
-        self.variableRefresh = variableRefresh
+        self.timeline = timeline
         self.hardwareFlip = hardwareFlip
         self.receiptOnly = receiptOnly
         self.readyNs = readyNs
@@ -166,23 +168,23 @@ package struct OutputPresentation: Sendable, Equatable {
 /// A commit of a cursor plane alone reaching the screen.
 package struct OutputCursorPresentation: Sendable, Equatable {
     package var outputID: UInt64
-    /// When the plane shows it, on `CLOCK_MONOTONIC`.
+    /// When the plane showed it, on `CLOCK_MONOTONIC`, or where nothing told
+    /// that, when the display heard that its commit completed.
     package var presentationNs: UInt64
     package var sequence: UInt64
-    /// `presentationNs` is the time of a vblank and phases the output's grid.
-    /// Otherwise it estimates one, and tells nothing about the grid.
-    package var isVblank: Bool
+    /// When the output refreshes from here on.
+    package var timeline: RefreshTimeline
     /// Where the plane shows the cursor; nil where it hides it.
     package var place: CursorPlace?
 
     package init(
-        outputID: UInt64, presentationNs: UInt64, sequence: UInt64, isVblank: Bool,
+        outputID: UInt64, presentationNs: UInt64, sequence: UInt64, timeline: RefreshTimeline,
         place: CursorPlace?
     ) {
         self.outputID = outputID
         self.presentationNs = presentationNs
         self.sequence = sequence
-        self.isVblank = isVblank
+        self.timeline = timeline
         self.place = place
     }
 }
@@ -204,7 +206,6 @@ package protocol OutputPresentationSink: AnyObject {
     /// Release the scheduling slot. Client feedback follows independently.
     func outputCompleted(_ completion: OutputPresentation)
     func outputPresented(_ presentation: OutputPresentation)
-    func outputPhase(outputID: UInt64, timestampNs: UInt64, imageErrorNs: UInt64?)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
     /// The output's display flipped its cursor plane alone.

@@ -1049,13 +1049,17 @@ flip lands. That vblank does not move while the plane waits, so a display
 thread that wakes past the deadline commits at once, for the next vblank.
 A frame that makes that vblank reaches
 the display before the deadline. Where the plane would commit at once,
-with no vblank grid or at variable refresh, it waits for a frame on its
-way, at most a refresh: one asked for with the cursor, or for a move one
-the desktop expects. A new image or hiding the pointer waits for no frame.
+with no refresh predicted or at variable refresh, it waits for a frame the
+output expects, at most a refresh from the first change it has yet to show.
+That covers a new image and hiding too: a press that starts a drag replaces
+the image, and committed alone it would push the drag's first frame back a
+refresh. The desktop authorizes the cursor once the input that moved it was
+handled, when it knows whether the same input wants a frame.
 A cursor-only completion acknowledges no scene damage, client
-presentation or copy. On the NVIDIA observation path it records receipt
-and advances commit order alone. The cursor channel has no image
-notifier. Only independent retrace evidence can renew the grid there.
+presentation or copy, and takes no refresh from a frame. It dates the
+output's [timeline](#frame-opportunities) as a frame's does. The cursor
+channel has no image notifier, so on the NVIDIA observation path its
+presentation is the receipt.
 
 Where the plane cannot take the image, or refused it, the output's frame
 repairs both cursor bounds and blends the image before color conversion,
@@ -2020,60 +2024,45 @@ everything in the frame is sampled at that presentation's time.
   Wayland SHM snapshot read is queued or active, have the renderer free
   [retired staging storage](../desktop/wayland/swift-wayland-architecture.md#returning-memory).
   A shortage of credit starts it at once, and nothing waits for it.
-- **The platform supplies every target.** The compositor's output clock
-  reads DRM page flips and the mode's timings, and latches client commits
-  at its repaint deadline: the vblank less the slowest composition of the
-  last 64 frames, from deadline to ready, and a 1 ms commit margin.
-  Ready follows the kernel's return from the atomic commit, so the time
-  the driver holds a commit is already in the cost. Count it nowhere else.
-  Composed, covered and directly shown frames each keep their own costs,
-  and the next frame is expected to take the path of the last one. A
-  replaced binding or a new mode drops the costs and the grid's phase.
-  When the last four frames each cost more than a refresh, aim at the
-  first vblank the longest of them can make.
-  For a phased fixed grid, include the preceding 64 costs when waking for
-  pending work, up to the preceding flip. This covers periodic backend
-  stalls without moving the cutoff for new damage. Ready work arriving
-  inside the wake-up margin starts immediately
-  if the time left covers the admission cost and the minimum commit
-  margin. Admission uses the larger of the latest cost and the second
-  highest of the last 64, counting repeats. One expensive startup frame
-  protects the following frame, then stops delaying fresh damage once
-  a cheaper sample arrives. Two expensive frames retain the allowance.
-  On a fixed grid, a start more than one second after the preceding
-  flip uses the full historical estimate to choose the target. When
-  the last presented frame reported readiness, give ready work the
-  [whole selected interval](../graphics/native-render-qualification.md#first-frame-wake-after-idle).
-  Start at the later of the earliest permitted start and the target
-  minus one refresh. Timer-only and capture-only work keep their usual
-  deadlines. Once that frame presents with known readiness, cap
-  admission at the slowest scheduled-to-ready cost
-  since that idle interval plus 1 ms. If the peak reaches a full
-  refresh, [four consecutive costs](../graphics/native-render-qualification.md#cadence-after-gpu-recovery)
-  each at most a quarter refresh establish recovery. Restart the peak
-  at the largest of those four. Keep the wake history intact.
-  Timestamped updates use the same boundary when calculating their
-  earliest start. A mode change, resume or missing readiness clears
-  the cap. See the [physical comparison](../graphics/native-render-qualification.md#live-admission-after-idle).
-  The clock allows a margin after the preceding flip when
-  choosing a target, so a late wakeup need not skip a refresh. Expensive
-  frames can start as early as that preceding flip, once demand or a
-  timer permits. An output's first frame after a mode set leaves the
-  cost window alone. Until two costs are available, a phased fixed
-  output whose last frame reported readiness reserves at least half a
-  refresh for composition when waking for pending work. This covers an
-  empty repaint followed by the first scene. The reservation changes
-  neither admission nor the recorded costs.
-  A frame wanted only for a capture presents nothing,
-  so it composes at once instead of at the deadline, no sooner than a
-  refresh after the last frame that presented nothing; demand to show
-  something moves it to the deadline. A Wayland surface ticks on
+- **The platform supplies every target.** The display that drives an output
+  keeps its [refresh timeline](../../desktop/compositor/Sources/CompositorDisplayPlanning/RefreshTimeline.swift):
+  the last refresh the kernel dated and the mode's period. It sends the
+  timeline with every completion, so the commits of the cursor plane, the
+  fences the display waits for and the desktop's frames aim at the same
+  refreshes. Every time is on `CLOCK_MONOTONIC`. A date predicts for a
+  second, since network time adjusts that clock's rate. After that, work
+  starts at once and its completion dates the timeline again. Nothing asks
+  the kernel for a refresh in between. A prediction schedules work and never
+  says when something showed.
+- **One rule starts a frame.** The compositor latches client commits as far
+  ahead of the refresh it aims at as the slowest of the last 64 frames took,
+  plus a 1 ms commit margin. The time counts from the deadline to start the
+  frame until it was ready to commit: when the display heard of it, or when
+  its render finished if that came later. What a finished frame waits for the
+  display is no part of it. A frame asked for later than that starts at once,
+  and aims at the first refresh it makes if it takes as long as the last
+  frame did, so one slow frame costs those after it no refresh they can
+  make. Until a frame was measured the lead is half a refresh. The refresh
+  that shows the last completed frame is taken, and the next frame aims at a
+  later one. A replaced binding or a new mode drops the costs and the
+  timeline, and the first frame after it leaves the costs alone, since it
+  also pays for bringing the output up. See the
+  [comparison of start rules](../graphics/native-render-qualification.md#one-start-rule).
+- **A frame that shows nothing new keeps the output's pace.** An animation
+  asks every output for frames, those it does not reach included. After a
+  frame that changed nothing, its next one aims a refresh later, also where
+  nothing predicts a refresh or a capture copies the output meanwhile. A
+  frame wanted only for a capture presents nothing, so it composes at once,
+  no sooner than a refresh after the last frame that presented nothing. New
+  content preempts both.
+- **Clients follow the output that shows them.** A Wayland surface ticks on
   `wl_surface.frame` and aims at the next available refresh on the grid
   its `wp_presentation` feedback reports. A fixed-rate client reserves one
   slot for an outstanding presentation when its callback arrives early.
   macOS requests the screen's maximum cadence and uses
   `targetPresentationTimestamp` for presentation and `targetTimestamp`
-  for the submission deadline. Wayland supplies no latch deadline. Android uses the expected presentation and
+  for the submission deadline. Wayland supplies no latch deadline. Android
+  uses the expected presentation and
   deadline of the preferred `Choreographer` timeline. One pending UI
   message carries the newest target for the active generation, including
   the same interval when known. Revocation clears an undelivered target.
@@ -2273,52 +2262,29 @@ The compositor's contracts to clients:
   The [physical resize trace](../graphics/native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
   shows why event delivery alone cannot establish refresh phase.
   Match the binding and pending commit before interpreting the timestamp.
-  A missing, unconvertible, repeated, regressing or out-of-window time
-  still completes that submission. Leave scheduling phase and missed-frame
-  counts unchanged for invalid completion timing. An independently matched
-  image can still supply the presentation time. When presentation timing
+  A missing, unconvertible or too early time, or one further ahead than the
+  blanking before a refresh, still completes that
+  submission and dates nothing. An independently matched image can still
+  supply the presentation time. When presentation timing
   is unavailable, use monotonic receipt as the estimate and report zero
-  refresh and retrace count. Keep readiness and release evidence. An
+  refresh and retrace count, never the refresh the timeline predicts, which
+  may lie ahead. Keep readiness and release evidence. An
   invalid counter alone leaves a valid event time usable.
   Superseded content no frame showed receives a discard.
-- On NVIDIA the display thread advances fixed phase from a matched
-  primary image after its active-line uncertainty window closes. The
-  same anchor feeds cursor placement, fence deadlines and desktop
-  scheduling. Only future, unissued work can be rearmed. Ordinary
-  primary and cursor events settle ownership without advancing phase.
-  An acknowledged primary may still occupy the next scan. On a live
-  fixed grid, skip a candidate within one period after its receipt
-  while that image remains outstanding. Preserve buffer release and
-  the ability to compose immediately. Never reserve a second period
-  for missing evidence. Stale image phase expires after one second.
-- A primary completion ends render inactivity even without a visible
-  image. Cursor movement and phase observations cannot keep the renderer
-  warm. After one second without primary work, ready damage can use the
-  full selected interval. A recent receipt cannot prolong an old image
-  anchor. Exclude the first completion after bring-up, mode replacement
-  or resume from cost learning. Then measure each path from scheduled
-  wake to readiness, even while display phase is unknown.
+- The kernel dates a completion with the refresh that shows the commit. The
+  admitted NVIDIA driver completes a commit as soon as it took it, and dates
+  it with the refresh [before the one that shows it](../graphics/native-render-qualification.md#what-the-kernel-dates).
+  At fixed refresh that date moves the timeline, and the frame takes the
+  refresh after it. At variable refresh it tells nothing. The driver's image
+  observation tells applications when their frame appeared, and holds back a
+  frame that asked for a time. It schedules nothing else.
 - Record readiness against the issued target at completion. Count a
   missed refresh only when a matching presentation trails a fixed target
-  by more than half a period on the same grid. A later phase cannot
-  qualify an unphased target. Changing mode, switching refresh policy,
+  by more than half a period on the same grid. A later date cannot
+  qualify a target nothing predicted. Changing mode, switching refresh policy,
   suspending or replacing the binding invalidates outstanding comparisons.
   Late evidence can settle its own target without rewriting the timing
   of the latest completion.
-- On the admitted NVIDIA fixed-refresh path, the display thread requests
-  one relative CRTC sequence event on frame or cursor demand when phase
-  is absent or older than one second. Service ready commits
-  first. The request adds no wait, timer or commit. Match an integer
-  cookie on the current binding. Drop obsolete replies and reset across
-  binding, suspension and variable-refresh changes. Limit attempts to
-  one per grid lifetime even on failure. Demand alone never extends phase.
-  A newer timestamp can estimate phase for subsequent frame targets,
-  fence deadlines and cursor placement for up to one second. Ignore a
-  reply two periods late or a sample a period old. A timestamp ahead of
-  receipt must lie within vertical blanking. Use it only for starts at
-  or after that timestamp. Preserve issued targets, flip order, idle
-  accounting and feedback. This event identifies neither a presented
-  image nor the number of retraces during idle.
 
 [Callback visibility](../../desktop/compositor/Sources/CompositorWaylandRuntime/SceneFeeder.swift)
 uses scene visibility, window overlap, lock state and fullscreen

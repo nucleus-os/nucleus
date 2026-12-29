@@ -330,8 +330,18 @@ independent of these rules.
 
 ## One display timeline
 
-Each output binding owns one timeline. The driver supplies hardware
-observations and enforces qualified constraints. The display adapter
+Each output binding owns one [timeline](../../desktop/compositor/Sources/CompositorDisplayPlanning/RefreshTimeline.swift):
+the last refresh the kernel dated and the period of the mode. The display
+keeps it and sends it as a value with each completion, a frame's or the
+cursor plane's, so the cursor, the fences and the desktop's frames predict
+the same refreshes. Each value counts what the display learned, and a late
+report never replaces a later one. It uses one clock, `CLOCK_MONOTONIC`,
+and predicts for a second. Where it predicts nothing, work starts at once. A
+prediction
+schedules work and is never evidence: only a completion, an image
+observation or a receipt says when something showed. The driver's image
+observation tells applications when their frame appeared and enforces an
+earliest time a client asked for. The display adapter
 matches events and publishes immutable evidence. Nucleus chooses the
 target, lead, client cutoff and latest authorized work. Applications
 receive [opportunities](../architecture/nucleus-runtime-architecture.md#frame-opportunities)

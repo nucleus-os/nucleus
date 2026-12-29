@@ -137,8 +137,12 @@ extension WaylandRuntime {
     package func dispatchSeat() { host.inputHost?.dispatchSeat() }
     /// Read what the input devices reported, when their descriptor is readable.
     package func readInput() { host.inputHost?.readInput() }
-    /// Interpret up to a turn's input. Returns whether input still waits.
-    package func serveInput() -> Bool { host.inputHost?.serveInput() ?? false }
+    /// Interpret up to a turn's input, then have the displays show where it
+    /// left the cursor. Returns whether input still waits.
+    package func serveInput() -> Bool {
+        defer { host.server.settleCursor() }
+        return host.inputHost?.serveInput() ?? false
+    }
     /// Whether input waits that the next turn serves without waiting for the
     /// input descriptor.
     package var inputWaits: Bool { host.inputHost?.inputWaits ?? false }

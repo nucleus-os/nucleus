@@ -1033,13 +1033,10 @@ extension SessionTests {
                         let frame = try #require(timings[stamp])
                         #expect(frame.armedNanoseconds <= frame.earliestNanoseconds)
                         #expect(frame.earliestNanoseconds <= frame.scheduledNanoseconds)
-                        if let cutoff = frame.previousCutoffNanoseconds {
-                            #expect(cutoff < frame.earliestNanoseconds)
-                        }
                         #expect(frame.scheduledNanoseconds <= frame.targetNanoseconds)
                         let selection = [
                             stamp, frame.requestedNanoseconds ?? 0, frame.armedNanoseconds,
-                            frame.earliestNanoseconds, frame.previousCutoffNanoseconds ?? 0,
+                            frame.earliestNanoseconds,
                         ]
                         TestSession.report("Wayland selection ns=\(selection)")
                         let timeline = [

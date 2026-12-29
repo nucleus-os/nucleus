@@ -327,7 +327,8 @@ import Testing
             outputID: offer.outputID, outputGeneration: generation, submissionID: 1,
             frameSerial: offer.composedSerial,
             time: .init(timestampNs: 1, sequence: 1, refreshCount: nil),
-            variableRefresh: false, acceptedNs: 1, renderCompleteNs: nil, cursor: nil)
+            timeline: RefreshTimeline(refreshNs: 16_666_667), offeredNs: 1, acceptedNs: 1,
+            renderCompleteNs: nil, cursor: nil)
     }
 
     /// A client commits while a frame that shows it is prepared away from the
@@ -1090,6 +1091,8 @@ import Testing
         #expect(offer.contributions.map(\.path) == [.direct])
         #expect(offer.contributions.map(\.content) == [5])
         let cover = try requireValue(offer.cover, "nothing covers the client")
+        // The frame costs what the cover took to draw.
+        #expect(offer.drawn === cover.fence)
         let area = cover.area
         #expect(area.x <= 16 && area.y <= 16 && area.width > 16 && area.width < 40)
 

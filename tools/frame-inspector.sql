@@ -15,7 +15,7 @@ WITH marks AS (
 )
 SELECT c.ts, th.upid, c.utid, c.name, c.value
 FROM counters c JOIN thread th ON th.utid = c.utid
-WHERE c.name GLOB 'frame.*' OR c.name GLOB 'refresh.*' OR c.name GLOB 'swift.renderer.*'
+WHERE c.name GLOB 'frame.*' OR c.name GLOB 'swift.renderer.*'
    OR c.name GLOB 'swift.producer.*' OR c.name GLOB 'swift.owner.*';
 
 CREATE PERFETTO TABLE nucleus_spans AS
@@ -34,11 +34,10 @@ WITH stream AS (
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'renderer.capture_import','display.commit','display.flip','display.image',
-                 'display.feedback','desktop.cursor',
-                 'display.refresh.request','display.refresh.receive')
+                 'display.feedback','desktop.cursor')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
-  WHERE name GLOB 'frame.*' OR name GLOB 'refresh.*'
+  WHERE name GLOB 'frame.*'
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event
   FROM stream
@@ -52,11 +51,6 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.output' THEN m.value END) AS output,
        max(CASE WHEN m.name='frame.request_id' THEN m.value END) AS frame_request,
        max(CASE WHEN m.name='frame.generation' THEN m.value END) AS generation,
-       max(CASE WHEN m.name='refresh.cookie' THEN m.value END) AS refresh_cookie,
-       max(CASE WHEN m.name='refresh.queued' THEN m.value END) AS refresh_queued,
-       max(CASE WHEN m.name='refresh.timestamp_ns' THEN m.value END) AS refresh_timestamp_ns,
-       max(CASE WHEN m.name='refresh.received_ns' THEN m.value END) AS refresh_received_ns,
-       max(CASE WHEN m.name='refresh.estimate_ns' THEN m.value END) AS refresh_estimate_ns,
        max(CASE WHEN m.name='frame.submission' THEN m.value END) AS submission,
        max(CASE WHEN m.name='frame.serial' THEN m.value END) AS serial,
        max(CASE WHEN m.name='frame.revision' THEN m.value END) AS revision,
@@ -83,7 +77,6 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.present' THEN m.value END) AS present,
        max(CASE WHEN m.name='frame.armed_ns' THEN m.value END) AS armed_ns,
        max(CASE WHEN m.name='frame.earliest_ns' THEN m.value END) AS earliest_ns,
-       max(CASE WHEN m.name='frame.previous_cutoff_ns' THEN m.value END) AS previous_cutoff_ns,
        max(CASE WHEN m.name='frame.phase_ns' THEN m.value END) AS phase_ns,
        max(CASE WHEN m.name='frame.receipt_only' THEN m.value END) AS receipt_marker,
        max(CASE WHEN m.name='frame.missed_deadline' THEN m.value END) AS deadline_marker,
@@ -113,11 +106,6 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.rejection' THEN m.value END) AS rejection,
        max(CASE WHEN m.name='frame.period_ns' THEN m.value END) AS period_ns,
        max(CASE WHEN m.name='frame.vrr' THEN m.value END) AS vrr,
-       max(CASE WHEN m.name='frame.probe' THEN m.value END) AS probe,
-       max(CASE WHEN m.name='frame.probe_ns' THEN m.value END) AS probe_ns,
-       max(CASE WHEN m.name='frame.probe_errno' THEN m.value END) AS probe_errno,
-       max(CASE WHEN m.name='frame.probe_count' THEN m.value END) AS probe_count,
-       max(CASE WHEN m.name='frame.probe_time' THEN m.value END) AS probe_time,
        max(CASE WHEN m.name='frame.in_flight' THEN m.value END) AS in_flight
 FROM marked m JOIN slice s ON s.id = m.event
 WHERE m.ts >= s.ts AND m.ts < s.ts+s.dur
@@ -166,17 +154,6 @@ SELECT f.upid,f.output,f.generation,f.submission,f.crtc,coalesce(r.records,0) AS
 FROM nucleus_events f LEFT JOIN results r USING(upid,output,generation,submission)
 WHERE f.name='display.flip' AND f.cursor_only=0;
 
--- Sequence replies belong to a binding, never to a frame submission.
-CREATE PERFETTO VIEW nucleus_refresh_requests AS
-SELECT q.upid, q.output, q.generation, q.refresh_cookie, q.ts AS request_ts,
-       q.refresh_queued AS queued, r.ts AS reply_ts,
-       r.refresh_timestamp_ns AS timestamp_ns, r.refresh_received_ns AS received_ns,
-       r.refresh_estimate_ns AS estimate_ns
-FROM nucleus_events q LEFT JOIN nucleus_events r
-  ON r.upid=q.upid AND r.output=q.output AND r.generation=q.generation
-  AND r.refresh_cookie=q.refresh_cookie AND r.name='display.refresh.receive'
-WHERE q.name='display.refresh.request';
-
 -- A missing end is unresolved, including teardown and truncated recordings.
 -- Keep the reported estimate but exclude receipt times from latency.
 -- Older traces lack a receipt marker and reported the original event.
@@ -223,17 +200,17 @@ SELECT f.upid,f.output,f.generation,f.submission,f.receipt_only,f.feedback_ns,
        CASE WHEN o.offers=1 THEN f.feedback_ns-o.stamp END AS handoff_ns
 FROM nucleus_frames f LEFT JOIN offers o USING(upid,output,generation,submission);
 
--- The queried CRTC may already have advanced. Compare only matching low
--- words in a fresh query. A shared source never proves optical timing.
+-- What the kernel dated each completed frame with, and the dated refresh its
+-- target was predicted from. A completion dated with the refresh before the
+-- one that shows it says nothing of its own presentation, which only the
+-- driver's image observation tells.
 CREATE PERFETTO VIEW nucleus_refresh AS
 WITH anchors AS (
-  SELECT upid,output,generation,event_ns,max(cursor_only) AS cursor_only,max(msc) AS msc
-  FROM nucleus_events WHERE name='display.flip' AND rejection=0
-  GROUP BY upid,output,generation,event_ns HAVING count(*)=1
-), images AS (
-  SELECT DISTINCT p.upid,p.output,p.generation,p.flip_ns
-  FROM nucleus_frames p JOIN nucleus_events e USING(upid,output,generation,submission)
-  WHERE e.name='display.flip' AND e.rejection=9 AND p.flip_ns IS NOT NULL
+  SELECT upid,output,generation,CASE rejection WHEN 0 THEN event_ns ELSE raw_ns END AS dated_ns,
+         min(cursor_only) AS cursor_only
+  FROM nucleus_events
+  WHERE name='display.flip' AND (rejection=0 OR rejection=10 AND monotonic=1)
+  GROUP BY 1,2,3,4
 ), flips AS (
   SELECT *, lag(event_ns) OVER w AS previous_ns, lag(rejection) OVER w AS previous_rejection,
          lag(flip_order) OVER w AS previous_order
@@ -242,48 +219,27 @@ WITH anchors AS (
 )
 SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        d.raw_ns,d.monotonic,d.accepted_ns,d.received_ns,d.event_ns,
-       d.raw_sequence,d.msc,d.period_ns,d.vrr,d.probe_ns,d.probe_errno,
-       d.probe_count,d.probe_time,
-       CASE d.probe WHEN 0 THEN 'unknown' WHEN 1 THEN 'unsupported'
-            WHEN 2 THEN 'inactive' WHEN 3 THEN 'stale' WHEN 4 THEN 'candidate'
-            WHEN 5 THEN 'advancing' WHEN 6 THEN 'failed' END AS query_state,
+       d.raw_sequence,d.msc,d.period_ns,d.vrr,
        CASE d.rejection WHEN 0 THEN 'event' WHEN 1 THEN 'missing'
             WHEN 2 THEN 'conversion' WHEN 3 THEN 'before commit' WHEN 4 THEN 'future'
-            WHEN 5 THEN 'repeated' WHEN 6 THEN 'regressed'
-            WHEN 7 THEN 'uncounted estimate' WHEN 8 THEN 'cursor receipt'
-            WHEN 9 THEN 'primary receipt' END AS timing,
+            WHEN 10 THEN 'refresh before' END AS timing,
        CASE WHEN d.rejection IS NULL THEN 'unknown'
+            WHEN d.rejection=10 AND f.flip_ns IS NOT NULL THEN 'image'
             WHEN d.rejection<>0 THEN 'receipt'
             WHEN d.msc IS NULL THEN 'uncounted event'
-            WHEN d.probe=5 AND d.probe_ns>=d.received_ns
-                 AND (d.probe_count & 4294967295)=d.raw_sequence
-                 AND abs(d.probe_time-d.event_ns)<1000 THEN 'query agrees'
             ELSE 'counted event' END AS evidence,
        f.target,f.armed_ns,f.phase_ns,f.armed_ns-f.phase_ns AS phase_age_ns,
        CASE WHEN f.armed_ns IS NULL THEN 'unknown'
-            WHEN f.phase_ns IS NULL THEN 'unphased'
-            WHEN i.flip_ns IS NOT NULL THEN 'primary image'
-            WHEN a.event_ns IS NULL AND EXISTS (
-              SELECT 1 FROM nucleus_refresh_requests r
-              WHERE r.upid=f.upid AND r.output=f.output AND r.generation=f.generation
-                AND r.estimate_ns=f.phase_ns AND r.received_ns<=f.armed_ns
-            ) THEN 'sequence estimate'
-            WHEN a.event_ns IS NULL THEN 'unmatched'
+            WHEN f.phase_ns IS NULL THEN 'unpredicted'
+            WHEN a.dated_ns IS NULL THEN 'unmatched'
             WHEN a.cursor_only=1 THEN 'cursor'
-            WHEN a.msc IS NULL THEN 'uncounted frame'
-            ELSE 'counted frame' END AS phase_source,
-       f.armed_ns-f.phase_ns>1000000000 AS armed_after_idle,
-       f.ready_margin_ns,f.terminal,
-       CASE WHEN d.rejection=9 THEN f.flip_ns-f.target
-            WHEN d.rejection=0 AND d.event_ns=f.flip_ns
-            THEN d.event_ns-f.target END AS target_error_ns,
+            ELSE 'frame' END AS phase_source,
+       f.ready_margin_ns,f.terminal,f.flip_ns-f.target AS target_error_ns,
        CASE WHEN d.rejection=0 AND d.previous_rejection=0
                  AND d.previous_order+1=d.flip_order THEN d.event_ns-d.previous_ns END AS interval_ns
 FROM flips d LEFT JOIN nucleus_frames f USING(upid,output,generation,submission)
-LEFT JOIN images i ON i.upid=f.upid AND i.output=f.output AND i.generation=f.generation
-                  AND i.flip_ns=f.phase_ns
 LEFT JOIN anchors a ON a.upid=f.upid AND a.output=f.output AND a.generation=f.generation
-                   AND a.event_ns=f.phase_ns;
+                   AND a.dated_ns=f.phase_ns;
 
 CREATE PERFETTO TABLE nucleus_views AS
 WITH released_groups AS (

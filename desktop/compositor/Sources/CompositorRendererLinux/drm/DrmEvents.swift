@@ -97,7 +97,7 @@ struct DrmImageRequests {
 /// Cursor reports stay in sequence even when an image result is late.
 struct DrmVisibility {
     private enum Evidence {
-        case waiting, unavailable, projection(UInt64, ScanoutPhase.Image)
+        case waiting, unavailable, projection(ImageTime)
     }
 
     private struct Entry {
@@ -125,7 +125,9 @@ struct DrmVisibility {
     mutating func observe(_ image: nucleus_drm_image, now: UInt64) {
         let evidence: Evidence =
             image.status == 1
-            ? .projection(image.active_ns, .init(raster: image.raster, errorNs: image.error_ns))
+            ? .projection(
+                ImageTime(
+                    activeNs: image.active_ns, raster: image.raster, errorNs: image.error_ns))
             : .unavailable
         if requested == image.cookie {
             early = evidence
@@ -171,9 +173,10 @@ struct DrmVisibility {
             switch entry.evidence {
             case .waiting:
                 if canWait { return deadline }
-            case .projection(let active, let image):
+            case .projection(let image):
+                let active = image.activeNs
                 let error = image.errorNs
-                if !flip.variableRefresh, active >= flip.readyNs, active > previousNs,
+                if !flip.variableRefresh, active >= flip.acceptedNs, active > previousNs,
                     active <= deadline - error
                 {
                     if active + error <= now {
@@ -202,15 +205,6 @@ private func drmImageTrampoline(_ owner: UnsafeMutableRawPointer?, _ image: nucl
     device.receivedImage(image)
 }
 
-/// The display thread lends its owner only for the synchronous drain.
-private func drmSequenceTrampoline(
-    _ owner: UnsafeMutableRawPointer?, _ cookie: UInt64, _ sequence: UInt64, _ ns: UInt64
-) {
-    guard let owner = unsafe owner else { return }
-    let device = unsafe Unmanaged<DRMDisplayDevice>.fromOpaque(owner).takeUnretainedValue()
-    device.receivedSequence(cookie: cookie, sequence: sequence, timestampNs: ns)
-}
-
 /// Only the owner of the device reads its descriptor.
 enum DrmEventPump {
     /// Dispatch events by cookie. Never waits. Returns false once the device has no
@@ -220,10 +214,11 @@ enum DrmEventPump {
         guard unsafe poll(&ready, 1, 0) > 0 else { return true }
         guard ready.revents & Int16(POLLIN) != 0 else { return false }
         // A read would wait on an empty blocking descriptor.
+        // The display thread lends its owner only for the synchronous drain.
         let result = withExtendedLifetime(owner) {
             unsafe nucleus_drm_handle_event(
                 fd, drmPageFlipTrampoline, Unmanaged.passUnretained(owner).toOpaque(),
-                drmImageTrampoline, drmSequenceTrampoline)
+                drmImageTrampoline)
         }
         guard result != 0 else { return true }
         let code = rendererErrno()

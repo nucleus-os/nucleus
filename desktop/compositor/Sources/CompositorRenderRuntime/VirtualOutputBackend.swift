@@ -116,7 +116,6 @@ package final class VirtualOutputBackend: OutputBackend {
         var targetNs: UInt64
         var readyNs: UInt64
         var presentationNs: UInt64
-        var variableRefresh: Bool
     }
 
     /// A frame the output took while its cursor plane's flip was pending,
@@ -144,8 +143,8 @@ package final class VirtualOutputBackend: OutputBackend {
     private struct Attached {
         var output: ConnectedOutput
         var attachment: OutputAttachment
-        /// The vblank period of the timing the output is driven at.
-        var periodNs: UInt64 { Output.periodNs(attachment.mode.mode.refreshMhz) }
+        /// When the output refreshes, as its flips date it.
+        var timeline: RefreshTimeline
         var generation: UInt64
         /// The scene revision this output last presented, nil before its
         /// first frame.
@@ -159,8 +158,6 @@ package final class VirtualOutputBackend: OutputBackend {
         var inFlight: Flight?
         /// The frame that commits once the cursor plane's flip lands.
         var waiting: WaitingFrame?
-        /// The latest flip.
-        var lastFlipNs: UInt64?
         /// What the desktop knows of the cursor, as a DRM presenter keeps it.
         var cursor: CursorPresentation
         /// The cursor plane, as a DRM display arbitrates it.
@@ -170,6 +167,17 @@ package final class VirtualOutputBackend: OutputBackend {
         /// The color adjustment the last frame shows.
         var presentedAdjustment = OutputColorAdjustment()
         var sequence: UInt64 = 0
+
+        var adaptiveSync: Bool {
+            output.adaptiveSyncCapable && (attachment.adaptiveSync ?? true)
+        }
+
+        /// Refresh as the attachment asks. A change of kind begins a timeline
+        /// that nothing shown before tells of.
+        mutating func followAdaptiveSync() {
+            guard timeline.isVariable != adaptiveSync else { return }
+            timeline = timeline.restarted(isVariable: adaptiveSync)
+        }
     }
 
     package weak var presentationSink: (any OutputPresentationSink)?
@@ -487,10 +495,15 @@ package final class VirtualOutputBackend: OutputBackend {
             modesets[output.id, default: 0] += 1
             // A virtual cursor plane takes an image of any size.
             let plane = declared[output.id]?.cursorPlane == true
-            attached[output.id] = Attached(
-                output: output, attachment: attachment, generation: outputGeneration,
+            var installed = Attached(
+                output: output, attachment: attachment,
+                timeline: RefreshTimeline(
+                    refreshNs: Output.periodNs(attachment.mode.mode.refreshMhz)),
+                generation: outputGeneration,
                 cursor: CursorPresentation(
                     planeSize: plane ? CursorPlaneSize(width: .max, height: .max) : nil))
+            installed.followAdaptiveSync()
+            attached[output.id] = installed
         }
     }
 
@@ -552,8 +565,7 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        guard let output = attached[outputID] else { return false }
-        return output.output.adaptiveSyncCapable && (output.attachment.adaptiveSync ?? true)
+        attached[outputID]?.adaptiveSync ?? false
     }
 
     package func render(_ request: OutputFrameRequest) {
@@ -665,9 +677,8 @@ package final class VirtualOutputBackend: OutputBackend {
                 submissionID: submissionID, targetNs: request.targetNs, readyNs: readyNs,
                 cursor: cursorPlan)
         } else {
-            output.inFlight = frameFlight(
-                of: output, submissionID: submissionID, targetNs: request.targetNs,
-                readyNs: readyNs)
+            commitFrame(
+                submissionID, on: &output, targetNs: request.targetNs, readyNs: readyNs)
             // The commit carries the newest cursor the plane can show, as a
             // DRM display's does.
             output.plane.committed(output.plane.plan(for: cursorPlan))
@@ -695,19 +706,22 @@ package final class VirtualOutputBackend: OutputBackend {
         attached[outputID]?.plane.shown
     }
 
-    package func authorizeCursor(_ cursor: OutputCursor?, outputID: UInt64) -> Bool {
-        authorize(cursor, withFrame: false, on: outputID)
+    package func authorizeCursor(
+        _ cursor: OutputCursor?, withFrame: Bool, outputID: UInt64
+    ) -> Bool {
+        authorize(cursor, withFrame: withFrame, on: outputID)
         scheduleCursor(outputID)
         return attached[outputID]?.cursor.needsFrame ?? true
     }
 
-    /// Authorize `cursor` on `outputID`, as a move or with a frame asked for
-    /// with it, as a DRM presenter tells its display.
+    /// Authorize `cursor` on `outputID`, by itself or with a frame the output
+    /// is to show, as a DRM presenter tells its display.
     private func authorize(_ cursor: OutputCursor?, withFrame: Bool, on outputID: UInt64) {
         guard var output = attached[outputID],
             let authorization = output.cursor.authorize(cursor, withFrame: withFrame)
         else { return }
-        output.plane.authorize(authorization, nowNs: nowNs, refreshNs: output.periodNs)
+        output.plane.authorize(
+            authorization, nowNs: nowNs, refreshNs: output.timeline.refreshNs)
         attached[outputID] = output
     }
 
@@ -718,9 +732,7 @@ package final class VirtualOutputBackend: OutputBackend {
         guard var output = attached[outputID] else { return }
         output.cursorCommitNs = nil
         if applied.contains(outputID), output.inFlight == nil, output.plane.due != nil {
-            output.cursorCommitNs = output.plane.commitNs(
-                nowNs: nowNs, lastFlipNs: output.lastFlipNs, refreshNs: output.periodNs,
-                variableRefresh: adaptiveSyncEnabled(outputID: outputID))
+            output.cursorCommitNs = output.plane.commitNs(nowNs: nowNs, on: output.timeline)
         }
         attached[outputID] = output
         if let commitNs = output.cursorCommitNs, commitNs <= nowNs { commitCursor(outputID) }
@@ -735,17 +747,17 @@ package final class VirtualOutputBackend: OutputBackend {
         if refusingCursorCommits.contains(outputID), let image = plan.image {
             output.plane.refuse(plan)
             if let authorization = output.cursor.refusePlane(image.generation) {
-                output.plane.authorize(authorization, nowNs: nowNs, refreshNs: output.periodNs)
+                output.plane.authorize(
+                    authorization, nowNs: nowNs, refreshNs: output.timeline.refreshNs)
             }
             attached[outputID] = output
             report(on: outputID) { $0.outputCursorRefused(outputID: outputID) }
             return
         }
-        let variableRefresh = adaptiveSyncEnabled(outputID: outputID)
         let presentationNs = cursorPresentationNs(of: output, committedAt: nowNs)
         output.inFlight = Flight(
             commit: .cursor, targetNs: presentationNs, readyNs: nowNs,
-            presentationNs: presentationNs, variableRefresh: variableRefresh)
+            presentationNs: presentationNs)
         output.plane.committed(plan)
         attached[outputID] = output
         cursorCommits.append(
@@ -767,29 +779,31 @@ package final class VirtualOutputBackend: OutputBackend {
     /// made on a vblank misses it, as with KMS.
     private func nextVblank(of output: Attached, after nanoseconds: UInt64) -> UInt64 {
         let declared = self.declared[output.output.id]
-        let period = output.periodNs
+        let period = output.timeline.refreshNs
         let phase = startNs &+ (declared?.phaseOffsetNs ?? 0)
         guard nanoseconds >= phase else { return phase }
         return phase &+ ((nanoseconds - phase) / period &+ 1) &* period
     }
 
-    /// Where a frame committed on `output` and ready at `readyNs` flips: the
+    /// Commit a frame on `output` that is ready at `readyNs`. It flips at the
     /// first vblank after that, or under variable refresh then and a refresh
     /// after the last flip.
-    private func frameFlight(
-        of output: Attached, submissionID: UInt64, targetNs: UInt64, readyNs: UInt64
-    ) -> Flight {
-        let variableRefresh = adaptiveSyncEnabled(outputID: output.output.id)
-        let presentationNs: UInt64
-        if variableRefresh {
-            let earliest = output.lastFlipNs.map { $0 &+ output.periodNs } ?? readyNs
-            presentationNs = max(readyNs, earliest)
-        } else {
-            presentationNs = nextVblank(of: output, after: readyNs)
-        }
-        return Flight(
+    private func commitFrame(
+        _ submissionID: UInt64, on output: inout Attached, targetNs: UInt64, readyNs: UInt64
+    ) {
+        output.followAdaptiveSync()
+        output.inFlight = Flight(
             commit: .frame(submissionID: submissionID), targetNs: targetNs, readyNs: readyNs,
-            presentationNs: presentationNs, variableRefresh: variableRefresh)
+            presentationNs: output.timeline.isVariable
+                ? variableFlipNs(of: output, reachedAt: readyNs)
+                : nextVblank(of: output, after: readyNs))
+    }
+
+    /// When the panel of `output` shows a commit that reaches it at
+    /// `reachedNs` at variable refresh.
+    private func variableFlipNs(of output: Attached, reachedAt reachedNs: UInt64) -> UInt64 {
+        let timeline = output.timeline
+        return max(reachedNs, timeline.refreshedNs.map { $0 &+ timeline.refreshNs } ?? reachedNs)
     }
 
     /// When the next commit flips, among `outputIDs` (nil: every output): one
@@ -807,11 +821,9 @@ package final class VirtualOutputBackend: OutputBackend {
     /// reaches the panel, the commit margin later, and a refresh after the
     /// last flip.
     private func cursorPresentationNs(of output: Attached, committedAt commitNs: UInt64) -> UInt64 {
-        guard adaptiveSyncEnabled(outputID: output.output.id) else {
-            return nextVblank(of: output, after: commitNs)
-        }
-        let reached = commitNs &+ PlaneCursor.commitMarginNs
-        return max(reached, output.lastFlipNs.map { $0 &+ output.periodNs } ?? reached)
+        output.timeline.isVariable
+            ? variableFlipNs(of: output, reachedAt: commitNs &+ RefreshTimeline.commitMarginNs)
+            : nextVblank(of: output, after: commitNs)
     }
 
     /// What happens next on an output as time advances.
@@ -856,7 +868,9 @@ package final class VirtualOutputBackend: OutputBackend {
     private func land(_ flip: Flight, on id: UInt64) {
         guard var output = attached[id] else { return }
         output.inFlight = nil
-        output.lastFlipNs = flip.presentationNs
+        let isFrame = if case .frame = flip.commit { true } else { false }
+        output.timeline.completed(
+            acceptedNs: flip.readyNs, datedNs: flip.presentationNs, isFrame: isFrame)
         output.sequence &+= 1
         attached[id] = output
         let sequence = output.sequence
@@ -866,7 +880,7 @@ package final class VirtualOutputBackend: OutputBackend {
             let presentation = OutputPresentation(
                 outputID: id, outputGeneration: output.generation,
                 submissionID: submissionID, presentationNs: flip.presentationNs,
-                sequence: sequence, refreshCount: nil, variableRefresh: flip.variableRefresh,
+                sequence: sequence, refreshCount: nil, timeline: output.timeline,
                 hardwareFlip: false, readyNs: flip.readyNs, cursor: place)
             report(on: id) {
                 $0.outputCompleted(presentation)
@@ -882,7 +896,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 $0.outputCursorPresented(
                     OutputCursorPresentation(
                         outputID: id, presentationNs: flip.presentationNs, sequence: sequence,
-                        isVblank: true, place: place))
+                        timeline: output.timeline, place: place))
             }
             commitWaitingFrame(on: id)
         }
@@ -894,8 +908,8 @@ package final class VirtualOutputBackend: OutputBackend {
     /// flip landed, with the newest cursor the plane can show.
     private func commitWaitingFrame(on id: UInt64) {
         guard var output = attached[id], let waiting = output.waiting.take() else { return }
-        output.inFlight = frameFlight(
-            of: output, submissionID: waiting.submissionID, targetNs: waiting.targetNs,
+        commitFrame(
+            waiting.submissionID, on: &output, targetNs: waiting.targetNs,
             readyNs: max(waiting.readyNs, nowNs))
         output.plane.committed(output.plane.plan(for: waiting.cursor))
         attached[id] = output

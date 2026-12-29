@@ -860,9 +860,8 @@ vblank initialization on kernels with `crtc_state.no_vblank`. Its
 [DRM event helper](https://codebrowser.dev/linux/linux/drivers/gpu/drm/drm_vblank.c.html#1142).
 Without vblank support the helper samples monotonic time and supplies
 sequence zero. This explains the timing source. The reason completion
-arrives so soon after idle remains open. Check
-[refresh prediction](rendering-plan.md#phase-7--schedule-and-report-from-one-timeline)
-before using the event as evidence of scanout phase.
+arrives so soon after idle remains open. The admitted driver's dates are
+[described below](#what-the-kernel-dates).
 
 Load [the frame inspector](../../tools/frame-inspector.sql). Form
 `watched_run` with `UNION ALL` over one
@@ -1172,10 +1171,33 @@ through callback shutoff, wrap and reset.
 
 On the fixed 120 Hz desktop all 16 relative sequence requests returned
 within bounds. Nine replies preceded first active scan within the
-333,333 ns blank. Use the estimate only once its time has arrived.
-The inspector attributed 87 of 331 targets to six such anchors.
-Of 331 completions, 146 preceded acceptance. Renew expired phase on
-demand. Never turn a sequence estimate into a physical count or image ID.
+333,333 ns blank. Of 331 completions, 146 preceded acceptance.
+Nucleus no longer sends these requests: a
+[completion dates the timeline](#what-the-kernel-dates) as well.
+
+##### What the kernel dates
+
+A completion's timestamp tells when the display refreshed, at the first visible
+line. The event comes in the [blanking before that line](https://github.com/torvalds/linux/blob/v7.0/drivers/gpu/drm/drm_vblank.c),
+so a genuine date can lie up to that long after its receipt. Which refresh it
+names differs by driver. DRM's own helpers, which amdgpu and vkms use, date it
+with the refresh that shows the commit. The admitted NVIDIA driver completes
+a commit once it took it, 0.13 ms after acceptance at the median, and dates
+it with the refresh before the one that shows it. On the RTX 4090 at fixed
+4K 120 Hz the driver's image observation followed the date by exactly one
+refresh in 4,443 of 4,451 frames. The date usually lies before the acceptance.
+
+Both times lie on the same refreshes. Kernel dates fit the period to about
+7 µs, and the display kept its rhythm across 30.6 s of idle to within 21 ns
+on the GPU's clock. Network time was adjusting `CLOCK_MONOTONIC` by 94 parts
+per million, so a prediction from a date a second old is off by up to 94 µs,
+and after 12 s it was off by 0.84 ms. Nucleus predicts for a second.
+
+A commit of the cursor plane alone is dated on the same refreshes, and shares
+its refresh with the frame before it. It delayed the next frame in 1 of 1,552
+cases. It therefore moves the timeline and takes no refresh from a frame. At
+variable refresh the panel keeps no rhythm, and a date tells nothing of the
+next refresh.
 
 ##### Live checksum bounds
 
@@ -1224,9 +1246,10 @@ when reopening a stall.
 
 NVKMS [allocates no cursor notifier](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor.c#L332).
 The [position update](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/ba3823a834452b9975932c4fa28713d72ecf3e4c/src/nvidia-modeset/src/nvkms-cursor3.c#L63-L106)
-uses a separate channel. Keep cursor acknowledgments out of phase
-and hardware latency. In `isolatedCursorFeedback`, renewing expired
-phase reduced a 120-move burst from 120 commits to 54. All six held
+uses a separate channel, so keep cursor acknowledgments out of hardware
+latency. Their dates lie on the [same refreshes as a frame's](#what-the-kernel-dates)
+and move the timeline. In `isolatedCursorFeedback`, predicting the refresh
+reduced a 120-move burst from 120 commits to 54. All six held
 checksums matched. This measures submission work only.
 
 ##### Continuous cursor checksums
@@ -2569,44 +2592,11 @@ its scheduled time by under 0.03 ms, after a request-to-schedule delay
 of 1.44 and 6.16 ms respectively. One run per policy cannot establish
 a reliable timing gain.
 
-##### First frame wake after idle
-
-Keep the [clock's](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-historical admission cutoff. For ready work on a phased fixed output
-after more than one second without a flip, allow the full selected
-refresh interval when the last frame reported readiness. In the
-043048 run this could recover 1.44 ms at resize and 1.71 ms at
-replacement. The other 4.45 ms at replacement came before the start
-of the chosen interval. Timer-only frames, capture pacing and VRR keep
-their existing rules.
-
-Replay the first resize and replacement frames of 041013, 041552,
-042531 and 043048 UTC. Hold the target and scheduled-to-ready cost
-fixed. Set the start to the later of request and target minus
-8,333,333 ns. Three of six negative margins become positive. The
-other three already started on request. This estimates available time
-without predicting a change in GPU execution or actual flip time.
+##### SHM copier behind a first replacement
 
 The December 20 run at 043706 UTC repeated the physical RTX 4090 test
-at fixed 4K 120 Hz, native AB30, shader conversion and automatic clocks.
-Before both triggers samples showed 210/405 MHz with zero GPU and decoder
-use. Chrome and Codex were active during replacement. The trace matched
-all 67 flips and ready margins with no lease requests or reported data
-loss and 14 skipped perf samples. The service logged no floor changes.
-
-| First frame | Trigger to request ms | Request to scheduled start ms | Start advanced ms | Ready margin ms | Trigger to flip ms |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Resize | 1.68 | 0.00 | 1.06 | −0.37 | 7.40 |
-| Replacement | 104.79 | 2.18 | 1.66 | +0.62 | 115.13 |
-
-Compute the advance against the same frame's target minus the preceding
-`swift.frame.*.lead_ns`, bounded by the request. The counter records
-historical lead. Use `target - scheduled` for the actual allowance.
-The first resize was ready 0.055 ms before its actual flip. Every
-other frame met its readiness target. All flips were within 1.12 ms
-of target and none of the 65 within-action intervals exceeded 12.5 ms.
-
-Investigate the delay before the replacement request separately. A
+at fixed 4K 120 Hz. The first replacement was requested 104.79 ms after
+its trigger, and the first resize 1.68 ms after its own. A
 new [SHM copier](../../bindings/wayland/Sources/WaylandSocketC/ShmProcess.c)
 started 1.23 ms after the trigger. Its first running interval lasted
 102.24 ms while the storage thread spent 102.31 ms in uninterruptible
@@ -2985,106 +2975,16 @@ Perfetto lost CPU sampling records, so use the matched frame events
 for timing and repeat under controlled load before attributing CPU
 delays or choosing a lead threshold.
 
-##### Admission after idle
-
-Replay the four policy sessions and the input sweep above. Preserve
-every observed request, preceding flip and scheduled-to-ready cost.
-Use all intervening frames to maintain the 64-frame admission and
-128-frame wake histories. Reconstruct the fixed grid at 8,333,333 ns
-per refresh. Exclude three updates where request time and the preceding
-frame flip did not reproduce the recorded target or scheduled start.
-Both matched exactly for the remaining 4893 updates.
-
-Treat a request more than one second after the preceding flip as a new
-burst. Compare the usual admission cost with one computed from only the
-current burst and use the smaller. Keep the wake history intact. Unless
-stated otherwise, retain normal admission for the first frame. Move
-the observed duration to the revised scheduled start and count negative
-ready margins separately from positive margins below 1 ms.
-
-| Admission within the burst | Earlier targets | Newly late | Already late, still late | Ready with <1 ms left | ≥1 ms left |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Reset before the first request | 29 | 3 | 2 | 1 | 23 |
-| Reset after the first presentation | 21 | 1 | 0 | 1 | 19 |
-| After first, add 1 ms to the burst estimate | 15 | 1 | 0 | 0 | 14 |
-| After first, use burst maximum plus 1 ms | 8 | 0 | 0 | 0 | 8 |
-
-Only the last variant preserved the reserve on every advanced frame.
-All eight came from the second 150 ms round. Seven moved to the next
-refresh and one from the third to the second. The smallest modeled
-margin was 1.22 ms. The same eight qualified with idle thresholds of
-0.5 and 5 seconds. Cross-check that round by taking the running maximum
-of `ready_ns - scheduled` over preceding submissions in the burst.
-Require `request + maximum + 1000000 <= target - 8333333`. Wake lead
-already covered a full refresh, so the earlier start was the request.
-
-##### Independent strip updates after idle
-
-Test the burst maximum plus 1 ms on a separate workload with the live
-clock unchanged. On the same physical RTX 4090 output at 4K 120 Hz,
-use a temporary delivery client to repaint a progress bar in a full-width
-SHM strip. Run four pairs of rounds with strip heights 64, 256, 64 and
-256 pixels. Present a static message and wait eight seconds each round.
-Start the first round of each pair without input and the second 100 ms
-after a key reply. Submit 32 updates per round. Wait for presentation
-feedback and buffer release. For updates after the first, cycle through
-1.25, 2, 2.75 and 3.5 ms from the preceding flip before painting.
-No competing Collider work appeared in lock checks. Sampled decoder
-utilization was zero.
-
-All 256 updates matched composed frames with readiness timestamps.
-The replay reproduced 255 target and start pairs exactly. Exclude the
-first update of round five from comparison. All 248 within-round
-intervals targeted the second refresh. Count gaps over 12.5 ms from
-presentation feedback independently of the target.
-
-| Input | Intervals | Observed gaps | Late ready | Earlier targets in replay | Smallest modeled reserve on advanced frames |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| None | 124 | 77 | 13 | 0 | — |
-| Key | 124 | 64 | 0 | 124 | 1.73 ms |
-
-The same 124 qualified with idle thresholds of 0.5, 1 and 5 seconds.
-All four keyed rounds retained the reserve. In each, 15 updates already
-presented within 12.5 ms despite the later target. The replay fixes
-subsequent requests and costs even when an earlier flip would change
-client pacing. It cannot establish how many gaps would disappear.
-
-##### Live admission after idle
-
-Repeat the strip workload with the [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-using the burst maximum plus 1 ms to cap historical admission. Preserve
-the first target and wake history. One physical session per policy
-matched all 256 composed updates to feedback and readiness. Each row
-excludes the four first updates and counts 124 intervals. The span is
-the mean time from the first presentation to the last in each burst.
-
-| Input | Admission | Second-refresh targets | Gaps >12.5 ms | Late ready | Mean span ms |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Key | Historical | 124 | 64 | 0 | 390.64 |
-| Key | Capped | 0 | 0 | 0 | 257.37 |
-| None | Historical | 124 | 77 | 13 | 437.34 |
-| None | Capped | 124 | 88 | 47 | 518.81 |
-
-All 124 advanced targets met readiness with at least 2.99 ms left.
-The longest keyed interval was 8.352 ms. The historical rule replayed
-on the new trace reproduced every unkeyed target and scheduled start
-exactly, including the first updates. It would have deferred all 124
-keyed follow-ups. Keep the cap for fixed refresh.
-
-Without input, first updates missed readiness in four of four baseline
-rounds and three of four capped rounds. In both 256-row capped rounds,
-four submissions first fit within eight refreshes at submissions 25 and
-15, versus four in both baseline rounds. The service logged the floor
-649 and 410 ms after the burst began, versus 154 and 144 ms. No late
-frame had GPU execution below 1 ms.
-
 ##### Sustained composition after cold GPU misses
 
-The repeated-overrun policy was tested on the preceding capped session.
-Match each request to the previous flip and check submission, target,
-readiness, GPU execution and client acquire waits. The two slow 256-row
-rounds qualified on submission three at 59 and 50 ms, versus submissions
-25 and 15 at 592 and 335 ms under the cadence rule alone.
+The strip workload repaints a progress bar in a full-width SHM strip,
+64 or 256 rows high. Each of eight rounds waits eight seconds and then
+submits 32 updates, every second round after a key. The repeated-overrun
+policy was tested on a session of it. Match each request to the previous
+flip and check submission, target, readiness, GPU execution and client
+acquire waits. The two slow 256-row rounds qualified on submission three at
+59 and 50 ms, versus submissions 25 and 15 at 592 and 335 ms under the
+cadence rule alone.
 
 The eight rounds ran with both triggers active and unchanged floors,
 five-second hold, physical output and workload. All 256
@@ -3112,49 +3012,88 @@ Memory was at 405 MHz throughout the sampled pre-burst intervals.
 One session each cannot establish an energy saving. The trigger aids
 recovery after misses. First presentation still needs advance demand.
 
-##### Cadence after GPU recovery
+##### One start rule
 
-After idle the first few cold frames can cost a full refresh. Their
-peak kept the scheduler selecting the second refresh even after GPU
-execution fell below 1 ms. Keep the historical wake lead, the first
-admission after idle and the 1 ms margin. Once the burst peak reaches
-one period, replace it with the maximum of four consecutive
-scheduled-to-ready costs each at most a quarter period. A new costly
-frame raises the peak immediately.
+The clock once kept five rules side by side: a wake lead from the slowest of
+the last 64 frames, an admission cost from the second slowest, a whole
+interval for the first frame after idle, a cap within a burst and four cheap
+frames to end it. The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+now has one. A frame starts as far ahead of its refresh as the slowest of the
+last 64 took, plus 1 ms. A frame asked for later than that starts at once and
+aims at the first refresh it makes if it takes as long as the last one, plus
+1 ms.
 
-Replay the four clock policies, input sweep and three strip sessions
-above with the same fixed-grid calculation as [admission after idle](#admission-after-idle).
-The preceding rule reproduced the target and scheduled start of 5527
-of 5664 updates. Some recordings predate that rule. Among exact matches,
-three samples below or equal to half a period would introduce a miss.
-Four at most a quarter period advanced 257 targets with a minimum
-modeled margin of 1.55 ms.
+Replay the recorded requests and scheduled-to-ready costs of eight desktop
+sessions on the RTX 4090 at fixed 4K 120 Hz, 14,199 frames, with each
+frame's refresh taken from the driver's image observation. A frame is late
+when it shows a refresh after the one it aimed at.
 
-The strip test used the same triggers, floors and hold. Match rounds
-3, 5 and 7 against the preceding session as its
-first burst was already warm. Each row covers 93 intervals and excludes
-the three initial updates from readiness counts. A gap exceeds 12.5 ms.
+| Rule for a frame asked for late | Late | Request to shown p50 ms | p90 ms |
+| --- | ---: | ---: | ---: |
+| The five rules | 127 | 8.19 | 9.85 |
+| Wait for a refresh the slowest makes | 102 | 8.20 | 10.21 |
+| Start at once, aim by the last plus 0.45 ms | 122 | 8.19 | 9.80 |
+| Start at once, aim by the last plus 1 ms | 107 | 8.19 | 9.87 |
 
-| Unkeyed rounds | Second-refresh targets | Gaps | Late ready | Median interval ms | Mean span ms | Mean board W over 8 s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Burst peak | 93 | 53 | 8 | 15.71 | 422.13 | 33.51 |
-| Recovery | 26 | 20 | 8 | 8.33 | 324.90 | 32.45 |
+Requests that come with little time left tell the rows apart. Over nine
+recordings timed from the request itself, 14,192 frames, the last row took
+0.15 ms longer than the five rules on average, 8.96 against 8.81 ms, and was
+late in 0.92% of frames against 1.21%. Aiming by the last plus 0.45 ms took
+8.73 ms and was late in 1.24%.
 
-Replaying recovery on its own trace reproduced all 256 targets.
-Across all four unkeyed bursts, targeting the next refresh resumed
-on updates 10, 10, 11 and 11. All 90 advanced frames met readiness
-by at least 2.48 ms. Their longest presentation interval was 8.357 ms.
-The matched keyed rounds had no gaps or late frames in either session.
-The first-second unkeyed board means were 38.23 and 36.42 W. These
-single sessions cannot establish a power saving.
+`residentDragAlongTitleBar` ran three times with each build. During the drags
+11 of 1,588 frames were late with the five rules and 10 of 1,570 with the one,
+at 9.12 and 9.28 ms on average from request to shown.
 
-All three matched cold first updates missed readiness in both sessions.
-On the recovery run only 2.14–6.85 ms elapsed from the client's observed
-surface commit to latch. Moving the lease request to that commit would
-give less warning than the [input sweep](#input-lead-on-physical-output)
-found effective. For first-frame work, measure clients that queue a
-future presentation timestamp and compare their actual lead with
-immediate damage.
+**Decision.** Use the last row. It is late less often than the five rules for
+0.15 ms, and shares its 1 ms with the cursor and the fences. The replay holds
+each request and cost fixed, so it cannot show how a client would pace itself
+against the new targets. Reopen when a workload misses refreshes that the
+slowest of its last 64 frames predicts.
+
+On strips after idle, the first few cold frames can cost a full refresh. The
+five rules then needed ten updates to return to the next refresh. Aiming by
+the last frame returns with the first cheap one. This was not measured on that
+workload.
+
+##### First frames and pointer motion on one timeline
+
+`dragsAfterIdle` presses a title bar and drags the window after 1.5, 5, 12
+and 30 seconds without input. Before the cursor went with the frame, the
+press changed the cursor's image and the plane committed it alone, one to
+three times, while the first frame was drawn. Each commit took a refresh, and
+the frame waited behind them.
+
+On December 28 2026 the RTX 4090 rendered and scanned out at fixed 4K 120 Hz
+with driver 620.85.02 and automatic clocks, 9% busy beforehand. Times run from
+the request for the first frame to the refresh that showed it.
+
+| First frame of a drag | Asked to shown, ms | Cursor commits ahead of it |
+| --- | --- | --- |
+| Before | 13.4–24.5 | 1–3 |
+| On one timeline | 4.5–11.0 | 0 |
+
+`motionShowsInOrderWhileTheOutputShows` moves the pointer a thousand times a
+second. Moving only the pointer takes as long as before. Both builds ran on
+the same driver. Times run from each report to the reported flip, p50 / p95 /
+p99 / max in ms:
+
+| Content | Before | On one timeline |
+| --- | --- | --- |
+| Idle, plane alone | 4.2 / 8.1 / 8.4 / 8.6 | 4.3 / 8.0 / 8.3 / 8.6 |
+| Continuous composition | 5.2 / 8.8 / 9.2 / 9.2 | 5.1 / 8.8 / 9.1 / 9.4 |
+| Loaded GPU | 5.0 / 8.7 / 9.1 / 9.4 | 5.2 / 8.8 / 9.2 / 9.5 |
+| Recording | 5.3 / 9.0 / 9.3 / 10.0 | 5.2 / 8.8 / 9.2 / 9.5 |
+
+A move alone reports its receipt on this driver, about 1 ms ahead of the
+refresh that shows it. The
+[run of December 21](../desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21)
+used another driver and is no baseline for these figures.
+
+After five seconds or more without a commit, the driver's commit call took
+2.9 to 4.8 ms, against 0.07 ms at the median, and the frame appeared one
+refresh later than its date says. The second frame then aims at the refresh
+the first one took and shows in the next. It counts as late and loses no time.
 
 ##### Advance notice after idle
 
@@ -3681,11 +3620,10 @@ scheduling. This split cannot show whether an earlier start would have
 met the previous target. The query and checks are in the local report
 `.nucleus/wayland-reference/host-import-1/perfetto_analysis_report.md`.
 
-The [frame clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-now uses 128 scheduled-start-to-ready costs plus 1 ms for the phased
-fixed wake. [Admission](render-benchmarking.md#desktop-scheduling) uses
-the latest and second highest costs within 64. This run used the maximum
-of 64 for both. Recover the nominal start from flip minus signed target
+This run used the slowest of 64 costs to start a frame and to choose its
+target. The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+now chooses the target of a frame asked for late [by the last cost](#one-start-rule).
+Recover the nominal start from flip minus signed target
 error minus the lead sampled at submission. Recording began within 1 ms
 of this estimate in 499/500 frames. The slowest 50 had a median 15.335 ms
 from registration to nominal start. Check the target choice before

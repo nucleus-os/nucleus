@@ -1,3 +1,4 @@
+package import CompositorDisplayPlanning
 package import NucleusRendering
 
 /// A cursor the desktop authorized a display to show on one output.
@@ -5,7 +6,7 @@ package struct CursorAuthorization: Sendable {
     /// Where the cursor shows: on the plane, hidden, or in the frames the
     /// desktop asks for, which leave the plane to them.
     package let plan: CursorPlan
-    /// The desktop asked for a frame with this cursor, which carries it.
+    /// The output is to show a frame too, which carries this cursor.
     package let withFrame: Bool
 
     package init(plan: CursorPlan, withFrame: Bool = false) {
@@ -28,16 +29,13 @@ package struct CursorAuthorization: Sendable {
 /// cursor, so motion never keeps a frame from its vblank, and one that
 /// arrives later could not have made it.
 package struct PlaneCursor: Sendable {
-    /// How long before a vblank a commit is made to be sure of it.
-    package static let commitMarginNs: UInt64 = 1_000_000
-
     /// The newest cursor the desktop authorized; nil before the first.
     package private(set) var authorized: CursorPlan?
-    /// A frame the desktop asked for with the cursor is yet to commit, until
-    /// a refresh after the request at most. Where the plane would commit at
-    /// once, with no vblank to aim at or at variable refresh, it waits for
-    /// the frame, which carries the cursor, rather than push the frame a
-    /// refresh back.
+    /// A frame the output is to show with the cursor is yet to commit, until
+    /// a refresh after the desktop said so at most. Where the plane would
+    /// commit at once, with no refresh to aim at or at variable refresh, it
+    /// waits for the frame, which carries the cursor, rather than push the
+    /// frame a refresh back.
     private var frameAskedUntilNs: UInt64?
     /// Latest submitted plane state, including eventless position changes.
     package private(set) var shown: OutputCursor?
@@ -60,9 +58,12 @@ package struct PlaneCursor: Sendable {
     package mutating func authorize(
         _ authorization: CursorAuthorization, nowNs: UInt64, refreshNs: UInt64
     ) {
+        // Later moves wait no longer than the first the plane has yet to show.
+        if authorization.withFrame, due == nil || frameAskedUntilNs == nil {
+            frameAskedUntilNs = nowNs &+ refreshNs
+        }
         if due == nil { dueSinceNs = nowNs }
         authorized = authorization.plan
-        if authorization.withFrame { frameAskedUntilNs = nowNs &+ refreshNs }
     }
 
     /// The display answered the frame the desktop asked for without
@@ -126,47 +127,21 @@ package struct PlaneCursor: Sendable {
     }
 
     /// When the plane may commit alone, asked at `nowNs`: the commit margin
-    /// before the earliest presentation a commit could make once the cursor
-    /// was due and the last flip freed the plane. That moment stays put, so a
-    /// display that wakes after the deadline commits at once, for the next
-    /// vblank, rather than aim a refresh further at every wake. Without a
-    /// grid it would commit now, and at variable refresh the panel flips as
-    /// soon as a commit reaches it: there the plane waits for a frame asked
-    /// for with the cursor, which carries it, a refresh at most. On a fixed grid a frame that makes the vblank
-    /// reaches the display before the deadline anyway.
-    package func commitNs(
-        nowNs: UInt64, lastFlipNs: UInt64?, refreshNs: UInt64, variableRefresh: Bool
-    ) -> UInt64 {
+    /// before the first refresh a commit could make once the cursor was due.
+    /// That moment stays put, so a display that wakes after the deadline
+    /// commits at once, for the next refresh, rather than aim a refresh further
+    /// at every wake. Where `timeline` predicts no refresh the plane would
+    /// commit now, and at variable refresh the panel flips as soon as a commit
+    /// reaches it: there the plane waits for the frame that comes with the
+    /// cursor and carries it, a refresh at most. A frame that makes a predicted
+    /// refresh reaches the display before the deadline anyway.
+    package func commitNs(nowNs: UInt64, on timeline: RefreshTimeline) -> UInt64 {
         let frameNs = max(frameAskedUntilNs ?? 0, nowNs)
-        let freeNs = min(max(dueSinceNs ?? nowNs, lastFlipNs ?? 0), nowNs)
+        let marginNs = RefreshTimeline.commitMarginNs
         guard
-            let presentation = Self.presentationNs(
-                nowNs: freeNs, lastFlipNs: lastFlipNs, refreshNs: refreshNs,
-                variableRefresh: variableRefresh)
+            let refreshNs = timeline.refresh(
+                reachedAt: min(dueSinceNs ?? nowNs, nowNs) &+ marginNs)
         else { return frameNs }
-        return max(presentation &- Self.commitMarginNs, variableRefresh ? frameNs : nowNs)
-    }
-
-    /// How long a vblank grid holds after the flip that phases it. The
-    /// display's clock drifts from its mode's nominal rate by the crystal's
-    /// tolerance, some 50 µs a second.
-    package static let gridLifetimeNs: UInt64 = 1_000_000_000
-
-    /// The earliest presentation a commit made at `nowNs`, with the commit
-    /// margin, still makes. On a fixed refresh it is the first vblank of the
-    /// grid `lastFlipNs` phases that far ahead; at variable refresh, a refresh
-    /// after the last flip or as soon as the commit is made. Nil without a
-    /// grid: no flip yet, or none for longer than it holds.
-    package static func presentationNs(
-        nowNs: UInt64, lastFlipNs: UInt64?, refreshNs: UInt64, variableRefresh: Bool
-    ) -> UInt64? {
-        guard let phase = lastFlipNs, refreshNs > 0,
-            nowNs <= phase || nowNs - phase <= gridLifetimeNs
-        else { return nil }
-        let reach = nowNs &+ commitMarginNs
-        let next = phase &+ refreshNs
-        guard reach > next else { return next }
-        if variableRefresh { return reach }
-        return phase &+ (reach - phase + refreshNs - 1) / refreshNs &* refreshNs
+        return max(refreshNs &- marginNs, timeline.isVariable ? frameNs : nowNs)
     }
 }

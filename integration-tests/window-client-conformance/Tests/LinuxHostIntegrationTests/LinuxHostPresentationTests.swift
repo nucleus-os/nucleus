@@ -438,7 +438,9 @@ struct LinuxHostPresentationTests {
                 pollMicroseconds: 250
             ) {
                 app.serve()
-                if let flip = display.clock.lastFlipNs, flips.last != flip { flips.append(flip) }
+                if let flip = display.clock.lastCompleted?.presentationNs, flips.last != flip {
+                    flips.append(flip)
+                }
             }
             let frames = frameLines(app.transcript).dropFirst(first + 3)
             #expect(frames.count >= 10)
