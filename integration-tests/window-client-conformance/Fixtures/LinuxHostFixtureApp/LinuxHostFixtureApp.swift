@@ -37,7 +37,11 @@ struct LinuxHostFixtureApp: App {
             } else if CommandLine.arguments.contains("--list") {
                 ScrollingList(options: .init(arguments: CommandLine.arguments))
             } else if let name = CommandLine.arguments.firstIndex(of: "--scene") {
-                MovingScene(part: .init(rawValue: CommandLine.arguments[name + 1])!)
+                if let variant = MutationWindow.Variant(rawValue: CommandLine.arguments[name + 1]) {
+                    MutationWindow(variant)
+                } else {
+                    MovingScene(part: .init(rawValue: CommandLine.arguments[name + 1])!)
+                }
             } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
                 LateContentView()
             } else if let content = ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] {

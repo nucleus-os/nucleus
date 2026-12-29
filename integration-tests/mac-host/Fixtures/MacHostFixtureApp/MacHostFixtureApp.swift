@@ -10,24 +10,29 @@ import RendererScenes
 @main
 struct MacHostFixtureApp: App {
     /// The part of the scene that moves.
-    private let part: MovingScene.Part
+    private let part: String
 
     init() {
         let arguments = CommandLine.arguments
         guard let name = arguments.firstIndex(of: "--scene"),
             let value = arguments.dropFirst(name + 1).first,
-            let part = MovingScene.Part(rawValue: value)
+            MovingScene.Part(rawValue: value) != nil
+                || MutationWindow.Variant(rawValue: value) != nil
         else {
             // Before anything shows.
             FileHandle.standardError.write(Data("usage: MacHostFixtureApp --scene <part>\n".utf8))
             exit(2)
         }
-        self.part = part
+        self.part = value
     }
 
     var body: some Scene {
         WindowGroup("Mac host fixture") {
-            MovingScene(part: part)
+            if let variant = MutationWindow.Variant(rawValue: part) {
+                MutationWindow(variant)
+            } else {
+                MovingScene(part: MovingScene.Part(rawValue: part)!)
+            }
         }
     }
 }

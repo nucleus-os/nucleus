@@ -27,7 +27,10 @@ private final class MacRenderer: GPUViewTestRenderer {
     private let session: MacRenderExecutor.Session
     private let clientImages: MacExternalImages
 
-    init() throws {
+    private let side: Int
+
+    init(side: Int = 64) throws {
+        self.side = side
         let metal = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: metal))
         let host = SwiftResourceHost()
@@ -38,7 +41,7 @@ private final class MacRenderer: GPUViewTestRenderer {
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try #require(
-            MetalOffscreenPresenter(gpu: gpu, outputID: 1, width: 64, height: 64))
+            MetalOffscreenPresenter(gpu: gpu, outputID: 1, width: side, height: side))
         let executor = MacRenderExecutor()
         session = MacRenderExecutor.Session(core: core, executor: executor)
         clientImages = MacExternalImages(device: metal, executor: executor)
@@ -49,8 +52,9 @@ private final class MacRenderer: GPUViewTestRenderer {
 
     func attachOutput() {
         core.attachOutputGeometry(
-            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 32, logicalHeight: 32,
-            pixelWidth: 64, pixelHeight: 64, fractionalScale: 2)
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
+            logicalHeight: Double(side) / 2, pixelWidth: UInt32(side), pixelHeight: UInt32(side),
+            fractionalScale: 2)
     }
 
     func capture() throws -> GPUViewTestPixels {
@@ -58,15 +62,15 @@ private final class MacRenderer: GPUViewTestRenderer {
         try #require(scene.renderReady(backend: presenter))
         presenter.waitForPresentation()
         let output = try #require(presenter.presentedTexture)
-        var bytes = [UInt8](repeating: 0, count: 64 * 64 * 4)
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
         bytes.withUnsafeMutableBytes {
             unsafe output.getBytes(
-                $0.baseAddress!, bytesPerRow: 64 * 4, from: MTLRegionMake2D(0, 0, 64, 64),
+                $0.baseAddress!, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side),
                 mipmapLevel: 0)
         }
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-        return GPUViewTestPixels(bytes: bytes, width: 64)
+        return GPUViewTestPixels(bytes: bytes, width: side)
     }
 
     func shutDown() {
@@ -80,6 +84,10 @@ private final class MacRenderer: GPUViewTestRenderer {
 /// `GPUView` on Metal. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func mutationMatchesFreshScene() throws {
+        try MutationPixels.compare { try MacRenderer(side: MutationPixels.pixelSide) }
+    }
+
     @Test func publicationMatchesAFreshScene() throws {
         try PublicationPixels.compare { try MacRenderer() }
     }

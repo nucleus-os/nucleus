@@ -1,0 +1,255 @@
+import Foundation
+import MutationScenes
+package import NucleusUI
+import NucleusPresentation
+import NucleusSynchronization
+
+/// A single window. Only the list changes during the measured span.
+@MainActor
+package final class MutationWindow: View {
+    package enum Variant: String {
+        case small = "mutation-small"
+        case large = "mutation-large"
+        case rows = "mutation-rows"
+
+        var count: Int { self == .rows ? 10 : 4 }
+    }
+
+    private typealias Change = MutationList.Change
+    private struct Edit {
+        let change: Change
+        let start: UInt64
+        var layout = MutationList.Work()
+        var publication = ViewPublicationMetrics()
+    }
+
+    private static let changes: [Change] = [.text, .wrap, .move]
+    private let structural = CommandLine.arguments.contains("--structural")
+    private let resume = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+    private let variant: Variant
+    private let list: MutationList
+    private var movement: FrameRequest?
+    private var frames = 0
+    private var settled = 0
+    private var size = Size.zero
+    private var warmup = 18
+    private var edits: [Edit] = []
+    private var idle = false
+    private let history = Lock(WindowFrameHistory(capacity: 1024))
+
+    package init(_ variant: Variant) {
+        self.variant = variant
+        list = MutationList(side: variant == .large ? 100 : 10, count: variant.count)
+        super.init()
+        backgroundColor = Color(0.09, 0.10, 0.12, 1)
+        addSubview(list)
+        edits.reserveCapacity(360)
+        signal(SIGUSR1, SIG_IGN)
+        resume.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.start() }
+        }
+        resume.resume()
+        WindowFrameProbe.capture = { [weak self] window, _ in
+            guard let self, !idle, let edit = edits.last,
+                self.window?.windowScene?.lastPublicationMetrics.commits == 1
+            else { return nil }
+            return WindowFrameProbe { [history] id, event in
+                guard id.window == window else { return }
+                history.withLock {
+                    $0.record(id, event, run: 1, effects: [edit.start])
+                }
+            }
+        }
+        start()
+    }
+
+    private func start() {
+        movement = requestFrames { [weak self] _ in self?.advance() }
+    }
+
+    package override func layout() {
+        let side = MutationList.extent
+        list.frame = Rect(
+            x: ((bounds.width - side) / 2).rounded(), y: ((bounds.height - side) / 2).rounded(),
+            width: side, height: side)
+    }
+
+    private func advance() {
+        frames += 1
+        if frames == 30 { window?.toggleFullScreen() }
+        settled = bounds.size == size ? settled + 1 : 0
+        size = bounds.size
+        guard frames > 90, settled > 60, let scene = window?.windowScene else { return }
+        if warmup > 0 {
+            list.apply(Self.changes[(18 - warmup) % 3])
+            warmup -= 1
+            if warmup == 0 {
+                movement?.cancel()
+                movement = nil
+                FileHandle.standardOutput.write(Data("list ready\n".utf8))
+            }
+            return
+        }
+        // Observe the previous turn after the host has flushed it. Do no
+        // traversals or formatting on the measured path.
+        if idle {
+            movement?.cancel()
+            movement = nil
+            WindowFrameProbe.capture = nil
+            let clean = scene.lastPublicationMetrics.commits == 0 && list.work == .init()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(500))
+                report(clean: clean)
+            }
+            return
+        }
+        if !edits.isEmpty {
+            edits[edits.count - 1].layout = list.work
+            edits[edits.count - 1].publication = scene.lastPublicationMetrics
+        }
+        if edits.count == (structural ? 12 : 360) {
+            idle = true
+            list.apply(.idle)
+            return
+        }
+        let change = Self.changes[edits.count % 3]
+        edits.append(Edit(change: change, start: DispatchTime.now().uptimeNanoseconds))
+        list.apply(change)
+    }
+
+    private func report(clean: Bool) {
+        if structural {
+            let valid = clean && edits.allSatisfy { $0.publication.commits == 1 }
+            FileHandle.standardOutput.write(Data("mutation structural valid=\(valid)\n".utf8))
+            return
+        }
+        let history = history.withLock { $0 }
+        let frames = history.samples.values.sorted { $0.id.serial < $1.id.serial }
+        let presented = frames.filter { $0.shown != nil }
+        let gaps = zip(frames, frames.dropFirst()).compactMap { $1.missed(since: $0) }
+        let completed = frames.compactMap(\.completion)
+        let source = completed.first
+        let output = source?.output
+        let dropped = frames.filter { if case .discarded = $0.feedback { true } else { false } }
+        let pending = frames.filter { if case .pending = $0.feedback { true } else { false } }
+        let cancelled = frames.filter { if case .cancelled = $0.feedback { true } else { false } }
+        let receipts = frames.filter { $0.completion?.source == .receipt }
+        let retired = frames.filter { $0.retirement?.success == true }.count
+        let byEdit = Dictionary(grouping: frames, by: { $0.effects.first })
+        var lines: [String] = []
+        let submittedCount = frames.filter { $0.end != nil }.count
+        // This checks attribution and the fixture controls. The scaling and
+        // timing gates compare the three reports outside the measured app.
+        var valid =
+            clean && history.lostEvents == 0 && output != nil && pending.isEmpty
+            && retired == submittedCount
+            && frames.allSatisfy { $0.id.generation == frames.first?.id.generation }
+            && completed.allSatisfy {
+                $0.output == output && $0.source == source?.source && $0.refresh == source?.refresh
+            }
+        for change in Self.changes {
+            let group = edits.filter { $0.change == change }
+            let attempts = group.flatMap { byEdit[$0.start] ?? [] }
+            let work = attempts.compactMap(\.work)
+            var latency: [UInt64] = []
+            var receipt: [UInt64] = []
+            for edit in group {
+                let attempts = byEdit[edit.start] ?? []
+                valid = valid && attempts.contains { $0.revision != nil }
+                if let first = attempts.first {
+                    switch history.response(
+                        window: first.id.window, effect: edit.start, occurred: edit.start)
+                    {
+                    case .shown(_, let time, _, _): latency.append(time)
+                    case .receipt(_, let elapsed): receipt.append(elapsed)
+                    case .unknown, .noEffect: break
+                    }
+                }
+                for sample in attempts {
+                    lines.append(Self.record(sample, edit: edit))
+                }
+                valid = valid && edit.publication.commits == 1
+                switch change {
+                case .text: valid = valid && edit.layout.changed == 0
+                case .wrap: valid = valid && edit.layout.changed == variant.count
+                case .move:
+                    valid = valid && edit.layout == .init() && edit.publication.paintBytes == 0
+                case .idle: break
+                }
+            }
+            let submitted = attempts.filter { $0.end != nil }
+            let revisions = Set(submitted.compactMap(\.revision))
+            valid =
+                valid && (!latency.isEmpty || !receipt.isEmpty) && work.count == submitted.count
+                && revisions.count == group.count
+            if change != .move {
+                valid = valid && work.contains { $0.materialReadPixels > 0 }
+            } else {
+                valid = valid && work.allSatisfy { $0.painted == 0 }
+            }
+            var line = "edit \(change.rawValue) edits=\(group.count) attempts=\(attempts.count)"
+            line += " revisions=\(revisions.count) shown=\(latency.count)"
+            line += " latency_ns=\(Self.times(latency)) receipt_ns=\(Self.times(receipt))"
+            line += " cpu_ns=\(Self.times(attempts.compactMap(\.duration)))"
+            line += " plan_ns=\(Self.times(work.map(\.planNs)))"
+            line += " measures=\(group.map(\.layout.measured).max() ?? 0)"
+            line += " arranged=\(group.map(\.layout.arranged).max() ?? 0)"
+            line += " frames=\(group.map(\.layout.changed).max() ?? 0)"
+            line += " visits=\(group.map(\.publication.nodesVisited).max() ?? 0)"
+            line += " snapshots=\(group.map(\.publication.snapshotsAuthored).max() ?? 0)"
+            line += " translations=\(group.map(\.publication.translationsAuthored).max() ?? 0)"
+            line += " paint_bytes=\(group.map(\.publication.paintBytes).max() ?? 0)"
+            line +=
+                " compiled=\(Self.pair(work.map(\.compiled))) planned=\(Self.pair(work.map(\.planned)))"
+            line +=
+                " drawn=\(Self.pair(work.map(\.drawn))) painted=\(Self.pair(work.map(\.painted)))"
+            line +=
+                " damage=\(Self.pair(work.map(\.damagePixels))) blur=\(Self.pair(work.map(\.backdropRegions)))"
+            line += " reads=\(Self.pair(work.map(\.materialReadPixels)))"
+            lines.append(line)
+        }
+        let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))
+        var result = "mutation \(variant.rawValue) clean=\(clean) submissions=\(submittedCount)"
+        result += " retired=\(retired) shown=\(presented.count) receipts=\(receipts.count)"
+        result += " discarded=\(dropped.count) cancelled=\(cancelled.count)"
+        result += " pending=\(pending.count) lost=\(history.lostEvents)"
+        result += " missed=\(misses) gaps=\(gaps.count)/\(max(0, frames.count - 1))"
+        result += " source=\(String(describing: source?.source)) output=\(output ?? 0)"
+        result += " refresh=\(String(describing: source?.refresh)) valid=\(valid)"
+        lines.append(result)
+        FileHandle.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+
+    /// Store the observations in the test log after measurement. A missing
+    /// timestamp stays empty, including presentation on receipt-only hosts.
+    private static func record(_ sample: WindowFrameHistory.Sample, edit: Edit) -> String {
+        let values: [UInt64?] = [
+            edit.start, sample.id.window, sample.id.generation, sample.id.serial, sample.revision,
+            sample.target?.callbackNanoseconds, sample.end, sample.work?.planNs,
+            sample.retirement?.time, sample.shown?.time, sample.completion?.sequence,
+            sample.completion?.uncertainty,
+        ]
+        let data = values.map { $0.map(String.init) ?? "" }.joined(separator: ",")
+        let outcome: String
+        switch sample.feedback {
+        case .received(let result): outcome = "\(result.source),\(result.time)"
+        case .discarded: outcome = "discarded,"
+        case .cancelled: outcome = "cancelled,"
+        case .pending: outcome = "pending,"
+        }
+        return "observation \(edit.change.rawValue),\(data),\(outcome)"
+    }
+
+    private static func times(_ values: [UInt64]) -> String {
+        let sorted = values.sorted()
+        guard let maximum = sorted.last else { return "unknown" }
+        func rank(_ p: Int) -> UInt64 { sorted[(p * sorted.count - 1) / 100] }
+        return "\(rank(50))/\(rank(95))/\(rank(99))/\(maximum)"
+    }
+
+    private static func pair(_ values: [UInt64]) -> String {
+        let sorted = values.sorted()
+        if sorted.isEmpty { return "unknown" }
+        return "\(sorted[(sorted.count - 1) / 2])/\(sorted[(99 * sorted.count - 1) / 100])"
+    }
+}

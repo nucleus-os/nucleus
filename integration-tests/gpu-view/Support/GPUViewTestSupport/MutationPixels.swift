@@ -1,0 +1,138 @@
+import AppHostBundle
+import FramePlanning
+import Layers
+import MutationScenes
+import NucleusUI
+import RenderHost
+import RenderModel
+import Testing
+import TextBackend
+
+/// Compare each step with an independent layout and a cold GPU output.
+/// Keep the extra compilation and all readback out of the display trial.
+@MainActor
+package enum MutationPixels {
+    package static let pixelSide = Int(2 * MutationList.extent)
+    private struct Sample {
+        let pixels: GPUViewTestPixels
+        let geometry: [Rect]
+    }
+
+    private static let changes: [MutationList.Change] = [.text, .wrap, .move, .text, .wrap, .move]
+
+    package static func compare(_ make: () throws -> any GPUViewTestRenderer) throws {
+        for (side, rows) in [(10, 4), (100, 4), (10, 10)] {
+            let path = try draw(make(), side: side, rows: rows, state: .init(), incremental: true)
+            var state = MutationList.State()
+            for (change, sample) in zip(changes, path) {
+                state.apply(change)
+                let fresh = try draw(
+                    make(), side: side, rows: rows, state: state, incremental: false)
+                let reference = try #require(fresh.first)
+                #expect(sample.geometry == reference.geometry)
+                #expect(
+                    sample.pixels.bytes.elementsEqual(reference.pixels.bytes),
+                    "\(side)x\(side) rows=\(rows) \(change.rawValue)")
+            }
+        }
+    }
+
+    private static func draw(
+        _ renderer: any GPUViewTestRenderer, side: Int, rows: Int, state: MutationList.State,
+        incremental: Bool
+    ) throws -> [Sample] {
+        defer { renderer.shutDown() }
+        renderer.attachOutput()
+        let store = renderer.store
+        let resources = store.resourceHost
+        let baseline = resources.paintContents.count
+        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let sink = RenderCommitSink(
+            store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
+        let context = try Layers.Context(id: .compositor, commitSink: sink)
+        let services = UIHostServices.inMemory()
+        try #require(SkiaTextLayoutBackend.install(in: services.textSystem))
+        let ui = UIContext(
+            services: services, resourceHostHandle: context.commitSink.resourceHostHandle,
+            runtimeHost: context.runtimeHost)
+        let samples = try Application.withContexts(uiContext: ui, visualContext: context) {
+            let publisher = ViewLayerPublisher(context: context)
+            let root = MutationList(side: side, count: rows, state: state)
+            _ = try publisher.publish(roots: [root])
+            // Publish a copy so only the real renderer drains the store's damage.
+            var publication = RenderPublication()
+            var tree = store.snapshot()
+            let compiler = CompiledScene()
+            compiler.update(
+                publication.publish(&tree, revision: store.revision),
+                paints: resources.paintContents)
+            var before = try renderer.capture()
+            store.markPresented()
+            #expect(before.bytes.count == pixelSide * pixelSide * 4)
+            var results: [Sample] = []
+            if !incremental { results.append(Sample(pixels: before, geometry: root.geometry)) }
+
+            let size = UInt32(pixelSide)
+            let target = RenderTargetAssembly.make(
+                .init(
+                    outputId: 1,
+                    logicalRect: .init(width: MutationList.extent, height: MutationList.extent),
+                    pixelSize: .init(width: size, height: size), fractionalScale: 2))
+            let frame = FrameInfo(outputId: 1, width: size, height: size)
+            for change in incremental ? changes : [] {
+                let held = compiler.view
+                let previous = held.buildFramePlan(target: target, frame: frame)
+                let revision = store.revision
+                let old = store.snapshot()
+                root.apply(change)
+                if change == .text {
+                    let registered = resources.paintContents.count
+                    let absent = context.makeLayer()
+                    #expect(throws: UIError.self) {
+                        _ = try publisher.publish(roots: [root], rootParent: absent)
+                    }
+                    context.layers[absent.id] = nil
+                    #expect(store.revision == revision)
+                    #expect(resources.paintContents.count == registered)
+                }
+                _ = try publisher.publish(roots: [root])
+                #expect(publisher.lastMetrics.commits == 1)
+                #expect(store.revision == revision + 1)
+                tree = store.snapshot()
+                let copies = try #require(tree.layers.detachedStorage(from: old.layers))
+                let compiled = compiler.update(
+                    publication.publish(&tree, revision: store.revision),
+                    paints: resources.paintContents)
+                let plan = compiler.view.buildFramePlan(target: target, frame: frame)
+                let fresh = PresentationWalk.buildFramePlan(
+                    tree: tree, target: target, frame: frame)
+                #expect(plan.drawn == fresh.drawn)
+                #expect(held.buildFramePlan(target: target, frame: frame).drawn == previous.drawn)
+                let filter = try #require(plan.resourceSummary.backdrops.first)
+                #expect(filter.reads.x + filter.reads.width <= Int32(2 * MutationList.gridX))
+                print(
+                    "grid=\(side) rows=\(rows) \(change.rawValue) compiled=\(compiled) "
+                        + "detached_pages=\(copies.pages) records=\(copies.records) bytes=\(copies.bytes)"
+                )
+                let after = try renderer.capture()
+                store.markPresented()
+                let changed = !before.bytes.elementsEqual(after.bytes)
+                #expect(changed, "\(change.rawValue)")
+                results.append(Sample(pixels: after, geometry: root.geometry))
+                before = after
+            }
+            root.apply(.idle)
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.commits == 0)
+            try publisher.invalidate()
+            return results
+        }
+        #expect(context.layers.isEmpty)
+        #expect(store.tree.layers.count == 0)
+        _ = try renderer.capture()
+        store.markPresented()
+        while store.reclaimSnapshots() > 0 {}
+        #expect(resources.paintContents.count == baseline)
+        return samples
+    }
+}

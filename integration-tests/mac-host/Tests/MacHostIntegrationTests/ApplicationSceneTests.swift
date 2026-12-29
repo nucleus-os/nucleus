@@ -25,6 +25,29 @@ struct ApplicationSceneTests {
 
     @Test func windowFrameTiming() async throws { try await show(.card, timing: true) }
 
+    @Test func mutationToPresentation() async throws {
+        let awake = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
+        for variant in ["mutation-small", "mutation-large", "mutation-rows"] {
+            let app = try SceneApplication(part: variant)
+            defer { app.stop() }
+            _ = try await app.measurement("list ready")
+            try #require(Self.fillsTheDisplay(app.processID))
+            app.resume()
+            let result = try await app.measurement("mutation ")
+            for line in app.log.split(separator: "\n")
+            where line.hasPrefix("edit ") || line.hasPrefix("observation ") {
+                print(line)
+            }
+            print(result)
+            #expect(result.hasSuffix("valid=true"))
+            #expect(Self.fillsTheDisplay(app.processID))
+            app.stop()
+            try await app.awaitEnd()
+        }
+    }
+
     private func show(_ part: Part, timing: Bool = false) async throws {
         // A display that sleeps asks for no frames.
         let awake = ProcessInfo.processInfo.beginActivity(

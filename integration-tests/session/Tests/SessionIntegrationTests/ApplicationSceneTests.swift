@@ -28,6 +28,82 @@ extension SessionTests {
         @Test(.seatTier)
         func windowFrameTiming() async throws { try await show(.card, timing: true) }
 
+        @Test(.seatTier)
+        func mutationToPresentation() async throws {
+            let outputs = SeatTests.connectedConnectors().map {
+                #"{"name":"\#($0)","adaptive_sync":false}"#
+            }
+            let fixed = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
+            try await TestSession.run(configuration: fixed) { session in
+                for variant in ["mutation-small", "mutation-large", "mutation-rows"] {
+                    try await mutations(variant, in: session, structural: false)
+                }
+            }
+        }
+
+        @Test(.kmsTier)
+        func mutationStaysOnOneOutput() async throws {
+            try await TestSession.run(connectors: 2) { session in
+                try await mutations("mutation-small", in: session, structural: true)
+            }
+        }
+
+        private func mutations(_ variant: String, in session: TestSession, structural: Bool)
+            async throws
+        {
+            let executable = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
+            let app = try session.launch(
+                executable, arguments: ["--scene", variant] + (structural ? ["--structural"] : []))
+            @MainActor func wait(_ prefix: String) async throws {
+                let end = ContinuousClock.now + .seconds(90)
+                while app.isRunning && !app.log.contains(prefix) && ContinuousClock.now < end {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                try #require(app.log.contains(prefix), "\(app.report)")
+            }
+            try await wait("list ready")
+            let window = try await session.awaitWindow {
+                $0.processId == app.processID && $0.fullscreen && !$0.animating
+            }
+            let output = try #require(window.output)
+            for display in try session.frames() { try await session.awaitQuiet(display.output) }
+            let before = try session.frames()
+            if structural { try #require(before.count == 2) }
+            try app.signal(SIGUSR1)
+            try await wait("valid=")
+            for line in app.log.split(separator: "\n")
+            where line.hasPrefix("edit ") || line.hasPrefix("mutation ")
+                || line.hasPrefix("observation ")
+            {
+                TestSession.report(String(line))
+            }
+            #expect(app.log.contains("valid=true"))
+            let after = try session.frames()
+            for start in before {
+                let end = try #require(after.first { $0.output == start.output })
+                let shown = end.presentedFrames - start.presentedFrames
+                let unchanged = end.unchangedFrames - start.unchangedFrames
+                let missed = end.missedDeadlines - start.missedDeadlines
+                TestSession.report(
+                    "\(variant) output=\(end.name) presented=\(shown) unchanged=\(unchanged) missedDeadlines=\(missed)"
+                )
+                if start.output == output {
+                    #expect(shown > 0)
+                } else {
+                    #expect(
+                        shown == 0 && unchanged == 0,
+                        "\(end.name) presented=\(shown) unchanged=\(unchanged)")
+                }
+            }
+            try app.signal(SIGTERM)
+            let end = ContinuousClock.now + .seconds(10)
+            while app.isRunning, ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try #require(!app.isRunning, "\(app.report)")
+        }
+
         private func show(_ part: Part, timing: Bool = false) async throws {
             let outputs = SeatTests.connectedConnectors().map {
                 #"{"name":"\#($0)","adaptive_sync":false}"#

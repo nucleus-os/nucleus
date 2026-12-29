@@ -5,14 +5,13 @@ package import NucleusUI
 package import RenderModel
 import Testing
 
-/// A platform's window renderer on a real GPU, composing one 64-pixel output
-/// at twice the logical size.
+/// A platform's window renderer on a real GPU at twice the logical size.
 @MainActor
 package protocol GPUViewTestRenderer: AnyObject {
     /// The service a window of this renderer gives its views.
     var images: any ExternalImageService { get }
     var store: RetainedTreeStore { get }
-    /// Attach output 1: 32 logical points at a scale of 2.
+    /// Attach output 1 at the configured size.
     func attachOutput()
     /// Compose the store's scene, wait for it, and return retired images.
     func capture() throws -> GPUViewTestPixels

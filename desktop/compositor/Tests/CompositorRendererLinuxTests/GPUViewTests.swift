@@ -20,7 +20,10 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     private let clientImages: WindowClientExternalImages
     private let output: ScanoutBuffer
 
-    init() throws {
+    private let side: Int
+
+    init(side: Int = 64) throws {
+        self.side = side
         node = try ExternalImageDmaBufTests.NodeCore(applicationName: "GPUViewTests")
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -28,7 +31,8 @@ private final class LinuxRenderer: GPUViewTestRenderer {
         core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
         output = try requireValue(
             ScanoutBuffer.allocate(
-                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(side),
+                height: UInt32(side),
                 modifiers: node.renderableAdvertisedModifiers(images), usage: .renderableOnly,
                 device: core.gpu.device, keepDmaBufFdForKms: false),
             "could not allocate the composition's target")
@@ -39,13 +43,14 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 
     func attachOutput() {
         node.core.attachOutputGeometry(
-            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 32, logicalHeight: 32,
-            pixelWidth: 64, pixelHeight: 64, fractionalScale: 2)
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
+            logicalHeight: Double(side) / 2, pixelWidth: UInt32(side), pixelHeight: UInt32(side),
+            fractionalScale: 2)
     }
 
     func capture() throws -> GPUViewTestPixels {
         let image = try ExternalImageDmaBufTests().captureComposition(
-            scene: node.scene, target: output.frameTarget(on: node.core.gpu))
+            scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side)
         node.core.waitForGpuIdle()
         node.core.releaseRetiredGpuResources()
         return .init(bytes: image.pixels, width: image.width)
@@ -61,6 +66,10 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 /// `GPUView` on Vulkan. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func gpuDRM_mutationMatchesFreshScene() throws {
+        try MutationPixels.compare { try LinuxRenderer(side: MutationPixels.pixelSide) }
+    }
+
     @Test func gpuDRM_publicationMatchesAFreshScene() throws {
         try PublicationPixels.compare { try LinuxRenderer() }
     }

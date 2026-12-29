@@ -1430,14 +1430,16 @@ private final class CopyLog {
     }
 
     func captureComposition(
-        scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget
+        scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget, side: Int = 64
     ) throws -> RenderCorePixelCapture {
         let core = scene.core
         var capture: RenderCorePixelCapture?
         var completed = false
         try requireTrue(
             core.requestFrameCopy(
-                1, FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
+                1,
+                FrameCopyRequest(
+                    outputID: 1, width: Int32(side), height: Int32(side), destination: .pixels)
             ) { outcome in
                 if case .copied(let pixels?) = outcome {
                     capture = pixels.bytes().map {
@@ -1458,7 +1460,7 @@ private final class CopyLog {
         }
         let image = try requireValue(capture, "external image capture did not complete")
         try requireTrue(
-            image.width == 64 && image.height == 64, "invalid output capture dimensions")
+            image.width == side && image.height == side, "invalid output capture dimensions")
         return image
     }
 
