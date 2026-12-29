@@ -228,8 +228,10 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        CASE d.rejection WHEN 0 THEN 'event' WHEN 1 THEN 'missing'
             WHEN 2 THEN 'conversion' WHEN 3 THEN 'before commit' WHEN 4 THEN 'future'
             WHEN 10 THEN 'refresh before' WHEN 11 THEN 'completion only' END AS timing,
-       CASE WHEN d.rejection IS NULL THEN 'unknown'
-            WHEN d.rejection=10 AND f.flip_ns IS NOT NULL THEN 'image'
+       -- An independent observation can succeed even when the flip date
+       -- was missing or ahead of receipt. Only count images used for feedback.
+       CASE WHEN i.projected_ns=f.flip_ns THEN 'image'
+            WHEN d.rejection IS NULL THEN 'unknown'
             WHEN d.rejection<>0 THEN 'receipt'
             WHEN d.msc IS NULL THEN 'uncounted event'
             ELSE 'counted event' END AS evidence,
@@ -243,6 +245,7 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        CASE WHEN d.rejection=0 AND d.previous_rejection=0
                  AND d.previous_order+1=d.flip_order THEN d.event_ns-d.previous_ns END AS interval_ns
 FROM flips d LEFT JOIN nucleus_frames f USING(upid,output,generation,submission)
+LEFT JOIN nucleus_image_audit i USING(upid,output,generation,submission)
 LEFT JOIN anchors a ON a.upid=f.upid AND a.output=f.output AND a.generation=f.generation
                    AND a.dated_ns=f.phase_ns;
 
