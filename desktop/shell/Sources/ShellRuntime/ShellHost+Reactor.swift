@@ -248,8 +248,11 @@ extension ShellHost {
                 }
             case .shellPolicy:
                 if result.isTerminal {
+                    // The compositor holds the other end. One that shuts down
+                    // closes it before the shell's Wayland connection.
                     Self.log.error(
                         "nucleus-shell: shell policy channel disconnected")
+                    client.markCompositorDisconnected()
                     outcome.shouldStop = true
                 } else if result.isReadable {
                     receiveShellPolicyPublication()
