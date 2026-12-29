@@ -55,7 +55,7 @@ final class DisplayBinding {
     /// it is told from its replacement's.
     let generation: UInt64
     let drm: DrmOutput
-    var supportsTimedMotion = false
+    let supportsTimedMotion: Bool
     var images = DrmImageRequests()
     var visibility = DrmVisibility()
     let cursorPlane: DrmCursorPlane?
@@ -92,12 +92,13 @@ final class DisplayBinding {
 
     init(
         outputID: UInt64, generation: UInt64, drm: DrmOutput, cursorPlane: DrmCursorPlane?,
-        refreshNs: UInt64
+        refreshNs: UInt64, supportsTimedMotion: Bool
     ) {
         self.outputID = outputID
         self.generation = generation
         self.drm = drm
         self.cursorPlane = cursorPlane
+        self.supportsTimedMotion = supportsTimedMotion
         timeline = RefreshTimeline(refreshNs: refreshNs)
     }
 
@@ -167,6 +168,7 @@ private final class CoveredBuffer {
     /// The driver's largest cursor, or 64×64 when it names none.
     private let cursorPlaneSize: CursorPlaneSize
     private let clock: DrmPresentationClock
+    private let admission: DrmDisplayAdmission
     private let driverPolicy: DisplayDriverPolicy
 
     private(set) var bindings: [UInt64: DisplayBinding] = [:]
@@ -187,14 +189,15 @@ private final class CoveredBuffer {
 
     init(
         device: DrmDeviceLifetime, gbm: GbmDeviceLifetime, caps: DrmCaps,
-        driverPolicy: DisplayDriverPolicy
+        admission: DrmDisplayAdmission, driverPolicy: DisplayDriverPolicy
     ) {
         self.device = device
         self.gbm = gbm
         cursorPlaneSize = CursorPlaneSize(
             width: caps.cursorWidth > 0 ? UInt32(caps.cursorWidth) : 64,
             height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
-        clock = DrmPresentationClock(kernelUsesMonotonic: caps.timestampMonotonic)
+        self.admission = admission
+        clock = DrmPresentationClock(kernelUsesMonotonic: admission.monotonic)
         self.driverPolicy = driverPolicy
     }
 
@@ -230,6 +233,7 @@ private final class CoveredBuffer {
             _ = drmModeDestroyPropertyBlob(fd, modeBlobID)
             throw .missingAtomicProperties
         }
+        guard admission.accepts(drm.props) else { throw .missingAtomicProperties }
         guard drm.supportsInFence else { throw .missingRenderFence }
         if attachment.color.hdr != nil, drm.hdrMetadataBlobId == 0 {
             throw .hdrUnavailable(
@@ -247,9 +251,8 @@ private final class CoveredBuffer {
             height: cursorPlaneSize.height)
         prepared[generation] = DisplayBinding(
             outputID: outputID, generation: generation, drm: drm, cursorPlane: cursorPlane,
-            refreshNs: mode.vblankPeriodNs)
-        prepared[generation]?.supportsTimedMotion = driverPolicy.supportsTimedMotion(
-            fd: fd, mode: mode)
+            refreshNs: mode.vblankPeriodNs,
+            supportsTimedMotion: admission.supportsTimedMotion(fd: fd, mode: mode))
         let color = attachment.color
         func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
             pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
@@ -674,7 +677,7 @@ private final class CoveredBuffer {
         let needsModeset = !binding.drm.active
         let wasVariable = binding.drm.vrr.enabled
         let observe =
-            binding.drm.props.crtcObserve != 0
+            admission.timing == .image
             && binding.images.hasRoom(now: rendererMonotonicNowNs())
         if threshold != nil {
             guard observe, !binding.cursor.imageHoldsCursor, cursorPlan.composed == nil,
@@ -872,7 +875,7 @@ private final class CoveredBuffer {
         let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
         let time = binding.presentationEvents.complete(
             event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs,
-            datedBefore: driverPolicy.usesImageTiming, isFrame: !binding.cursorFlipPending,
+            datedBefore: admission.timing == .image, isFrame: !binding.cursorFlipPending,
             on: &binding.timeline)
         let renderCompleteNs = binding.pending?.drawn?.signalTimestampNs()
         if Trace.enabled {
@@ -919,9 +922,10 @@ private final class CoveredBuffer {
             offeredNs: pending.offeredNs, acceptedNs: pending.acceptedNs,
             renderCompleteNs: renderCompleteNs, cursor: cursor)
         report(.flipped(flip))
-        if !driverPolicy.usesImageTiming {
+        switch admission.timing {
+        case .flip:
             report(.visible(flip, time))
-        } else {
+        case .image:
             binding.visibility.complete(flip, receipt: receivedNs)
             binding.visibility.drain(now: receivedNs) { deliver($0, on: binding) }
         }

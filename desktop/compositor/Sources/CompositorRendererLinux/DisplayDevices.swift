@@ -340,7 +340,7 @@ extension DRMScanoutPresenter {
             throw .atomicModesettingUnavailable(device: path)
         }
         let caps = DrmCapabilities.discover(fd: device.fileDescriptor)
-        let driver = try DisplayDriverPolicy.admit(
+        let admission = try DrmDisplayAdmission.admit(
             fd: device.fileDescriptor, path: path, caps: caps)
         let place = places[path] ?? places.count
         places[path] = place
@@ -352,7 +352,9 @@ extension DRMScanoutPresenter {
         }
         guard let gbm = GbmDeviceLifetime(drm: device) else { throw .noGBM(device: path) }
         let gemHandles = GemHandleTable(device: device)
-        let policy = DisplayDriverPolicy(driver: driver) { NvidiaDisplayMemory(display: device) }
+        let policy = DisplayDriverPolicy(driver: admission.driver) {
+            NvidiaDisplayMemory(display: device)
+        }
         let allocation = try await rendererOwner.run {
             frames throws(DisplayBringUpFailure) in
             let allocation = try ScanoutAllocation(
@@ -365,7 +367,8 @@ extension DRMScanoutPresenter {
         }
         guard let allocation else { throw .noThread }
         let display = await DisplayOwner.start(named: Self.displayThreadName(path)) {
-            DRMDisplayDevice(device: device, gbm: gbm, caps: caps, driverPolicy: policy)
+            DRMDisplayDevice(
+                device: device, gbm: gbm, caps: caps, admission: admission, driverPolicy: policy)
         }
         guard let display else {
             _ = await rendererOwner.run { $0.leave(place) }
@@ -390,7 +393,7 @@ extension DRMScanoutPresenter {
             }
         }
         displays[place] = PresentedDisplay(
-            display: display, renderer: renderer, device: device, path: path,
+            display: display, renderer: renderer, device: device, path: path, admission: admission,
             copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
             deviceID: device.deviceID, inventory: inventory)
         rendererDrmLog.info(

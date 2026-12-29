@@ -22,9 +22,9 @@ import Testing
         incompatible.value = 2
 
         func admit(_ driver: String?, _ crtcs: [[DrmPropertyEntry]], monotonic: Bool = true)
-            throws(DisplayBringUpFailure) -> String
+            throws(DisplayBringUpFailure) -> DrmDisplayAdmission
         {
-            try DisplayDriverPolicy.admit(driver: driver, path: path, monotonic: monotonic) {
+            try DrmDisplayAdmission.admit(driver: driver, path: path, monotonic: monotonic) {
                 crtcs
             }
         }
@@ -57,10 +57,41 @@ import Testing
             #expect(throws: failure) { try admit("nvidia-drm", [entries]) }
         }
         let driver = try admit("nvidia-drm", [complete, complete])
-        #expect(DisplayDriverPolicy(driver: driver).usesImageTiming)
+        #expect(driver.timing == .image)
+        #expect(throws: failure) { try admit("nvidia-drm", [complete], monotonic: false) }
+        func discover(_ entries: [DrmPropertyEntry]) -> AtomicProps {
+            AtomicPropsDiscovery.discover(connector: [], crtc: entries, plane: [])
+        }
+        var replacement = complete
+        replacement[2].id = 52
+        replacement[3].id = 53
+        #expect(try admit("nvidia-drm", [replacement]) == driver)
+        let rebound = discover(replacement)
+        #expect(driver.accepts(rebound))
+        #expect(rebound.imageTiming?.observe == 52)
+        #expect(rebound.imageTiming?.earliest == 53)
+        for index in complete.indices {
+            var malformed = complete
+            malformed[index].id = 0
+            var duplicate = complete
+            duplicate[index].id = complete[(index + 1) % complete.count].id
+            var wrongKind = complete
+            wrongKind[index].immutable.toggle()
+            var dirty = complete
+            dirty[index].value = 2
+            for entries in [malformed, duplicate, wrongKind, dirty, complete + [complete[index]]] {
+                #expect(throws: failure) { try admit("nvidia-drm", [entries]) }
+                #expect(!driver.accepts(discover(entries)))
+            }
+        }
+        replacement[3].range = 0...UInt64(UInt32.max)
+        #expect(!driver.accepts(discover(replacement)))
         for other in ["vkms", "amdgpu", "i915", "xe"] {
             let admitted = try admit(other, [])
-            #expect(!DisplayDriverPolicy(driver: admitted).usesImageTiming)
+            #expect(admitted.timing == .flip)
+            #expect(admitted.accepts(discover([])))
+            #expect(admitted != driver)
+            #expect(try admit(other, [], monotonic: false) != admitted)
         }
     }
 

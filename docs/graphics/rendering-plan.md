@@ -645,9 +645,10 @@ and renderer builds.
    refusal. Follow the exported render fence to its owner. Establish whether
    a useful deadline arrives before changing driver behavior. Separate queue
    delay, execution, signal delivery, atomic admission and hardware latch.
-2. Find what holds the driver's commit call for
-   [2.9 to 4.8 ms after five seconds idle](native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline),
-   where it otherwise takes 0.07 ms, and whether the first frame can avoid it.
+2. Test whether submitting the first frame before
+   [vblank registration](native-render-qualification.md#vblank-registration-after-idle)
+   avoids the measured wait. Check completion, clock reacquisition and
+   image coverage on both sides of callback expiry.
    Scheduling needs no count of refreshes across idle, so qualify
    [retrace continuity](../desktop/compositor/compositor-hardware-qualification.md#retrace-continuity-and-idle-power)
    only for a consumer that does. Keep automatic

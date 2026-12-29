@@ -183,6 +183,8 @@ struct PresentedDisplay {
     let device: DrmDeviceLifetime
     /// The primary node's path.
     let path: String
+    /// A resumed file must still match the display thread's clock and driver.
+    let admission: DrmDisplayAdmission
     /// Whether each composed frame is copied to it from the renderer's GPU.
     let copiesFrames: Bool
     /// Which memory that a client allocated its driver can be trusted with.
@@ -760,8 +762,13 @@ struct PresentedDisplay {
             let fd = presented.device.fileDescriptor
             if DrmCapabilities.enableAtomicModesetting(fd: fd) {
                 do {
-                    _ = try DisplayDriverPolicy.admit(
+                    let admission = try DrmDisplayAdmission.admit(
                         fd: fd, path: presented.path, caps: DrmCapabilities.discover(fd: fd))
+                    guard admission == presented.admission else {
+                        rendererDrmLog.error(
+                            "display driver or clock changed on resume for \(presented.path)")
+                        return false
+                    }
                 } catch {
                     rendererDrmLog.error("session resume failed: \(error)")
                     return false

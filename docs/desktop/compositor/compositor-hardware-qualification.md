@@ -320,6 +320,27 @@ on that output. Verify one submission each, readiness, projection
 and dispatch after uncertainty. Compare rotating frames separately.
 A held checksum establishes content, never the exact instant of scanout.
 
+**Replacement pair at 4K 120 Hz.** The [verified boot](#clock-and-boot-verification)
+ran the direct and composed fixtures with the frame inspector, automatic
+clocks and no load worker. Both returned to the original session. Each
+run held nine markers. The three positions repeated their own distinct
+checksums. Each logged time selected exactly one ready projection for
+the correct path. All projected feedback waited through the reported
+clock error.
+
+| Run | Marker submissions | Commits / projections | Minimum dispatch margin |
+| --- | --- | ---: | ---: |
+| Direct `20261229T035222.596Z-3846555240` | 349–357 | 377 / 373 | 59.81 µs |
+| Composed `20261229T035434.083Z-1162056244` | 73–81 | 88 / 84 | 64.63 µs |
+
+The first trace included 252 projected uncovered direct images. Both
+traces had three unsupported layouts and one completion without an image
+event each. These used receipts. Every commit settled exactly once.
+Neither trace had orphaned image events or reported data loss.
+The first composed marker's raw flip timestamp was 104.63 µs ahead
+of receipt. The compositor rejected it and used the matching image.
+Keep timing thresholds and independent cursor motion separate.
+
 Exercise opposite-slot overlap, reuse, rejection, detach and modeset.
 Keep observations independent of buffer release. The instrumented
 [primary comparison](../../graphics/native-render-qualification.md#independent-image-events)

@@ -87,18 +87,18 @@ import CompositorDrmC
     mutating func addTiming(
         crtc: UInt32, props: AtomicProps, observe: Bool, earliestPTimer: UInt64?
     ) -> Bool {
+        guard observe else { return earliestPTimer == nil }
+        guard let timing = props.imageTiming else { return false }
         if let earliestPTimer {
-            guard earliestPTimer != 0, props.crtcEarliestPTimer != 0,
+            guard earliestPTimer != 0,
                 add(
-                    objectId: crtc, propertyId: props.crtcEarliestPTimer, value: earliestPTimer,
+                    objectId: crtc, propertyId: timing.earliest, value: earliestPTimer,
                     label: "crtc.NV_NUCLEUS_EARLIEST_PTIMER")
             else { return false }
         }
-        guard observe else { return true }
-        return props.crtcObserve != 0
-            && add(
-                objectId: crtc, propertyId: props.crtcObserve, value: 1,
-                label: "crtc.NV_NUCLEUS_OBSERVE")
+        return add(
+            objectId: crtc, propertyId: timing.observe, value: 1,
+            label: "crtc.NV_NUCLEUS_OBSERVE")
     }
 
     /// The labelled property dump for a rejected commit — the recorded
@@ -193,8 +193,7 @@ struct AtomicProps: Sendable, Equatable {
     var crtcActive: UInt32 = 0
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
-    var crtcObserve: UInt32 = 0
-    var crtcEarliestPTimer: UInt32 = 0
+    var imageTiming: DrmImageTiming?
     var crtcOutFencePtr: UInt32 = 0
     var crtcGammaLut: UInt32 = 0
     var crtcGammaLutSize: UInt32 = 0
@@ -265,10 +264,7 @@ enum AtomicPropsDiscovery {
             crtcActive: findCrtc("ACTIVE"),
             crtcModeId: findCrtc("MODE_ID"),
             crtcVrrEnabled: findCrtc("VRR_ENABLED"),
-            crtcObserve: crtc.contains {
-                $0.name == "NV_NUCLEUS_IMAGE_ABI" && $0.immutable && $0.value == 1
-            } ? findCrtc("NV_NUCLEUS_OBSERVE") : 0,
-            crtcEarliestPTimer: findCrtc("NV_NUCLEUS_EARLIEST_PTIMER"),
+            imageTiming: DrmImageTiming(crtc),
             crtcOutFencePtr: findCrtc("OUT_FENCE_PTR"),
             crtcGammaLut: findCrtc("GAMMA_LUT"),
             crtcGammaLutSize: findCrtcValue("GAMMA_LUT_SIZE"),

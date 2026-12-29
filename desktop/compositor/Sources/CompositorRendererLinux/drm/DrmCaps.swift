@@ -8,6 +8,130 @@
 // the seat is active.
 
 import CompositorDrmC
+import Drm
+import Glibc
+
+/// The display file establishes the timing contract once. A new binding
+/// resolves the current property IDs and qualifies optional motion afresh.
+struct DrmDisplayAdmission: Equatable, Sendable {
+    enum Timing: Sendable {
+        /// The ordinary flip dates the refresh showing this frame.
+        case flip
+        /// The flip dates an earlier refresh. Only the independent image
+        /// observation can date presentation.
+        case image
+    }
+
+    let driver: String
+    let monotonic: Bool
+    let timing: Timing
+
+    private init(driver: String, monotonic: Bool, timing: Timing) {
+        self.driver = driver
+        self.monotonic = monotonic
+        self.timing = timing
+    }
+
+    func accepts(_ props: AtomicProps) -> Bool {
+        timing == .flip || props.imageTiming != nil
+    }
+
+    /// The first two timed drivers expose identical CRTC properties. Only
+    /// the second permits independent motion. Check the loaded pair once
+    /// per binding, never the package on disk or a render node number.
+    func supportsTimedMotion(fd: Int32, mode: DrmModeInfo) -> Bool {
+        guard timing == .image, mode.isProgressive, mode.vscan <= 1,
+            mode.hdisplay == 3840, mode.vdisplay == 2160, mode.clock == 1_188_000,
+            mode.htotal == 4400, mode.vtotal == 2250
+        else { return false }
+        var found: drmDevicePtr?
+        guard unsafe drmGetDevice2(fd, 0, &found) == 0, let node = unsafe found else {
+            return false
+        }
+        defer { unsafe drmFreeDevice(&found) }
+        guard unsafe node.pointee.bustype == DRM_BUS_PCI,
+            let pci = unsafe node.pointee.deviceinfo.pci,
+            unsafe pci.pointee.vendor_id == 0x10de, unsafe pci.pointee.device_id == 0x2684
+        else { return false }
+        return Self.buildID("nvidia_drm") == "25f9db7988aff390b02fb3c9ec373b2980e6db8f"
+            && Self.buildID("nvidia_modeset") == "8cac54feaad7155c548a55eb3092083cb15ca4b5"
+    }
+
+    private static func buildID(_ module: String) -> String? {
+        let path = "/sys/module/\(module)/notes/.note.gnu.build-id"
+        let fd = path.withCString { unsafe open($0, O_RDONLY | O_CLOEXEC) }
+        guard fd >= 0 else { return nil }
+        defer { _ = close(fd) }
+        // One little-endian GNU ELF note with a 20-byte descriptor.
+        var note = [UInt8](repeating: 0, count: 37)
+        guard unsafe read(fd, &note, 37) == 36,
+            note.prefix(16).elementsEqual([4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 71, 78, 85, 0])
+        else { return nil }
+        return note[16..<36].map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined()
+    }
+
+    static func admit(
+        driver: String?, path: String, monotonic: Bool, crtcs: () -> [[DrmPropertyEntry]]
+    ) throws(DisplayBringUpFailure) -> Self {
+        guard let driver, !driver.isEmpty else { throw .unidentifiedDriver(device: path) }
+        if driver == "nouveau" { throw .missingNvidiaClock(device: path) }
+        guard driver == "nvidia-drm" else {
+            return Self(driver: driver, monotonic: monotonic, timing: .flip)
+        }
+        let properties = crtcs()
+        guard monotonic, !properties.isEmpty, properties.allSatisfy({ DrmImageTiming($0) != nil })
+        else { throw .missingNvidiaClock(device: path) }
+        return Self(driver: driver, monotonic: monotonic, timing: .image)
+    }
+
+    /// Check the opened scanout node. A render node or an installed package
+    /// says nothing about the device that owns this connector.
+    static func admit(fd: Int32, path: String, caps: DrmCaps) throws(DisplayBringUpFailure)
+        -> Self
+    {
+        guard let version = unsafe drmGetVersion(fd) else {
+            throw .unidentifiedDriver(device: path)
+        }
+        defer { unsafe drmFreeVersion(version) }
+        // libdrm owns the terminated driver name until drmFreeVersion.
+        guard let name = unsafe version.pointee.name else {
+            throw .unidentifiedDriver(device: path)
+        }
+        let driver = unsafe String(validatingCString: name)
+        return try admit(driver: driver, path: path, monotonic: caps.timestampMonotonic) {
+            guard let resources = DrmResources(fd: fd) else { return [] }
+            return resources.crtcIds.map {
+                DrmProperties.enumerate(fd: fd, objectId: $0, kind: .crtc)
+            }
+        }
+    }
+}
+
+/// Resolve the independent image ABI from one CRTC. Use the same checks
+/// at device admission, pipeline binding and resume. Never write an ID
+/// selected by name alone or retained from another CRTC.
+struct DrmImageTiming: Sendable, Equatable {
+    let observe: UInt32
+    let earliest: UInt32
+
+    init?(_ entries: [DrmPropertyEntry]) {
+        func unique(_ name: String) -> DrmPropertyEntry? {
+            let matches = entries.filter { $0.name == name }
+            guard matches.count == 1, matches[0].id != 0 else { return nil }
+            return matches[0]
+        }
+        guard let clock = unique("NV_NUCLEUS_VBLANK_CLOCK"), clock.immutable, clock.value == 1,
+            let abi = unique("NV_NUCLEUS_IMAGE_ABI"), abi.immutable, abi.value == 1,
+            let request = unique("NV_NUCLEUS_OBSERVE"), !request.immutable,
+            request.value == 0, request.range == 0...1,
+            let threshold = unique("NV_NUCLEUS_EARLIEST_PTIMER"), !threshold.immutable,
+            threshold.value == 0, threshold.range == 0...UInt64.max,
+            Set([clock.id, abi.id, request.id, threshold.id]).count == 4
+        else { return nil }
+        observe = request.id
+        earliest = threshold.id
+    }
+}
 
 /// The device + plane capabilities an output reads at init.
 struct DrmCaps: Sendable, Equatable {

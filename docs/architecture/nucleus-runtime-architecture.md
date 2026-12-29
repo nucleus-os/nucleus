@@ -2734,7 +2734,14 @@ to that open file. A probe through another descriptor cannot enable them.
 An unidentified driver fails admission. NVIDIA scanout requires the
 [patched driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
 with a monotonic clock and the image observation and timing properties
-on every CRTC. Ordinary flip sequence numbers supply no image identity.
+on every CRTC. [Admission](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCaps.swift)
+fixes the clock domain and whether the flip or an independent image
+observation dates a presentation. Resume must match the admitted driver
+and clock. Each binding resolves fresh property IDs and checks the same
+ABI before enabling the output. A hardware threshold also requires the
+qualified device, mode and independent cursor behavior. Otherwise the
+display thread holds the frame until its release time.
+Ordinary flip sequence numbers supply no image identity.
 Admission alone never establishes that a frame met a retrace.
 
 A display device is open while it shows a display. The DRM

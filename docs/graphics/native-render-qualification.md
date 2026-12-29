@@ -3226,6 +3226,41 @@ After five seconds or more without a commit, the driver's commit call took
 refresh later than its date says. The second frame then aims at the refresh
 the first one took and shows in the next. It counts as late and loses no time.
 
+##### Vblank registration after idle
+
+Run `dragsAfterIdle` with `--trace --trace-stacks` and join each logged
+interval to its first `display.commit` by submission in the
+[frame inspector](render-benchmarking.md#frame-inspector). In
+`20261229T035616.687Z-2312247810`, Nucleus `56482609b` used the
+[replacement modules](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+on the RTX 4090 for rendering and HDMI scanout at fixed 4K 120 Hz.
+Automatic clocks sampled 210 MHz, 15% use beforehand, ordinary desktop
+applications open. Perfetto skipped 11 perf samples. No trace data loss
+was reported. All nine first frames signalled their fences before the
+commit span. GPU durations were at most 0.311 ms.
+
+| Idle | First submission | Commit (ms) | Display thread asleep (ms) | Image from press (ms) |
+| --- | --- | ---: | ---: | ---: |
+| 1.5 s, six trials | 74–199 | 0.228–0.236 | 0 | 2.80–10.59 |
+| 5 s | 225 | 8.237 | 7.990 | 18.84 |
+| 12 s | 251 | 7.087 | 6.810 | 18.33 |
+| 30 s | 276 | 0.311 | 0 | unknown |
+
+For 225 and 251 the display thread woke the NVIDIA vblank notification
+worker. The worker ran continuously on another CPU and woke the blocked
+display thread just before the first vblank event. On 276 the worker
+blocked instead. The display thread woke it and finished the commit
+while the worker ran for another 6.19 ms. Clock conversion was unavailable
+on that frame. Across all 261 commits, 228 projections, 29 clock refusals
+and four unsupported layouts each led to one outcome.
+
+The driver queues registration at the flip's vblank reference. First
+registration submits a synchronous display update under the same NVKMS
+lock used to apply the flip. This explains the competing order. Worker
+samples had no stacks, so they cannot assign time inside registration.
+Test ordering the flip before that work. Preserve reference counting,
+software completion before the first interrupt and expiry at idle.
+
 ##### Advance notice after idle
 
 On the physical RTX 4090 at 3840×2160 and 120 Hz, idle eight seconds
