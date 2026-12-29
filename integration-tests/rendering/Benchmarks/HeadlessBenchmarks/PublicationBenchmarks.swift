@@ -256,12 +256,17 @@ final class ApplyingPublicationSink: CommitSink {
     var resourceHostHandle: UInt64 { 0 }
     let runtimeHost = LayerRuntimeHost.inMemory()
     private(set) var tree = LayerTree()
+    var rejectNext = false
 
     func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
         #if PUBLICATION_PHASES
         PublicationPhases.end(.submit)
         #endif
-        let lowered = RenderTransactionLowering.lower(transaction)
+        var lowered = RenderTransactionLowering.lower(transaction)
+        if rejectNext {
+            rejectNext = false
+            lowered.propertyUpdates.append(.init(nodeId: .max))
+        }
         #if PUBLICATION_PHASES
         PublicationPhases.end(.lower)
         #endif
