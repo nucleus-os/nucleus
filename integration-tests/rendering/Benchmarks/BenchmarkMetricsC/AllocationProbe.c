@@ -1,5 +1,6 @@
-// Loaded only by Collider's diagnostic replay. All drivers are single-threaded
-// but runtime worker allocations are part of the process footprint too.
+// The layout replay preloads this file as a standalone library. The
+// publication probe links it directly. Neither ranked build interposes.
+#if defined(LAYOUT_MEMORY) || defined(PUBLICATION_PHASES)
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -7,6 +8,12 @@
 #include <sys/resource.h>
 
 static _Atomic uint64_t calls;
+
+#ifdef PUBLICATION_PHASES
+uint64_t nucleus_benchmark_allocation_count(void) {
+    return atomic_load_explicit(&calls, memory_order_relaxed);
+}
+#endif
 
 #ifdef __APPLE__
 #include <dlfcn.h>
@@ -68,6 +75,7 @@ int posix_memalign(void **result, size_t alignment, size_t size) {
     return 0;
 }
 
+#ifdef LAYOUT_MEMORY
 static void start(void) {}
 
 static uint64_t heap_bytes(void) {
@@ -77,7 +85,9 @@ static uint64_t heap_bytes(void) {
 
 #define RSS_UNIT 1024
 #endif
+#endif
 
+#ifdef LAYOUT_MEMORY
 // Drivers call once before mounting, after every edit, and once to flush.
 // Preallocate the output buffer and exclude the observation from the count.
 void layout_checkpoint(int64_t measurements) {
@@ -101,3 +111,5 @@ void layout_checkpoint(int64_t measurements) {
                 allocations, measurements, heap_bytes(), (uint64_t)usage.ru_maxrss * RSS_UNIT) < 0) abort();
     atomic_store(&calls, 0);
 }
+#endif
+#endif

@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
     using Checkpoint = void (*)(int64_t);
     Checkpoint checkpoint = nullptr;
     if (std::string_view(argv[3]) == "memory") {
-        // Collider loads memory.c for the lifetime of the diagnostic process.
+        // Collider loads AllocationProbe.c for the lifetime of the diagnostic process.
         checkpoint = reinterpret_cast<Checkpoint>(dlsym(RTLD_DEFAULT, "layout_checkpoint"));
         if (!checkpoint) return 1;
     }

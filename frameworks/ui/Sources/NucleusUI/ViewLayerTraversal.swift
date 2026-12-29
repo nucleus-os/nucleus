@@ -123,6 +123,9 @@ extension ViewLayerPublisher {
                 metrics: &metrics)
 
             if hierarchyChanged || ownChanged {
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.traversal)
+                #endif
                 snapshots.append(
                     makeSnapshot(
                         view,
@@ -130,6 +133,9 @@ extension ViewLayerPublisher {
                         rootPlacementID: item.rootPlacementID,
                         siblingIndex: item.siblingIndex))
                 metrics.snapshotsAuthored &+= 1
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.snapshot)
+                #endif
             }
 
             if let childIDs {

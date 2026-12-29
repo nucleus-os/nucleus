@@ -95,6 +95,9 @@ package final class ViewLayerPublisher: ~Sendable {
         // Layout and display produce pure semantic snapshots. No visual mutation
         // occurs until the commit sink accepts the journal assembled below.
         LayoutScheduler.run(roots: roots.map(\.view))
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.schedule)
+        #endif
 
         var metrics = ViewPublicationMetrics()
         if canSkipPublication(
@@ -156,6 +159,9 @@ package final class ViewLayerPublisher: ~Sendable {
             metrics: &metrics)
         let removedViewIDs = removedCachedSubtrees(
             rootedAt: removalCandidates.subtracting(structurallyPresent))
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.traversal)
+        #endif
         #if canImport(Tracy)
         Trace.plot("swift.nucleus.view_layer.snapshots", UInt64(snapshots.count))
         #endif
@@ -532,6 +538,9 @@ package final class ViewLayerPublisher: ~Sendable {
                 }
             }
 
+            #if PUBLICATION_PHASES
+            PublicationPhases.end(.topology)
+            #endif
             for snapshot in snapshots {
                 guard
                     var state = cacheDelta.visual(
@@ -549,6 +558,9 @@ package final class ViewLayerPublisher: ~Sendable {
                     didMutate = true
                     metrics.propertyUpdates &+= 1
                 }
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.properties)
+                #endif
                 if snapshot.external != nil || state.external != nil {
                     publishExternal(
                         snapshot: snapshot,
@@ -570,6 +582,9 @@ package final class ViewLayerPublisher: ~Sendable {
                     cacheDelta.hiddenLayerCountDelta +=
                         state.isHidden ? 1 : -1
                 }
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.content)
+                #endif
                 publishAnimations(
                     snapshot: snapshot,
                     state: &state,
@@ -577,7 +592,13 @@ package final class ViewLayerPublisher: ~Sendable {
                     didMutate: &didMutate,
                     metrics: &metrics
                 )
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.animations)
+                #endif
                 cacheDelta.upsertVisual(state, for: snapshot.viewID)
+                #if PUBLICATION_PHASES
+                PublicationPhases.end(.stageCache)
+                #endif
             }
 
             // Pass 4: remove absent descendants deepest-first. This avoids a
@@ -650,11 +671,27 @@ package final class ViewLayerPublisher: ~Sendable {
             transactionCompletionToken = bindTransactionCompletions(
                 transactionCompletionHandles,
                 to: &transaction)
+            #if PUBLICATION_PHASES
+            PublicationPhases.end(.completion)
+            metrics.stagedLookups = cacheDelta.diagnostics.visualLookups
+            metrics.stagedBytes =
+                snapshots.count * MemoryLayout<ViewLayerSnapshot>.stride
+                + traversalUpdates.count * MemoryLayout<TraversalUpdate>.stride
+                + cacheDelta.visualUpserts.count * MemoryLayout<VisualLayerCache>.stride
+                + transaction.mutations.count * MemoryLayout<LayerMutation>.stride
+            metrics.retainedCacheCapacity = visualLayers.capacity
+            #endif
 
             try transaction.commit()
             metrics.commits &+= 1
             applyAcceptedMutations(transaction.mutations)
+            #if PUBLICATION_PHASES
+            PublicationPhases.end(.accepted)
+            #endif
             apply(cacheDelta: &cacheDelta)
+            #if PUBLICATION_PHASES
+            PublicationPhases.end(.cache)
+            #endif
             linkedViews = links
             rootCreated = true
             rootAttached = true

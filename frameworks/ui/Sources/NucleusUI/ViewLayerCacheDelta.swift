@@ -34,6 +34,12 @@ extension ViewLayerPublisher {
     }
 
     struct PublicationCacheDelta {
+        #if PUBLICATION_PHASES
+        final class Diagnostics {
+            var visualLookups = 0
+        }
+        let diagnostics = Diagnostics()
+        #endif
         var visualUpserts: [ViewID: VisualLayerCache] = [:]
         var visualRemovals: Set<ViewID> = []
         var placementUpserts: [WindowID: PlacementLayerCache] = [:]
@@ -47,6 +53,9 @@ extension ViewLayerPublisher {
             _ id: ViewID,
             base: [ViewID: VisualLayerCache]
         ) -> VisualLayerCache? {
+            #if PUBLICATION_PHASES
+            diagnostics.visualLookups += 1
+            #endif
             guard !visualRemovals.contains(id) else { return nil }
             return visualUpserts[id] ?? base[id]
         }

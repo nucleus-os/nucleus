@@ -1544,17 +1544,104 @@ control for clean publication and snapshot counts.
 
 ### Arranged geometry
 
-Run `benchmark.core.linux-x86_64` and select
-`publication/arranged-first-256`. Time the initial publication, widen
-the first child by 1.5 points, flush layout and read every committed
-frame. Measure publication and reading back all 256 layer frames
-separately. Require agreement with the actual views and expected
-positions, 256 changed snapshots and property updates, no snapshots
-or commits on the next clean pass and no retained layers after teardown.
+Widen one child by 1.5 points. This resizes that child and translates
+the suffix. Compare suffixes of 1, 32 and 256 in rows of 256 and 1,024.
+The `publication/arranged-first-256` row uses an in-memory sink.
+Rows ending in `-apply` lower, validate and apply the same transactions
+to a live render tree. Measure layout, first reads, changed publication
+and layer consumption separately. Require stable layer identity, the
+exact expected and committed frames, one property update per affected
+view, a clean pass without snapshots or commits and empty layer storage
+after teardown.
+
+Run both lanes twice on an idle host. Choose a fresh run label per
+observation. Only the measure action reads `NUCLEUS_BENCHMARK_RUN`.
+
+```sh
+lane=benchmark.core.linux-x86_64
+NUCLEUS_BENCHMARK_RUN=base-a taskset --cpu-list 6 collider build "$lane" --results .nucleus/base-a.json --output "$lane:results=.nucleus/base-a.tar"
+lane=benchmark.publication-phases.linux-x86_64
+NUCLEUS_BENCHMARK_RUN=probe-a taskset --cpu-list 6 collider build "$lane" --results .nucleus/probe-a.json --output "$lane:results=.nucleus/probe-a.tar"
+```
+
+Read `HeadlessBenchmarks/report.json` in each archive. Each arranged
+case runs at least 101 times. Use nearest ranks 51 and 100 for p50
+and p99 with 101 samples. Rank the release lane on
+`phaseTimings.changed_publication.samplesNanoseconds`. The diagnostic
+lane records disjoint `ui_*` intervals between successive clock reads.
+Compare their sum within each iteration with that iteration's total.
+The probes include their own cost. The diagnostic also counts process
+allocation requests through the shared glibc probe, lookups through the
+pending visual cache, bytes of authored records (count times stride for
+snapshots, traversal, visual upserts and mutations) and the accepted
+visual dictionary's capacity in entries. These bytes exclude allocator
+overhead, referenced storage, growth copies and the sink's own records.
+
 The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux)
 separates the in-memory publisher from the competitive layout samples.
 Use the [UI layer publication plan](../frameworks/ui/incremental-ui-layer-publication-plan.md)
 to attribute that interval and check the real render model separately.
+
+#### Arranged publication baseline
+
+Linux x86_64 CPU 6, Swift 6.4.4, 101 samples per case per run.
+Release keys `83a4960bf070` and `014321c50d8c`, diagnostic keys
+`537f14f8f8bc` and `5fea3d282002`. Each cell gives p50/p99 in µs.
+The total includes scheduling through the return from publication.
+Layout has already run and all view frames have been read.
+
+| Changed / children | Memory A | Memory B | Apply A | Apply B |
+|---|---:|---:|---:|---:|
+| 1 / 256 | 34.7/43.6 | 35.0/41.4 | 40.7/52.7 | 41.0/50.7 |
+| 32 / 256 | 121.4/134.0 | 122.6/130.9 | 170.4/184.2 | 171.4/184.2 |
+| 256 / 256 | 729.5/750.2 | 726.7/740.7 | 1063.8/1087.9 | 1066.1/1079.5 |
+| 1 / 1,024 | 109.8/128.7 | 110.8/125.0 | 118.1/128.4 | 117.5/139.5 |
+| 32 / 1,024 | 197.9/204.3 | 200.0/212.7 | 251.0/262.7 | 248.9/262.9 |
+| 256 / 1,024 | 816.5/851.4 | 820.4/829.6 | 1156.6/1214.5 | 1153.6/1193.6 |
+
+| First of 256, diagnostic | Memory A | Memory B | Apply A | Apply B |
+|---|---:|---:|---:|---:|
+| Schedule and display | 6.1/8.8 | 6.1/8.4 | 6.0/7.9 | 6.1/8.9 |
+| Traverse and order removals | 121.0/129.6 | 119.4/126.4 | 122.1/133.6 | 119.6/127.3 |
+| Build snapshots | 82.4/91.4 | 82.2/97.0 | 83.3/92.3 | 82.2/88.6 |
+| Topology | 44.0/49.9 | 44.1/49.4 | 44.5/48.3 | 43.8/48.2 |
+| Compare and append properties | 287.6/306.8 | 295.0/310.5 | 273.8/284.6 | 274.4/286.8 |
+| Paint or external content | 13.5/17.2 | 13.5/14.5 | 13.3/14.9 | 13.3/14.3 |
+| Animation | 7.9/8.1 | 7.9/8.2 | 7.9/8.3 | 8.0/10.1 |
+| Stage cache | 41.9/45.8 | 43.0/46.7 | 42.0/48.0 | 43.5/46.2 |
+| Links, counters and completion binding | 8.1/11.0 | 8.1/9.8 | 8.0/10.2 | 8.0/8.9 |
+| Materialize transaction | 28.7/33.9 | 31.2/39.9 | 27.6/32.7 | 28.0/28.5 |
+| Submit and return | 0.2/0.4 | 0.2/0.3 | 22.5/31.2 | 22.4/24.7 |
+| Lower | — | — | 95.0/109.1 | 95.0/105.1 |
+| Validate | — | — | 123.0/134.7 | 122.2/127.3 |
+| Apply to render tree | — | — | 96.1/104.2 | 96.6/105.3 |
+| Apply local mutations | 51.7/55.5 | 52.0/55.0 | 51.9/60.1 | 51.7/54.7 |
+| Accept cache | 51.2/54.6 | 51.5/57.9 | 52.1/59.7 | 51.7/56.8 |
+| Cleanup | 49.1/58.1 | 49.0/54.3 | 49.8/60.2 | 49.2/53.6 |
+| Diagnostic total | 795.1/815.5 | 807.5/843.1 | 1125.1/1160.1 | 1117.9/1155.5 |
+
+The sum per sample extends through recording the outer timer. The
+median excess is 0.31–0.45 µs. The instrumentation itself adds 52–81 µs
+to the release medians. Both runs visit 257 identities, stage 256 full
+snapshots, append 256 property updates and write 257 cache entries.
+They make 768 staged lookups and materialize 594,080 bytes. Median
+allocations are 838 in memory and 1,359 with application. The visual
+cache holds 384 slots. One changed view needs two visits, three staged
+lookups and 2,480 bytes at either width, with 34 and 36 allocations
+and capacities of 384 and 1,536 respectively.
+
+Each additional change costs about 2.7 µs in memory. Remove the
+per-view property array, full snapshot and cache copy on translations
+first. A single edit also pays about 75 µs for 768 unrelated siblings.
+Traversal rises from 23 to 83 µs because removal ordering walks the
+accepted tree even for an empty set. Display rises from 6 to 20 µs
+because it enqueues every sibling. Remove both scans.
+
+Release medians repeat within 2% and p99 within 10%. Require two
+improvements for dense changes. Investigate sparse and initial
+publication above the slower baseline by 5% at p50 or 15% at p99.
+Repeat any isolated tail miss. Hold retained capacity flat and require
+lower staged bytes and allocation counts for translations.
 
 ### Held revision publication
 

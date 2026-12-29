@@ -320,6 +320,9 @@ func (lane Lane) Task() task.Task {
 			}
 			runs, err := json.Marshal(described)
 			arguments := []string{string(runs), string(selection)}
+			if label := os.Getenv("NUCLEUS_BENCHMARK_RUN"); lane.Measure && label != "" {
+				arguments = append(arguments, "measurement="+label)
+			}
 			if lane.OwnSeat {
 				// An attended run also runs the checks that ask the user to act.
 				arguments = append(arguments, fmt.Sprintf("own-seat attended=%t", env.Attended), lane.waylandFixture())

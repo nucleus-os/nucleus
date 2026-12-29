@@ -1,18 +1,19 @@
 import BenchmarkSupport
 import Layers
 import NucleusUI
+import RenderHost
+import RenderModel
 
 @MainActor
 func publicationBenchmarks() -> [BenchmarkWorkload] {
     [
         flatPublicationWorkload(nodeCount: 1_000),
         flatPublicationWorkload(nodeCount: 10_000),
-        arrangedPublicationWorkload(),
         siblingTranslationWorkload(),
         viewLifetimeWorkload(),
         leafLineWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
-    ]
+    ] + arrangedPublicationBenchmarks()
 }
 
 @MainActor
@@ -270,28 +271,79 @@ private func viewLifetimeWorkload() -> BenchmarkWorkload {
 }
 
 @MainActor
-private func arrangedPublicationWorkload() -> BenchmarkWorkload {
-    BenchmarkWorkload(
+private final class ApplyingPublicationSink: CommitSink {
+    var resourceHostHandle: UInt64 { 0 }
+    let runtimeHost = LayerRuntimeHost.inMemory()
+    private var tree = LayerTree()
+
+    func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.submit)
+        #endif
+        let lowered = RenderTransactionLowering.lower(transaction)
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.lower)
+        #endif
+        var diagnostics = TransactionApplier.ApplyDiagnostics()
+        switch TransactionApplier.apply(lowered, to: &tree, diagnostics: &diagnostics) {
+        case .success:
+            #if PUBLICATION_PHASES
+            PublicationPhases.end(.validate, at: diagnostics.validatedAt)
+            PublicationPhases.end(.apply)
+            #endif
+            return
+        case .failure(let error):
+            throw .backendFailure(detail: "render-model rejection: \(error)")
+        }
+    }
+}
+
+@MainActor
+func arrangedPublicationBenchmarks() -> [BenchmarkWorkload] {
+    [false, true].flatMap { apply in
+        [256, 1024].flatMap { count in
+            [1, 32, 256].map { changed in
+                arrangedPublicationWorkload(count: count, changedCount: changed, apply: apply)
+            }
+        }
+    }
+}
+
+@MainActor
+private func arrangedPublicationWorkload(count: Int, changedCount: Int, apply: Bool)
+    -> BenchmarkWorkload
+{
+    let pivot = count - changedCount
+    let position = pivot == 0 ? "first" : "last-\(changedCount)"
+    return BenchmarkWorkload(
         category: "publication",
-        name: "arranged-first-256",
-        inputSize: 256,
+        name: "arranged-\(position)-\(count)" + (apply ? "-apply" : ""),
+        inputSize: UInt64(count),
         seed: 0x4652_414d_4553,
+        minimumIterations: 101,
         budgets: [
-            .exact("initial_snapshots", 257),
-            .exact("changed_snapshots", 256),
-            .exact("changed_properties", 256),
+            .exact("initial_snapshots", UInt64(count + 1)),
+            .exact("changed_snapshots", UInt64(changedCount)),
+            .exact("changed_properties", UInt64(changedCount)),
+            .exact("changed_registrations", 0),
+            .exact("changed_created", 0),
+            .exact("changed_removed", 0),
             .exact("clean_snapshots", 0),
             .exact("clean_commits", 0),
             .exact("retained_after_teardown", 0),
         ],
         body: {
             var phases = BenchmarkPhaseRecorder()
-            let context = Application.makeInMemoryVisualContext()
+            let context =
+                apply
+                ? try Layers.Context(
+                    id: Layers.ContextID(rawValue: 8181), commitSink: ApplyingPublicationSink())
+                : Application.makeInMemoryVisualContext()
             return try Application.withContext(context) {
                 let publisher = ViewLayerPublisher(context: context)
                 let root = View(flow: .row, alignment: .start)
-                root.frame = Rect(width: 4096, height: 48)
-                let children = (0..<256).map { _ in View() }
+                root.frame = Rect(width: Double(count * 16), height: 48)
+                let children = (0..<count).map { _ in View() }
                 for child in children {
                     child.layoutStyle.width = .points(12)
                     child.layoutStyle.height = .points(16)
@@ -301,22 +353,38 @@ private func arrangedPublicationWorkload() -> BenchmarkWorkload {
                     try publisher.publish(roots: [root])
                 }
                 let initial = publisher.lastMetrics
+                let layers = children.map { publisher.visualLayer(for: $0) }
                 phases.measure("layout") {
-                    children[0].layoutStyle.width = .points(13.5)
+                    children[pivot].layoutStyle.width = .points(13.5)
                     root.layoutIfNeeded()
                 }
                 let frames = phases.measure("first_reads") { children.map(\.frame) }
+                #if PUBLICATION_PHASES
+                let allocations = benchmarkAllocationCount()
+                #endif
                 _ = try phases.measure("changed_publication") {
-                    try publisher.publish(roots: [root])
+                    #if PUBLICATION_PHASES
+                    PublicationPhases.begin()
+                    #endif
+                    return try publisher.publish(roots: [root])
                 }
+                #if PUBLICATION_PHASES
+                let calls = benchmarkAllocationCount() - allocations
+                let profile = PublicationPhases.finish()
+                guard calls > 0 else { throw BenchmarkFailure.semantic("inactive allocator probe") }
+                #endif
                 let changed = publisher.lastMetrics
                 var checksum: UInt64 = 0
                 try phases.measure("consume_layers") {
                     for (index, child) in children.enumerated() {
                         let frame = frames[index]
                         guard let layer = publisher.visualLayer(for: child),
+                            layer === layers[index],
                             layer.frame == frame,
-                            frame.x == (index == 0 ? 0 : Double(index) * 12 + 1.5)
+                            frame
+                                == Rect(
+                                    x: Double(index) * 12 + (index > pivot ? 1.5 : 0),
+                                    y: 0, width: index == pivot ? 13.5 : 12, height: 16)
                         else { throw BenchmarkFailure.semantic("stale arranged frame") }
                         checksum.mix(frame.x.bitPattern)
                     }
@@ -326,17 +394,38 @@ private func arrangedPublicationWorkload() -> BenchmarkWorkload {
                 }
                 let clean = publisher.lastMetrics
                 try publisher.invalidate()
+                #if PUBLICATION_PHASES
+                let timings = phases.phaseNanoseconds.merging(profile) { _, _ in
+                    preconditionFailure("duplicate phase")
+                }
+                let measurements = [
+                    "changed_allocations": Int64(calls),
+                    "changed_staged_lookups": Int64(changed.stagedLookups),
+                    "changed_staged_bytes": Int64(changed.stagedBytes),
+                    "retained_cache_capacity": Int64(changed.retainedCacheCapacity),
+                ]
+                #else
+                let timings = phases.phaseNanoseconds
+                let measurements: [String: Int64] = [:]
+                #endif
                 return BenchmarkSample(
                     metrics: [
                         "initial_snapshots": initial.snapshotsAuthored,
+                        "changed_nodes": changed.nodesVisited,
+                        "changed_geometry": changed.dirtyGeometry,
+                        "changed_cache_writes": changed.cacheUpserts,
+                        "changed_registrations": changed.registrationsCreated,
+                        "changed_created": changed.layersCreated,
+                        "changed_removed": changed.layersRemoved,
                         "changed_snapshots": changed.snapshotsAuthored,
                         "changed_properties": changed.propertyUpdates,
                         "clean_snapshots": clean.snapshotsAuthored,
                         "clean_commits": clean.commits,
                         "retained_after_teardown": UInt64(context.layers.count),
                     ],
+                    measurements: measurements,
                     semanticChecksum: checksum,
-                    phaseNanoseconds: phases.phaseNanoseconds)
+                    phaseNanoseconds: timings)
             }
         })
 }

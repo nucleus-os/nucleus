@@ -12,6 +12,12 @@ package func pinBenchmarkThread() throws -> Int32 {
     return cpu
 }
 
+#if PUBLICATION_PHASES
+package func benchmarkAllocationCount() -> UInt64 {
+    nucleus_benchmark_allocation_count()
+}
+#endif
+
 package struct BenchmarkResourceSnapshot: Sendable, Equatable {
     package var heapLiveBytes: UInt64
     package var allocatorMappedBytes: UInt64
@@ -121,6 +127,7 @@ package struct MetricBudget: Codable, Equatable, Sendable {
 }
 
 package struct BenchmarkWorkload {
+    package var minimumIterations: Int
     package var category: String
     package var name: String
     package var inputSize: UInt64
@@ -133,10 +140,12 @@ package struct BenchmarkWorkload {
         name: String,
         inputSize: UInt64,
         seed: UInt64,
+        minimumIterations: Int = 1,
         budgets: [MetricBudget],
         body: @escaping @MainActor () async throws -> BenchmarkSample
     ) {
         self.category = category
+        self.minimumIterations = minimumIterations
         self.name = name
         self.inputSize = inputSize
         self.seed = seed
@@ -254,6 +263,7 @@ package struct BenchmarkRunner {
     }
 
     private func run(_ workload: BenchmarkWorkload) async throws -> BenchmarkResult {
+        let iterations = max(self.iterations, workload.minimumIterations)
         let clock = ContinuousClock()
         var baseline: BenchmarkSample?
         var elapsed: [UInt64] = []
@@ -486,7 +496,7 @@ enum BenchmarkReportWriter {
 package enum BenchmarkProgram {
     /// Measures the workloads into `--output`.
     ///
-    /// Each workload runs `--iterations` times, must produce the same
+    /// Each workload runs at least `--iterations` times, must produce the same
     /// structure every time and must meet its budgets: a run that did other
     /// work than the workload names measures nothing. The report holds its
     /// timings and resource counters.

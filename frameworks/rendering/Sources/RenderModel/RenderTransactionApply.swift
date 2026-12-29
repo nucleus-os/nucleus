@@ -12,6 +12,9 @@
 
 internal import NucleusComposition
 package import NucleusGraphics
+#if PUBLICATION_PHASES
+internal import Dispatch
+#endif
 
 /// The compositor's own producer slot. Mirrors `compositor_context_id`.
 package let compositorContextId = ContextID(raw: 63)
@@ -198,6 +201,9 @@ package enum TransactionApplier: Sendable {
         package fileprivate(set) var validationNodesVisited: UInt64 = 0
         package fileprivate(set) var validationAncestorSteps: UInt64 = 0
         package fileprivate(set) var applyDictionaryProbes: UInt64 = 0
+        #if PUBLICATION_PHASES
+        package fileprivate(set) var validatedAt: UInt64 = 0
+        #endif
 
         package init() {}
     }
@@ -277,6 +283,9 @@ package enum TransactionApplier: Sendable {
             let removals = Set(txn.removed.lazy.map(\.nodeId))
             try validate(txn, removing: removals, against: tree, diagnostics: &diagnostics)
             let links = try links(after: txn, in: tree)
+            #if PUBLICATION_PHASES
+            diagnostics.validatedAt = DispatchTime.now().uptimeNanoseconds
+            #endif
             applyValidated(
                 txn, removing: removals, to: &tree, diagnostics: &diagnostics, onRemove: onRemove)
             apply(links, after: txn, to: &tree)

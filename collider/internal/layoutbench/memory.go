@@ -14,7 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-const probeSource = "integration-tests/layout/diagnostics/memory.c"
+const probeSource = "integration-tests/rendering/Benchmarks/BenchmarkMetricsC/AllocationProbe.c"
 
 func buildProbe(ctx context.Context, env *task.Env, name, dir string, chain framework.RunEnvironment, linux bool) (string, error) {
 	compiler, flag, suffix := "/usr/bin/clang", "-dynamiclib", ".dylib"
@@ -23,7 +23,7 @@ func buildProbe(ctx context.Context, env *task.Env, name, dir string, chain fram
 	}
 	path := filepath.Join(dir, "memory"+suffix)
 	command := process.Command{
-		Path: compiler, Args: []string{"-O2", "-fPIC", flag, filepath.Join(env.Workspace, probeSource), "-o", path},
+		Path: compiler, Args: []string{"-O2", "-DLAYOUT_MEMORY", "-fPIC", flag, filepath.Join(env.Workspace, probeSource), "-o", path},
 		Dir: dir, Env: chain.Variables, Isolated: chain.Isolated, Root: chain.Root,
 	}
 	return path, env.Execute(ctx, []task.Action{{Name: name + ".probe", Class: task.Compile, Command: command}})

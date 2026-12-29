@@ -202,7 +202,7 @@ impl Tree {
 fn main() {
     let args: Vec<_> = env::args().collect();
     let verify = args[3] == "verify";
-    // The two signatures match layout_checkpoint in memory.c and layout_shape in shape.cpp.
+    // The signatures match layout_checkpoint in AllocationProbe.c and layout_shape in shape.cpp.
     let checkpoint = (args[3] == "memory").then(|| unsafe {
         std::mem::transmute::<*mut std::ffi::c_void, Checkpoint>(symbol(c"layout_checkpoint"))
     });

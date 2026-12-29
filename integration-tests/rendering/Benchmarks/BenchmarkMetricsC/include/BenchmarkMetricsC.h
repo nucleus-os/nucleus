@@ -17,6 +17,9 @@ struct nucleus_benchmark_resource_snapshot {
 // Pin only the calling benchmark thread within its inherited CPU set.
 int nucleus_benchmark_pin_thread(void);
 
+// Linked only by the Linux publication diagnostic.
+uint64_t nucleus_benchmark_allocation_count(void);
+
 int nucleus_benchmark_capture_resources(
     struct nucleus_benchmark_resource_snapshot *snapshot);
 

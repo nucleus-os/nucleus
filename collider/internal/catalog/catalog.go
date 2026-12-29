@@ -677,6 +677,17 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Hardware: "a machine that runs nothing else while it measures",
 		})
 	}
+	// Keep phase clocks out of the release comparison. The two programs
+	// exercise the same arranged-view workload and structural budgets.
+	phases := framework.Release
+	phases.Name = "publication-phases"
+	phases.Swift = append(slices.Clone(phases.Swift), "-D", "PUBLICATION_PHASES")
+	phases.C = append(slices.Clone(phases.C), "-DPUBLICATION_PHASES")
+	lanes = append(lanes, testlane.Lane{
+		Name: "benchmark.publication-phases." + role.Linux, Build: linux(phases),
+		Executables: []string{"HeadlessBenchmarks"}, Measure: true,
+		Hardware: "a machine that runs nothing else while it measures",
+	})
 	lanes = append(lanes, testlane.Lane{
 		Name: "benchmark.shm." + role.Linux, Build: linux(framework.Release),
 		Executables: []string{"WaylandShmProbe"}, Measure: true,

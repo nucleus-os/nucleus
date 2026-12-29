@@ -893,7 +893,7 @@ pairs for a speed claim. Treat tails from 20 first events as descriptive.
 ### Memory and intrinsic measurements
 
 Run the same warmup, edits and teardown once per configuration in a
-separate process with the [allocation probe](../../../integration-tests/layout/diagnostics/memory.c).
+separate process with the [allocation probe](../../../integration-tests/rendering/Benchmarks/BenchmarkMetricsC/AllocationProbe.c).
 The timed processes never load it. Start the baseline after decoding the
 trace and reserving sample storage. The memory CSV includes the baseline,
 every update and each teardown, with these observations per step.

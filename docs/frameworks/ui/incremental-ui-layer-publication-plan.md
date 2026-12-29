@@ -1,7 +1,7 @@
 # Incremental UI layer publication
 
-Status: active. Phase 1 is next. The [Phase 20 measurement](native-layout-qualification.md#in-place-frame-commits-on-linux)
-establishes the starting workload. Attribution remains open.
+Status: active. [Linux attribution](../../graphics/render-benchmarking.md#arranged-publication-baseline)
+is complete. Phase 2 is next.
 
 ## Invariant
 
@@ -33,6 +33,10 @@ The [shared renderer](../../graphics/rendering-architecture.md) owns downstream 
 publication independent of render executor migration and GPU timing.
 
 ## Phase 1 — Attribute publication cost
+
+**Complete on Linux.** [Paired results](../../graphics/render-benchmarking.md#arranged-publication-baseline)
+put property comparison and journal construction first. Avoid the
+unconditional removal walk and display scan on sparse edits as well.
 
 Run the [arranged publication workload](../../graphics/render-benchmarking.md#arranged-geometry)
 through `collider build benchmark.core.linux-x86_64`. Widening the

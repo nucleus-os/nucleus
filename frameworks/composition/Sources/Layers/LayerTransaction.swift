@@ -181,8 +181,14 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
 
     package mutating func commit() throws(LayerError) {
         let batch = self.materializedBatch()
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.materialize)
+        #endif
         _ = context.nextRevision()
         try context.submit(batch)
+        #if PUBLICATION_PHASES
+        PublicationPhases.end(.submit)
+        #endif
         completed = true
     }
 
