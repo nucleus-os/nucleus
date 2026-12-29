@@ -301,7 +301,10 @@ import Testing
         }
         let first = try plan()
         #expect(first.placedBackdrops.map { $0.window?.layer } == [2, nil])
-        #expect(first.placedBackdrops.map(\.source) == [1, 4])
+        // The empty popup container still owns a place in traversal order.
+        let shadowOrder = try #require(first.drawn[LayerAppearance(layer: 2)]?.order)
+        let popupOrder = try #require(first.drawn[LayerAppearance(layer: 6)]?.order)
+        #expect(first.placedBackdrops.map(\.source) == [shadowOrder, popupOrder])
 
         // The popup alone lies over the shadow.
         var darker = LayerPropertyUpdate(nodeId: 2)

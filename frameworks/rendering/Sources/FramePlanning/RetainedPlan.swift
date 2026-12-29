@@ -37,21 +37,23 @@ struct RetainedPlan: Sendable {
     var sampled: Set<UInt64>
     var localPaint: Set<UInt64> = []
 
-    /// The operation range of each appearance, including empty containers.
-    var ranges: [UInt64: Range<Int>] = [:]
+    /// The stable traversal order includes layers clipped to nothing.
+    var positions: [UInt64: Int] = [:]
     /// An operation with a paint handle used nowhere else can replace it
     /// without changing resource order or merging two requests.
     enum PaintUse: Sendable {
-        case unique(Int)
+        case unique
         case shared
     }
     var paintUses = LayerIndex<PaintUse>()
     var lastOpaque = -1
-    var edits = LayerIndex<DrawnAppearance>()
+    // An explicit nil masks a base drawing that scrolled out of view.
+    var edits = LayerIndex<DrawnAppearance?>()
     var changed: Set<LayerAppearance> = []
     /// The first operation whose appearance changed from the predecessor.
-    /// Every other operation kept its slot and all textures are valid paints.
+    /// A visibility change can shift the operation indices that follow.
     var firstChange = Int.max
+    var visibilityChanged = false
 
     init?(
         _ plan: FramePlan, snapshot: RenderSnapshot, target: RenderTarget,
@@ -80,21 +82,23 @@ struct RetainedPlan: Sendable {
         for owner in plan.appearances.indices {
             let id = plan.appearances[owner].id
             guard id.index == 0 else { return nil }
-            let start = cursor
+            var sawPaint = false
             while cursor < plan.ops.count && plan.owners[cursor] == owner {
                 let op = plan.ops[cursor]
                 if op.opaqueArea != nil { lastOpaque = cursor }
                 if case .textureQuad(let quad) = op {
-                    guard quad.role == .paint, let handle = quad.texture, handle.isValid
+                    guard !sawPaint, quad.layerId == id.layer, quad.role == .paint,
+                        let handle = quad.texture, handle.isValid
                     else { return nil }
+                    sawPaint = true
                     paintUses[handle.raw] =
                         paintUses[handle.raw] == nil
-                        ? .unique(paintUses.count) : .shared
+                        ? .unique : .shared
                     if quad.localPaintDamage != nil { localPaint.insert(id.layer) }
                 }
                 cursor += 1
             }
-            ranges[id.layer] = start..<cursor
+            positions[id.layer] = owner
         }
         guard cursor == plan.ops.count else { return nil }
     }
@@ -121,7 +125,7 @@ extension CompiledView {
             changes.formUnion(snapshot.tree.layers.changed)
             changes.formUnion(index.localPaint)
             if let damage { changes.formUnion(damage.keys) }
-            if changes.allSatisfy({ index.ranges[$0] != nil }),
+            if changes.allSatisfy({ index.positions[$0] != nil }),
                 let patch = PresentationWalk.lowerChanges(
                     changes, scene: self, target: target, frame: frame,
                     entries: index.entries, damage: damage),
@@ -148,9 +152,8 @@ extension FramePlan {
     package var reusable: Bool { retained != nil }
     package var reused: Bool { retained?.predecessor != nil }
 
-    /// The same number of operations in the same slots, all of their
-    /// coverage decisions still valid. A change in occlusion can expose an
-    /// operation omitted by the earlier walk, so it cannot be patched here.
+    /// Keep coverage decisions valid. Above the last opaque operation a
+    /// clipped painting may appear or disappear without hiding other layers.
     fileprivate func replacing(_ patch: Self, snapshot: RenderSnapshot, index: RetainedPlan)
         -> Self?
     {
@@ -166,18 +169,57 @@ extension FramePlan {
         next.sampled = snapshot.tree.layers.changed
         next.changed = []
         next.firstChange = .max
+        next.visibilityChanged = false
         next.localPaint = []
         var replacements: [PlanOperations.Edit] = []
         replacements.reserveCapacity(patch.ops.count)
+        var cursor = 0
         for owner in patch.appearances.indices {
             let appearance = patch.appearances[owner]
             let id = appearance.id
-            guard id.index == 0, let range = index.ranges[id.layer] else { return nil }
-            for position in range {
-                let cursor = replacements.count
-                guard cursor < patch.ops.count, patch.owners[cursor] == owner else { return nil }
+            guard id.index == 0, let placement = index.positions[id.layer],
+                appearances[placement].window == appearance.window
+            else { return nil }
+            let range = ops.range(of: placement)
+            let start = cursor
+            while cursor < patch.ops.count && patch.owners[cursor] == owner { cursor += 1 }
+            let source = start..<cursor
+            if range.isEmpty && source.isEmpty { continue }
+            replacements.append(.init(owner: placement, source: source))
+            if range.count != source.count {
+                guard range.lowerBound > index.lastOpaque, range.count + source.count == 1
+                else { return nil }
+                let removing = source.isEmpty
+                let command = removing ? ops[range.lowerBound] : patch.ops[start]
+                guard case .textureQuad(let quad) = command, quad.role == .paint,
+                    quad.layerId == id.layer, let handle = quad.texture, handle.isValid,
+                    command.opaqueArea == nil, command.footprint?.intersection(bounds) != nil
+                else { return nil }
+                result.work.coverageChecks += 1
+                if removing {
+                    guard case .unique = next.paintUses[handle.raw], drawing(id) != nil
+                    else { return nil }
+                    next.paintUses[handle.raw] = nil
+                    result.resourceSummary.removePaint(at: placement)
+                    result.counters.textureQuads -= 1
+                    next.edits[id.layer] = .some(nil)
+                } else {
+                    guard next.paintUses[handle.raw] == nil, var value = patch.base[id]
+                    else { return nil }
+                    next.paintUses[handle.raw] = .unique
+                    result.resourceSummary.replacePaint(at: placement, with: quad, handle: handle)
+                    result.counters.textureQuads += 1
+                    if quad.localPaintDamage != nil { next.localPaint.insert(id.layer) }
+                    value.order = placement
+                    next.edits[id.layer] = value
+                }
+                next.visibilityChanged = true
+                next.changed.insert(id)
+                continue
+            }
+            for (position, replacement) in zip(range, source) {
                 let old = ops[position]
-                let new = patch.ops[cursor]
+                let new = patch.ops[replacement]
                 result.work.coverageChecks += 1
                 guard old.opaqueArea == new.opaqueArea, let area = new.footprint,
                     area.intersection(bounds) != nil,
@@ -189,14 +231,14 @@ extension FramePlan {
                         after.isValid
                     else { return nil }
                     if lhs.texture != rhs.texture || lhs.localPaintDamage != rhs.localPaintDamage {
-                        guard case .unique(let slot) = next.paintUses[before.raw]
+                        guard case .unique = next.paintUses[before.raw]
                         else { return nil }
                         if before != after {
                             guard next.paintUses[after.raw] == nil else { return nil }
                             next.paintUses[before.raw] = nil
-                            next.paintUses[after.raw] = .unique(slot)
+                            next.paintUses[after.raw] = .unique
                         }
-                        result.resourceSummary.replacePaint(at: slot, with: rhs, handle: after)
+                        result.resourceSummary.replacePaint(at: placement, with: rhs, handle: after)
                     }
                     if rhs.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                 case (.fillQuad, .fillQuad), (.visualStyle, .visualStyle),
@@ -204,12 +246,7 @@ extension FramePlan {
                     break
                 default: return nil
                 }
-                replacements.append(.init(slot: position, source: cursor))
             }
-            if replacements.count < patch.ops.count && patch.owners[replacements.count] == owner {
-                return nil
-            }
-            if range.isEmpty { continue }
             guard let old = drawing(id), var value = patch.base[id], old.window == value.window
             else { return nil }
             value.order = old.order
@@ -219,8 +256,13 @@ extension FramePlan {
             next.edits[id.layer] = value
             next.changed.insert(id)
         }
-        guard replacements.count == patch.ops.count else { return nil }
+        guard cursor == patch.ops.count else { return nil }
         result.ops.replace(replacements, from: patch.ops, copied: &result.work.copied)
+        if next.visibilityChanged {
+            guard RetainedPlan.fits(appearances: appearances.count, operations: result.ops.count),
+                result.resourceSummary.rebaseFilters(from: ops, to: result.ops)
+            else { return nil }
+        }
         result.retained = next
         return result
     }
@@ -239,11 +281,15 @@ extension FramePlan {
         var changes = FrameDamage.Changes(bounds: bounds)
         guard !frame.fullDamage && preservesContents else { return changes.whole }
         for id in retained.changed {
-            guard let before = previous.drawing(id), let after = drawing(id) else {
-                return changes.whole
+            switch (previous.drawing(id), drawing(id)) {
+            case (.some(let before), .some(let after)):
+                changes.compare(before, after)
+                changes.compared += 2
+            case (.some(let value), nil), (nil, .some(let value)):
+                changes.add(value.coverage, order: value.order)
+                changes.compared += 1
+            case (nil, nil): return changes.whole
             }
-            changes.compare(before, after)
-            changes.compared += 2
         }
         return changes.finish(backdrops: placedBackdrops, kept: kept, cursorDamage: cursorDamage)
     }
@@ -253,7 +299,9 @@ extension FramePlan {
     package func stationaryPrefix(from previous: FramePlan, candidates: Int)
         -> FrameComposition.Prefix?
     {
-        if let retained, let old = previous.retained, retained.predecessor === old.version {
+        if let retained, !retained.visibilityChanged, let old = previous.retained,
+            retained.predecessor === old.version
+        {
             guard retained.firstChange < candidates else { return nil }
             return stationaryPrefix(endingAt: retained.firstChange)
         }

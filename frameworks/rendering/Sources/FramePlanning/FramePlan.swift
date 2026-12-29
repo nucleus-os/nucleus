@@ -554,20 +554,21 @@ package struct FrameResourceSummary: Sendable {
     package private(set) var clientSurfaceIDs: [UInt64] = []
     private var textures: [PlanTextureReference] = []
     private var paints: [FramePaintRequest] = []
-    private var replacements = LayerIndex<FramePaintRequest>()
+    private var ordered: LayerIndex<FramePaintRequest>?
 
-    /// Only a plan of paintings alone can patch a slot. Then texture
-    /// order and paint order coincide. Expand only for a consumer that
-    /// needs the complete ordered list.
+    /// Retained plans contain paints alone. Key the first use of each
+    /// paint by its stable appearance, even as adjacent rows come and go.
     package var textureReferences: [PlanTextureReference] {
-        guard replacements.count > 0 else { return textures }
-        return textures.indices.map { replacements[UInt64($0)]?.reference ?? textures[$0] }
+        ordered == nil ? textures : paintRequests.map(\.reference)
     }
     package var paintRequests: [FramePaintRequest] {
-        guard replacements.count > 0 else { return paints }
-        return paints.indices.map { replacements[UInt64($0)] ?? paints[$0] }
+        guard let ordered else { return paints }
+        var result: [FramePaintRequest] = []
+        result.reserveCapacity(ordered.count)
+        ordered.visit { result.append($0) }
+        return result
     }
-    var paintCount: Int { paints.count }
+    var paintCount: Int { ordered?.count ?? paints.count }
     package var hasOtherTextures: Bool { textures.count != paints.count }
     /// The backdrops that draw, in drawing order, each with what it samples.
     package private(set) var backdrops: [BackdropDependency] = []
@@ -577,17 +578,40 @@ package struct FrameResourceSummary: Sendable {
     /// The first operation of each window.
     private var windowStarts: [LayerAppearance: Int] = [:]
 
-    /// A stable paint slot has exactly one use. A change in the number
-    /// or order of distinct resources needs a new summary.
-    mutating func replacePaint(at slot: Int, with quad: TextureQuad, handle: PlanTextureHandle) {
-        replacements[UInt64(slot)] = FramePaintRequest(
+    mutating func removePaint(at owner: Int) { ordered![UInt64(owner)] = nil }
+
+    mutating func replacePaint(at owner: Int, with quad: TextureQuad, handle: PlanTextureHandle) {
+        ordered![UInt64(owner)] = FramePaintRequest(
             layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
             localDamage: quad.localPaintDamage)
     }
 
-    mutating func seal() {
+    mutating func seal(positions: [UInt64: Int]) {
+        var index = LayerIndex<FramePaintRequest>()
+        for paint in paints { index[UInt64(positions[paint.layerID]!)] = paint }
+        ordered = index
+        textures = []
+        paints = []
         windowStarts = [:]
         textureReferenceSet = []
+    }
+
+    /// Only a filter sampling the entire prefix has an unchanged source
+    /// boundary relative to its own operation after a visibility change.
+    mutating func rebaseFilters(from old: PlanOperations, to new: PlanOperations) -> Bool {
+        for index in backdrops.indices {
+            let dependency = backdrops[index]
+            let position = dependency.operation
+            guard let owner = old.owner(at: position),
+                case .backdrop(let spec) = old[position], spec.blendingMode == .withinWindow
+            else { return false }
+            let offset = position - old.range(of: owner).lowerBound
+            backdrops[index] = BackdropDependency(
+                operation: new.range(of: owner).lowerBound + offset,
+                reads: dependency.reads, writes: dependency.writes,
+                blur: dependency.blur, clear: dependency.clear, replaces: dependency.replaces)
+        }
+        return true
     }
 
     mutating func reset() {
@@ -595,7 +619,7 @@ package struct FrameResourceSummary: Sendable {
         clientSurfaceIDs.removeAll(keepingCapacity: true)
         textures.removeAll(keepingCapacity: true)
         paints.removeAll(keepingCapacity: true)
-        replacements = .init()
+        ordered = nil
         backdrops.removeAll(keepingCapacity: true)
         clientSurfaceSet.removeAll(keepingCapacity: true)
         textureReferenceSet.removeAll(keepingCapacity: true)
@@ -668,6 +692,9 @@ package struct FramePlan: Sendable {
     /// Who drew each operation, as an index into `appearances`; nil for one
     /// appended for no layer.
     var owners: [Int?] = []
+    private func owner(at index: Int) -> Int? {
+        retained == nil ? owners[index] : ops.owner(at: index)
+    }
     var appearances:
         [(
             id: LayerAppearance, window: LayerAppearance?, content: DrawnAppearance.ContentChange
@@ -682,10 +709,8 @@ package struct FramePlan: Sendable {
     /// Flatten only for an independent comparison or a cold reconstruction.
     package var drawn: [LayerAppearance: DrawnAppearance] {
         guard reused else { return base }
-        var all = base
-        for id in base.keys {
-            all[id] = drawing(id)
-        }
+        var all: [LayerAppearance: DrawnAppearance] = [:]
+        for item in appearances { all[item.id] = drawing(item.id) }
         return all
     }
     func drawing(_ id: LayerAppearance) -> DrawnAppearance? {
@@ -722,7 +747,7 @@ package struct FramePlan: Sendable {
         /// Whether the operation at `index` draws what it did, from content
         /// that the key names.
         func isStationary(_ index: Int) -> Bool {
-            guard let owner = owners[index], case let id = appearances[owner].id,
+            guard let owner = owner(at: index), case let id = appearances[owner].id,
                 let layer = drawing(id), layer == previous(id), layer.content == .none
             else { return false }
             // The material that vibrancy refers to is drawn before it, so it is
@@ -754,7 +779,7 @@ package struct FramePlan: Sendable {
                     prefix.clients.insert(handle.raw)
                 }
             }
-            guard let owner = owners[index], owner != last else { continue }
+            guard let owner = owner(at: index), owner != last else { continue }
             let id = appearances[owner].id
             prefix.layers.append(id)
             prefix.drawings.append(drawing(id)?.drawing ?? 0)
@@ -774,8 +799,9 @@ package struct FramePlan: Sendable {
     /// The order is now fixed. Release walk-only state before retaining it.
     mutating func seal() {
         appearanceCounts = [:]
-        resourceSummary.seal()
-        work.copied += ops.indexForRepair()
+        resourceSummary.seal(positions: retained!.positions)
+        work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
+        owners = []
     }
 
     /// All the output's pixels.
@@ -810,7 +836,7 @@ package struct FramePlan: Sendable {
     package var placedBackdrops: [PlacedBackdrop] {
         var counts: [LayerAppearance: Int] = [:]
         return resourceSummary.backdrops.map { backdrop in
-            let owner = owners[backdrop.operation]
+            let owner = owner(at: backdrop.operation)
             let layer = owner.map { appearances[$0].id } ?? LayerAppearance(layer: 0)
             let index = counts[layer, default: 0]
             counts[layer] = index + 1
@@ -819,7 +845,7 @@ package struct FramePlan: Sendable {
                 let id = appearances[owner].window
             {
                 // Its first layer that has pixels is as good as the first.
-                let first = owners[backdrop.source...backdrop.operation].lazy
+                let first = (backdrop.source...backdrop.operation).lazy.map { self.owner(at: $0) }
                     .compactMap { $0.flatMap { drawing(appearances[$0].id)?.order } }.first
                 window = (id, first ?? .max)
             }
@@ -827,7 +853,7 @@ package struct FramePlan: Sendable {
                 id: BackdropID(layer: layer, index: index), order: drawing(layer)?.order ?? .max,
                 behind: window,
                 coversOwnLayer: backdrop.operation > 0
-                    && owners[backdrop.operation - 1] == owner,
+                    && self.owner(at: backdrop.operation - 1) == owner,
                 filter: backdrop.blur.map { .material($0) } ?? .clear(reads: backdrop.reads),
                 writes: backdrop.writes, replaces: backdrop.replaces)
         }
@@ -863,7 +889,6 @@ package struct FramePlan: Sendable {
         /// The materials that sample what lies behind their window.
         let behind = Set(
             resourceSummary.backdrops.lazy.filter { $0.source < $0.operation }.map(\.operation))
-        var order = 0
         var start = 0
         while start < ops.count {
             let owner = owners[start]
@@ -890,9 +915,8 @@ package struct FramePlan: Sendable {
             guard let coverage else { continue }
             base[appearances[owner].id] = DrawnAppearance(
                 coverage: coverage, drawing: drawing.state, composition: composition.state,
-                order: order, window: appearances[owner].window,
+                order: owner, window: appearances[owner].window,
                 content: appearances[owner].content, contentArea: contentArea)
-            order += 1
         }
     }
 

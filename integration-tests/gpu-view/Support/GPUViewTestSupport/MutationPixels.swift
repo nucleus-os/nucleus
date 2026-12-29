@@ -20,19 +20,33 @@ package enum MutationPixels {
 
     private static let changes: [MutationList.Change] = [.text, .wrap, .move, .text, .wrap, .move]
 
+    // Move rows across both clip edges in both directions. Include a text
+    // change at the edge and a wider sweep across several rows.
+    private static let offsets = [12, 13, 14, 15, 31, 90, 31, 15, 14, 13, 12, 0]
+    private static let scrollChanges: [MutationList.Change] = offsets.indices.map {
+        $0 == 1 || $0 == 7 ? .text : .move
+    }
+
     package static func compare<R: GPUViewTestRenderer>(
         verify: (R) -> Void = { _ in }, _ make: () throws -> R
     ) throws {
-        for (side, rows, glass) in [(10, 4, true), (100, 4, true), (10, 10, true), (10, 4, false)] {
+        for (side, rows, glass) in [
+            (10, 4, true), (100, 4, true), (10, 10, true), (10, 4, false), (10, 24, true),
+        ] {
             let renderer = try make()
+            let scrolling = rows == 24
+            let steps = scrolling ? scrollChanges : changes
             let path = try draw(
-                renderer, side: side, rows: rows, glass: glass, state: .init(), incremental: true)
+                renderer, side: side, rows: rows, glass: glass, state: .init(), steps: steps,
+                offset: scrolling ? 0 : nil)
             verify(renderer)
             var state = MutationList.State()
-            for (change, sample) in zip(changes, path) {
+            for (index, change) in steps.enumerated() {
+                let sample = path[index]
                 state.apply(change)
                 let fresh = try draw(
-                    make(), side: side, rows: rows, glass: glass, state: state, incremental: false)
+                    make(), side: side, rows: rows, glass: glass, state: state, steps: [],
+                    offset: scrolling ? offsets[index] : nil)
                 let reference = try #require(fresh.first)
                 #expect(sample.geometry == reference.geometry)
                 #expect(
@@ -45,7 +59,7 @@ package enum MutationPixels {
     private static func draw(
         _ renderer: any GPUViewTestRenderer, side: Int, rows: Int, glass: Bool,
         state: MutationList.State,
-        incremental: Bool
+        steps: [MutationList.Change], offset: Int?
     ) throws -> [Sample] {
         defer { renderer.shutDown() }
         renderer.attachOutput()
@@ -63,8 +77,13 @@ package enum MutationPixels {
             runtimeHost: context.runtimeHost)
         let samples = try Application.withContexts(uiContext: ui, visualContext: context) {
             let publisher = ViewLayerPublisher(context: context)
-            let root = MutationList(side: side, count: rows, state: state, glass: glass)
+            let root = MutationList(
+                side: side, count: rows, state: state, glass: glass, scrolling: offset != nil)
             _ = try publisher.publish(roots: [root])
+            if let offset {
+                #expect(root.scroll(step: offset))
+                _ = try publisher.publish(roots: [root])
+            }
             // Publish a copy so only the real renderer drains the store's damage.
             var publication = RenderPublication()
             var tree = store.snapshot()
@@ -75,7 +94,7 @@ package enum MutationPixels {
             store.markPresented()
             #expect(before.bytes.count == pixelSide * pixelSide * 4)
             var results: [Sample] = []
-            if !incremental { results.append(Sample(pixels: before, geometry: root.geometry)) }
+            if steps.isEmpty { results.append(Sample(pixels: before, geometry: root.geometry)) }
 
             let size = UInt32(pixelSide)
             let target = RenderTargetAssembly.make(
@@ -91,10 +110,11 @@ package enum MutationPixels {
                     rootLayerIDs: nil, lockContexts: nil, retain: true, sampleTime: nil)
             }
             var previous = prepare(initial, over: nil)
-            for change in incremental ? changes : [] {
+            for (index, change) in steps.enumerated() {
                 let held = compiler.view
                 let revision = store.revision
                 let old = store.snapshot()
+                if offset != nil { #expect(root.scroll(step: offsets[index])) }
                 root.apply(change)
                 if change == .text {
                     let registered = resources.paintContents.count
@@ -128,6 +148,10 @@ package enum MutationPixels {
                 #expect(
                     repair.repair == reference.repair && repair.presented == reference.presented)
                 #expect(plan.drawn == fresh.drawn)
+                #expect(plan.resourceSummary.backdrops == fresh.resourceSummary.backdrops)
+                #expect(
+                    plan.resourceSummary.textureReferences
+                        == fresh.resourceSummary.textureReferences)
                 #expect(held.buildFramePlan(target: target, frame: frame).drawn == previous.drawn)
                 previous = plan
                 if glass {

@@ -159,17 +159,29 @@ initial Linux run `20261229T194502.624Z-947160596`, 4,096 siblings cost
 4,097 operations lowered, 8,194 appearances compared and 4,097 repair
 candidates. With retained ordering, both 128 and 4,096 siblings cost
 one visit, one operation lowered, one coverage check, two appearances
-compared and 16 candidates. The copy counter charges a whole leaf per
-replacement even when several edits write one leaf. It excludes branch
+compared and 16 candidates. The copy counter now charges a touched leaf
+once at the larger of its two command counts. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
 tested against the repair, excluding internal bounds tests.
 
 During repair the walk resolves a command leaf once and examines its
 operations in reverse order. A disjoint branch skips to its first index.
 A retained edit supplies pairs of old and new appearances directly to
-the same damage calculation. Only the full walk reconstructs reordering
-and removals. Compare against the full walk with changes on either side
+the same damage calculation. A painting that crosses the clip contributes
+its one visible side. A change in tree order still needs the full walk.
+Compare against the full walk with changes on either side
 of page boundaries and pending filter reads crossing them.
+
+In `20261229T234413.166Z-3178252329` on Linux, hiding and restoring 18 of
+4,097 paintings touched three leaves and charged 33 commands each way.
+One leaf became empty. Compare the prior reader, paint order, drawings and
+both damage regions at every step. The [GPU check](../../integration-tests/gpu-view/Support/GPUViewTestSupport/MutationPixels.swift)
+also scrolls through both clip edges under glass and edits visible text.
+Compare the filtered pixels, texture references and backdrop dependencies
+with a cold scene at each offset. All twelve scroll updates reused their
+plans and matched in Vulkan run `20261229T234444.636Z-1848810290` and
+Metal validation run `20261229T234519.424Z-431079236`, including the
+rotating Metal targets.
 
 Giving every sibling an independent painting exposed 129 and 4,097
 frame-time registry lookups on macOS in `20261229T200053.445Z-300843846`.

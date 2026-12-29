@@ -315,6 +315,57 @@ import Testing
         #expect(!reordered.reused && reordered.drawn != exposed.drawn)
     }
 
+    @Test func clippedPaintsLeaveAndReturnWithoutMovingOtherPages() throws {
+        let store = try make(4096, painted: true)
+        let compiler = CompiledScene()
+        var history = CompositionHistory()
+        let original = draft(
+            try #require(store.publish()), store: store, compiler: compiler, history: history
+        ).plan
+        let initial = original.drawn
+        let resources = original.resourceSummary.textureReferences
+        history.drawing = .init(original)
+        history.isIntact = true
+        history.format = .init(width: 512, height: 512, range: .standard)
+        // Empty the first leaf completely and change the lengths of two
+        // other leaves with nonconsecutive edits. Then reverse each step.
+        let ids = [UInt64(4097), 17] + Array(UInt64(1)...16)
+        for hidden in [true, false, true, false] {
+            var batch = Transaction(contextId: compositorContextId)
+            for id in ids {
+                var edit = LayerPropertyUpdate(nodeId: id)
+                edit.clip = .some(
+                    hidden
+                        ? RenderClip(
+                            rect: (2, 2, 1, 1), radii: (0, 0, 0, 0), antiAlias: false,
+                            transform: .identity) : nil)
+                batch.propertyUpdates.append(edit)
+            }
+            try store.ingest(batch).get()
+            let snapshot = try #require(store.publish())
+            let next = draft(snapshot, store: store, compiler: compiler, history: history)
+            let plan = next.plan
+            #expect(plan.reused && plan.work.visited == ids.count)
+            #expect(plan.work.copied == 33)
+            #expect(plan.ops.count == 4097 - (hidden ? ids.count : 0))
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage, target: target, frame: plan.frame)
+            #expect(plan.drawn == fresh.drawn)
+            #expect(
+                plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
+            #expect(
+                plan.resourceSummary.paintRequests.map(\.layerID)
+                    == fresh.resourceSummary.paintRequests.map(\.layerID))
+            let expected = fresh.damage(since: history.layers, preservesContents: true)
+            #expect(next.repair.damage.repair == expected.repair)
+            #expect(next.repair.damage.presented == expected.presented)
+            #expect(
+                original.drawn == initial && original.resourceSummary.textureReferences == resources
+            )
+            history.drawing = .init(plan)
+        }
+    }
+
     @Test func movingGlassRebuildsReadsAndRepairAcrossCommandPages() throws {
         let store = try make(128)
         let compiler = CompiledScene()

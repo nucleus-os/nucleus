@@ -129,7 +129,8 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     }
 
     fileprivate func contains(_ id: UInt64) -> Bool { root.contains(id) }
-    fileprivate func visit(_ body: (Record) -> Void) { root.visit(body) }
+    /// Visit the occupied slots in ascending key order.
+    package func visit(_ body: (Record) -> Void) { root.visit(body) }
 
     fileprivate mutating func update(_ id: UInt64, _ body: (inout Record) -> Void) {
         root.update(id, body)

@@ -67,7 +67,7 @@ package struct FrameDamage: Sendable {
             // It lay right below the first layer above it that is left.
             let above = previous.lazy.filter { $0.value.order > old.order }
                 .compactMap { drawn[$0.key]?.order }.min()
-            changes.add(old.coverage, order: (above ?? drawn.count) - 1)
+            changes.add(old.coverage, order: (above ?? .max) - 1)
         }
         // Moving between windows or changing order can change the input
         // to a material even when none of the individual drawings changed.

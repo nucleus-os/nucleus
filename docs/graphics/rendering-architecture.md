@@ -132,9 +132,9 @@ history on acceptance. A frame proved unchanged can advance it in place.
 Refusal never promotes the proposed version. Losing image contents
 forces full repair even when the drawing order can be reused.
 
-For a fully visible application tree with one placement per layer,
+For an application tree with one placement per layer and no occluded draws,
 [the planner](../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
-indexes operation ranges in that order. Match publisher, revision or
+indexes appearances in traversal order. Match publisher, revision or
 direct predecessor, topology, output transform, entry roots and lock
 generation. Recompute affected branches through their actual ancestors,
 including both animation samples and the output's pending damage. Keep
@@ -143,7 +143,15 @@ The same walk rebuilds the plan for an uncertain match, a change to
 occlusion or a filter, remote content, capture roots or session lock.
 
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
-bound writes in contiguous drawing order. A partial repair can skip a
+group sixteen appearances per leaf. A clipped layer keeps its position
+even when it emits no commands. The branch counts locate current commands
+without rewriting later pages. A unique, non-opaque painting above the
+last opaque draw can enter or leave the clip. Update its resource entry,
+damage its new or old area and move the affected filter indices. Rebuild
+if a shared handle, a window-relative filter boundary or occlusion would
+need a new decision.
+
+A partial repair can skip a
 page only when it contains no filter and misses both the needed pixels
 and pending reads. An older frame keeps its pages. A version token
 identifies the immediate predecessor without retaining earlier versions.
