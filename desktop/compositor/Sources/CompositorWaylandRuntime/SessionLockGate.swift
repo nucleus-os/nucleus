@@ -1,3 +1,4 @@
+internal import CompositorDisplayPlanning
 internal import CompositorServer
 
 /// The session lock's security state: whether the session is locked, which
@@ -17,7 +18,7 @@ final class SessionLockGate {
     // confirmed set is a headless session.
     private var bindings: [UInt64: UInt64]?
     // The next locked submission can precede feedback for its predecessor.
-    private var pending: [UInt64: Set<UInt64>] = [:]
+    private var pending = Set<DisplaySubmissionID>()
     private var covered: Set<UInt64> = []
 
     init(server: NucleusCompositorServer) {
@@ -60,7 +61,7 @@ final class SessionLockGate {
     /// has confirmed disablement. Reusing an output id carries no coverage.
     func applyBindings(_ next: [UInt64: UInt64]) {
         let changed = next.keys.filter { bindings?[$0] != next[$0] }
-        pending = pending.filter { next[$0.key] != nil && next[$0.key] == bindings?[$0.key] }
+        pending = pending.filter { next[$0.outputID] == $0.outputGeneration }
         covered = covered.filter { next[$0] != nil && next[$0] == bindings?[$0] }
         bindings = next
         if active {
@@ -70,20 +71,16 @@ final class SessionLockGate {
         }
     }
 
-    func submitted(
-        outputID: UInt64, binding: UInt64, submission: UInt64, lockGeneration: UInt64?
-    ) {
+    func submitted(_ id: DisplaySubmissionID, lockGeneration: UInt64?) {
         guard active, !lockedSent, lockGeneration == generation,
-            bindings?[outputID] == binding
+            bindings?[id.outputID] == id.outputGeneration
         else { return }
-        pending[outputID, default: []].insert(submission)
+        pending.insert(id)
     }
 
-    func finish(outputID: UInt64, binding: UInt64, submission: UInt64, presented: Bool) {
-        guard active, bindings?[outputID] == binding,
-            pending[outputID]?.remove(submission) != nil
-        else { return }
-        if presented { covered.insert(outputID) }
+    func finish(_ id: DisplaySubmissionID, presented: Bool) {
+        guard active, pending.remove(id) != nil else { return }
+        if presented { covered.insert(id.outputID) }
     }
 
     /// Each binding either flipped a submission composed under this lock

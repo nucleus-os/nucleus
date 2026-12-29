@@ -831,7 +831,11 @@ its thread, the desktop hears the one it was made with.
 The display thread assigns each atomic attempt requesting a flip event
 a nonzero 64-bit cookie. Frames and cursor updates share one sequence
 across output replacements on the device. A rejected attempt consumes
-its cookie. An accepted frame uses that cookie as its submission ID.
+its cookie. On acceptance the cookie becomes the serial in a
+[display submission](../../desktop/compositor/Sources/CompositorDisplayPlanning/DisplaySubmissionID.swift)
+alongside the output and its binding generation. Virtual displays supply
+their own serials. Neither renderer attempts nor GPU submissions identify
+a display commit.
 Only the pending cookie and a matching CRTC when supplied can rotate
 the buffers. A timestamp plays no part in this match. The event drain
 borrows the device synchronously. No Swift object travels through KMS.
@@ -1019,9 +1023,10 @@ therefore [latches](../../desktop/compositor/Sources/CompositorWaylandRuntime/La
 the commits, callbacks and lock a frame shows when it asks, and settles
 the reply against that latch, never against current state:
 
-- The clock accepts a reply, flip or returned credit only for the request
-  it awaits. Replacing the binding abandons that request and wants its
-  work again. A late reply still drains what its frame held.
+- A reply matches the clock's request, a credit matches its wait and
+  completion matches its accepted submission. Replacing the binding
+  abandons the clock's work and requests it again. A late reply still
+  drains what its frame held.
 - A frame requested before the lock cannot cover it, however late its
   acceptance or flip. A scanned-out client buffer never covers it.
 - A commit stays unsettled while a frame that latched it awaits a reply,

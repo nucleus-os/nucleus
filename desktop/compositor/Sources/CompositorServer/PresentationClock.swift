@@ -109,7 +109,7 @@ package struct PresentationClock: Sendable {
     /// commit per CRTC in flight. The display moves the cursor plane alone
     /// on its own, between frames.
     package struct Flight: Sendable, Equatable {
-        package let serial: UInt64
+        package let id: DisplaySubmissionID
         /// When it was composed.
         package let timing: FrameTiming
     }
@@ -357,7 +357,8 @@ package struct PresentationClock: Sendable {
     /// having compiled `compiledPipelines` GPU pipelines.
     @discardableResult
     package mutating func submitted(
-        _ request: FrameRequestID, revision: UInt64, acceptedNs: UInt64, compiledPipelines: UInt64
+        _ request: FrameRequestID, as id: DisplaySubmissionID, revision: UInt64,
+        acceptedNs: UInt64, compiledPipelines: UInt64
     ) -> Bool {
         guard var timing = composing, timing.request == request else { return false }
         timing.commitNs = acceptedNs
@@ -366,7 +367,7 @@ package struct PresentationClock: Sendable {
         composing = nil
         acknowledgedRevision = revision
         submittedSerial &+= 1
-        flight = Flight(serial: submittedSerial, timing: timing)
+        flight = Flight(id: id, timing: timing)
         return true
     }
 
@@ -458,20 +459,20 @@ package struct PresentationClock: Sendable {
         flight?.timing.request == request
     }
 
-    /// The commit of the frame composed for `request` completed, and the
+    /// The commit identified by `id` completed, and the
     /// output refreshes as `timeline` says from here on. `readyNs` is when the
     /// frame was ready to commit. Returns the frame's timing, or nil when the
     /// commit is not the one this clock awaits.
     @discardableResult
     package mutating func completed(
-        _ request: FrameRequestID, readyNs: UInt64?, on timeline: RefreshTimeline, nowNs: UInt64
+        _ id: DisplaySubmissionID, readyNs: UInt64?, on timeline: RefreshTimeline, nowNs: UInt64
     ) -> FrameTiming? {
-        guard let flying = flight, flying.timing.request == request else { return nil }
+        guard let flying = flight, flying.id == id else { return nil }
         var timing = flying.timing
         timing.readyNs = readyNs
         timing.completedNs = nowNs
         flight = nil
-        presentedSerial = max(presentedSerial, flying.serial)
+        presentedSerial = submittedSerial
         // The first frame of a mode also pays for bringing the output up. A
         // cost counts from the deadline, not the latch: a timer that wakes late
         // costs the frame as much as a slow render.
@@ -520,8 +521,8 @@ package struct PresentationClock: Sendable {
 
     /// The backend abandoned the submission before it flipped. Preserve
     /// the grid and compose its content again.
-    package mutating func discarded(_ request: FrameRequestID, nowNs: UInt64) {
-        guard flight?.timing.request == request else { return }
+    package mutating func discarded(_ id: DisplaySubmissionID, nowNs: UInt64) {
+        guard flight?.id == id else { return }
         flight = nil
         acknowledgedRevision = nil
         self.request(.surfaceDamage, nowNs: nowNs)

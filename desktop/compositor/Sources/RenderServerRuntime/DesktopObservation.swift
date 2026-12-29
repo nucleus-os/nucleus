@@ -1,3 +1,4 @@
+internal import CompositorDisplayPlanning
 internal import CompositorRenderRuntime
 internal import CompositorRendererLinux
 package import CompositorServer
@@ -26,7 +27,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var unchangedFrames: UInt64 = 0
         var compiledPipelines: UInt64 = 0
         var path: ControlDisplayPath?
-        var pending: [UInt64: ControlPlane] = [:]
+        var pending: [DisplaySubmissionID: ControlPlane] = [:]
         var notified: ControlPlane?
         var previous: ControlPlane?
     }
@@ -239,7 +240,7 @@ package final class DesktopObservation: DesktopModelObserver {
             plane.linkLimit = decision.linkLimit
             plane.transfer = plane.direct ? "client" : (decision.copy ? "copy" : "shared")
         }
-        records[id]?.pending[submission.submissionID] = plane
+        records[id]?.pending[submission.id] = plane
         records[id]?.path?.accepted &+= 1
         if plane.direct { records[id]?.path?.acceptedDirect &+= 1 }
         if plane.overlayPlane { records[id]?.path?.acceptedCovered &+= 1 }
@@ -251,7 +252,7 @@ package final class DesktopObservation: DesktopModelObserver {
         let id = presentation.outputID
         guard var record = records[id],
             record.path?.generation == presentation.outputGeneration,
-            var plane = record.pending.removeValue(forKey: presentation.submissionID)
+            var plane = record.pending.removeValue(forKey: presentation.id)
         else { return }
         plane.variableRefresh = presentation.variableRefresh
         record.previous = record.path?.displayed
@@ -346,9 +347,9 @@ package final class DesktopObservation: DesktopModelObserver {
             on: outputID, shownBy: subscription == nil ? nil : records[outputID]?.latest)
     }
 
-    func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
-        records[outputID]?.pending[submissionID] = nil
-        records[outputID]?.path?.record("discarded")
+    func noteDiscarded(_ id: DisplaySubmissionID) {
+        guard records[id.outputID]?.pending.removeValue(forKey: id) != nil else { return }
+        records[id.outputID]?.path?.record("discarded")
     }
 
     /// Windows on `outputID` whose motion started or settled with the

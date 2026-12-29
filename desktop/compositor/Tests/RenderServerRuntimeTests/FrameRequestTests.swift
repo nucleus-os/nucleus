@@ -276,6 +276,44 @@ private final class RequestScene {
         }
     }
 
+    @Test func completionReturnsCreditWhileVisibilityWaits() throws {
+        let scene = try RequestScene()
+        let window = try scene.window(on: 1)
+        scene.settle()
+        scene.backend.holdReports(on: 1)
+        let first = scene.commit(window)
+        try scene.compose()
+        scene.release(first: 1)
+        let id = try #require(try scene.clock(1).flight?.id)
+        try scene.flip()
+        // Deliver completion alone. The backend still holds its report,
+        // which will repeat the completion before reporting visibility.
+        let completion = OutputPresentation(
+            id: id, presentationNs: scene.backend.nowNs, sequence: 1, refreshCount: nil,
+            timeline: try scene.clock(1).timeline, hardwareFlip: false, readyNs: nil)
+        scene.desktop.outputCompleted(completion)
+        #expect(try scene.clock(1).flight == nil)
+        #expect(scene.done(first) == 1 && scene.presented(first) == 0)
+        let second = scene.commit(window)
+        try scene.compose()
+        let next = try #require(try scene.clock(1).composing?.request)
+        scene.release(first: 1)
+        #expect(try scene.clock(1).composing?.request == next)
+        #expect(scene.presented(first) == 1 && scene.presented(second) == 0)
+        scene.release()
+        let flight = try #require(try scene.clock(1).flight)
+        #expect(flight.id != id && flight.timing.request == next)
+        scene.desktop.outputCompleted(completion)
+        scene.desktop.outputPresented(completion)
+        scene.desktop.outputPresentationDiscarded(id)
+        #expect(try scene.clock(1).flight == flight)
+        try scene.flip()
+        for commit in [first, second] {
+            #expect(scene.done(commit) == 1 && scene.presented(commit) == 1)
+            #expect(scene.discarded(commit) == 0)
+        }
+    }
+
     enum Replacement: CaseIterable { case mode, replug }
 
     @Test(arguments: Replacement.allCases)
@@ -495,8 +533,7 @@ private final class RequestScene {
             OutputFrameReply(request: reply.request, result: .submitted(submission)))
         #expect(try scene.clock(1).awaitsFlip(of: reply.request))
         let completion = OutputPresentation(
-            outputID: 1, outputGeneration: submission.outputGeneration,
-            submissionID: submission.submissionID,
+            id: submission.id,
             presentationNs: scene.backend.nowNs + 1, sequence: 1, refreshCount: nil,
             timeline: try scene.clock(1).timeline, hardwareFlip: true, readyNs: nil,
             receiptOnly: receiptOnly)

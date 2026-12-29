@@ -1,3 +1,4 @@
+import CompositorDisplayPlanning
 import CompositorServer
 import CompositorServerTypes
 import CompositorWindowManager
@@ -93,10 +94,10 @@ import WaylandTestSupport
         /// A frame that shows `windows`, front to back, each from its left edge
         /// at a scale.
         func submit(_ windows: [(Window, x: Double, scale: Double)], on output: UInt64 = 1)
-            -> SubmittedFrameKey
+            -> DisplaySubmissionID
         {
-            let key = SubmittedFrameKey(
-                outputID: output, outputGeneration: 1, submissionID: nextSubmission)
+            let key = DisplaySubmissionID(
+                outputID: output, outputGeneration: 1, serial: nextSubmission)
             nextSubmission += 1
             runtime.hitTester.shown.submit(
                 windows.map { window, x, scale in
@@ -110,7 +111,7 @@ import WaylandTestSupport
             return key
         }
 
-        func present(_ key: SubmittedFrameKey) {
+        func present(_ key: DisplaySubmissionID) {
             if runtime.hitTester.shown.present(key) { input.shownWindowsChanged() }
         }
 
@@ -174,7 +175,7 @@ import WaylandTestSupport
         #expect(stage.hit(250).windowId == 0)
 
         // Drawn 100 wide on the way to 200, with the content of 200 in it.
-        let key = SubmittedFrameKey(outputID: 1, outputGeneration: 1, submissionID: 90)
+        let key = DisplaySubmissionID(outputID: 1, outputGeneration: 1, serial: 90)
         var shown = ShownWindow(modelOf: window, popups: [])
         let insets = window.chromeInsets
         shown.place.frame.width = 100

@@ -1,3 +1,4 @@
+import CompositorDisplayPlanning
 import Glibc
 import CompositorServer
 import CompositorServerTypes
@@ -316,11 +317,13 @@ private final class SolidPixels: RenderFrameCopyPixels {
         /// the copy the capture asked for; returns the client's events.
         func show(frame: UInt64, damage: [RenderCaptureRegion]?) -> [WireMessage] {
             let copy = service.frameCopies[service.frameCopies.count - 1]
-            let submission = nextSubmission
+            let submission = DisplaySubmissionID(
+                outputID: ExtImageCopyCaptureTests.outputID, outputGeneration: 1,
+                serial: nextSubmission)
             nextSubmission += 1
             frameCopies.noteTaken(
                 RenderTakenCopies(ids: [copy.id], frame: frame, damage: damage),
-                outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission,
+                submission: submission,
                 directScanout: false)
             copy.completion(
                 .copied(
@@ -328,7 +331,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
                         width: Int(ExtImageCopyCaptureTests.width),
                         height: Int(ExtImageCopyCaptureTests.height))))
             frameCopies.notePresented(
-                outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission,
+                submission,
                 presentationNs: 3_000_000_123, sequence: frame)
             client.pump()
             return client.drainEvents()

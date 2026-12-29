@@ -64,7 +64,7 @@ import Testing
 
     private func flip(_ id: UInt64, variable: Bool = false) -> ScanoutFlip {
         ScanoutFlip(
-            outputID: 1, outputGeneration: 2, submissionID: id, frameSerial: nil,
+            id: .init(outputID: 1, outputGeneration: 2, serial: id), frameSerial: nil,
             time: .init(timestampNs: 10, sequence: id, refreshCount: 99),
             timeline: RefreshTimeline(refreshNs: 8_333_333, isVariable: variable),
             offeredNs: 7, acceptedNs: 8, renderCompleteNs: 12, cursor: nil)

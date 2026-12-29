@@ -1,6 +1,8 @@
+internal import CompositorDisplayPlanning
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowScene
+internal import OrderedCollections
 internal import Layers
 
 /// Where a frame shows one window, so that input lands on what a person sees.
@@ -55,29 +57,29 @@ struct ShownPopup: Equatable {
 struct ShownWindows {
     /// Front to back, by output.
     private var shown: [UInt64: [ShownWindow]] = [:]
-    private var submitted: [SubmittedFrameKey: [ShownWindow]] = [:]
+    private var submitted: OrderedDictionary<DisplaySubmissionID, [ShownWindow]> = [:]
+    private var bindings: [UInt64: UInt64]?
 
     /// What `outputID` shows, or nil before its first frame.
     func windows(on outputID: UInt64) -> [ShownWindow]? { shown[outputID] }
 
-    mutating func submit(_ windows: [ShownWindow], as key: SubmittedFrameKey) {
+    mutating func submit(_ windows: [ShownWindow], as key: DisplaySubmissionID) {
+        guard bindings == nil || bindings?[key.outputID] == key.outputGeneration else { return }
         submitted[key] = windows
     }
 
     /// The frame is on screen. Returns whether any window's place changed.
-    mutating func present(_ key: SubmittedFrameKey) -> Bool {
+    mutating func present(_ key: DisplaySubmissionID) -> Bool {
         guard let windows = submitted.removeValue(forKey: key) else { return false }
         return show(windows, on: key.outputID)
     }
 
-    mutating func discard(_ key: SubmittedFrameKey) { submitted[key] = nil }
+    mutating func discard(_ key: DisplaySubmissionID) { submitted[key] = nil }
 
     /// A frame would have shown what the output's last one does. That one can
     /// still be on its way.
     mutating func unchanged(_ windows: [ShownWindow], on outputID: UInt64) -> Bool {
-        if let key = submitted.keys.filter({ $0.outputID == outputID })
-            .max(by: { $0.submissionID < $1.submissionID })
-        {
+        if let key = submitted.keys.last(where: { $0.outputID == outputID }) {
             submitted[key] = windows
             return false
         }
@@ -87,6 +89,7 @@ struct ShownWindows {
     /// Forget the outputs whose binding is no longer the one in `bindings`:
     /// they show nothing until a frame of the new one does.
     mutating func apply(_ bindings: [UInt64: UInt64], replacing old: [UInt64: UInt64]) {
+        self.bindings = bindings
         shown = shown.filter { bindings[$0.key] != nil && bindings[$0.key] == old[$0.key] }
         submitted = submitted.filter { bindings[$0.key.outputID] == $0.key.outputGeneration }
     }

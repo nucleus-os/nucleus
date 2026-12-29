@@ -324,7 +324,7 @@ import Testing
         _ offer: ScanoutOffer, generation: UInt64 = generation
     ) -> ScanoutFlip {
         ScanoutFlip(
-            outputID: offer.outputID, outputGeneration: generation, submissionID: 1,
+            id: .init(outputID: offer.outputID, outputGeneration: generation, serial: 1),
             frameSerial: offer.composedSerial,
             time: .init(timestampNs: 1, sequence: 1, refreshCount: nil),
             timeline: RefreshTimeline(refreshNs: 16_666_667), offeredNs: 1, acceptedNs: 1,

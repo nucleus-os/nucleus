@@ -7,6 +7,7 @@
 // facade is the only way in, so the exe never touches the runtime's internals. Every entry runs on
 // the compositor's main actor (the loop drives them on that thread) and crosses only Sendable values.
 
+package import CompositorDisplayPlanning
 package import FramePlanning
 import Glibc
 package import CompositorServer
@@ -332,32 +333,17 @@ package final class WaylandRuntime {
         host.runtime.compositor.serviceCallbacks(nowNs: nowNs, outputs: outputs)
     }
 
-    /// The display accepted the frame that latched `latched`, as `submissionID`
-    /// on the binding `outputGeneration`. Its commits are the ones the latch
-    /// holds, whatever the clients and the session lock did while it was
-    /// composed.
+    /// Keep the commits held at the latch even if the clients have moved on.
     package func noteSubmitted(
-        _ latched: LatchedFrame,
-        outputGeneration: UInt64,
-        submissionID: UInt64,
+        _ latched: LatchedFrame, as id: DisplaySubmissionID,
         contributions: [FrameContribution], clientDriven: Bool
     ) {
         if contributions.first?.path != .direct {
-            host.model.sessionLockGate.submitted(
-                outputID: latched.outputID, binding: outputGeneration, submission: submissionID,
-                lockGeneration: latched.lockGeneration)
+            host.model.sessionLockGate.submitted(id, lockGeneration: latched.lockGeneration)
         }
         host.runtime.compositor.submitFrame(
-            latched,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID,
-            contributions: contributions,
-            clientDriven: clientDriven)
-        host.runtime.hitTester.shown.submit(
-            latched.windows,
-            as: SubmittedFrameKey(
-                outputID: latched.outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID))
+            latched, as: id, contributions: contributions, clientDriven: clientDriven)
+        host.runtime.hitTester.shown.submit(latched.windows, as: id)
     }
 
     /// The output already showed what the frame that latched `latched` would
@@ -377,10 +363,10 @@ package final class WaylandRuntime {
 
     /// A reply named the copies its frame took; see `FrameCopyScheduler.noteTaken`.
     package func noteTaken(
-        _ copies: RenderTakenCopies, outputID: UInt64, submissionID: UInt64?, directScanout: Bool
+        _ copies: RenderTakenCopies, submission: DisplaySubmissionID?, directScanout: Bool
     ) {
         host.runtime.frameCopies.noteTaken(
-            copies, outputID: outputID, submissionID: submissionID, directScanout: directScanout)
+            copies, submission: submission, directScanout: directScanout)
     }
 
     /// Copy `request.outputID`'s next frame; see `FrameCopyScheduler.copy`.
@@ -413,58 +399,32 @@ package final class WaylandRuntime {
     /// Complete the immutable record matching this binding generation and
     /// submission. A stale flip has no record and therefore completes nothing.
     package func notePresented(
-        _ outputId: UInt64,
-        _ outputGeneration: UInt64,
-        _ submissionID: UInt64,
+        _ id: DisplaySubmissionID,
         _ presentationNs: UInt64,
         _ refreshNs: UInt32,
         _ sequence: UInt64,
         refreshCount: UInt64?,
         variableRefresh: Bool, hardwareFlip: Bool
     ) {
-        host.model.sessionLockGate.finish(
-            outputID: outputId, binding: outputGeneration, submission: submissionID, presented: true
-        )
+        host.model.sessionLockGate.finish(id, presented: true)
         host.runtime.sessionLockDriver.acknowledgeIfCovered()
         let flags = Self.presentationFlags(
             variableRefresh: variableRefresh, hardwareFlip: hardwareFlip)
         host.runtime.compositor.presentSubmittedFrame(
-            outputID: outputId,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID,
-            timestampNs: presentationNs,
+            id, timestampNs: presentationNs,
             refreshNs: refreshNs,
             sequence: refreshCount ?? 0,
             flags: flags.rawValue, variableRefresh: variableRefresh)
         host.runtime.frameCopies.notePresented(
-            outputID: outputId, submissionID: submissionID, presentationNs: presentationNs,
-            sequence: sequence)
-        if host.runtime.hitTester.shown.present(
-            SubmittedFrameKey(
-                outputID: outputId, outputGeneration: outputGeneration,
-                submissionID: submissionID))
-        {
-            host.input?.shownWindowsChanged()
-        }
+            id, presentationNs: presentationNs, sequence: sequence)
+        if host.runtime.hitTester.shown.present(id) { host.input?.shownWindowsChanged() }
     }
 
-    package func discardSubmitted(
-        outputID: UInt64,
-        outputGeneration: UInt64,
-        submissionID: UInt64
-    ) {
-        host.model.sessionLockGate.finish(
-            outputID: outputID, binding: outputGeneration, submission: submissionID,
-            presented: false)
-        host.runtime.compositor.discardSubmittedFrames(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID)
-        host.runtime.frameCopies.noteDiscarded(outputID: outputID, submissionID: submissionID)
-        host.runtime.hitTester.shown.discard(
-            SubmittedFrameKey(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID))
+    package func discardSubmitted(_ id: DisplaySubmissionID) {
+        host.model.sessionLockGate.finish(id, presented: false)
+        host.runtime.compositor.discardSubmittedFrame(id)
+        host.runtime.frameCopies.noteDiscarded(id)
+        host.runtime.hitTester.shown.discard(id)
     }
 
     /// The cursor plane alone flipped on `outputID`: captures that draw the
@@ -490,6 +450,7 @@ package final class WaylandRuntime {
 
     package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
         host.runtime.compositor.applyPacingBindings(bindings)
+        host.runtime.frameCopies.applyBindings(bindings)
         host.model.sessionLockGate.applyBindings(bindings)
         host.runtime.hitTester.apply(bindings)
         host.runtime.sessionLockDriver.acknowledgeIfCovered()

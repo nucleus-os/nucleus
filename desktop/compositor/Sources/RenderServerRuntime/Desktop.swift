@@ -1,5 +1,5 @@
 package import AppHostBundle
-internal import CompositorDisplayPlanning
+package import CompositorDisplayPlanning
 package import CompositorRenderRuntime
 package import CompositorServer
 package import CompositorWaylandRuntime
@@ -55,19 +55,14 @@ package final class Desktop<Backend: OutputBackend> {
     private var pendingFrames: [FrameRequestID: PendingFrame] = [:]
     private var lastRequestSerial: UInt64 = 0
 
-    private struct AcceptedFrame: Hashable {
-        let outputID: UInt64
-        let outputGeneration: UInt64
-        let submissionID: UInt64
-    }
-    /// The request of every accepted frame whose flip or discard has not
-    /// been reported, those on replaced bindings included.
-    private var acceptedFrames: [AcceptedFrame: FrameRequestID] = [:]
+    /// A binding can retire before its reports arrive. Return the commit
+    /// slot once, then keep only the timing needed for visibility.
+    private var acceptedFrames = Set<DisplaySubmissionID>()
     private struct Completion {
         var timing: FrameTiming?
         let refreshNs: UInt32
     }
-    private var completions: [AcceptedFrame: Completion] = [:]
+    private var completions: [DisplaySubmissionID: Completion] = [:]
 
     /// What the session lock lets each output show, nil while unlocked, and
     /// how often that changed: every publication carries both.
@@ -399,7 +394,7 @@ extension Desktop: OutputPresentationSink {
             var submission: OutputSubmission?
             if case .submitted(let submitted) = reply.result { submission = submitted }
             wayland.noteTaken(
-                copies, outputID: outputID, submissionID: submission?.submissionID,
+                copies, submission: submission?.id,
                 directScanout: submission?.directScanout ?? false)
         }
         if let display { updateCursor(on: display) }
@@ -411,10 +406,11 @@ extension Desktop: OutputPresentationSink {
         _ submission: OutputSubmission, of frame: PendingFrame, reply: OutputFrameReply,
         on display: Display?
     ) {
-        acceptedFrames[
-            AcceptedFrame(
-                outputID: frame.outputID, outputGeneration: submission.outputGeneration,
-                submissionID: submission.submissionID)] = reply.request
+        precondition(
+            submission.id.outputID == frame.outputID
+                && submission.id.outputGeneration == frame.outputGeneration)
+        let inserted = acceptedFrames.insert(submission.id).inserted
+        precondition(inserted && completions[submission.id] == nil)
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.accept")
             Trace.plot("frame.output", frame.outputID)
@@ -444,7 +440,8 @@ extension Desktop: OutputPresentationSink {
         }
         if let display,
             display.clock.submitted(
-                reply.request, revision: frame.revision, acceptedNs: submission.acceptedNs,
+                reply.request, as: submission.id, revision: frame.revision,
+                acceptedNs: submission.acceptedNs,
                 compiledPipelines: submission.compiledPipelines)
         {
             frameDemand.didSubmit(display)
@@ -452,53 +449,30 @@ extension Desktop: OutputPresentationSink {
                 submission, decision: reply.decision, hdr: display.state.color.hdr != nil)
         }
         wayland.noteSubmitted(
-            frame.latched,
-            outputGeneration: submission.outputGeneration,
-            submissionID: submission.submissionID,
-            contributions: submission.contributions,
+            frame.latched, as: submission.id, contributions: submission.contributions,
             clientDriven: frame.clientDriven)
-    }
-
-    /// Take the request of an accepted frame whose flip or discard arrived.
-    private func takeAccepted(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
-    ) -> FrameRequestID? {
-        acceptedFrames.removeValue(
-            forKey: AcceptedFrame(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID))
     }
 
     package func outputCompleted(_ presentation: OutputPresentation) {
         outputs.retryDraining()
         let outputID = presentation.outputID
-        guard
-            let request = takeAccepted(
-                outputID: outputID, outputGeneration: presentation.outputGeneration,
-                submissionID: presentation.submissionID)
-        else { return }
+        guard acceptedFrames.remove(presentation.id) != nil else { return }
         let display = server.layout.display(id: outputID)
         var timing: FrameTiming?
-        if let display, display.clock.awaitsFlip(of: request) {
+        if let display, display.clock.flight?.id == presentation.id {
             timing = display.clock.completed(
-                request, readyNs: presentation.readyNs, on: presentation.timeline,
+                presentation.id, readyNs: presentation.readyNs, on: presentation.timeline,
                 nowNs: backend.time.nowNs)
             frameDemand.didComplete(display, timing: timing)
         }
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
-        let key = AcceptedFrame(
-            outputID: outputID, outputGeneration: presentation.outputGeneration,
-            submissionID: presentation.submissionID)
-        completions[key] = Completion(timing: timing, refreshNs: refreshNs)
+        completions[presentation.id] = Completion(timing: timing, refreshNs: refreshNs)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
         let outputID = presentation.outputID
-        let key = AcceptedFrame(
-            outputID: outputID, outputGeneration: presentation.outputGeneration,
-            submissionID: presentation.submissionID)
-        guard var completion = completions.removeValue(forKey: key) else { return }
+        guard var completion = completions.removeValue(forKey: presentation.id) else { return }
         if !presentation.receiptOnly,
             outputs.bindings[outputID] == presentation.outputGeneration,
             let display = server.layout.display(id: outputID),
@@ -511,7 +485,7 @@ extension Desktop: OutputPresentationSink {
         let refreshNs = completion.refreshNs
         let feedbackNs = backend.time.nowNs
         wayland.notePresented(
-            outputID, presentation.outputGeneration, presentation.submissionID,
+            presentation.id,
             presentation.presentationNs, presentation.receiptOnly ? 0 : refreshNs,
             presentation.sequence,
             refreshCount: presentation.refreshCount,
@@ -536,32 +510,21 @@ extension Desktop: OutputPresentationSink {
         onPresentation?()
     }
 
-    package func outputPresentationDiscarded(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
-    ) {
+    package func outputPresentationDiscarded(_ id: DisplaySubmissionID) {
         outputs.retryDraining()
-        guard
-            let request = takeAccepted(
-                outputID: outputID, outputGeneration: outputGeneration,
-                submissionID: submissionID)
+        let outputID = id.outputID
+        guard acceptedFrames.remove(id) != nil || completions.removeValue(forKey: id) != nil
         else { return }
-        if let display = server.layout.display(id: outputID),
-            display.clock.awaitsFlip(of: request)
-        {
-            display.clock.discarded(request, nowNs: backend.time.nowNs)
-        }
+        server.layout.display(id: outputID)?.clock.discarded(id, nowNs: backend.time.nowNs)
         if Trace.enabled {
             let zone = Trace.beginZone("desktop.discard")
             Trace.plot("frame.output", outputID)
-            Trace.plot("frame.generation", outputGeneration)
-            Trace.plot("frame.submission", submissionID)
+            Trace.plot("frame.generation", id.outputGeneration)
+            Trace.plot("frame.submission", id.serial)
             zone.end()
         }
-        observation.noteDiscarded(outputID: outputID, submissionID: submissionID)
-        wayland.discardSubmitted(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID)
+        observation.noteDiscarded(id)
+        wayland.discardSubmitted(id)
     }
 
     package func outputCursorPresented(_ presentation: OutputCursorPresentation) {

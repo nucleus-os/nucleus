@@ -20,10 +20,11 @@ extension PresentationClock {
         let frame = FrameRequestID(serial: serial)
         request(.surfaceDamage, nowNs: nowNs)
         guard let tickNs = nextTickNs, tick(nowNs: tickNs, as: frame) != nil else { return }
-        submitted(frame, revision: 0, acceptedNs: tickNs, compiledPipelines: 0)
+        let id = DisplaySubmissionID(outputID: 1, outputGeneration: 1, serial: serial)
+        submitted(frame, as: id, revision: 0, acceptedNs: tickNs, compiledPipelines: 0)
         var refreshed: RefreshTimeline = timeline
         refreshed.completed(acceptedNs: tickNs, datedNs: presentationNs, isFrame: true)
-        let shown = completed(frame, readyNs: readyNs, on: refreshed, nowNs: presentationNs)
+        let shown = completed(id, readyNs: readyNs, on: refreshed, nowNs: presentationNs)
         if let shown { presented(shown, atNs: presentationNs) }
     }
 }
@@ -241,7 +242,7 @@ private final class TimingScene {
         server.layout.display(id: outputID)?.clock.flip(
             submissionID, composingFrom: clock, atNs: target)
         compositor.presentSubmittedFrame(
-            outputID: outputID, outputGeneration: 1, submissionID: submissionID,
+            .init(outputID: outputID, outputGeneration: 1, serial: submissionID),
             timestampNs: target, refreshNs: UInt32(Self.refreshNs), sequence: submissionID,
             flags: 0)
         return client.drainEvents()

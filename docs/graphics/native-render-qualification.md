@@ -111,6 +111,15 @@ after release. Verify that incomplete evidence stays bounded and old
 events cannot alter the new binding. Repeat the
 [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 
+The Linux debug [request histories](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
+passed in `20261229T030811.999Z-2146053389`. With visibility withheld,
+completion admitted a second request. Duplicate reports settled each frame
+once. The [copy tests](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/FrameCopySchedulerTests.swift)
+in `20261229T030730.948Z-2961286769` reused serial 7 across replacement.
+Each copy received its own time. The next still copy kept the replacement's
+time after late feedback. These tests use a stepped backend. The DRM
+event tests exercise bounded waiting and receipt-only fallback separately.
+
 ### Clock replay
 
 Feed identical demands, times, credits, costs and

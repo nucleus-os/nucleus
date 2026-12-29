@@ -51,17 +51,22 @@ private final class CopyScene {
     /// submission it showed nothing new.
     func reply(
         taking ids: [UInt64], frame: UInt64 = 1, damage: [RenderCaptureRegion]? = nil,
-        submission: UInt64?, directScanout: Bool = false
+        submission: UInt64?, generation: UInt64 = 1, directScanout: Bool = false
     ) {
         scheduler.noteTaken(
-            RenderTakenCopies(ids: ids, frame: frame, damage: damage), outputID: Self.output,
-            submissionID: submission, directScanout: directScanout)
+            RenderTakenCopies(ids: ids, frame: frame, damage: damage),
+            submission: submission.map {
+                .init(outputID: Self.output, outputGeneration: generation, serial: $0)
+            }, directScanout: directScanout)
     }
 
-    func present(_ submission: UInt64, at presentationNs: UInt64, sequence: UInt64 = 1) {
+    func present(
+        _ submission: UInt64, at presentationNs: UInt64, sequence: UInt64 = 1,
+        generation: UInt64 = 1
+    ) {
         scheduler.notePresented(
-            outputID: Self.output, submissionID: submission, presentationNs: presentationNs,
-            sequence: sequence)
+            .init(outputID: Self.output, outputGeneration: generation, serial: submission),
+            presentationNs: presentationNs, sequence: sequence)
     }
 }
 
@@ -176,8 +181,30 @@ private final class CopyScene {
         #expect(scene.delivered[id].map { $0 == nil } == true)
     }
 
-    /// A frame that draws nothing new copies what the output shows: its
-    /// latest presentation.
+    @Test func anOldCopyAndItsReplacementCanShareASerial() throws {
+        let scene = CopyScene()
+        scene.scheduler.applyBindings([CopyScene.output: 1])
+        let first = scene.copy()
+        scene.reply(taking: [first], submission: 7)
+        scene.scheduler.applyBindings([CopyScene.output: 2])
+        let next = scene.copy()
+        scene.reply(taking: [next], submission: 7, generation: 2)
+        scene.finish(next)
+        scene.present(7, at: 200, generation: 2)
+        scene.present(7, at: 100)
+        scene.finish(first)
+        let still = scene.copy()
+        scene.reply(taking: [still], submission: nil)
+        scene.finish(still)
+        let a = try #require(scene.delivered[first] ?? nil)
+        let b = try #require(scene.delivered[next] ?? nil)
+        let c = try #require(scene.delivered[still] ?? nil)
+        #expect(a.presentation?.presentationNs == 100)
+        #expect(b.presentation?.presentationNs == 200)
+        #expect(c.presentation == b.presentation)
+    }
+
+    /// A frame with no change copies the latest presentation.
     @Test func anUnchangedFrameCarriesTheShownPresentation() throws {
         let scene = CopyScene()
         scene.present(1, at: 9_000, sequence: 4)
@@ -197,7 +224,8 @@ private final class CopyScene {
         let id = scene.copy()
         scene.reply(taking: [id], submission: 5)
         scene.finish(id)
-        scene.scheduler.noteDiscarded(outputID: CopyScene.output, submissionID: 5)
+        scene.scheduler.noteDiscarded(
+            .init(outputID: CopyScene.output, outputGeneration: 1, serial: 5))
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.presentation == nil)
     }

@@ -12,7 +12,7 @@ final class DisplayBinding {
     /// A frame the kernel accepted, until it flips.
     struct AcceptedFrame {
         let timed: Bool
-        let submissionID: UInt64
+        let id: DisplaySubmissionID
         let offeredNs: UInt64
         let acceptedNs: UInt64
         /// The composed frame's serial; nil for a client's buffer.
@@ -624,7 +624,7 @@ private final class CoveredBuffer {
             Trace.plot("frame.output", offer.outputID)
             Trace.plot("frame.generation", offer.generation)
             switch answer {
-            case .accepted(let accepted): Trace.plot("frame.submission", accepted.submissionID)
+            case .accepted(let accepted): Trace.plot("frame.submission", accepted.id.serial)
             case .refused(let refusal): Trace.plot("frame.refusal.\(refusal.reason)", UInt64(1))
             }
         }
@@ -732,7 +732,10 @@ private final class CoveredBuffer {
             preconditionFailure("accepted scanout has no commit identity")
         }
         let accepted = AcceptedScanout(
-            submissionID: submissionID, acceptedNs: rendererMonotonicNowNs(),
+            id: DisplaySubmissionID(
+                outputID: binding.outputID, outputGeneration: binding.generation,
+                serial: submissionID),
+            acceptedNs: rendererMonotonicNowNs(),
             showsCursorOnPlane: cursor.reservation != nil,
             drivesVariableRefresh: binding.drm.vrr.isOffered)
         if observe {
@@ -742,7 +745,7 @@ private final class CoveredBuffer {
         binding.cursor.committed(cursorPlan)
         binding.cursorColor = offer.planeColor?.cursor
         binding.pending = .init(
-            timed: threshold != nil, submissionID: accepted.submissionID,
+            timed: threshold != nil, id: accepted.id,
             offeredNs: waiting.offeredNs, acceptedNs: accepted.acceptedNs,
             composedSerial: offer.composedSerial,
             drawn: offer.drawn)
@@ -877,7 +880,7 @@ private final class CoveredBuffer {
             Trace.plot("frame.output", outputID)
             Trace.plot("frame.generation", generation)
             if let pending = binding.pending {
-                Trace.plot("frame.submission", pending.submissionID)
+                Trace.plot("frame.submission", pending.id.serial)
                 Trace.plot("frame.accepted_ns", acceptedNs)
                 if let renderCompleteNs {
                     Trace.plot("frame.render_complete_ns", renderCompleteNs)
@@ -911,8 +914,7 @@ private final class CoveredBuffer {
         }
         guard let pending = binding.pending.take() else { return }
         let flip = ScanoutFlip(
-            outputID: outputID, outputGeneration: generation,
-            submissionID: pending.submissionID, frameSerial: pending.composedSerial,
+            id: pending.id, frameSerial: pending.composedSerial,
             time: time, timeline: binding.timeline,
             offeredNs: pending.offeredNs, acceptedNs: pending.acceptedNs,
             renderCompleteNs: renderCompleteNs, cursor: cursor)

@@ -24,7 +24,8 @@ package struct ScanoutDecision: Sendable, Equatable {
 
 /// A frame the display's atomic commit accepted.
 package struct AcceptedOutputFrame: Sendable {
-    package let submissionID: UInt64
+    package let id: DisplaySubmissionID
+    package var submissionID: UInt64 { id.serial }
     /// The composed frame's serial; nil for a client buffer on the plane.
     package let frameSerial: UInt64?
     /// When the commit returned, on `CLOCK_MONOTONIC`.

@@ -108,7 +108,7 @@ package final class VirtualOutputBackend: OutputBackend {
     /// A commit awaiting its flip.
     private struct Flight {
         enum Commit {
-            case frame(submissionID: UInt64)
+            case frame(submissionID: DisplaySubmissionID)
             /// The cursor plane alone.
             case cursor
         }
@@ -122,7 +122,7 @@ package final class VirtualOutputBackend: OutputBackend {
     /// which commits once that flip lands, as a DRM display's waits for its
     /// CRTC.
     private struct WaitingFrame {
-        var submissionID: UInt64
+        var submissionID: DisplaySubmissionID
         var targetNs: UInt64
         var readyNs: UInt64
         /// The cursor the frame was asked with.
@@ -443,16 +443,14 @@ package final class VirtualOutputBackend: OutputBackend {
             guard let output = attached.removeValue(forKey: id) else { continue }
             applied.remove(id)
             presenter?.detach(id)
-            var unflipped: [UInt64] = []
+            var unflipped: [DisplaySubmissionID] = []
             if case .frame(let submissionID) = output.inFlight?.commit {
                 unflipped.append(submissionID)
             }
             if let waiting = output.waiting { unflipped.append(waiting.submissionID) }
             for submissionID in unflipped {
                 report(on: id) {
-                    $0.outputPresentationDiscarded(
-                        outputID: id, outputGeneration: output.generation,
-                        submissionID: submissionID)
+                    $0.outputPresentationDiscarded(submissionID)
                 }
             }
         }
@@ -671,7 +669,8 @@ package final class VirtualOutputBackend: OutputBackend {
             output.drawn = plan.drawn
             contributions = plan.clientDraws.map(\.view)
         }
-        let submissionID = nextSubmissionID
+        let submissionID = DisplaySubmissionID(
+            outputID: id, outputGeneration: output.generation, serial: nextSubmissionID)
         nextSubmissionID &+= 1
         let readyNs =
             nowNs &+ (declared[id]?.compositionCostNs ?? 0) &+ measuredCostNs
@@ -694,8 +693,7 @@ package final class VirtualOutputBackend: OutputBackend {
         return reply(
             .submitted(
                 OutputSubmission(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID, acceptedNs: nowNs,
+                    id: submissionID, acceptedNs: nowNs,
                     contributions: contributions, compiledPipelines: compiled)),
             copies: copies)
     }
@@ -791,7 +789,8 @@ package final class VirtualOutputBackend: OutputBackend {
     /// first vblank after that, or under variable refresh then and a refresh
     /// after the last flip.
     private func commitFrame(
-        _ submissionID: UInt64, on output: inout Attached, targetNs: UInt64, readyNs: UInt64
+        _ submissionID: DisplaySubmissionID, on output: inout Attached, targetNs: UInt64,
+        readyNs: UInt64
     ) {
         output.followAdaptiveSync()
         output.inFlight = Flight(
@@ -880,8 +879,7 @@ package final class VirtualOutputBackend: OutputBackend {
         switch flip.commit {
         case .frame(let submissionID):
             let presentation = OutputPresentation(
-                outputID: id, outputGeneration: output.generation,
-                submissionID: submissionID, presentationNs: flip.presentationNs,
+                id: submissionID, presentationNs: flip.presentationNs,
                 sequence: sequence, refreshCount: nil, timeline: output.timeline,
                 hardwareFlip: false, readyNs: flip.readyNs, cursor: place)
             report(on: id) {

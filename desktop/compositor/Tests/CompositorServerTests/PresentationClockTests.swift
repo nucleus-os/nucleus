@@ -3,6 +3,12 @@ import Testing
 
 @testable import CompositorServer
 
+extension FrameRequestID {
+    fileprivate var submission: DisplaySubmissionID {
+        .init(outputID: 1, outputGeneration: 2, serial: serial &+ 100)
+    }
+}
+
 /// The reports of a backend that answers each request before the next thing
 /// happens, for the tests that only time frames.
 extension PresentationClock {
@@ -12,7 +18,8 @@ extension PresentationClock {
 
     fileprivate mutating func submitted(nowNs: UInt64) {
         guard let request = composing?.request else { return }
-        submitted(request, revision: 0, acceptedNs: nowNs, compiledPipelines: 0)
+        submitted(
+            request, as: request.submission, revision: 0, acceptedNs: nowNs, compiledPipelines: 0)
     }
 
     fileprivate mutating func unchanged(nowNs: UInt64) {
@@ -30,12 +37,12 @@ extension PresentationClock {
     fileprivate mutating func presented(
         atNs shownNs: UInt64, readyNs: UInt64? = nil, variable: Bool = false
     ) -> FrameTiming? {
-        guard let request = flight?.timing.request else { return nil }
+        guard let id = flight?.id else { return nil }
         var refreshed =
             timeline.isVariable == variable
             ? timeline : RefreshTimeline(refreshNs: refreshNs, isVariable: variable)
         refreshed.completed(acceptedNs: shownNs, datedNs: shownNs, isFrame: true)
-        return completed(request, readyNs: readyNs, on: refreshed, nowNs: shownNs)
+        return completed(id, readyNs: readyNs, on: refreshed, nowNs: shownNs)
             .map { presented($0, atNs: shownNs) }
     }
 }
@@ -138,7 +145,7 @@ extension PresentationClock {
         var timeline = clock.timeline
         timeline.completed(acceptedNs: tick, datedNs: Self.flip, before: true, isFrame: true)
         let ready = tick + 100_000
-        clock.completed(request, readyNs: ready, on: timeline, nowNs: ready)
+        clock.completed(request.submission, readyNs: ready, on: timeline, nowNs: ready)
 
         clock.request(.surfaceDamage, nowNs: ready)
         #expect(clock.armed?.targetNs == Self.flip + 2 * Self.refresh)
@@ -373,7 +380,8 @@ extension PresentationClock {
                 ? RefreshTimeline(refreshNs: Self.refresh, isVariable: true) : clock.timeline
             timeline.completed(
                 acceptedNs: tick, datedNs: from + Self.refresh, isFrame: true)
-            let completed = clock.completed(request, readyNs: tick, on: timeline, nowNs: tick)
+            let completed = clock.completed(
+                request.submission, readyNs: tick, on: timeline, nowNs: tick)
             return try #require(completed)
         }
         let timing = try complete(&clock)
@@ -588,11 +596,11 @@ extension PresentationClock {
 
         display = display.restarted(isVariable: true)
         let submitted = clock.submitted(
-            request, revision: 1, acceptedNs: shownNs, compiledPipelines: 0)
+            request, as: request.submission, revision: 1, acceptedNs: shownNs, compiledPipelines: 0)
         #expect(submitted)
         display.completed(acceptedNs: shownNs, datedNs: nil, isFrame: true)
         let completed = clock.completed(
-            request, readyNs: nil, on: display, nowNs: shownNs + 1_000)
+            request.submission, readyNs: nil, on: display, nowNs: shownNs + 1_000)
         #expect(completed != nil)
         clock.follow(late)
         #expect(clock.timeline == display)
@@ -656,7 +664,9 @@ extension PresentationClock {
         let timeline = clock.timeline
 
         #expect(
-            clock.submitted(stale, revision: 3, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                stale, as: stale.submission, revision: 3, acceptedNs: now, compiledPipelines: 0)
+                == false)
         #expect(clock.unchanged(stale, revision: 3, nowNs: now) == false)
         #expect(clock.blocked(stale) == false)
         #expect(clock.retry(stale, nowNs: now) == false)
@@ -667,19 +677,28 @@ extension PresentationClock {
         #expect(clock.awaiting == nil)
 
         #expect(
-            clock.submitted(request, revision: 4, acceptedNs: now, compiledPipelines: 0) == true)
+            clock.submitted(
+                request, as: request.submission, revision: 4, acceptedNs: now, compiledPipelines: 0)
+                == true)
         #expect(clock.acknowledgedRevision == 4)
         #expect(clock.awaitsFlip(of: request))
         // The same reply again has nothing left to settle.
         #expect(
-            clock.submitted(request, revision: 5, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                request, as: request.submission, revision: 5, acceptedNs: now, compiledPipelines: 0)
+                == false)
         #expect(clock.acknowledgedRevision == 4)
 
-        #expect(clock.completed(stale, readyNs: now, on: timeline, nowNs: now) == nil)
-        clock.discarded(stale, nowNs: now)
-        #expect(clock.awaitsFlip(of: request))
-        #expect(
-            clock.completed(request, readyNs: now, on: timeline, nowNs: now)?.request == request)
+        let reused = DisplaySubmissionID(
+            outputID: 1, outputGeneration: 1, serial: request.submission.serial)
+        for other in [stale.submission, reused] {
+            #expect(clock.completed(other, readyNs: now, on: timeline, nowNs: now) == nil)
+            clock.discarded(other, nowNs: now)
+            #expect(clock.flight?.id == request.submission)
+        }
+        let completed = clock.completed(
+            request.submission, readyNs: now, on: timeline, nowNs: now)
+        #expect(completed?.request == request)
         #expect(clock.flight == nil)
     }
 
@@ -725,18 +744,22 @@ extension PresentationClock {
         #expect(composing.demand.contains(.surfaceDamage))
         #expect(composing.nextTickNs != nil)
         #expect(
-            composing.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0)
+            composing.submitted(
+                request, as: request.submission, revision: 9, acceptedNs: now, compiledPipelines: 0)
                 == false)
         #expect(composing.flight == nil)
         #expect(composing.acknowledgedRevision == nil)
 
         var flying = try Self.composing(request)
         #expect(
-            flying.submitted(request, revision: 9, acceptedNs: now, compiledPipelines: 0) == true)
+            flying.submitted(
+                request, as: request.submission, revision: 9, acceptedNs: now, compiledPipelines: 0)
+                == true)
         flying.rebound(nowNs: now)
         #expect(flying.flight == nil)
         #expect(flying.acknowledgedRevision == nil)
-        #expect(flying.completed(request, readyNs: now, on: timeline, nowNs: now) == nil)
+        #expect(
+            flying.completed(request.submission, readyNs: now, on: timeline, nowNs: now) == nil)
         #expect(flying.timeline.refreshedNs == nil)
 
         var blocked = try Self.composing(request)
@@ -753,7 +776,9 @@ extension PresentationClock {
         clock.suspend()
         #expect(clock.demand.contains(.lockTransition))
         #expect(
-            clock.submitted(request, revision: 1, acceptedNs: now, compiledPipelines: 0) == false)
+            clock.submitted(
+                request, as: request.submission, revision: 1, acceptedNs: now, compiledPipelines: 0)
+                == false)
         clock.resume(nowNs: now)
         #expect(clock.nextTickNs != nil)
     }

@@ -113,9 +113,10 @@ package struct OutputFrameReply: Sendable, Equatable {
 
 /// One frame a backend accepted for an output.
 package struct OutputSubmission: Sendable, Equatable {
-    package var outputID: UInt64
-    package var outputGeneration: UInt64
-    package var submissionID: UInt64
+    package let id: DisplaySubmissionID
+    package var outputID: UInt64 { id.outputID }
+    package var outputGeneration: UInt64 { id.outputGeneration }
+    package var submissionID: UInt64 { id.serial }
     /// When the display accepted the frame, on `CLOCK_MONOTONIC`.
     package var acceptedNs: UInt64
     /// One entry per view of a surface in the accepted image.
@@ -129,12 +130,10 @@ package struct OutputSubmission: Sendable, Equatable {
     package var compiledPipelines: UInt64
 
     package init(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64, acceptedNs: UInt64,
+        id: DisplaySubmissionID, acceptedNs: UInt64,
         contributions: [FrameContribution], compiledPipelines: UInt64
     ) {
-        self.outputID = outputID
-        self.outputGeneration = outputGeneration
-        self.submissionID = submissionID
+        self.id = id
         self.acceptedNs = acceptedNs
         self.contributions = contributions
         self.compiledPipelines = compiledPipelines
@@ -143,9 +142,10 @@ package struct OutputSubmission: Sendable, Equatable {
 
 /// A submitted frame reaching the screen.
 package struct OutputPresentation: Sendable, Equatable {
-    package var outputID: UInt64
-    package var outputGeneration: UInt64
-    package var submissionID: UInt64
+    package let id: DisplaySubmissionID
+    package var outputID: UInt64 { id.outputID }
+    package var outputGeneration: UInt64 { id.outputGeneration }
+    package var submissionID: UInt64 { id.serial }
     /// When the frame showed, on `CLOCK_MONOTONIC`.
     package var presentationNs: UInt64
     /// Flip order for observers and recordings.
@@ -169,14 +169,12 @@ package struct OutputPresentation: Sendable, Equatable {
     package var cursor: CursorPlace?
 
     package init(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
+        id: DisplaySubmissionID,
         presentationNs: UInt64, sequence: UInt64, refreshCount: UInt64?,
         timeline: RefreshTimeline, hardwareFlip: Bool,
         readyNs: UInt64?, cursor: CursorPlace? = nil, receiptOnly: Bool = false
     ) {
-        self.outputID = outputID
-        self.outputGeneration = outputGeneration
-        self.submissionID = submissionID
+        self.id = id
         self.presentationNs = presentationNs
         self.sequence = sequence
         self.refreshCount = refreshCount
@@ -229,8 +227,7 @@ package protocol OutputPresentationSink: AnyObject {
     /// Release the scheduling slot. Client feedback follows independently.
     func outputCompleted(_ completion: OutputPresentation)
     func outputPresented(_ presentation: OutputPresentation)
-    func outputPresentationDiscarded(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
+    func outputPresentationDiscarded(_ id: DisplaySubmissionID)
     /// The output's display flipped its cursor plane alone.
     func outputCursorPresented(_ presentation: OutputCursorPresentation)
     /// The output's cursor plane refused the image the desktop authorized,

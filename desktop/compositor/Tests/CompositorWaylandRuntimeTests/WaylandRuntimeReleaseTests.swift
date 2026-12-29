@@ -254,7 +254,8 @@ struct WaylandRuntimeReleaseTests {
                 ],
                 shownRootSurfaceIDs: [])
             runtime.notePresented(
-                1, 4, 9, 3_000_000_000, 16_666_666, 42, refreshCount: count,
+                .init(outputID: 1, outputGeneration: 4, serial: 9),
+                3_000_000_000, 16_666_666, 42, refreshCount: count,
                 variableRefresh: false, hardwareFlip: true)
             client.pump()
             let events = client.drainEvents()
@@ -277,10 +278,12 @@ struct WaylandRuntimeReleaseTests {
             client.pump()
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
             runtime.noteSubmitted(
-                runtime.latchFrame(outputID: 1), outputGeneration: 4, submissionID: 8,
+                runtime.latchFrame(outputID: 1),
+                as: .init(outputID: 1, outputGeneration: 4, serial: 8),
                 contributions: [], clientDriven: false)
             runtime.notePresented(
-                1, 4, 8, 1_000, 16_666_667, 1, refreshCount: nil,
+                .init(outputID: 1, outputGeneration: 4, serial: 8),
+                1_000, 16_666_667, 1, refreshCount: nil,
                 variableRefresh: false, hardwareFlip: false)
             client.pump()
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
@@ -308,10 +311,11 @@ struct WaylandRuntimeReleaseTests {
             client.pump()
             @MainActor func show(_ latched: LatchedFrame, as submission: UInt64) -> [WireMessage] {
                 runtime.noteSubmitted(
-                    latched, outputGeneration: 4, submissionID: submission,
+                    latched, as: .init(outputID: 1, outputGeneration: 4, serial: submission),
                     contributions: [], clientDriven: false)
                 runtime.notePresented(
-                    1, 4, submission, submission * 1_000, 16_666_667, submission,
+                    .init(outputID: 1, outputGeneration: 4, serial: submission),
+                    submission * 1_000, 16_666_667, submission,
                     refreshCount: nil, variableRefresh: false, hardwareFlip: false)
                 client.pump()
                 return client.drainEvents().filter { $0.objectId == 4 }

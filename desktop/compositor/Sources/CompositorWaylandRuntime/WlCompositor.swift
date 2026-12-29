@@ -6,6 +6,7 @@
 // wl_surface is owned solely by its resource's user_data), used to drive the
 // presentation tick across every surface.
 
+internal import CompositorDisplayPlanning
 internal import FramePlanning
 internal import CompositorServer
 import CompositorServerTypes
@@ -23,9 +24,6 @@ struct PresentedSurfaceCommit: Sendable, Equatable {
 }
 
 struct SubmittedOutputFrame: Sendable, Equatable {
-    let outputID: UInt64
-    let outputGeneration: UInt64
-    let submissionID: UInt64
     let sampledCommits: [PresentedSurfaceCommit]
     let clientDriven: Bool
 }
@@ -89,7 +87,7 @@ final class WlCompositor {
     /// identities, so exact commit sampling must not scan every live surface once
     /// for every visible scene node.
     private var surfacesByRenderClientSurfaceID: [UInt32: WeakSurface] = [:]
-    private var submittedFrames: [SubmittedFrameKey: SubmittedOutputFrame] = [:]
+    private var submittedFrames: [DisplaySubmissionID: SubmittedOutputFrame] = [:]
     var estimates: [WlSurfaceID: CallbackOpportunity] = [:]
     private var pacingBindings: [UInt64: UInt64] = [:]
 
@@ -253,7 +251,7 @@ final class WlCompositor {
         settle(latched, sampled: [:])
     }
 
-    private func settle(_ latched: LatchedFrame, sampled: [UInt32: SubmittedFrameKey]) {
+    private func settle(_ latched: LatchedFrame, sampled: [UInt32: DisplaySubmissionID]) {
         for (renderID, surface) in latched.contents {
             surface.presentation.settleLatch(
                 of: surface.commitID, outputID: latched.outputID, sampledBy: sampled[renderID])
@@ -265,16 +263,14 @@ final class WlCompositor {
     /// live-surface targeting state.
     func submitFrame(
         _ latched: LatchedFrame,
-        outputGeneration: UInt64,
-        submissionID: UInt64,
+        as key: DisplaySubmissionID,
         contributions: [FrameContribution],
         clientDriven: Bool = false
     ) {
         let outputID = latched.outputID
-        let key = SubmittedFrameKey(
-            outputID: outputID, outputGeneration: outputGeneration, submissionID: submissionID)
+        precondition(key.outputID == outputID)
         var sampled: [PresentedSurfaceCommit] = []
-        var acknowledged: [UInt32: SubmittedFrameKey] = [:]
+        var acknowledged: [UInt32: DisplaySubmissionID] = [:]
         let appearances = Dictionary(grouping: contributions, by: \.clientSurfaceID)
         sampled.reserveCapacity(appearances.count)
         // The latch names the commit. The renderer names the content it
@@ -290,8 +286,8 @@ final class WlCompositor {
             if Trace.enabled {
                 let zone = Trace.beginZone("desktop.sample")
                 Trace.plot("frame.output", outputID)
-                Trace.plot("frame.generation", outputGeneration)
-                Trace.plot("frame.submission", submissionID)
+                Trace.plot("frame.generation", key.outputGeneration)
+                Trace.plot("frame.submission", key.serial)
                 Trace.plot("frame.surface", UInt64(surface.id.rawValue))
                 Trace.plot("frame.commit", commitID)
                 Trace.plot("frame.content", surface.content)
@@ -320,9 +316,6 @@ final class WlCompositor {
             requestNextFrame(for: waiting)
         }
         submittedFrames[key] = SubmittedOutputFrame(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID,
             sampledCommits: sampled,
             clientDriven: clientDriven)
     }
@@ -397,18 +390,14 @@ final class WlCompositor {
     }
 
     func presentSubmittedFrame(
-        outputID: UInt64,
-        outputGeneration: UInt64,
-        submissionID: UInt64,
+        _ key: DisplaySubmissionID,
         timestampNs: UInt64,
         refreshNs: UInt32,
         sequence: UInt64,
         flags: UInt32, variableRefresh: Bool = false
     ) {
-        let key = SubmittedFrameKey(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID)
+        let outputID = key.outputID
+        let outputGeneration = key.outputGeneration
         guard let frame = submittedFrames.removeValue(forKey: key) else {
             return
         }
@@ -439,25 +428,20 @@ final class WlCompositor {
         }
     }
 
-    func discardSubmittedFrames(
-        outputID: UInt64? = nil,
-        outputGeneration: UInt64? = nil,
-        submissionID: UInt64? = nil
-    ) {
-        let keys = submittedFrames.keys.filter {
-            (outputID == nil || $0.outputID == outputID)
-                && (outputGeneration == nil
-                    || $0.outputGeneration == outputGeneration)
-                && (submissionID == nil || $0.submissionID == submissionID)
+    private func discardSubmittedFrames(outputID: UInt64, outputGeneration: UInt64? = nil) {
+        for key in submittedFrames.keys
+        where key.outputID == outputID
+            && (outputGeneration == nil || key.outputGeneration == outputGeneration)
+        {
+            discardSubmittedFrame(key)
         }
-        for key in keys {
-            guard let frame = submittedFrames.removeValue(forKey: key) else {
-                continue
-            }
-            for sampled in frame.sampledCommits {
-                surface(id: sampled.surfaceID.rawValue)?.presentation.discard(
-                    commitID: sampled.commitID, key: key)
-            }
+    }
+
+    func discardSubmittedFrame(_ key: DisplaySubmissionID) {
+        guard let frame = submittedFrames.removeValue(forKey: key) else { return }
+        for sampled in frame.sampledCommits {
+            surface(id: sampled.surfaceID.rawValue)?.presentation.discard(
+                commitID: sampled.commitID, key: key)
         }
     }
 

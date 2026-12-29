@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 through 9 are complete.
-[Phase 10](#phase-10--unify-display-submission-identity) is under way.
+Status: active. Phases 1 through 10 are complete.
+[Phase 11](#phase-11--make-clock-transitions-explicit) is under way.
 [Window frame timing](#phase-12--qualify-window-frame-timing) remains open.
 The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
 for resize, display changes and moving glass do not block this sequence.
@@ -596,30 +596,16 @@ passed before and after the change.
 
 ## Phase 10 — Unify display submission identity
 
-Give each [accepted display submission](rendering-architecture.md#display-submissions)
-one identity. Keep the [renderer attempt](render-benchmarking.md#frame-attribution),
-the clock's request and each device queue submission distinct. A request
-can end unchanged or refused. Direct scanout can succeed without GPU work.
+Complete. At acceptance one [display submission](rendering-architecture.md#display-submissions)
+identifies the output, binding generation and serial. The clock releases
+commit capacity on matching completion. The desktop settles the latched
+contributors and copies on ordered feedback or discard. Each reader and
+its fences still govern storage retirement. Unchanged frames and captures
+alone create no submission. Direct scanout needs no GPU submission.
 
-1. At acceptance bind the output, binding generation and submission
-   serial to the exact request and contributors. Carry that identity
-   through the [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift),
-   [surface feedback](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePresentationState.swift),
-   [copies](../../desktop/compositor/Sources/CompositorWaylandRuntime/FrameCopyScheduler.swift)
-   and observations. Remove independent reconstruction from serials.
-2. Bound the outstanding records. Return commit capacity on completion.
-   Settle feedback in order from matched evidence or a terminal outcome.
-   Retire storage after its last reader and fences. Keep the three
-   lifetimes with their owners and let them finish independently.
-3. Drain old generations through replacement, lock, revocation and loss.
-   A missing completion requires recovery before reusing the commit
-   slot. A missing observation leaves visibility unknown. A capture
-   alone has no new display submission.
-
-**Exit.** The [submission checks](native-render-qualification.md#display-submissions)
-settle each obligation once, including cancellation. Reused serials and
-late results cannot complete newer work. Missing visibility evidence
-cannot hold the next commit or retain buffers indefinitely.
+The [submission checks](native-render-qualification.md#display-submissions)
+cover replacement, late results and delayed evidence. Physical loss and
+recovery remain in [Phase 13](#phase-13--qualify-hardware-display-paths-and-hosts).
 
 ## Phase 11 — Make clock transitions explicit
 

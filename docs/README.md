@@ -187,10 +187,9 @@ verification below.
     - [Phase 9](graphics/rendering-plan.md#phase-9--derive-demand-per-output)
       is complete. The desktop scopes changes and motion to affected outputs.
     - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
-      is under way. Give each accepted display submission one identity through
-      completion, feedback and release.
+      is complete. One identity connects acceptance, completion and feedback.
     - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
-      simplifies the clock's work states while preserving scheduling policy.
+      is under way. Simplify the work states while preserving scheduling policy.
     - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
       qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
       on macOS and Linux.

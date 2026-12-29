@@ -32,7 +32,8 @@ extension WlCompositor {
             latchFrame(
                 outputID: outputID, shownRootSurfaceIDs: shownRootSurfaceIDs,
                 lockGeneration: nil),
-            outputGeneration: outputGeneration, submissionID: submissionID,
+            as: .init(
+                outputID: outputID, outputGeneration: outputGeneration, serial: submissionID),
             contributions: contributions, clientDriven: clientDriven)
     }
 }
@@ -336,7 +337,8 @@ final class FrameCallbackScene {
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
         runtime.compositor.submitFrame(
-            latched, outputGeneration: 1, submissionID: submissionID,
+            latched,
+            as: .init(outputID: latched.outputID, outputGeneration: 1, serial: submissionID),
             contributions: contributions)
         return submissionID
     }
@@ -345,15 +347,15 @@ final class FrameCallbackScene {
     /// completes; returns what the client received.
     func present(_ submissionID: UInt64, on outputID: UInt64) -> [WireMessage] {
         runtime.compositor.presentSubmittedFrame(
-            outputID: outputID, outputGeneration: 1, submissionID: submissionID,
+            .init(outputID: outputID, outputGeneration: 1, serial: submissionID),
             timestampNs: clock, refreshNs: 16_666_666, sequence: submissionID, flags: 0)
         return client.drainEvents()
     }
 
     /// The submitted frame `submissionID` will never present.
     func discard(_ submissionID: UInt64, on outputID: UInt64) -> [WireMessage] {
-        runtime.compositor.discardSubmittedFrames(
-            outputID: outputID, outputGeneration: 1, submissionID: submissionID)
+        runtime.compositor.discardSubmittedFrame(
+            .init(outputID: outputID, outputGeneration: 1, serial: submissionID))
         return client.drainEvents()
     }
 
@@ -420,7 +422,7 @@ struct FrameCallbackVisibilityTests {
         #expect(compositor.nextCallbackNs(outputs: nil) == nil)
         compositor.serviceCallbacks(nowNs: 10, outputs: nil)
         compositor.presentSubmittedFrame(
-            outputID: output, outputGeneration: 0, submissionID: frame,
+            .init(outputID: output, outputGeneration: 0, serial: frame),
             timestampNs: 10, refreshNs: 16_666_667, sequence: 1, flags: 0)
         #expect(!done(scene.client.drainEvents(), callback))
         #expect(!done(scene.present(frame, on: output), callback))

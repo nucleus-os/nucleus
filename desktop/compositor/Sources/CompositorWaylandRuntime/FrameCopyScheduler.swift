@@ -1,3 +1,4 @@
+package import CompositorDisplayPlanning
 package import NucleusRendering
 import NucleusDiagnostics
 package import CompositorServer
@@ -60,7 +61,7 @@ package final class FrameCopyScheduler {
         var image: OutputCursor?
         /// Called at the reply of the frame that took the copy.
         var taken: (@MainActor () -> Void)?
-        var awaiting: SubmissionKey?
+        var awaiting: DisplaySubmissionID?
         /// Whether the copy still waits for a frame that changes the output.
         var waitsForChange: Bool
         var directScanout = false
@@ -88,15 +89,11 @@ package final class FrameCopyScheduler {
         }
     }
 
-    private struct SubmissionKey: Hashable {
-        var outputID: UInt64
-        var submissionID: UInt64
-    }
-
     private static let log = NucleusLogger(subsystem: "capture")
     private let server: NucleusCompositorServer
     private var copies: [UInt64: Copy] = [:]
-    private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
+    private var awaitingPresentation: [DisplaySubmissionID: [Copy]] = [:]
+    private var bindings: [UInt64: UInt64]?
     private var latest: [UInt64: FrameCopyPresentation] = [:]
 
     package init(server: NucleusCompositorServer) {
@@ -204,10 +201,9 @@ package final class FrameCopyScheduler {
 
     // MARK: Reply and presentation reports
 
-    /// `outputID`'s frame took `taken`, which hold what `submissionID` shows;
-    /// without one, what the output already showed.
+    /// A copy without a new submission holds what its output already showed.
     package func noteTaken(
-        _ taken: RenderTakenCopies, outputID: UInt64, submissionID: UInt64?, directScanout: Bool
+        _ taken: RenderTakenCopies, submission: DisplaySubmissionID?, directScanout: Bool
     ) {
         // A copy that failed or was cancelled meanwhile is no longer known.
         let holding = taken.ids.compactMap { copies[$0] }
@@ -217,12 +213,12 @@ package final class FrameCopyScheduler {
             copy.directScanout = directScanout
             copy.frame = taken.frame
             copy.frameDamage = taken.damage
-            if let submissionID {
-                let key = SubmissionKey(outputID: outputID, submissionID: submissionID)
+            if let key = submission {
+                precondition(key.outputID == copy.outputID)
                 copy.awaiting = key
                 awaitingPresentation[key, default: []].append(copy)
             } else {
-                copy.presentation = .some(latest[outputID])
+                copy.presentation = .some(latest[copy.outputID])
             }
         }
         // One callback can cancel a later copy, whose own then never runs.
@@ -234,19 +230,26 @@ package final class FrameCopyScheduler {
         for copy in holding { deliverIfDone(copy) }
     }
 
-    /// `submissionID` reached the screen on `outputID`.
+    /// A late presentation can settle a held copy for its own generation.
+    /// It cannot supply the time of an unchanged copy on another binding.
     package func notePresented(
-        outputID: UInt64, submissionID: UInt64, presentationNs: UInt64, sequence: UInt64
+        _ id: DisplaySubmissionID, presentationNs: UInt64, sequence: UInt64
     ) {
         let presentation = FrameCopyPresentation(
             sequence: sequence, presentationNs: presentationNs)
-        latest[outputID] = presentation
-        settle(SubmissionKey(outputID: outputID, submissionID: submissionID), presentation)
+        if bindings == nil || bindings?[id.outputID] == id.outputGeneration {
+            latest[id.outputID] = presentation
+        }
+        settle(id, presentation)
     }
 
-    /// The backend discarded `submissionID` before it flipped on `outputID`.
-    package func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
-        settle(SubmissionKey(outputID: outputID, submissionID: submissionID), nil)
+    package func noteDiscarded(_ id: DisplaySubmissionID) {
+        settle(id, nil)
+    }
+
+    func applyBindings(_ next: [UInt64: UInt64]) {
+        latest = latest.filter { next[$0.key] != nil && next[$0.key] == bindings?[$0.key] }
+        bindings = next
     }
 
     /// `outputID` is gone: its copies fail.
@@ -292,7 +295,7 @@ package final class FrameCopyScheduler {
         }
     }
 
-    private func settle(_ key: SubmissionKey, _ presentation: FrameCopyPresentation?) {
+    private func settle(_ key: DisplaySubmissionID, _ presentation: FrameCopyPresentation?) {
         for copy in awaitingPresentation.removeValue(forKey: key) ?? [] {
             copy.awaiting = nil
             copy.presentation = .some(presentation)

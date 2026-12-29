@@ -1,14 +1,8 @@
+internal import CompositorDisplayPlanning
 import Tracy
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
-
-/// Only the matching binding and submission can complete presentation feedback.
-struct SubmittedFrameKey: Hashable {
-    let outputID: UInt64
-    let outputGeneration: UInt64
-    let submissionID: UInt64
-}
 
 /// A frame callback paces future work. Feedback proves presentation of
 /// one particular commit. An estimated tick can only do the former.
@@ -16,7 +10,7 @@ struct SubmittedFrameKey: Hashable {
 @safe final class SurfacePresentationState {
     private typealias Callback = WaylandResourceReference<WlCallbackServer>
     private struct Sample {
-        let key: SubmittedFrameKey
+        let key: DisplaySubmissionID
         let output: WlOutput?
         let timestampNs: UInt64
         let refreshNs: UInt32
@@ -30,7 +24,7 @@ struct SubmittedFrameKey: Hashable {
         /// The output of each frame that latched the commit and has no
         /// reply yet.
         var latches: [UInt64] = []
-        var submissions: Set<SubmittedFrameKey> = []
+        var submissions: Set<DisplaySubmissionID> = []
         var secondary: Sample?
 
         /// Whether a frame on the primary output may still present the
@@ -118,7 +112,7 @@ struct SubmittedFrameKey: Hashable {
     /// The frame for `outputID` that latched `commitID` has its reply.
     /// `key` names the submission that sampled the commit, nil when none
     /// did.
-    func settleLatch(of commitID: UInt64, outputID: UInt64, sampledBy key: SubmittedFrameKey?) {
+    func settleLatch(of commitID: UInt64, outputID: UInt64, sampledBy key: DisplaySubmissionID?) {
         guard var commit = commits[commitID],
             let latch = commit.latches.firstIndex(of: outputID)
         else { return }
@@ -136,7 +130,7 @@ struct SubmittedFrameKey: Hashable {
     }
 
     func complete(
-        commitID: UInt64, key: SubmittedFrameKey, output: WlOutput?,
+        commitID: UInt64, key: DisplaySubmissionID, output: WlOutput?,
         timestampNs: UInt64, refreshNs: UInt32, sequence: UInt64,
         flags: WpPresentationFeedbackKind, variableRefresh: Bool
     ) {
@@ -156,7 +150,7 @@ struct SubmittedFrameKey: Hashable {
         settleSuperseded(commitID)
     }
 
-    func discard(commitID: UInt64, key: SubmittedFrameKey) {
+    func discard(commitID: UInt64, key: DisplaySubmissionID) {
         guard var commit = commits[commitID], commit.submissions.remove(key) != nil else { return }
         commits[commitID] = commit
         if key.outputID == commit.primary, let sample = commit.secondary {

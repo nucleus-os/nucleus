@@ -243,7 +243,7 @@ struct ScanoutRefusal: Sendable {
 
 /// A commit the kernel accepted.
 struct AcceptedScanout: Sendable {
-    let submissionID: UInt64
+    let id: DisplaySubmissionID
     /// When the commit returned, on `CLOCK_MONOTONIC`.
     let acceptedNs: UInt64
     /// Whether the commit shows the pointer on its own plane.
@@ -351,10 +351,10 @@ package struct ScanoutFlip: Sendable {
         var image: ImageTime?
     }
 
-    package let outputID: UInt64
-    /// The binding that flipped.
-    package let outputGeneration: UInt64
-    package let submissionID: UInt64
+    package let id: DisplaySubmissionID
+    package var outputID: UInt64 { id.outputID }
+    package var outputGeneration: UInt64 { id.outputGeneration }
+    package var submissionID: UInt64 { id.serial }
     /// The composed frame's serial; nil for a client's buffer.
     package let frameSerial: UInt64?
     package let time: Time

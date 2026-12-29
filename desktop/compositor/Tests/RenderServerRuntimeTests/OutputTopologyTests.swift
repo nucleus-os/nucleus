@@ -1,3 +1,4 @@
+import CompositorDisplayPlanning
 import NucleusGraphics
 import Foundation
 import CompositorColorProfile
@@ -807,10 +808,8 @@ private final class RecordingSink: OutputPresentationSink {
     func outputPresented(_ presentation: OutputPresentation) {
         presented.append(presentation)
     }
-    func outputPresentationDiscarded(
-        outputID _: UInt64, outputGeneration _: UInt64, submissionID: UInt64
-    ) {
-        discarded.append(submissionID)
+    func outputPresentationDiscarded(_ id: DisplaySubmissionID) {
+        discarded.append(id.serial)
     }
     func outputCursorPresented(_: OutputCursorPresentation) {}
     func outputCursorRefused(outputID _: UInt64) {}

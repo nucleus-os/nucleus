@@ -92,7 +92,7 @@ struct FramePass: Sendable {
             renderer.post { $0.settle(offer, accepted: true) }
             result.outcome = .submitted
             result.accepted = AcceptedOutputFrame(
-                submissionID: accepted.submissionID, frameSerial: offer.composedSerial,
+                id: accepted.id, frameSerial: offer.composedSerial,
                 acceptedNs: accepted.acceptedNs, contributions: offer.contributions)
             result.telemetry = drawing.telemetry
             result.decision?.copy = !offer.isClientBuffer && copiesFrames

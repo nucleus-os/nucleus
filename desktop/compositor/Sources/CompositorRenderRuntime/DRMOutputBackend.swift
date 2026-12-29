@@ -266,8 +266,7 @@ package final class DRMOutputBackend: OutputBackend {
         // A client buffer on the plane has no composed frame, so it compiled
         // nothing.
         var submission = OutputSubmission(
-            outputID: request.outputID, outputGeneration: request.outputGeneration,
-            submissionID: accepted.submissionID, acceptedNs: accepted.acceptedNs,
+            id: accepted.id, acceptedNs: accepted.acceptedNs,
             contributions: accepted.contributions,
             compiledPipelines: rendered.telemetry?.compiledPipelines ?? 0)
         submission.frameSerial = accepted.frameSerial
@@ -309,8 +308,7 @@ package final class DRMOutputBackend: OutputBackend {
         }
         func presentation(_ flip: ScanoutFlip, _ time: ScanoutFlip.Time) -> OutputPresentation {
             OutputPresentation(
-                outputID: flip.outputID, outputGeneration: flip.outputGeneration,
-                submissionID: flip.submissionID, presentationNs: time.timestampNs,
+                id: flip.id, presentationNs: time.timestampNs,
                 sequence: time.sequence, refreshCount: time.refreshCount,
                 timeline: flip.timeline, hardwareFlip: true, readyNs: flip.readyNs,
                 cursor: flip.cursor, receiptOnly: !time.isVblank)

@@ -219,7 +219,7 @@ extension WaylandProtocolConformanceTests {
         try #require(id != nil)
         copies.noteTaken(
             RenderTakenCopies(ids: [spy.frameCopies[0].id], frame: 3, damage: nil),
-            outputID: 1, submissionID: 7, directScanout: false)
+            submission: .init(outputID: 1, outputGeneration: 1, serial: 7), directScanout: false)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         var source: Readback? = Readback(gate: gate)
@@ -236,7 +236,7 @@ extension WaylandProtocolConformanceTests {
         }
         copies.noteTaken(
             RenderTakenCopies(ids: [spy.frameCopies[1].id], frame: 1, damage: nil),
-            outputID: 2, submissionID: nil, directScanout: false)
+            submission: nil, directScanout: false)
         spy.frameCopies[1].completion(.copied(nil))
         #expect(independent)
         if writeFirst {
@@ -244,7 +244,8 @@ extension WaylandProtocolConformanceTests {
             try storage.drain()
             #expect(results.isEmpty)
         }
-        copies.notePresented(outputID: 1, submissionID: 7, presentationNs: 123, sequence: 9)
+        copies.notePresented(
+            .init(outputID: 1, outputGeneration: 1, serial: 7), presentationNs: 123, sequence: 9)
         if !writeFirst {
             #expect(results.isEmpty)
             gate.signal()
@@ -271,11 +272,14 @@ extension WaylandProtocolConformanceTests {
             try #require(fcntl(storage.fd, F_ADD_SEALS, F_SEAL_WRITE) == 0)
         }
         if action == "unchanged" {
-            copies.notePresented(outputID: 1, submissionID: 1, presentationNs: 123, sequence: 9)
+            copies.notePresented(
+                .init(outputID: 1, outputGeneration: 1, serial: 1),
+                presentationNs: 123, sequence: 9)
         }
         copies.noteTaken(
             RenderTakenCopies(ids: [spy.frameCopies[0].id], frame: 3, damage: nil),
-            outputID: 1, submissionID: action == "unchanged" ? nil : 7, directScanout: false)
+            submission: action == "unchanged"
+                ? nil : .init(outputID: 1, outputGeneration: 1, serial: 7), directScanout: false)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         spy.frameCopies[0].completion(.copied(Readback(gate: gate)))
@@ -288,15 +292,19 @@ extension WaylandProtocolConformanceTests {
             try storage.drain()
             #expect(results.isEmpty)
             storage.workers.cancelAll(storage.accounts)
-        case "discard": copies.noteDiscarded(outputID: 1, submissionID: 7)
+        case "discard": copies.noteDiscarded(.init(outputID: 1, outputGeneration: 1, serial: 7))
         default:
-            copies.notePresented(outputID: 1, submissionID: 7, presentationNs: 456, sequence: 10)
+            copies.notePresented(
+                .init(outputID: 1, outputGeneration: 1, serial: 7),
+                presentationNs: 456, sequence: 10)
         }
         #expect(results.isEmpty)
         gate.signal()
         try storage.drain()
         if action == "disconnectAfterWrite" {
-            copies.notePresented(outputID: 1, submissionID: 7, presentationNs: 456, sequence: 10)
+            copies.notePresented(
+                .init(outputID: 1, outputGeneration: 1, serial: 7),
+                presentationNs: 456, sequence: 10)
         }
         #expect(results.count == (action == "cancel" ? 0 : 1))
         if action == "unchanged" {

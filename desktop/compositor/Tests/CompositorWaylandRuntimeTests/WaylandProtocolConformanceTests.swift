@@ -3516,7 +3516,7 @@ struct WaylandProtocolConformanceTests {
             contributions: [.sampled(99)],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
-            outputID: 1, outputGeneration: 2, submissionID: 2,
+            .init(outputID: 1, outputGeneration: 2, serial: 2),
             timestampNs: 6_000_000_123,
             refreshNs: 16_666_666, sequence: 41, flags: 0xf)
         #expect(client.drainEvents().isEmpty)
@@ -3529,7 +3529,7 @@ struct WaylandProtocolConformanceTests {
         #expect(WireMessage.first(submitted, object: cbId, opcode: 0) != nil)
         #expect(WireMessage.first(submitted, object: fbId, opcode: 1) == nil)
         compositor.presentSubmittedFrame(
-            outputID: 1, outputGeneration: 2, submissionID: 3,
+            .init(outputID: 1, outputGeneration: 2, serial: 3),
             timestampNs: 7_000_000_123,
             refreshNs: 16_666_666, sequence: 42, flags: 0xf)
         let events = client.drainEvents()
@@ -3631,16 +3631,14 @@ struct WaylandProtocolConformanceTests {
         }
         func secondary() {
             compositor.presentSubmittedFrame(
-                outputID: 22, outputGeneration: 1, submissionID: 200,
+                .init(outputID: 22, outputGeneration: 1, serial: 200),
                 timestampNs: reverseFlip ? 5_000_000_050 : 5_000_000_200,
                 refreshNs: 6_944_444, sequence: 9, flags: 1)
             #expect(client.drainEvents().allSatisfy { $0.objectId != feedbackID })
         }
         if reverseFlip { secondary() }
         compositor.presentSubmittedFrame(
-            outputID: 11,
-            outputGeneration: 1,
-            submissionID: 100,
+            .init(outputID: 11, outputGeneration: 1, serial: 100),
             timestampNs: 5_000_000_100,
             refreshNs: 16_666_666,
             sequence: 8,
@@ -3722,7 +3720,7 @@ struct WaylandProtocolConformanceTests {
             shownRootSurfaceIDs: [])
         let timed: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion, .fixedRate]
         compositor.presentSubmittedFrame(
-            outputID: 1, outputGeneration: 1, submissionID: 9,
+            .init(outputID: 1, outputGeneration: 1, serial: 9),
             timestampNs: 3_000_000_000, refreshNs: 16_666_666, sequence: 5,
             flags: timed.rawValue)
         let events = client.drainEvents()
@@ -3755,7 +3753,7 @@ struct WaylandProtocolConformanceTests {
                 ],
                 shownRootSurfaceIDs: [], clientDriven: index != 2)
             compositor.presentSubmittedFrame(
-                outputID: 1, outputGeneration: 1, submissionID: serial,
+                .init(outputID: 1, outputGeneration: 1, serial: serial),
                 timestampNs: 3_000_000_000 + serial * 10_000_000, refreshNs: 6_944_444,
                 sequence: serial, flags: WpPresentationFeedbackKind.vsync.rawValue,
                 variableRefresh: true)

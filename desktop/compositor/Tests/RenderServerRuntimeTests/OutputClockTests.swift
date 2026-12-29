@@ -102,7 +102,7 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         let initial = try #require(observations.path(for: 1))
         func submit(_ id: UInt64, direct: Bool, decision: ScanoutDecision? = nil) {
             let submission = OutputSubmission(
-                outputID: 1, outputGeneration: initial.generation, submissionID: id,
+                id: .init(outputID: 1, outputGeneration: initial.generation, serial: id),
                 acceptedNs: Clocks.start,
                 contributions: direct
                     ? [.direct(clientSurfaceID: 7, content: nil, width: 800, height: 600)] : [],
@@ -112,15 +112,18 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         func show(_ id: UInt64) {
             observations.notePresented(
                 OutputPresentation(
-                    outputID: 1, outputGeneration: initial.generation,
-                    submissionID: id, presentationNs: Clocks.start + id, sequence: id,
+                    id: .init(outputID: 1, outputGeneration: initial.generation, serial: id),
+                    presentationNs: Clocks.start + id, sequence: id,
                     refreshCount: nil, timeline: RefreshTimeline(refreshNs: refresh60),
                     hardwareFlip: true, readyNs: nil),
                 timing: nil)
         }
         submit(10, direct: true)
-        observations.noteDiscarded(outputID: 1, submissionID: 10)
+        observations.noteDiscarded(
+            .init(outputID: 1, outputGeneration: initial.generation, serial: 10))
         submit(11, direct: true)
+        observations.noteDiscarded(
+            .init(outputID: 1, outputGeneration: initial.generation + 1, serial: 11))
         show(10)
         #expect(observations.path(for: 1)?.displayed == initial.displayed)
         show(11)
