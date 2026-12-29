@@ -171,7 +171,6 @@ private final class CoveredBuffer {
     private let cursorPlaneSize: CursorPlaneSize
     private let clock: DrmPresentationClock
     private let admission: DrmDisplayAdmission
-    private let driverPolicy: DisplayDriverPolicy
 
     private(set) var bindings: [UInt64: DisplayBinding] = [:]
     /// Bindings that show nothing yet, by generation.
@@ -191,7 +190,7 @@ private final class CoveredBuffer {
 
     init(
         device: DrmDeviceLifetime, gbm: GbmDeviceLifetime, caps: DrmCaps,
-        admission: DrmDisplayAdmission, driverPolicy: DisplayDriverPolicy
+        admission: DrmDisplayAdmission
     ) {
         self.device = device
         self.gbm = gbm
@@ -200,7 +199,6 @@ private final class CoveredBuffer {
             height: caps.cursorHeight > 0 ? UInt32(caps.cursorHeight) : 64)
         self.admission = admission
         clock = DrmPresentationClock(kernelUsesMonotonic: admission.monotonic)
-        self.driverPolicy = driverPolicy
     }
 
     // MARK: - Bindings
@@ -258,7 +256,7 @@ private final class CoveredBuffer {
                 && admission.supportsTimedMotion(fd: fd, mode: mode, props: drm.props))
         let color = attachment.color
         func converting(_ pipelines: DrmPlaneColorPipelines?) -> DrmPlaneColorPipelines? {
-            pipelines.flatMap { driverPolicy.converts(on: $0) ? $0 : nil }
+            pipelines.flatMap { admission.planeColor.converts(on: $0) ? $0 : nil }
         }
         let colorPipelines = converting(drm.colorPipelines)
         return PreparedBinding(
@@ -267,7 +265,7 @@ private final class CoveredBuffer {
                 formats: collectPlaneFormats(fd: fd, planeId: drm.planeId),
                 colorPipelines: colorPipelines,
                 linkBitsPerComponent: drm.props.linkBitsPerComponent,
-                decoding: driverPolicy.decoding(
+                decoding: admission.planeColor.decoding(
                     drm.props.planeDecoding, through: colorPipelines),
                 overlay: drm.overlayPlane.map {
                     .init(
@@ -278,14 +276,14 @@ private final class CoveredBuffer {
             vrrCapable: drm.vrr.capable, writesBack: drm.writeback != nil,
             linkLimit: drm.props.connMaxBpc != 0 ? drm.props.linkBitsPerComponent : nil,
             description: "connector \(drm.connectorId): attached \(drm.width)x\(drm.height) "
-                + "crtc=\(drm.crtcId) primary_plane=\(drm.planeId) "
+                + "output=\(outputID) crtc=\(drm.crtcId) primary_plane=\(drm.planeId) "
                 + "overlay_plane=\(drm.overlayPlane?.planeId ?? 0) "
                 + "explicit_render_fence=\(drm.supportsInFence) "
                 + "link_bpc=\(drm.props.linkBitsPerComponent) "
                 + (color.hdr != nil
                     ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
                 + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
-                + "plane_conversion=\(colorPipelines != nil) "
+                + "timing=\(admission.timing.rawValue) plane_conversion=\(colorPipelines != nil) "
                 + "output_curve=\(colorPipelines?.hasOutputCurve == true)")
     }
 
@@ -890,7 +888,7 @@ private final class CoveredBuffer {
         let acceptedNs = binding.pending?.acceptedNs ?? binding.cursorCommittedNs
         let time = binding.presentationEvents.complete(
             event, clock: clock, acceptedNs: acceptedNs, receivedNs: receivedNs,
-            datedBefore: admission.timing == .image, isFrame: !binding.cursorFlipPending,
+            timing: admission.timing, isFrame: !binding.cursorFlipPending,
             on: &binding.timeline)
         let renderCompleteNs = binding.pending?.drawn?.signalTimestampNs()
         if Trace.enabled {
@@ -938,7 +936,7 @@ private final class CoveredBuffer {
             renderCompleteNs: renderCompleteNs, cursor: cursor)
         report(.flipped(flip))
         switch admission.timing {
-        case .flip:
+        case .flip, .completion:
             report(.visible(flip, time))
         case .image:
             binding.visibility.complete(flip, receipt: receivedNs)

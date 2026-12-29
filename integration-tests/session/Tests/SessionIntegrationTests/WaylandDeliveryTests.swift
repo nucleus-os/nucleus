@@ -64,6 +64,7 @@ final class DeliveryClient {
     private var wholeFrameNumber = 0
     private var band: Range<Int>?
     private(set) var lastPresentation: UInt64 = 0
+    private(set) var lastFeedback: (refresh: UInt32, count: UInt64, flags: UInt32)?
     private(set) var lastCommitStart: UInt64 = 0
     private(set) var lastInputStart: UInt64 = 0
     private var width: Int
@@ -388,6 +389,10 @@ final class DeliveryClient {
         let feedback = try event(feedbackId, 1)
         let sec = UInt64(feedback.u32(0)) << 32 | UInt64(feedback.u32(4))
         let presented = sec * 1_000_000_000 + UInt64(feedback.u32(8))
+        lastFeedback = (
+            feedback.u32(12), UInt64(feedback.u32(16)) << 32 | UInt64(feedback.u32(20)),
+            feedback.u32(24)
+        )
         if let released, releasedEarly.remove(released) == nil { _ = try event(released, 0) }
         try deleted(feedbackId)
         inbox.removeAll()

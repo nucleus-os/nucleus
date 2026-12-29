@@ -2736,12 +2736,15 @@ At [display join](../../desktop/compositor/Sources/CompositorRendererLinux/Displ
 and on resume, the DRM adapter enables atomic modesetting on the
 scanout file before reading its properties. Client capabilities belong
 to that open file. A probe through another descriptor cannot enable them.
-An unidentified driver fails admission. NVIDIA scanout requires the
-[patched driver](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-with a monotonic clock and the image observation and timing properties
-on every CRTC. [Admission](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCaps.swift)
-fixes the clock domain and whether the flip or an independent image
-observation dates a presentation. Resume must match the admitted driver
+An unidentified driver fails admission.
+[Admission](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmCaps.swift)
+fixes the clock domain and the evidence each completion supplies.
+An ordinary flip can date presentation. On [NVIDIA](../desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
+only an independent image observation can do so. Stock scanout uses
+monotonic receipt time, with no refresh prediction, retrace count or
+deadline score. It converts color in the renderer. The enhanced path
+requires a monotonic clock and the image ABI on every CRTC. Partial
+or inconsistent extensions fail admission. Resume must match the admitted driver
 and clock. Each binding resolves fresh property IDs and checks the same
 ABI before enabling the output. A hardware threshold also requires the
 qualified device, mode and independent cursor behavior. Otherwise the

@@ -227,7 +227,7 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        d.raw_sequence,d.msc,d.period_ns,d.vrr,
        CASE d.rejection WHEN 0 THEN 'event' WHEN 1 THEN 'missing'
             WHEN 2 THEN 'conversion' WHEN 3 THEN 'before commit' WHEN 4 THEN 'future'
-            WHEN 10 THEN 'refresh before' END AS timing,
+            WHEN 10 THEN 'refresh before' WHEN 11 THEN 'completion only' END AS timing,
        CASE WHEN d.rejection IS NULL THEN 'unknown'
             WHEN d.rejection=10 AND f.flip_ns IS NOT NULL THEN 'image'
             WHEN d.rejection<>0 THEN 'receipt'

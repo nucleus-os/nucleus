@@ -34,11 +34,15 @@ import Testing
                 try admit(driver, [[clock]])
             }
         }
-        let failure = DisplayBringUpFailure.missingNvidiaClock(device: path)
+        let failure = DisplayBringUpFailure.incompatibleNvidiaTiming(device: path)
         for crtcs in [[], [[]], [[clock], []], [[writable]], [[disabled]], [[incompatible]]] {
             #expect(throws: failure) { try admit("nvidia-drm", crtcs) }
         }
-        #expect(throws: failure) { try admit("nouveau", []) }
+        let unsupported = DisplayBringUpFailure.unsupportedDisplayDriver(
+            device: path, driver: "nouveau")
+        #expect(throws: unsupported) {
+            try admit("nouveau", [])
+        }
         #expect(throws: failure) { try admit("nvidia-drm", [[clock]], monotonic: false) }
         let image = DrmPropertyEntry(
             id: 11, value: 1, name: "NV_NUCLEUS_IMAGE_ABI", immutable: true)
@@ -58,9 +62,28 @@ import Testing
         }
         let driver = try admit("nvidia-drm", [complete, complete])
         #expect(driver.timing == .image)
+        #expect(driver.planeColor == .nvidia)
         #expect(throws: failure) { try admit("nvidia-drm", [complete], monotonic: false) }
         func discover(_ entries: [DrmPropertyEntry]) -> AtomicProps {
             AtomicPropsDiscovery.discover(connector: [], crtc: entries, plane: [])
+        }
+        let active = DrmPropertyEntry(id: 1, value: 1, name: "ACTIVE")
+        let modeID = DrmPropertyEntry(id: 2, value: 0, name: "MODE_ID")
+        let standard = [active, modeID]
+        let stock = try admit("nvidia-drm", [standard, standard])
+        #expect(stock.timing == .completion)
+        #expect(stock.planeColor == .bypass)
+        #expect(try admit("nvidia-drm", [standard], monotonic: false).timing == .completion)
+        #expect(stock.accepts(discover(standard)))
+        #expect(!stock.accepts(discover(complete)))
+        #expect(!driver.accepts(discover(standard)))
+        #expect(discover(standard).imageTiming == nil)
+        for bad in [[], [active], [modeID], standard + [clock], standard + [image]] {
+            #expect(throws: failure) { try admit("nvidia-drm", [bad]) }
+            #expect(!stock.accepts(discover(bad)))
+        }
+        for mixed in [[standard, complete], [complete, standard], [standard, []]] {
+            #expect(throws: failure) { try admit("nvidia-drm", mixed) }
         }
         var replacement = complete
         replacement[2].id = 52
@@ -76,6 +99,8 @@ import Testing
         let mode = DrmModeInfo(
             clock: 1_188_000, hdisplay: 3840, htotal: 4400,
             vdisplay: 2160, vtotal: 2250, vrefresh: 120, name: "3840x2160")
+        #expect(!stock.supportsTimedMotion(fd: -1, mode: mode, props: discover(standard)))
+        #expect(throws: failure) { try admit("nvidia-drm", [standard + [motion]]) }
         #expect(qualified.qualifiesTimedMotion(vendor: 0x10de, device: 0x2684, mode: mode))
         #expect(!qualified.qualifiesTimedMotion(vendor: 0x10de, device: 0x2782, mode: mode))
         #expect(!qualified.qualifiesTimedMotion(vendor: 0x1002, device: 0x2684, mode: mode))
@@ -123,6 +148,7 @@ import Testing
         for other in ["vkms", "amdgpu", "i915", "xe"] {
             let admitted = try admit(other, [])
             #expect(admitted.timing == .flip)
+            #expect(admitted.planeColor == .standard)
             #expect(admitted.accepts(discover([])))
             #expect(admitted != driver)
             #expect(try admit(other, [], monotonic: false) != admitted)
@@ -130,23 +156,26 @@ import Testing
     }
 
     @Test func clientStorageRequiresAnIdentifiedDisplayDriverWithSafeImport() {
-        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").storage.takesClientBuffers)
-        #expect(!DisplayDriverPolicy(driver: nil).storage.takesClientBuffers)
-        #expect(!DisplayDriverPolicy(driver: "").storage.takesClientBuffers)
-        #expect(DisplayDriverPolicy(driver: "amdgpu").storage.takesClientBuffers)
-        #expect(DisplayDriverPolicy(driver: "i915").storage.takesClientBuffers)
-        #expect(DisplayDriverPolicy(driver: "vkms").storage.takesClientBuffers)
+        func takesClientBuffers(_ driver: String?) -> Bool {
+            ClientScanoutPolicy(driver: driver, displayMemory: { nil }).takesClientBuffers
+        }
+        #expect(!takesClientBuffers("nvidia-drm"))
+        #expect(!takesClientBuffers(nil))
+        #expect(!takesClientBuffers(""))
+        #expect(takesClientBuffers("amdgpu"))
+        #expect(takesClientBuffers("i915"))
+        #expect(takesClientBuffers("vkms"))
     }
 
     /// NVIDIA's planes convert only with the CRTC's output curve.
-    @Test func planeConversionRequiresAnIdentifiedDriverThatConvertsCorrectly() {
+    @Test func planeConversionRequiresAQualifiedColorPath() {
         let planes = DrmPlaneColorPipelines(property: 1, bypassValue: 0, pipelines: [])
         var withCurve = planes
         withCurve.hasOutputCurve = true
-        #expect(!DisplayDriverPolicy(driver: "nvidia-drm").converts(on: planes))
-        #expect(DisplayDriverPolicy(driver: "nvidia-drm").converts(on: withCurve))
-        #expect(!DisplayDriverPolicy(driver: nil).converts(on: planes))
-        #expect(DisplayDriverPolicy(driver: "vkms").converts(on: planes))
+        #expect(!DrmPlaneColorPolicy.nvidia.converts(on: planes))
+        #expect(DrmPlaneColorPolicy.nvidia.converts(on: withCurve))
+        #expect(!DrmPlaneColorPolicy.bypass.converts(on: withCurve))
+        #expect(DrmPlaneColorPolicy.standard.converts(on: planes))
     }
 
     /// NVIDIA's planes ignore the properties, so they decode only with the
@@ -181,14 +210,15 @@ import Testing
                     DrmColorPipeline(value: 1, name: "NVIDIA Lite", colorops: colorops)
                 ], hasOutputCurve: true)
         }
-        let nvidia = DisplayDriverPolicy(driver: "nvidia-drm")
+        let nvidia = DrmPlaneColorPolicy.nvidia
         #expect(nvidia.decoding(properties, through: pipelines([matrix, lut])) == .pipeline)
         #expect(nvidia.decoding(properties, through: pipelines([lut, matrix])) == nil)
         #expect(nvidia.decoding(properties, through: nil) == nil)
-        let other = DisplayDriverPolicy(driver: "vkms")
+        let other = DrmPlaneColorPolicy.standard
         #expect(other.decoding(properties, through: nil) == .properties(properties))
         #expect(other.decoding(nil, through: pipelines([matrix, lut])) == nil)
-        #expect(DisplayDriverPolicy(driver: nil).decoding(properties, through: nil) == nil)
+        let bypass = DrmPlaneColorPolicy.bypass
+        #expect(bypass.decoding(properties, through: pipelines([matrix])) == nil)
     }
 
     static func candidate() -> FullscreenCandidate {

@@ -1063,8 +1063,8 @@ all 136 watched frames and produced no new refresh rows without markers.
 
 | Driver | Existing scheduling decisions | Shared refresh prediction |
 | --- | --- | --- |
-| Stock NVIDIA 620.73.04 | Resize and turnover measured | Refuse scanout |
-| Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | Refuse scanout |
+| Stock NVIDIA 620.73.04 | Resize and turnover measured | No refresh anchor |
+| Stock NVIDIA 620.73.04 with vblank enabled | All timestamps rejected | No refresh anchor |
 | Patched NVIDIA 620.85.02 | [Fixed-rate composition measured](#nvidia-display-baseline) | Compare on the same qualified build |
 
 1. On the physical display record kernel, driver, loaded vblank setting,

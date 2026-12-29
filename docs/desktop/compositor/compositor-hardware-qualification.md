@@ -10,10 +10,16 @@ observation on hardware offering the capability.
 
 ## Display driver admission
 
-The Nucleus desktop requires the Nucleus patch set on every NVIDIA
-device driving a physical display. Stock NVIDIA drivers are unsupported,
-including when vblank notifications are enabled. This applies to the
-scanout device in a cross-GPU path. An unused adapter, a render-only
+Select timing on the device that owns the connector, including in a
+cross-GPU path. Check all CRTCs on the same atomic file.
+
+| NVIDIA DRM evidence | Presentation contract | Display features |
+| --- | --- | --- |
+| Standard atomic CRTCs without any Nucleus property | Completion at monotonic receipt. Ignore event dates and counts even with vblank notifications | Software wait for client deadlines, ordinary cursor commits, GPU color conversion. Matching RGB buffers still need the display memory check |
+| Complete image ABI and monotonic clock | Dated refresh for prediction where applicable. Matched image or receipt for feedback | Qualify hardware thresholds, independent motion and plane conversion separately |
+| Unreadable, partial, incompatible or mixed controllers | Reject the device before use | Recheck every binding and after resume |
+
+Stock 620.85.02 physical qualification is open. An unused adapter, a render-only
 node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
@@ -186,13 +192,13 @@ Three details of 620.85.02 constrain the next physical experiments.
 
 - At the common [display join](../../../desktop/compositor/Sources/CompositorRendererLinux/DisplayDevices.swift)
   check the actual DRM device before allocating scanout buffers or
-  programming a plane. Identify the running patch set from a read-only
-  capability supplied by the patched module. Verify the required timing
-  support is active. A package on disk, driver version, boot argument or
+  programming a plane. Require readable, distinct ACTIVE and MODE_ID
+  properties for stock or the complete timing contract for enhanced
+  scanout. A package on disk, driver version, boot argument or
   advancing CRTC query alone cannot establish support. Keep the patch
   identity inside the DRM adapter. The scheduler receives retrace
   observations, completion records and discontinuities only.
-- Reject missing, unreadable or incompatible evidence. Report the device,
+- Reject unreadable or incompatible evidence. Report the device,
   failed requirement and required driver. Fail startup cleanly for a
   selected unsupported display. Refuse an unsupported arrival without
   disturbing active displays. Recheck replacement devices. On resume
@@ -204,6 +210,13 @@ Three details of 620.85.02 constrain the next physical experiments.
   and a mixed seat with an unused NVIDIA device. Use deterministic
   admission tests and a physical check. Verify refusal precedes the
   first display change and leaves the previous session usable.
+- Check the attached output's timing mode. For stock require receipt
+  feedback with zero refresh and sequence on Wayland, no hardware clock
+  or rate flags, no image observations and no timed cursor moves. Check
+  the software lower bound and held checksums. Test direct RGB and
+  composed video and night light. Inspect the receiving desktop after
+  VT return and compositor death. On the patched pair repeat the
+  [qualified paths](#qualified-display-paths) with image timing enabled.
 
 ### Driver qualification
 

@@ -41,12 +41,35 @@ import Testing
 
         mutating func complete(
             datedNs: UInt64, sequence: UInt32 = 7, acceptedNs: UInt64, receivedNs: UInt64,
-            datedBefore: Bool = false, isFrame: Bool = true
+            timing: DrmDisplayAdmission.Timing = .flip, isFrame: Bool = true
         ) -> ScanoutFlip.Time {
             state.complete(
                 DrmPageFlipEvent(timestampNs: datedNs, sequence: sequence, crtcId: 2),
                 clock: DrmPresentationClock(kernelUsesMonotonic: true), acceptedNs: acceptedNs,
-                receivedNs: receivedNs, datedBefore: datedBefore, isFrame: isFrame, on: &timeline)
+                receivedNs: receivedNs, timing: timing, isFrame: isFrame, on: &timeline)
+        }
+    }
+
+    @Test func completionOnlyNeverInfersARefreshFromAPlausibleDateOrCount() {
+        let samples: [(UInt64, UInt32)] = [
+            (105, 0), (115, 7), (115, 8), (0, 9), (145, 9), (.max, 10),
+        ]
+        for variable in [false, true] {
+            var output = Completions(timeline: .init(refreshNs: 10, isVariable: variable))
+            for (index, sample) in samples.enumerated() {
+                let accepted = UInt64(100 + 10 * index)
+                let time = output.complete(
+                    datedNs: sample.0, sequence: sample.1, acceptedNs: accepted,
+                    receivedNs: accepted + 8, timing: .completion, isFrame: index != 1)
+                #expect(output.state.rejection == .completionOnly)
+                #expect(time.timestampNs == accepted + 8)
+                #expect(!time.isVblank && time.refreshCount == nil)
+                #expect(time.sequence == UInt64(index + 1))
+                #expect(output.timeline.revision == time.sequence)
+                #expect(output.timeline.refreshedNs == nil)
+                #expect(output.timeline.takenNs == nil)
+                #expect(output.timeline.frameRefresh(reachedAt: accepted + 9) == nil)
+            }
         }
     }
 
@@ -100,7 +123,7 @@ import Testing
     @Test func aCompletionDatedBeforeItsRefreshPredictsTheOneThatShowsIt() {
         var output = Completions()
         let frame = output.complete(
-            datedNs: 100, acceptedNs: 104, receivedNs: 105, datedBefore: true)
+            datedNs: 100, acceptedNs: 104, receivedNs: 105, timing: .image)
         #expect(output.state.rejection == .refreshBefore)
         #expect(frame.timestampNs == 105)
         #expect(!frame.isVblank)
@@ -110,14 +133,14 @@ import Testing
 
         // The cursor plane alone, in the same refresh.
         let cursor = output.complete(
-            datedNs: 100, acceptedNs: 108, receivedNs: 109, datedBefore: true, isFrame: false)
+            datedNs: 100, acceptedNs: 108, receivedNs: 109, timing: .image, isFrame: false)
         #expect(cursor.sequence == frame.sequence + 1)
         #expect(cursor.timestampNs == 109)
         #expect(output.timeline.takenNs == 110)
 
         // A date from before the refresh that preceded the commit is another's.
         let stale = output.complete(
-            datedNs: 100, acceptedNs: 134, receivedNs: 135, datedBefore: true)
+            datedNs: 100, acceptedNs: 134, receivedNs: 135, timing: .image)
         #expect(output.state.rejection == .beforeCommit)
         #expect(stale.timestampNs == 135)
         #expect(output.timeline.refreshedNs == 100)

@@ -69,22 +69,23 @@ struct DrmPresentationEventState: Sendable, Equatable {
         /// The driver dates completions with the refresh before the one that
         /// shows the commit, so the date tells no presentation.
         case refreshBefore = 10
+        /// The driver supplies completion events without a usable refresh clock.
+        case completionOnly = 11
     }
 
     private var retraces = DrmSequenceExtender()
     private var flips: UInt64 = 0
     private(set) var rejection = Rejection.none
 
-    /// The commit of a frame, or else of the cursor plane alone, accepted at
-    /// `acceptedNs` completed. Its date moves `timeline`, and tells when the
-    /// commit showed unless the driver has `datedBefore` that. The time is the
-    /// receipt then, as without a usable date.
+    /// Every completion advances the binding. Only a trusted refresh can
+    /// anchor prediction, and only a flip dated at presentation can report it.
     mutating func complete(
         _ raw: DrmPageFlipEvent, clock: DrmPresentationClock, acceptedNs: UInt64,
-        receivedNs: UInt64, datedBefore: Bool = false, isFrame: Bool,
+        receivedNs: UInt64, timing: DrmDisplayAdmission.Timing, isFrame: Bool,
         on timeline: inout RefreshTimeline
     ) -> ScanoutFlip.Time {
         flips += 1
+        let datedBefore = timing == .image
         // The refresh before a commit's is at most one before its acceptance.
         let reachNs = datedBefore ? 2 &* timeline.refreshNs : 0
         // The kernel dates a refresh at its first visible line. The event of a
@@ -92,7 +93,9 @@ struct DrmPresentationEventState: Sendable, Equatable {
         // than half a refresh.
         let aheadNs = datedBefore ? 0 : timeline.refreshNs / 2
         var datedNs: UInt64?
-        if raw.timestampNs == 0 {
+        if timing == .completion {
+            rejection = .completionOnly
+        } else if raw.timestampNs == 0 {
             rejection = .missing
         } else if let date = clock.normalize(raw.timestampNs) {
             if date > receivedNs &+ aheadNs {

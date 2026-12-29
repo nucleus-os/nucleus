@@ -350,7 +350,11 @@ enum DrmProperties {
         entries.reserveCapacity(count)
         for i in 0..<count {
             let propId = unsafe ids[i]
-            guard let prop = unsafe drmModeGetProperty(fd, propId) else { continue }
+            guard let prop = unsafe drmModeGetProperty(fd, propId) else {
+                // Admission distinguishes absent CRTC extensions from unreadable ones.
+                if kind == .crtc { return [] }
+                continue
+            }
             defer { unsafe drmModeFreeProperty(prop) }
             var rawName = unsafe prop.pointee.name
             let name = withUnsafeBytes(of: &rawName) { bytes in

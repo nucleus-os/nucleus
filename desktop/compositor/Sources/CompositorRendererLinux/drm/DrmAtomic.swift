@@ -193,7 +193,11 @@ struct AtomicProps: Sendable, Equatable {
     var crtcActive: UInt32 = 0
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
-    var imageTiming: DrmImageTiming?
+    var crtcTiming: DrmCrtcTiming = .invalid
+    var imageTiming: DrmImageTiming? {
+        guard case .image(let timing) = crtcTiming else { return nil }
+        return timing
+    }
     var crtcOutFencePtr: UInt32 = 0
     var crtcGammaLut: UInt32 = 0
     var crtcGammaLutSize: UInt32 = 0
@@ -264,7 +268,7 @@ enum AtomicPropsDiscovery {
             crtcActive: findCrtc("ACTIVE"),
             crtcModeId: findCrtc("MODE_ID"),
             crtcVrrEnabled: findCrtc("VRR_ENABLED"),
-            imageTiming: DrmImageTiming(crtc),
+            crtcTiming: DrmCrtcTiming(crtc),
             crtcOutFencePtr: findCrtc("OUT_FENCE_PTR"),
             crtcGammaLut: findCrtc("GAMMA_LUT"),
             crtcGammaLutSize: findCrtcValue("GAMMA_LUT_SIZE"),

@@ -70,25 +70,30 @@ enum ClientScanoutPolicy: Sendable {
     }
 }
 
-/// Storage eligibility and color conversion have separate qualification
-/// requirements. Keep discovering the pipeline even when declining it so
-/// every commit can explicitly bypass stale color state.
-struct DisplayDriverPolicy {
-    let storage: ClientScanoutPolicy
-    private let isIdentified: Bool
-    private let isNvidia: Bool
-
-    init(driver: String?, displayMemory: () -> NvidiaDisplayMemory? = { nil }) {
-        storage = ClientScanoutPolicy(driver: driver, displayMemory: displayMemory)
-        isIdentified = driver?.isEmpty == false
-        isNvidia = driver == "nvidia-drm"
+extension DrmDisplayAdmission {
+    /// Stock NVIDIA can retain stale color tables across handoff. Discover
+    /// the pipeline to explicitly bypass it and convert in the renderer.
+    var planeColor: DrmPlaneColorPolicy {
+        switch timing {
+        case .completion: .bypass
+        case .image: .nvidia
+        case .flip: .standard
+        }
     }
+}
+
+enum DrmPlaneColorPolicy {
+    case standard, nvidia, bypass
 
     /// Whether `planes` convert colors on this driver. NVIDIA's do with the
     /// CRTC's output curve, whose link checksums match the final pass. A
     /// visible green cast accompanied conversion on its planes alone.
     func converts(on planes: DrmPlaneColorPipelines) -> Bool {
-        isIdentified && (!isNvidia || planes.hasOutputCurve)
+        switch self {
+        case .standard: true
+        case .nvidia: planes.hasOutputCurve
+        case .bypass: false
+        }
     }
 
     /// How a plane with `properties` that converts through `pipelines` decodes
@@ -96,9 +101,11 @@ struct DisplayDriverPolicy {
     func decoding(
         _ properties: DrmDecodingProperties?, through pipelines: DrmPlaneColorPipelines?
     ) -> DrmPlaneDecoding? {
-        guard isIdentified else { return nil }
-        if isNvidia { return pipelines?.startsWithMatrix == true ? .pipeline : nil }
-        return properties.map(DrmPlaneDecoding.properties)
+        switch self {
+        case .standard: properties.map(DrmPlaneDecoding.properties)
+        case .nvidia: pipelines?.startsWithMatrix == true ? .pipeline : nil
+        case .bypass: nil
+        }
     }
 }
 

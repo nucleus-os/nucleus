@@ -72,6 +72,7 @@ extension SessionTests {
                 }
                 try await session.awaitQuiet(id)
                 let name = try frames().name
+                let completionOnly = try Self.completionOnly(session, id)
                 if run == .cursor {
                     defer { withExtendedLifetime(client) {} }
                     session.pointer.move(dx: -10_000, dy: -10_000)
@@ -157,6 +158,13 @@ extension SessionTests {
                     try await session.awaitQuiet(id, quiet: 0.15)
                     let held = try frames()
                     try #require(held.latest?.presentationNanoseconds == feedback)
+                    if completionOnly {
+                        #expect(held.latest?.composition?.outcome == .receipt)
+                        let wire = try #require(client.lastFeedback)
+                        #expect(wire.refresh == 0 && wire.count == 0)
+                        // wp_presentation reports vsync and hardware completion only.
+                        #expect(wire.flags == (0x1 | 0x4))
+                    }
                     let start = monotonicNS()
                     var checksum: UInt32?
                     for _ in 0..<3 {
@@ -354,6 +362,13 @@ extension SessionTests {
                     "\(outputs.count) outputs, attach lines: \(attached)")
                 for line in attached {
                     let fields = Self.fields(of: String(line))
+                    let timing = try #require(fields["timing"])
+                    #expect(["flip", "image", "completion"].contains(timing))
+                    if timing == "completion" {
+                        #expect(fields["plane_conversion"] == "false")
+                        #expect(fields["output_curve"] == "false")
+                    }
+                    TestSession.report(String(line))
                     #expect(
                         fields["scanout"].map { !$0.isEmpty } == true, "no scanout format: \(line)")
                     let modifiers = fields["modifiers"] ?? ""
@@ -369,6 +384,18 @@ extension SessionTests {
                     }
                 }
             }
+        }
+
+        private static func completionOnly(_ session: TestSession, _ output: OutputID) throws
+            -> Bool
+        {
+            let line = try #require(
+                session.log.split(separator: "\n").last {
+                    $0.contains("[renderer-drm]") && $0.contains(": attached ")
+                        && $0.contains(" output=\(output.rawValue) ")
+                })
+            let timing = try #require(fields(of: String(line))["timing"])
+            return timing == "completion"
         }
 
         /// Whether `output` came to scan a client's buffer out.
@@ -635,8 +662,8 @@ extension SessionTests {
             #expect(left.isEmpty, "the next desktop inherits \(left)")
         }
 
-        /// A plane decodes a client's video into the colors it stands for: the
-        /// display gets for one sample what it gets for the same color in
+        /// Whether a plane or the GPU decodes the video, the display gets
+        /// for one sample what it gets for the same color in
         /// R'G'B', whatever matrix, range and depth the client declares, and
         /// something else for the color a step away. Every picture is one
         /// color, all of them about as dark, and each decodes to whole 10-bit
@@ -678,6 +705,7 @@ extension SessionTests {
                 try #require(
                     try await Self.directScanout(session, output.id),
                     "\(output.name) composed RGB: \(Self.scanoutLines(session.log))")
+                let expectDirect = try !Self.completionOnly(session, output.id)
                 var wrong: [String] = []
                 for (index, encoding) in VideoEncoding.all.enumerated() {
                     let muted = [SIMD3(180, 220, 260), SIMD3(250, 205, 190)][index % 2]
@@ -694,7 +722,7 @@ extension SessionTests {
                     TestSession.report(
                         "\(encoding) \(sample) as \(color): direct \(direct), "
                             + "shown \(shown), R'G'B' \(expected), a step away \(apart)")
-                    if !direct || shown != expected || apart == expected {
+                    if direct != expectDirect || shown != expected || apart == expected {
                         wrong.append("\(encoding)")
                     }
                 }
@@ -704,14 +732,13 @@ extension SessionTests {
             #expect(left.isEmpty, "the next desktop inherits \(left)")
         }
 
-        /// Under night light a fullscreen kitty still scans out directly: the
-        /// primary plane's color pipeline warms it. Each connected display is
-        /// characterized by an sRGB profile with gamma 2.2, so night light is
+        /// Night light needs either a qualified plane or GPU composition.
+        /// An sRGB profile with gamma 2.2 makes night light
         /// a scale of each channel and the encoding needs the pipeline's LUT,
         /// whatever its EDID reports. Without writeback on this GPU, the
         /// values are the GPU lane's to check on vkms; this checks the driver
         /// takes the pipeline the solver programs.
-        @Test func underNightLightAFullscreenKittyScansOutThroughThePlane() async throws {
+        @Test func underNightLightAFullscreenKittyUsesTheQualifiedColorPath() async throws {
             let profile = FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-srgb-\(getpid()).icc")
             try Data(DisplayProfile.sRGB.bytes).write(to: profile)
@@ -732,6 +759,15 @@ extension SessionTests {
                     $0.title == "seat-plane-color" && $0.fullscreen && !$0.animating
                 }
                 let output = try #require(window.output)
+                if try Self.completionOnly(session, output) {
+                    let composed = try await Self.await(seconds: 5) {
+                        let frames = try session.frames().first { $0.output == output }
+                        return frames?.latest?.composition?.path == .composed
+                            && session.log.contains("output:color conversion")
+                    }
+                    #expect(composed, "\(Self.scanoutLines(session.log))")
+                    return
+                }
                 let scanning = try await Self.directScanout(session, output)
                 #expect(
                     scanning,

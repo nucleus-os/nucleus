@@ -13,9 +13,12 @@ import Drm
 /// The display file establishes the timing contract once. A new binding
 /// resolves the current property IDs and qualifies optional motion afresh.
 struct DrmDisplayAdmission: Equatable, Sendable {
-    enum Timing: Sendable {
+    enum Timing: String, Sendable {
         /// The ordinary flip dates the refresh showing this frame.
         case flip
+        /// Only the completion is reliable. Neither the timestamp nor the
+        /// sequence identifies a refresh, even with vblank notifications.
+        case completion
         /// The flip dates an earlier refresh. Only the independent image
         /// observation can date presentation.
         case image
@@ -32,7 +35,7 @@ struct DrmDisplayAdmission: Equatable, Sendable {
     }
 
     func accepts(_ props: AtomicProps) -> Bool {
-        timing == .flip || props.imageTiming != nil
+        timing == .flip || props.crtcTiming.nvidia == timing
     }
 
     /// Resolve the current CRTC and the device that owns this binding.
@@ -54,14 +57,16 @@ struct DrmDisplayAdmission: Equatable, Sendable {
         driver: String?, path: String, monotonic: Bool, crtcs: () -> [[DrmPropertyEntry]]
     ) throws(DisplayBringUpFailure) -> Self {
         guard let driver, !driver.isEmpty else { throw .unidentifiedDriver(device: path) }
-        if driver == "nouveau" { throw .missingNvidiaClock(device: path) }
+        if driver == "nouveau" { throw .unsupportedDisplayDriver(device: path, driver: driver) }
         guard driver == "nvidia-drm" else {
             return Self(driver: driver, monotonic: monotonic, timing: .flip)
         }
-        let properties = crtcs()
-        guard monotonic, !properties.isEmpty, properties.allSatisfy({ DrmImageTiming($0) != nil })
-        else { throw .missingNvidiaClock(device: path) }
-        return Self(driver: driver, monotonic: monotonic, timing: .image)
+        let controllers = crtcs().map(DrmCrtcTiming.init)
+        guard let timing = controllers.first?.nvidia,
+            controllers.allSatisfy({ $0.nvidia == timing }),
+            timing != .image || monotonic
+        else { throw .incompatibleNvidiaTiming(device: path) }
+        return Self(driver: driver, monotonic: monotonic, timing: timing)
     }
 
     /// Check the opened scanout node. A render node or an installed package
@@ -83,6 +88,32 @@ struct DrmDisplayAdmission: Equatable, Sendable {
             return resources.crtcIds.map {
                 DrmProperties.enumerate(fd: fd, objectId: $0, kind: .crtc)
             }
+        }
+    }
+}
+
+/// An unreadable CRTC or a partial extension must never look like a stock
+/// controller. Resolve it again on the actual binding after each handoff.
+enum DrmCrtcTiming: Equatable, Sendable {
+    case standard
+    case image(DrmImageTiming)
+    case invalid
+
+    init(_ properties: [DrmPropertyEntry]) {
+        if properties.contains(where: { $0.name.hasPrefix("NV_NUCLEUS_") }) {
+            self = DrmImageTiming(properties).map(Self.image) ?? .invalid
+        } else {
+            let active = DrmProperties.findId(in: properties, name: "ACTIVE")
+            let mode = DrmProperties.findId(in: properties, name: "MODE_ID")
+            self = active != 0 && mode != 0 && active != mode ? .standard : .invalid
+        }
+    }
+
+    var nvidia: DrmDisplayAdmission.Timing? {
+        switch self {
+        case .standard: .completion
+        case .image: .image
+        case .invalid: nil
         }
     }
 }

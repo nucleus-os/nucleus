@@ -23,7 +23,7 @@ import Testing
             return builder.diagnosticLines()
         }
         #expect(request(target) == nil)
-        props.imageTiming = DrmImageTiming([
+        props.crtcTiming = DrmCrtcTiming([
             .init(id: 3, value: 1, name: "NV_NUCLEUS_VBLANK_CLOCK", immutable: true),
             .init(id: 4, value: 1, name: "NV_NUCLEUS_IMAGE_ABI", immutable: true),
             .init(id: 5, value: 0, name: "NV_NUCLEUS_OBSERVE", range: 0...1),

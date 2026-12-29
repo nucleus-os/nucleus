@@ -352,7 +352,7 @@ extension DRMScanoutPresenter {
         }
         guard let gbm = GbmDeviceLifetime(drm: device) else { throw .noGBM(device: path) }
         let gemHandles = GemHandleTable(device: device)
-        let policy = DisplayDriverPolicy(driver: admission.driver) {
+        let storage = ClientScanoutPolicy(driver: admission.driver) {
             NvidiaDisplayMemory(display: device)
         }
         let allocation = try await rendererOwner.run {
@@ -361,14 +361,13 @@ extension DRMScanoutPresenter {
                 from: frames.renderer, at: renderPath, to: gbm, at: path)
             frames.join(
                 ScanoutDevice(
-                    allocation: allocation, gemHandles: gemHandles, clientStorage: policy.storage),
+                    allocation: allocation, gemHandles: gemHandles, clientStorage: storage),
                 at: place)
             return allocation
         }
         guard let allocation else { throw .noThread }
         let display = await DisplayOwner.start(named: Self.displayThreadName(path)) {
-            DRMDisplayDevice(
-                device: device, gbm: gbm, caps: caps, admission: admission, driverPolicy: policy)
+            DRMDisplayDevice(device: device, gbm: gbm, caps: caps, admission: admission)
         }
         guard let display else {
             _ = await rendererOwner.run { $0.leave(place) }
@@ -394,7 +393,7 @@ extension DRMScanoutPresenter {
         }
         displays[place] = PresentedDisplay(
             display: display, renderer: renderer, device: device, path: path, admission: admission,
-            copiesFrames: allocation.crossesDevices, clientStorage: policy.storage,
+            copiesFrames: allocation.crossesDevices, clientStorage: storage,
             deviceID: device.deviceID, inventory: inventory)
         rendererDrmLog.info(
             "display device \(path) ready rendered_by=\(renderPath) scanout=\(allocation.name) "

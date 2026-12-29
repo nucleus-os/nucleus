@@ -247,7 +247,8 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
     case atomicModesettingUnavailable(device: String)
     /// The device could not establish its display clock contract.
     case unidentifiedDriver(device: String)
-    case missingNvidiaClock(device: String)
+    case unsupportedDisplayDriver(device: String, driver: String)
+    case incompatibleNvidiaTiming(device: String)
     /// The display device is not the render GPU's and imports no DMA-BUFs.
     case displayImportsNoBuffers(display: String, render: String)
     /// The display device is not the render GPU's, and the render GPU copies
@@ -266,9 +267,11 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
         case .noGBM(let device): "GBM is unavailable on \(device)"
         case .atomicModesettingUnavailable(let device): "\(device) refused atomic modesetting"
         case .unidentifiedDriver(let device): "cannot identify the DRM driver on \(device)"
-        case .missingNvidiaClock(let device):
-            "\(device) requires the Nucleus-patched NVIDIA driver with nvidia-drm.vblank=1 "
-                + "and the vblank clock, image ABI 1, observation and PTIMER properties on every CRTC"
+        case .unsupportedDisplayDriver(let device, let driver):
+            "\(device) uses the unsupported display driver \(driver)"
+        case .incompatibleNvidiaTiming(let device):
+            "\(device) requires readable NVIDIA CRTCs with consistent timing support. "
+                + "Use stock nvidia-drm or the complete Nucleus display pair with vblank enabled."
         case .displayImportsNoBuffers(let display, let render):
             "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
         case .renderCopiesIntoNoLinearBuffer(let display, let render):
