@@ -13,7 +13,7 @@ func publicationBenchmarks() -> [BenchmarkWorkload] {
         viewLifetimeWorkload(),
         leafLineWorkload(),
         deepPublicationWorkload(nodeCount: 4_096),
-    ] + arrangedPublicationBenchmarks()
+    ] + arrangedPublicationBenchmarks() + siblingAcceptanceBenchmarks()
 }
 
 @MainActor
@@ -26,31 +26,12 @@ private func siblingTranslationWorkload() -> BenchmarkWorkload {
             let context = Application.makeInMemoryVisualContext()
             return try Application.withContext(context) {
                 var checksum: UInt64 = 0
-                for (name, count) in [("first", 256), ("bar", 48), ("window", 32), ("wrap", 256)] {
+                for change in SiblingChange.allCases {
                     let publisher = ViewLayerPublisher(context: context)
-                    let wraps = name == "wrap"
-                    let root = View(flow: .row, alignment: .start, wrap: wraps ? .wrap : .noWrap)
-                    root.frame = Rect(width: wraps ? 192 : 4096, height: 512)
-                    let items = (0..<count).map { _ in View() }
-                    for item in items {
-                        item.layoutStyle.width = .points(12)
-                        item.layoutStyle.height = .points(16)
-                        item.layoutStyle.shrink = 0
-                    }
-                    let rotated = Array(items.dropFirst()) + [items[0]]
-                    var reordered = items
-                    reordered.insert(reordered.removeLast(), at: 4)
-                    root.replaceArrangedSubviews(with: items)
+                    let name = change.rawValue
+                    let (root, items, edit) = change.prepare()
+                    let count = items.count
                     _ = try publisher.publish(roots: [root])
-                    @MainActor func edit(_ forward: Bool) {
-                        switch name {
-                        case "bar": root.replaceArrangedSubviews(with: forward ? reordered : items)
-                        case "window": root.replaceArrangedSubviews(with: forward ? rotated : items)
-                        case "wrap": root.frame.width = forward ? 180 : 192
-                        default: items[0].layoutStyle.width = .points(forward ? 13.5 : 12)
-                        }
-                        root.layoutIfNeeded()
-                    }
                     for mode in ["none", "sparse", "all"] {
                         phases.measure(name + "_" + mode) {
                             for step in 0..<128 {
@@ -78,7 +59,7 @@ private func siblingTranslationWorkload() -> BenchmarkWorkload {
                         }
                     }
                     for (i, item) in items.enumerated() {
-                        let columns = wraps ? 16 : count
+                        let columns = change == .wrap ? 16 : count
                         guard item.frame.x == Double(i % columns * 12),
                             item.frame.y == Double(i / columns * 16)
                         else { throw BenchmarkFailure.semantic("stale reversed origin") }
@@ -271,10 +252,10 @@ private func viewLifetimeWorkload() -> BenchmarkWorkload {
 }
 
 @MainActor
-private final class ApplyingPublicationSink: CommitSink {
+final class ApplyingPublicationSink: CommitSink {
     var resourceHostHandle: UInt64 { 0 }
     let runtimeHost = LayerRuntimeHost.inMemory()
-    private var tree = LayerTree()
+    private(set) var tree = LayerTree()
 
     func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
         #if PUBLICATION_PHASES

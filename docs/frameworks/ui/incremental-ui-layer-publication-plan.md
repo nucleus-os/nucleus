@@ -1,8 +1,8 @@
 # Incremental UI layer publication
 
-Status: active. [Property batches](../../graphics/render-benchmarking.md#property-batches)
-are implemented on Linux. Evaluate retained translations next. Keep the
-single-edit timing variation open through qualification.
+Status: active. [Retain the ordered batch](../../graphics/render-benchmarking.md#sibling-acceptance)
+after the Linux range experiment. Validation and acceptance are next.
+Keep the single-edit timing variation open through qualification.
 
 ## Invariant
 
@@ -111,6 +111,12 @@ total publication cost for dense changes without scanning clean siblings
 on isolated edits. Verify completion order and action cancellation.
 
 ## Phase 4 — Consume retained sibling translations
+
+**Complete on Linux.** Keep the absolute frames. The interval cannot
+replace individual property writes at the consumer. Even with known
+eligible indices, proving and expanding runs costs more than copying
+the frames. See [sibling acceptance](../../graphics/render-benchmarking.md#sibling-acceptance)
+for the trial and the condition for reopening it.
 
 Aufbau commits absolute origins during delivery. The remaining damage
 interval can span different shifts and resizes. Never infer a shared

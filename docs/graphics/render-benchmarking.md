@@ -1542,6 +1542,42 @@ Verify all reversed origins. Keep these controls separate from the
 ranked fixtures with arrangement overrides. Use the arranged geometry
 control for clean publication and snapshot counts.
 
+#### Sibling acceptance
+
+Run the four [accept-siblings workloads](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/SiblingAcceptanceBenchmarks.swift)
+in the same Linux lane. On CPU 6, keys `434e8ee89bca` and `38bec144b02b`
+each ran 101 samples. Each sample starts with a mount. For zero, four
+and all frame reads, time mutation through arrangement, reads, publication,
+lowering and render-model acceptance. Check the order, identities and
+absolute frames in both models after every edit. Then publish a clean
+pass and reverse the edit. Require six commits, no new or removed layers,
+no clean commit and zero layers after teardown.
+
+Each cell gives the two p50s in µs. The last three columns use all reads.
+Consumption includes checking all layers against independent coordinates.
+
+| Edit | No reads | Four reads | All reads | Consume | Clean | Reverse |
+|---|---:|---:|---:|---:|---:|---:|
+| First of 256 | 648/649 | 645/644 | 645/643 | 120/129 | 1.4/1.4 | 645/644 |
+| Wrap | 616/616 | 610/610 | 611/611 | 120/129 | 1.4/1.4 | 610/611 |
+| Bar reorder | 231/231 | 226/226 | 225/225 | 23/25 | 1.2/1.2 | 225/225 |
+| Window rotation | 167/167 | 163/163 | 162/163 | 16/17 | 1.2/1.2 | 163/163 |
+
+Test the representation separately on packed frames. Give both paths
+the exact eligible indices, omitting the cost to retain, split or
+invalidate a proof. The 255 translations in the first case form one
+run. Copying absolute frames took 0.4 µs, proving the run 0.5 µs and
+expanding it 0.2–0.3 µs. The 241 translations in wrap form 31 runs
+and took 0.4, 1.2 and 0.3–0.4 µs respectively. Both order changes
+invalidate the old interval. The four forward transactions still need
+256, 242, 44 and 32 property updates. These are representation costs
+on their own. No range implementation ran inside the timed publisher.
+
+Keep the ordered batch. The consumer validates and applies an absolute
+frame to each affected identity, so a retained offset would add proof
+and expansion work. Revisit only if a consumer can use the range
+directly while preserving independent clips, reads and animation targets.
+
 ### Arranged geometry
 
 Widen one child by 1.5 points. This resizes that child and translates

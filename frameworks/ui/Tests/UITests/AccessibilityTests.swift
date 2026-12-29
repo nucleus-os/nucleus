@@ -193,6 +193,38 @@ import Testing
         #expect(presses == 1)
     }
 
+    @Test func translatedSiblingsKeepSceneFramesThroughNestedScrollingAndReversal() throws {
+        let outer = View()
+        let row = View(flow: .row)
+        row.frame = Rect(x: 20, y: 10, width: 200, height: 32)
+        outer.addSubview(row)
+        let items = (0..<8).map { _ in View() }
+        for child in items {
+            child.layoutStyle.width = .points(16)
+            child.isAccessibilityElement = true
+        }
+        row.replaceArrangedSubviews(with: items)
+        let (scene, _) = makeScene(root: outer)
+        let tree = scene.accessibilityTree
+        let target = items[5]
+        outer.layoutIfNeeded()
+        tree.publish()
+        let original = try #require(tree.snapshot.nodes[target.accessibilityID]?.frameInScene)
+        outer.boundsOrigin = Point(x: 5, y: 2)
+        row.boundsOrigin = Point(x: 3, y: 1)
+        for delta in [1.5, 0] {
+            items[0].layoutStyle.width = .points(16 + delta)
+            outer.layoutIfNeeded()
+            let changes = tree.publish()
+            #expect(changes.inserted.isEmpty && changes.removed.isEmpty)
+            let frame = try #require(tree.snapshot.nodes[target.accessibilityID]?.frameInScene)
+            #expect(frame.x == original.x - 8 + delta)
+            #expect(frame.y == original.y - 3)
+            let point = Point(x: frame.x - 100 + 1 + 5, y: frame.y - 50 + 1 + 2)
+            #expect(outer.hitTest(point) === target)
+        }
+    }
+
     @Test func treeFramesAndActionsUseStableSemanticIdentity() throws {
         let root = View()
         let button = Button(title: "Install")
