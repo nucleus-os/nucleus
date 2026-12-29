@@ -796,6 +796,11 @@ No new overlapping mapping errors, driver assertions or Xids appeared.
 See [window timing](../../graphics/render-benchmarking.md#stock-nvidia-completion-and-window-timing)
 for the separate application workload and click endpoints.
 
+After restoring .29 on the same kernel, both running IDs again matched
+the signed pair. Vblank was enabled. Run `20261229T063816.385Z-830829069`
+at `723fd58e0` selected image timing, plane conversion and the output
+curve on HDMI-A-2. Attachment, application timing and click checks passed.
+
 Keep stock with vblank enabled, .29 with vblank disabled, the separate
 recovery kernel, HDR, physical hotplug, sleep, real GPU loss and other
 display combinations outside these results. Repeat the

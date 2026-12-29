@@ -253,30 +253,36 @@ results carry the same limitations as the earlier trials.
 Use the [same display and kernel](../desktop/compositor/compositor-hardware-qualification.md#stock-and-enhanced-nvidia-6208502)
 for both driver configurations. Run `ApplicationSceneTests/windowFrameTiming`
 and `ResponseTests/nativeFrameResponse` on the physical seat without
-tracing. Both trials timed and retired all 250 animation steps with no
+tracing. All three trials timed and retired all 250 animation steps with no
 discards or history loss. The measured interval runs from the frame
 callback to client submission. The seat ran the card at fixed 120 Hz
-and verified p99 against its 8.33 ms period. Neither trial established
+and verified p99 against its 8.33 ms period. No trial established
 any of the 249 refresh gaps.
 
 | Driver and run | Median / p99 / max (ms) | Renderer p99 (ms) | Application feedback |
 | --- | --- | --- | --- |
 | .29 · `20261229T061219.079Z-1157200065` | 1.15 / 1.66 / 1.78 | 0.27 | 250 estimated presentations |
 | Stock · `20261229T062616.757Z-1146615540` | 1.18 / 1.60 / 1.98 | 0.25 | 250 receipts, no presentation dates |
+| Restored .29 · `20261229T063816.385Z-830829069` | 1.18 / 1.55 / 9.80 | 0.22 | 250 estimated presentations |
 
 The first stock trial had no timing summary or reported click effects.
 The fixture required presentation evidence before reporting any work.
 The [recorder](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
 in `066f6d496` reports completion separately. It keeps the application's
 budget unknown on stock. The test obtains the period from the seat.
+The restored .29 trial used the same revised recorder. Its slowest
+sample exceeded one period. The p99 passed. Neither observation
+establishes how many refreshes showed a new frame.
 
 Each shell showed the expected pixels on all 23 clicks. Exclude the
 deliberately delayed second click for each nearest-rank median.
 On stock, input to **completion** took 4.19 ms with the fixture and
 6.37 ms with the installed shell. The delayed clicks took 504.87 and
-509.01 ms. With .29, input to **estimated presentation** took 9.05
+509.01 ms. Initially on .29, input to **estimated presentation** took 9.05
 and 10.38 ms respectively, with delayed clicks of 505.65 and 504.98 ms.
-The endpoints differ. These values cannot rank visible latency or
+The restored .29 medians were 9.74 and 8.30 ms, with delayed clicks
+of 508.45 and 510.25 ms. The endpoints differ across drivers.
+These values cannot rank visible latency or
 establish the time light reached the viewer.
 
 ## Application and shell traces
