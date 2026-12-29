@@ -45,8 +45,8 @@ SDK.
   and `metal4`. Device bring-up fails on anything older. Native composition
   and `NucleusGPU` use Metal 4 alone. Graphite keeps a classic queue, which
   shared events order against them.
-- **No JIT.** Hermes runs precompiled bytecode. The hardened runtime carries no
-  JIT entitlement.
+- **No JIT.** The hardened runtime carries no JIT entitlement. Only
+  applications that select NitroUI need Hermes and application bytecode.
 
 ## Phase 1 — Build and test the portable core on macOS
 
@@ -376,16 +376,22 @@ in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 
 Status: follows Phase 7.
 
-A Collider macOS assembly action produces an `.app` bundle. It writes:
+A Collider macOS assembly action produces an `.app` bundle. It writes
+the executable under `Contents/MacOS`, generates `Info.plist`, copies
+the application's fonts and assets into `Contents/Resources` and signs
+the bundle ad hoc for local runs.
 
-- the executable under `Contents/MacOS`;
-- a generated `Info.plist`;
-- Hermes bytecode, fonts, and assets under `Contents/Resources`;
-- an ad-hoc signature for local runs.
+Swift-only applications require no NitroUI tools, Hermes runtime or
+bytecode. For a NitroUI application, package the application bytecode
+from the [SDK bundling plugin](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md#phase-2--bundle-in-the-consumers-build)
+with its resources. The consumer build compiles the release framework
+into the executable.
 
 Developer ID signing, the hardened runtime, and notarization belong to the
 release signing authority and never to the interactive account. Locally dirty
 or non-`main` bundles never qualify for delivery.
 
-Gate: an assembled sample bundle passes structural validation and ad-hoc
-signature verification.
+**Gate.** Verify the structure and ad-hoc signature of a Swift-only
+sample with no Hermes dependency or payload. Repeat those checks for a
+NitroUI application during SDK bundling qualification. The Swift bundle
+can qualify independently.

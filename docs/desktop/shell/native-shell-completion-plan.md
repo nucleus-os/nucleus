@@ -136,8 +136,8 @@ night light and [screen capture](../screen-recording-plan.md) workflows.
 
 1. [Configuration and control](shell-configuration-and-control-plan.md)
    Phase 4 for schema rules and offline mode.
-2. [Desktop foundations](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
-   Phase 1 for the shared keymap, then configuration and control Phase 5.
+2. Configuration and control Phase 5 uses the shared application keymap
+   from [desktop foundations Phase 1](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
 3. [Theming](shell-theming-plan.md) Phase 1 and
    [localization](shell-localization-plan.md) Phases 1 and 2. Move the bar,
    lock screen, night light panel and capture surfaces onto tokens,

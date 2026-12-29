@@ -69,8 +69,32 @@ pending work.
 
 ## Active execution plans
 
-Execute these phases in the declared order. The build hosts are Apple
-silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
+Follow this order across plans. Within each plan, run its phases in order.
+The sections below describe the work of each owner. Their position in the
+index adds no dependency.
+
+1. Finish [shared rendering and presentation](#compositor-responsiveness-and-display-correctness).
+   Phase 12 qualifies window timing. Phase 13 closes rendering across the
+   supported [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
+   Bring forward the host work needed to exercise those paths. Require
+   repair, lifetime and recovery evidence for each one. This gate is
+   independent of desktop feature parity, SDK packaging and NitroUI.
+2. Qualify [native UI](#native-ui) from a Swift view change through
+   presentation. Layout and publication can progress independently.
+   Require the combined result before moving on.
+3. Complete the [native application foundations](#native-application-foundations)
+   and prove them in an independent Swift SDK consumer.
+4. Integrate [React through NitroUI](#nitroui-sdk) on that foundation.
+   After the native SDK sample, [Web delivery](#nitroui-on-the-web) and
+   [shell evaluation](#first-party-shell-qualification) each have their
+   own prerequisites and can proceed independently of native extensions.
+
+Keep the [Linux desktop](#linux-applications-and-desktop), other host
+ports, [engine](#engine) and [developer workflows](#developer-workflows)
+in their own sequences. Run their shared checks when a dependency changes.
+
+The build hosts are Apple silicon Macs and x86_64 Linux. Linux also
+builds for Android arm64.
 `NucleusGPU` exposes general GPU interfaces, math, profiling and Metal.
 The [native SDK](distribution/swift-sdk-distribution.md) ships one
 prebuilt static archive each for macOS and Linux through `nucleus-os/nucleus-sdk`. Signed Linux
@@ -370,9 +394,9 @@ after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
    binds and `nucomp msg`. Check exclusion in captured frames with screen
    capture Phase 5 and in the screenshot tools with Phase 6.
 4. Resume native shell completion at Phase 2 after screen capture and
-   Linux SDK qualification. Land configuration and control Phase 4, then
-   [desktop foundations](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
-   Phase 1 for the shared keymap before configuration and control Phase 5.
+   Linux SDK qualification. Configuration and control Phase 5 follows
+   its Phase 4 and uses the shared keymap from
+   [desktop foundations Phase 1](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
    Complete [shell theming](desktop/shell/shell-theming-plan.md) Phase 1,
    [shell localization](desktop/shell/shell-localization-plan.md) Phases 1
    and 2 and system services Phases 2 through 8.
@@ -412,23 +436,9 @@ comparison.
   starts bar and widgets Phase 5, capture tools Phase 2 and the deferred
   shell plans below.
 
-### NitroUI SDK
+### Native UI
 
-Nucleus is a NitroUI platform: a NitroUI application builds against the
-published SDK and npm packages on macOS and Linux, shown by a sample in
-`nucleus-os/samples`. It follows the Linux SDK packaging above.
-
-[Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
-selected NitroUI 0.6.1 and reproduced its layout bindings on both
-hosts. It reaches its remaining gates in platform
-Phases 3 and 9 and SDK Phase 4. [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
-lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
-ownership cases before comparing renderer behavior and the staged
-consumer before verifying published packages.
-
-1. Complete [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
-   Phases 1 and 2 in order. In Phase 1, complete
-   [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
+1. Complete [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
    through 4. Close the Phase 4 cost gate through the
    [Aufbau and NucleusUI performance redesign](frameworks/ui/aufbau-performance-redesign-plan.md#execution-order).
    Phases 0 and 1 established the [Collider layout opportunity report](frameworks/ui/native-layout-qualification.md#collider-opportunity-report)
@@ -442,52 +452,80 @@ consumer before verifying published packages.
    in Phase 13 and View construction, styling and delivery in Phase 14.
    Recheck the structural threshold before tuning in Phase 15 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.
-   Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
+   Establish Linux leadership before macOS confirmation.
+2. Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.
-   Establish Linux leadership before macOS confirmation. In platform Phase 2, complete
+3. After layout Phase 4, publication Phase 6 and rendering Phase 13,
+   verify [incremental work from mutation to presentation](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
+   with Swift alone. This completes the performance evidence for
+   [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
+
+### Native application foundations
+
+1. Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
+   establishes commands and the keymap for applications, macOS menus
+   and shell bindings. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
+   in Phase 2 are complete.
+2. Run the two prerequisites for desktop foundations Phase 4 independently.
+   Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+   after [rendering Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+   on the macOS Phase 4 and Linux Phase 2 hosts. After the keymap, complete
+   [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
+   for text input, pasteboard, accessibility and menus.
+3. Complete desktop foundations Phases 4 and 5 for window lifecycle,
+   single-instance launch, fullscreen, split views, tabs and outlines.
+   Complete [Swift navigation](#application-navigation) and the
+   [application model](frameworks/application-model-plan.md) for undo,
+   preferences, restoration and documents.
+4. Verify [native interaction](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#shared-native-behavior)
+   and [text interaction](#text-interaction). Require the
+   [external editor](frameworks/application-model-plan.md#phase-5--prove-it-outside)
+   to pass on the published SDK. Record its SDK version and results as
+   the Swift reference. Swift applications remain usable without
+   a JavaScript runtime or a particular desktop shell.
+
+### NitroUI SDK
+
+Use the qualified [native application foundations](#native-application-foundations)
+as the reference for React. [Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
+selected NitroUI 0.6.1 and reproduced its layout bindings on both
+hosts. It reaches its remaining gates in platform
+Phases 3 and 9 and SDK Phase 4. [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
+lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
+ownership cases before comparing renderer behavior and the staged
+consumer before verifying published packages.
+
+1. [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
+   Phase 1 uses the [native UI](#native-ui) results. In Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.
-2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
-   Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
-   Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   after [rendering Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
-   on the macOS Phase 4 and Linux Phase 2 hosts. This work can proceed
-   independently of macOS Phase 7.
-3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
-   text input, pasteboard, accessibility, and menus.
-4. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with
+2. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with
    React on the main actor through the `nucleus-os/nitro-ui` fork.
    Complete native layout Phase 6 on mixed Swift and React roots.
    Then complete platform Phase 4 for gesture recognizers and animators.
-5. After the report and macOS Phase 7, complete desktop foundations
-   Phases 4 and 5 for windows opened and closed while running,
-   single-instance launch, fullscreen, and split, tab and outline views.
-   Then complete the [application model](frameworks/application-model-plan.md):
-   undo, preferences, restoration and documents.
-6. Use [application navigation](frameworks/application-navigation-plan.md)
-   for the navigation work in NitroUI platform Phase 5.
-   Phases 5 through 9 of the NitroUI platform plan: the desktop's pointer,
-   keys, focus, menus, windows, navigation, and accessibility; `fetch` and
-   WebSocket through `nitro-networking` on macOS and Linux; the dev server,
-   the developer menu, and an inspector for every runtime through the dev
-   server; Worklets runtimes; and release builds compiled with Static Hermes.
-7. Phases 1 through 4 of the [NitroUI SDK plan](frameworks/nitro-ui/nitro-ui-sdk-plan.md):
-   `NucleusNitroUI` and `NitroModules` in the SDK, the SwiftPM bundling
-   plugin, lockstep npm publication of the `@nucleus-os` and fork packages,
-   and the external sample with its own Nitro module and view.
-8. Phase 5 of the NitroUI SDK plan: WebGPU on one Dawn device per
+3. Complete platform Phases 5 through 9 for the desktop's pointer,
+   keys, focus, menus, windows, navigation and accessibility. Add `fetch`
+   and WebSocket through `nitro-networking` on macOS and Linux. Follow
+   with the dev server, developer menu and an inspector for each runtime,
+   then Worklets runtimes and release builds compiled with Static Hermes.
+4. Complete Phases 1 through 4 of the [NitroUI SDK plan](frameworks/nitro-ui/nitro-ui-sdk-plan.md)
+   on macOS and Linux. Verify `NucleusNitroUI` and `NitroModules` in the SDK,
+   the SwiftPM bundling plugin and lockstep npm publication of the
+   `@nucleus-os` and fork packages. Prove external use with a sample in
+   `nucleus-os/samples` that supplies its own Nitro module and view.
+5. SDK Phase 5 supplies WebGPU on one Dawn device per
    application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
-9. Phase 6 of the NitroUI SDK plan: Web Audio through `nitro-audio-api` on
-    Core Audio and PipeWire, the only audio layer of applications and games,
-    with microphone input and audio in Worklets runtimes.
-10. Phase 7 of the NitroUI SDK plan: three.js and React Three Fiber
-    applications with native texture and compressed-asset decoding,
-    positional audio, and pointer events from NitroUI's gestures.
-11. Complete native NitroUI SDK delivery with Phase 8: `nitro-mmkv` on Nucleus.
+6. SDK Phase 6 supplies Web Audio through `nitro-audio-api` on
+   Core Audio and PipeWire, the only audio layer of applications and games,
+   with microphone input and audio in Worklets runtimes.
+7. SDK Phase 7 supports three.js and React Three Fiber applications with
+   native texture and compressed-asset decoding, positional audio and
+   pointer events from NitroUI's gestures.
+8. Complete native NitroUI SDK delivery with `nitro-mmkv` in Phase 8.
 
 ### NitroUI on the Web
 
@@ -501,7 +539,8 @@ shell qualification independent.
 
 ### First-party shell qualification
 
-After NitroUI SDK Phase 4 and platform Phase 9, qualify the
+After [native shell Phase 6](desktop/shell/native-shell-completion-plan.md),
+NitroUI platform Phase 9 and SDK Phase 4, qualify the
 [React-led shell](desktop/shell/nitroui-shell-plan.md) against the Swift-authored baseline.
 Both use NucleusUI. Exercise specialized Swift views inside NitroUI layouts.
 This consumer track adds no gate to the remaining SDK phases, the engine
@@ -569,13 +608,11 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
-   with repair, lifetimes and recovery evidence for each supported path.
-5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
+4. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-6. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
+5. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
 
 ## Deferred infrastructure plans
 

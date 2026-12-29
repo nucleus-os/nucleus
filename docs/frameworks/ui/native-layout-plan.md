@@ -5,8 +5,9 @@ Phase 4 passed the native behavior checks with the original two modules.
 Its cost gate remains open. Complete the [Aufbau and NucleusUI performance redesign](aufbau-performance-redesign-plan.md)
 inside Phase 4. Optimize on Linux x86_64, then confirm on macOS once
 the live engine leads the Linux comparisons. Keep the [frozen budgets](native-layout-qualification.md#swift-solver-targets)
-for both hosts. This work belongs to [platform Phase 1](../nitro-ui/nitro-ui-platform-plan.md)
-of the [NitroUI SDK sequence](../../README.md#nitroui-sdk).
+for both hosts. The [native UI sequence](../../README.md#native-ui)
+combines Phase 4 with publication and presentation before the
+[NitroUI SDK sequence](../../README.md#nitroui-sdk).
 Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
 
 ## Invariant
@@ -173,7 +174,8 @@ on each host. Keep this interval separate from the native timings.
 Rerun the provider comparisons and trace the application
 workloads through the adapter in the
 [render benchmarks](../../graphics/render-benchmarking.md#application-and-shell-traces).
-Require the same incremental behavior as Phase 4. Compare every frame
+Repeat the [mutation to presentation check](native-layout-qualification.md#mutation-to-presentation)
+with the same inputs as the Swift control. Compare every frame
 with a fresh solve. Count visits, measurements, cache hits, changed frames
 and allocations.
 

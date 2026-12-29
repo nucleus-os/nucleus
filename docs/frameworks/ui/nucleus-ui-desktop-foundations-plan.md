@@ -1,9 +1,10 @@
 # NucleusUI desktop foundations plan
 
-Status: active. Phase 1 lands in the [shell order](../../README.md#desktop-shell-parity)
-before shell configuration and control Phase 5. It also precedes Phase 7 of the
-[macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md), whose menus present
-its commands. Phase 2 is complete. It
+Status: active. Phase 1 supplies commands and the keymap to
+[native applications](../../README.md#native-application-foundations).
+[Shell configuration and control](../../desktop/shell/shell-configuration-and-control-plan.md)
+Phase 5 and [macOS host](../../platforms/macos/macos-metal-app-host-plan.md)
+Phase 7 consume them independently. Phase 2 is complete. It
 follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the

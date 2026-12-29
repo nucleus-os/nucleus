@@ -1,7 +1,10 @@
 # NitroUI platform plan
 
-Status: active. Start in the [SDK sequence](../../README.md#nitroui-sdk). Phase 3
-follows Phase 7 of the [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md)
+Status: active. Phase 1 uses the [native UI checks](../../README.md#native-ui).
+Start the runtime in Phase 2 after the
+[native application foundations](../../README.md#native-application-foundations)
+pass on the Swift SDK. Follow the [SDK sequence](../../README.md#nitroui-sdk).
+Phase 3 follows Phase 7 of the [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md)
 and Phase 2 of the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md),
 which supply text input. Phase 4 follows Phase 2 of the
 [NucleusUI desktop foundations plan](../ui/nucleus-ui-desktop-foundations-plan.md),
@@ -200,10 +203,12 @@ passed its initial ownership checks. Complete the [Aufbau and NucleusUI performa
 and [integrated checks](../ui/native-layout-qualification.md#integrated-redesign-checks)
 before starting the runtime.
 
-**Gate.** Pass the native layout and ownership checks on macOS and Linux,
-the shell panel comparisons on Linux and the portable Swift browser
-checks. The application and shell remain usable without a JavaScript
-runtime.
+**Gate.** Pass the native layout and ownership checks and the
+[mutation to presentation check](../ui/native-layout-qualification.md#mutation-to-presentation)
+on macOS and Linux. Preserve the Linux shell panel comparisons and
+portable Swift browser checks. The application and shell remain usable
+without a JavaScript runtime. The later shell authoring decision has
+no bearing on this gate.
 
 ## Phase 2 — Run Nitro and the NitroUI runtime on Nucleus
 

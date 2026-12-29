@@ -299,7 +299,8 @@ Keep these results separate.
 Require Linux leads on all 36 common operations and six grid operations
 on the live scorecard before macOS confirmation. Resolve deferred
 platform, SDK and build evidence and meet all 38 original live budgets
-on each host. Keep
-[native layout Phase 5](native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
+on each host. Carry the Swift workload and layout counts into the
+[mutation to presentation check](native-layout-qualification.md#mutation-to-presentation).
+Keep [native layout Phase 5](native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
 blocked while the cost gate is open. Move lasting ownership rules to
 the UI contract and repeatable checks to qualification when closing.

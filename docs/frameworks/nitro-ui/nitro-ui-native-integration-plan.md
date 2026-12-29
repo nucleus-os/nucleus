@@ -1,7 +1,8 @@
 # NitroUI native integration plan
 
-Status: active. Phase 1 passed the Swift ownership checks. The native
-layout cost gate precedes Phase 2.
+Status: active. Phase 1 passed the Swift ownership checks. Phase 2
+uses the [qualified Swift application](../../README.md#native-application-foundations)
+as its reference.
 Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
 Phases 1 through 3 respectively. Phase 4 lands with platform Phase 5.
 Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.

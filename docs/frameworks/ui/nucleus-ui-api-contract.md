@@ -500,7 +500,13 @@ introduce a second tree or publication path.
 
 ## Structural performance contract
 
-Correctness and performance gates use production counters, not elapsed time.
+From a view mutation to its first visible effect, work scales with the
+change and its consequences. Count the paths needed to find it, geometry
+that moves, pixels that change or get sampled, and outputs that depend on
+them. Growing an unrelated subtree must not force a full walk, table copy
+or redraw. Preserve the same rule for Swift and embedded roots.
+
+Use production counters for [structural checks](native-layout-qualification.md#mutation-to-presentation).
 They bound semantic nodes visited, snapshots authored, topology mutations,
 paint registrations and bytes, materialized collection cells, paragraph
 layouts, image requests, accessibility events, transition snapshots, native
@@ -524,19 +530,18 @@ The platform host owns protocol surfaces, outputs, frame scheduling, and
 shutdown order. It stops input and presentation, disconnects the scene,
 invalidates embedded publishers, releases registered content and visual
 layers, and then releases the visual context. Close, remove, and invalidate
-operations are idempotent. A host must not release an RN or embedder surface
-while its publisher remains attached; teardown failures are propagated or
-reported as programmer diagnostics rather than silently ignored.
+operations are idempotent. Detach a publisher before releasing its host
+surface. Propagate teardown failures or report them as programmer diagnostics.
 
 `WindowScene.disconnect()` is idempotent and terminal. It removes the accepted
 visual tree before releasing windows, popovers, hover/tracking state, captures,
 focus restorations, and host callbacks. A disconnected scene rejects later
 publication or visual attachment and ignores later input. Disconnect
 releases the scene's frame request and discards held input. A detached
-or nested frame fails before delivering callbacks. RN mount failures
-during the synchronous attach are thrown to the caller; failures from later
-asynchronous mount batches remain queryable on the RN host and are delivered
-to its optional publication-failure callback.
+or nested frame fails before delivering callbacks. Report synchronous
+mount failures to the caller and later publication failures to the
+embedded root's owner. Reject callbacks from a previous
+attachment after a [remount](../nitro-ui/nitro-ui-native-integration-plan.md#phase-3--mount-and-retire-native-roots).
 
 The Linux compositor-embedded overlay and out-of-process shell each apply
 portal/host environment values only to their own `UIContext`. The text-input

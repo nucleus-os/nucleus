@@ -125,11 +125,14 @@ of Phase 9 of the platform plan into the application target. The plugin runs
 Nitrogen over every spec in the target's dependency graph, fails on stale
 output, collects the registration tables, and checks the version manifest.
 
-Gate: on macOS and Linux x86_64, the consumer fixture's debug and release
-builds launch with nothing outside `swift build` after the JavaScript
-install; editing a spec without regenerating fails `swift build` naming the
-stale file; a mismatched `nitro-ui-renderer` fails the build naming both
-versions.
+**Gate.** On macOS and Linux x86_64, the consumer fixture's debug and
+release builds launch with only `swift build` after the JavaScript install.
+Editing a spec without regenerating fails `swift build` naming the stale
+file. A mismatched `nitro-ui-renderer` fails the build naming both versions.
+When assembling [macOS bundles](../../platforms/macos/macos-metal-app-host-plan.md#phase-8--assemble-application-bundles),
+check the NitroUI resources and signature alongside a Swift-only
+control. Verify that the control still builds without the plugin,
+JavaScript tools or Hermes.
 
 ## Phase 3 — Publish the platform with the SDK
 

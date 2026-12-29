@@ -147,4 +147,6 @@ edits, mount, tails and memory. Require zero clean transactions, stable
 unrelated work as the tree grows and return to the resource baseline
 after teardown. Record results and rejected experiments in
 [render benchmarking](../../graphics/render-benchmarking.md#arranged-geometry).
+Use the same accepted transactions and counters in the
+[mutation to presentation check](native-layout-qualification.md#mutation-to-presentation).
 Carry the durable rules into the UI contract and retire this plan.

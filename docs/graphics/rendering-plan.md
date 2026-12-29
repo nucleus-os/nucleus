@@ -744,7 +744,10 @@ and renderer builds.
    for historical comparisons. Requalify each production pair independently.
 7. Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
    on each supported host, the browser included. Reconcile the runtime, SDK,
-   diagnostics and platform contracts.
+   diagnostics and platform contracts. Preserve the attribution and
+   presentation evidence for the subsequent [native UI check](../frameworks/ui/native-layout-qualification.md#mutation-to-presentation).
+   Qualify rendering independently of SDK packaging, NitroUI and the
+   choice of shell authoring language.
 
 **Exit.** Publish the capability matrix and exact qualified artifacts.
 Every supported route has one implementation owner and named correctness,

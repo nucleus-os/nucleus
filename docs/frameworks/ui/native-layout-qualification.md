@@ -43,6 +43,50 @@ side-by-side content in Cape Solis. Preserve selection, scroll position
 and marked text across the switch. Keep timing evidence in the existing
 physical qualification lanes.
 
+## Mutation to presentation
+
+Check the [structural contract](nucleus-ui-api-contract.md#structural-performance-contract)
+across layout, publication and rendering in one Swift application. Run
+on Linux and macOS. Keep the layout scorecard, the
+[publication comparison](../../graphics/render-benchmarking.md#arranged-geometry)
+and the [renderer controls](../../graphics/native-render-qualification.md#incremental-scene-and-display-checks)
+as separate evidence. The combined check remains open.
+
+1. Warm a list under glass. Edit one visible label without changing its
+   size. Repeat with a wrapping edit that moves later rows. Translate a
+   retained layer without changing layout. End with an unchanged turn.
+   First grow only an unrelated retained subtree at fixed depth, then
+   grow the number of affected rows. Hold an earlier compiled scene
+   across an edit.
+2. Follow each mutation through its accepted transaction, scene revision,
+   frame attempts and display outcome using [frame attribution](../../graphics/render-benchmarking.md#frame-attribution).
+   Account for coalescing, refusal and retry. Record work in each owner
+   even if it runs off the UI thread or outside the application.
+3. Count visits, measurements and changed frames in layout, layer edits and
+   copied bytes in publication, recompiled records and effect reads in
+   preparation, and damaged area, wakes and submissions per output.
+   On the Nucleus desktop repeat across two outputs with a change local
+   to one. Compare geometry with a fresh solve and pixels with a full redraw.
+4. Measure each complete mutation to its first confirmed presentation
+   under [matched physical conditions](../../graphics/render-benchmarking.md#acceptance-and-reporting).
+   Report median, p99, eligible misses and missing evidence using the
+   [host timing rules](../../graphics/application-render-qualification.md#window-frame-timing).
+   Calculate percentiles from whole samples. A receipt alone leaves
+   visibility unknown.
+
+**Gate.** At fixed impact, increasing unrelated content adds no work
+proportional to its size in any stage. Explain growth on the wrapping
+edit by the rows and reads affected. A translation reuses drawing.
+The desktop leaves the other output asleep unless it has work of its own. A clean
+turn publishes nothing. Retry preserves the change and teardown returns
+resources to baseline. Investigate regressions in the complete interval
+even when each local comparison passes.
+
+Repeat with mixed Swift and React roots during
+[native layout Phase 6](native-layout-plan.md#phase-6--qualify-mixed-roots-and-incremental-work).
+Measure React commit and binding costs separately with the Swift run as
+the control.
+
 ## Integrated redesign checks
 
 Use the live NucleusUI hierarchy to decide whether the
