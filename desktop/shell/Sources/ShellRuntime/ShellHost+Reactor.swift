@@ -54,12 +54,14 @@ extension ShellHost {
                 events: Int16(POLLIN),
                 mode: .multishot))
         if let configurationChannel {
+            // A configuration acknowledgment consumes its reply on this
+            // socket. Rearm after dispatch so that reply cannot wake a
+            // second, blocking read.
             interests.append(
                 LinuxReactorInterest(
                     token: Self.reactorToken(.configService),
                     fileDescriptor: configurationChannel.fileDescriptor,
-                    events: Int16(POLLIN),
-                    mode: .multishot))
+                    events: Int16(POLLIN)))
         }
         if let policyChannel {
             interests.append(
