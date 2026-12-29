@@ -7,6 +7,7 @@ import NucleusGraphics
 
 #if canImport(Metal)
 import FrameExecution
+import IOSurface
 import Metal
 import RendererMetal
 
@@ -51,19 +52,26 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     private var replacedSlot: Int?
     private var paused = false
     private var removed = false
+    private let history: FinalPassHistory?
+    private var next = 0
+    package private(set) var repairedSlots = Set<Int>()
 
     /// `slotCount` offscreen `width`×`height` targets.
+    /// With rotating surfaces each SDR target keeps its own pixels while
+    /// the other slots take turns receiving newer frames.
     package init?(
         gpu: MetalRenderGPU,
         outputID: UInt64 = 1,
         width: Int,
         height: Int,
-        slotCount: Int = 3
+        slotCount: Int = 3, rotatingSurfaces: Bool = false
     ) {
         guard width > 0, height > 0, slotCount >= 2,
             let slots = Self.makeSlots(
-                gpu: gpu, count: slotCount, width: width, height: height, range: .standard)
+                gpu: gpu, count: slotCount, width: width, height: height, range: .standard,
+                surfaces: rotatingSurfaces)
         else { return nil }
+        history = rotatingSurfaces ? FinalPassHistory() : nil
         self.gpu = gpu
         self.outputID = outputID
         self.width = width
@@ -72,7 +80,8 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     }
 
     private static func makeSlots(
-        gpu: MetalRenderGPU, count: Int, width: Int, height: Int, range: ContentRange
+        gpu: MetalRenderGPU, count: Int, width: Int, height: Int, range: ContentRange,
+        surfaces: Bool
     ) -> [Slot]? {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: range == .extended ? .rgba16Float : .bgra8Unorm,
@@ -81,8 +90,20 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         descriptor.storageMode = .shared
         var slots: [Slot] = []
         for _ in 0..<count {
-            guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
-                return nil
+            let texture: any MTLTexture
+            if surfaces && range == .standard {
+                guard
+                    let surface = IOSurface(properties: [
+                        .width: width, .height: height, .bytesPerElement: 4,
+                        .pixelFormat: UInt32(0x42475241),  // BGRA
+                    ]),
+                    let made = gpu.device.makeTexture(
+                        descriptor: descriptor, iosurface: surface, plane: 0)
+                else { return nil }
+                texture = made
+            } else {
+                guard let made = gpu.device.makeTexture(descriptor: descriptor) else { return nil }
+                texture = made
             }
             slots.append(Slot(texture: texture, gpu: gpu))
         }
@@ -149,8 +170,12 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
         guard outputID == self.outputID, contentRange != self.contentRange, acquiredSlot == nil,
             let replacement = Self.makeSlots(
-                gpu: gpu, count: slots.count, width: width, height: height, range: contentRange)
+                gpu: gpu, count: slots.count, width: width, height: height, range: contentRange,
+                surfaces: history != nil)
         else { return }
+        history?.invalidate()
+        repairedSlots.removeAll()
+        next = 0
         for slot in slots { slot.wait() }
         self.contentRange = contentRange
         slots = replacement
@@ -158,10 +183,23 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         replacedSlot = nil
     }
 
+    package func holdsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+        outputID == self.outputID && history != nil && contentRange == .standard
+    }
+
+    package func finalPassTarget(_ outputID: UInt64) -> FinalPassHistory.Target? {
+        guard outputID == self.outputID, contentRange == .standard, let acquiredSlot else {
+            return nil
+        }
+        return history?.target(for: slots[acquiredSlot])
+    }
+
     package func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {
         guard isReadyToPresent(outputID),
-            let index = slots.indices.first(where: { isFree($0) })
+            let index = slots.indices.lazy.map({ (self.next + $0) % self.slots.count })
+                .first(where: { isFree($0) })
         else { return nil }
+        if history != nil { next = (index + 1) % slots.count }
         acquiredSlot = index
         return MetalFrameTarget(texture: slots[index].texture)
     }
@@ -174,6 +212,7 @@ package final class MetalOffscreenPresenter: PresentationBackend {
 
     package func present(_ frame: RecordedFrame) -> PresentationAnswer {
         guard frame.outputID == outputID, let acquiredSlot else { return .refused }
+        if history != nil && frame.written != nil { repairedSlots.insert(acquiredSlot) }
         replacedSlot = frontSlot
         frontSlot = acquiredSlot
         self.acquiredSlot = nil

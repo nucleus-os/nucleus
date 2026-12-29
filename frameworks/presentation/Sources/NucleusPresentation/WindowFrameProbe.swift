@@ -61,6 +61,9 @@ package struct WindowFrameProbe: Sendable {
         package var drawn: UInt64 = 0
         package var painted: UInt64 = 0
         package var damagePixels: UInt64 = 0
+        package var targetPixels: UInt64 = 0
+        package var directTarget = false
+        package var passes: UInt64 = 0
         package var backdropRegions: UInt64 = 0
         package var materialReadPixels: UInt64 = 0
         package var planNs: UInt64 = 0

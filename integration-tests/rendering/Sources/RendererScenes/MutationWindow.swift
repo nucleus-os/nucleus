@@ -11,6 +11,8 @@ package final class MutationWindow: View {
         case small = "mutation-small"
         case large = "mutation-large"
         case rows = "mutation-rows"
+        case plain = "mutation-plain"
+        case motion = "mutation-motion"
 
         var count: Int { self == .rows ? 10 : 4 }
     }
@@ -24,7 +26,8 @@ package final class MutationWindow: View {
         var publication = ViewPublicationMetrics()
     }
 
-    private static let changes: [Change] = [.text, .wrap, .move]
+    private static let mixed: [Change] = [.text, .wrap, .move]
+    private let changes: [Change]
     private let structural = CommandLine.arguments.contains("--structural")
     private let resume = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
     private let variant: Variant
@@ -42,7 +45,9 @@ package final class MutationWindow: View {
 
     package init(_ variant: Variant) {
         self.variant = variant
-        list = MutationList(side: variant == .large ? 100 : 10, count: variant.count)
+        changes = variant == .motion ? [.move] : Self.mixed
+        list = MutationList(
+            side: variant == .large ? 100 : 10, count: variant.count, glass: variant != .plain)
         super.init()
         backgroundColor = Color(0.09, 0.10, 0.12, 1)
         addSubview(list)
@@ -107,7 +112,8 @@ package final class MutationWindow: View {
         size = bounds.size
         guard frames > 90, settled > 60, let scene = window?.windowScene else { return }
         if warmup > 0 {
-            list.apply(Self.changes[(18 - warmup) % 3])
+            // Give every variant the same warmup, including material and text changes.
+            list.apply(Self.mixed[(18 - warmup) % Self.mixed.count])
             warmup -= 1
             if warmup == 0 {
                 movement?.cancel()
@@ -140,7 +146,7 @@ package final class MutationWindow: View {
             list.apply(.idle)
             return
         }
-        let change = Self.changes[edits.count % 3]
+        let change = changes[edits.count % changes.count]
         edits.append(Edit(change: change, start: DispatchTime.now().uptimeNanoseconds))
         list.apply(change)
     }
@@ -175,7 +181,7 @@ package final class MutationWindow: View {
             && completed.allSatisfy {
                 $0.output == output && $0.source == source?.source && $0.refresh == source?.refresh
             }
-        for change in Self.changes {
+        for change in changes {
             let group = edits.filter { $0.change == change }
             let attempts = group.flatMap { byEdit[$0.start] ?? [] }
             let work = attempts.compactMap(\.work)
@@ -220,9 +226,13 @@ package final class MutationWindow: View {
             valid =
                 valid && (!latency.isEmpty || !receipt.isEmpty) && work.count == submitted.count
                 && revisions.count == group.count
-            if change != .move {
+            valid = valid && work.allSatisfy { $0.targetPixels > 0 && $0.passes > 0 }
+            if variant == .plain || variant == .motion {
+                valid = valid && work.allSatisfy { $0.materialReadPixels == 0 }
+            } else if change != .move {
                 valid = valid && work.contains { $0.materialReadPixels > 0 }
-            } else {
+            }
+            if change == .move {
                 valid = valid && work.allSatisfy { $0.painted == 0 }
             }
             var line = "edit \(change.rawValue) edits=\(group.count) attempts=\(attempts.count)"
@@ -307,6 +317,8 @@ package final class MutationWindow: View {
             sample.work?.damageNs, sample.work?.accumulatorNs, sample.work?.resolveNs,
             sample.work?.compositeNs, sample.work?.submitNs,
             sample.retirement?.composition?.lowerBound, sample.retirement?.composition?.upperBound,
+            sample.work?.targetPixels, sample.work?.passes,
+            sample.work.map { $0.directTarget ? 1 : 0 },
         ]
         let breakdown = stages.map { $0.map(String.init) ?? "" }.joined(separator: ",")
         return "observation \(edit.change.rawValue),\(data),\(outcome),\(breakdown)"

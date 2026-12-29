@@ -23,13 +23,13 @@ private struct IgnoredWake: AsyncRenderWakeSink {
 private final class MacRenderer: GPUViewTestRenderer {
     private let core: RenderCore<MetalRenderGPU>
     private let scene: ScenePublisher<MetalRenderGPU>
-    private let presenter: MetalOffscreenPresenter
+    let presenter: MetalOffscreenPresenter
     private let session: MacRenderExecutor.Session
     private let clientImages: MacExternalImages
 
     private let side: Int
 
-    init(side: Int = 64) throws {
+    init(side: Int = 64, rotatingSurfaces: Bool = false) throws {
         self.side = side
         let metal = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: metal))
@@ -41,7 +41,9 @@ private final class MacRenderer: GPUViewTestRenderer {
         scene = ScenePublisher(
             store: RetainedTreeStore(resourceHost: host), core: core, wake: IgnoredWake())
         presenter = try #require(
-            MetalOffscreenPresenter(gpu: gpu, outputID: 1, width: side, height: side))
+            MetalOffscreenPresenter(
+                gpu: gpu, outputID: 1, width: side, height: side,
+                rotatingSurfaces: rotatingSurfaces))
         let executor = MacRenderExecutor()
         session = MacRenderExecutor.Session(core: core, executor: executor)
         clientImages = MacExternalImages(device: metal, executor: executor)
@@ -90,6 +92,15 @@ private final class MacRenderer: GPUViewTestRenderer {
 
     @Test func publicationMatchesAFreshScene() throws {
         try PublicationPixels.compare { try MacRenderer() }
+    }
+
+    @Test func rotatingSurfacesMatchFreshScenes() throws {
+        // An unconditional redraw would also match the reference.
+        try MutationPixels.compare(verify: { renderer in
+            #expect(renderer.presenter.repairedSlots == [0, 1, 2])
+        }) {
+            try MacRenderer(side: MutationPixels.pixelSide, rotatingSurfaces: true)
+        }
     }
 
     @Test func aViewDrawsOnceFollowsItsSizeAndRests() async throws {

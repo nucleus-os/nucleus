@@ -36,6 +36,9 @@ SDK.
   retained layer tree, computes damage, and plans frames. Mapping every Nucleus
   layer to a `CALayer` would duplicate that compositor. `CALayer` children
   appear only for externally produced content such as video `IOSurface`s.
+  [Rotating window surfaces](../../frameworks/ui/native-layout-qualification.md#reusing-window-surfaces)
+  saved composition work but lost the drawable's presentation evidence.
+  Keep the shared Dual Kawase material on Metal.
 - **Skia shaping with the CoreText font host.** SkParagraph, HarfBuzz, and ICU
   shape text on this native path. Compare layout using matched fonts and
   shaping inputs. CoreText supplies font

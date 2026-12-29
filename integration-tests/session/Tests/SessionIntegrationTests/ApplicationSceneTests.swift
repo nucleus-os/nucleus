@@ -35,7 +35,10 @@ extension SessionTests {
             }
             let fixed = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
             try await TestSession.run(configuration: fixed) { session in
-                for variant in ["mutation-small", "mutation-large", "mutation-rows"] {
+                for variant in [
+                    "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
+                    "mutation-motion",
+                ] {
                     try await mutations(variant, in: session, structural: false)
                 }
             }

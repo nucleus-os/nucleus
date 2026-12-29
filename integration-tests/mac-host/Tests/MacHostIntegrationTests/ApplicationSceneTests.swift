@@ -29,7 +29,10 @@ struct ApplicationSceneTests {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        for variant in ["mutation-small", "mutation-large", "mutation-rows"] {
+        for variant in [
+            "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
+            "mutation-motion",
+        ] {
             let app = try SceneApplication(part: variant)
             defer { app.stop() }
             _ = try await app.measurement("list ready")

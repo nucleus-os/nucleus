@@ -144,6 +144,10 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var changedSurfaceCount: UInt64 = 0
     package var damageRectCount: UInt64 = 0
     package var damagePixelCount: UInt64 = 0
+    /// Logical coverage of the acquired output image. Actual device traffic
+    /// depends on the texture and the GPU's tile size and compression.
+    package var targetPixelCount: UInt64 = 0
+    package var directTarget = false
     package var fullDamage: Bool = false
     package var paintRepaintCount: UInt64 = 0
     package var partialPaintRepaintCount: UInt64 = 0

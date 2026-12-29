@@ -20,25 +20,31 @@ package enum MutationPixels {
 
     private static let changes: [MutationList.Change] = [.text, .wrap, .move, .text, .wrap, .move]
 
-    package static func compare(_ make: () throws -> any GPUViewTestRenderer) throws {
-        for (side, rows) in [(10, 4), (100, 4), (10, 10)] {
-            let path = try draw(make(), side: side, rows: rows, state: .init(), incremental: true)
+    package static func compare<R: GPUViewTestRenderer>(
+        verify: (R) -> Void = { _ in }, _ make: () throws -> R
+    ) throws {
+        for (side, rows, glass) in [(10, 4, true), (100, 4, true), (10, 10, true), (10, 4, false)] {
+            let renderer = try make()
+            let path = try draw(
+                renderer, side: side, rows: rows, glass: glass, state: .init(), incremental: true)
+            verify(renderer)
             var state = MutationList.State()
             for (change, sample) in zip(changes, path) {
                 state.apply(change)
                 let fresh = try draw(
-                    make(), side: side, rows: rows, state: state, incremental: false)
+                    make(), side: side, rows: rows, glass: glass, state: state, incremental: false)
                 let reference = try #require(fresh.first)
                 #expect(sample.geometry == reference.geometry)
                 #expect(
                     sample.pixels.bytes.elementsEqual(reference.pixels.bytes),
-                    "\(side)x\(side) rows=\(rows) \(change.rawValue)")
+                    "\(side)x\(side) rows=\(rows) glass=\(glass) \(change.rawValue)")
             }
         }
     }
 
     private static func draw(
-        _ renderer: any GPUViewTestRenderer, side: Int, rows: Int, state: MutationList.State,
+        _ renderer: any GPUViewTestRenderer, side: Int, rows: Int, glass: Bool,
+        state: MutationList.State,
         incremental: Bool
     ) throws -> [Sample] {
         defer { renderer.shutDown() }
@@ -57,7 +63,7 @@ package enum MutationPixels {
             runtimeHost: context.runtimeHost)
         let samples = try Application.withContexts(uiContext: ui, visualContext: context) {
             let publisher = ViewLayerPublisher(context: context)
-            let root = MutationList(side: side, count: rows, state: state)
+            let root = MutationList(side: side, count: rows, state: state, glass: glass)
             _ = try publisher.publish(roots: [root])
             // Publish a copy so only the real renderer drains the store's damage.
             var publication = RenderPublication()
@@ -124,8 +130,12 @@ package enum MutationPixels {
                 #expect(plan.drawn == fresh.drawn)
                 #expect(held.buildFramePlan(target: target, frame: frame).drawn == previous.drawn)
                 previous = plan
-                let filter = try #require(plan.resourceSummary.backdrops.first)
-                #expect(filter.reads.x + filter.reads.width <= Int32(2 * MutationList.gridX))
+                if glass {
+                    let filter = try #require(plan.resourceSummary.backdrops.first)
+                    #expect(filter.reads.x + filter.reads.width <= Int32(2 * MutationList.gridX))
+                } else {
+                    #expect(plan.resourceSummary.backdrops.isEmpty)
+                }
                 print(
                     "grid=\(side) rows=\(rows) \(change.rawValue) compiled=\(compiled) "
                         + "detached_pages=\(copies.pages) records=\(copies.records) bytes=\(copies.bytes)"

@@ -68,7 +68,7 @@ package final class MutationList: View {
 
     package var geometry: [Rect] { rows.flatMap { [$0.frame, $0.label.frame] } }
 
-    package init(side: Int, count: Int, state: State = State()) {
+    package init(side: Int, count: Int, state: State = State(), glass: Bool = true) {
         self.state = state
         rows = (0..<count).map { _ in Row() }
         super.init()
@@ -88,10 +88,12 @@ package final class MutationList: View {
             row.layoutStyle.shrink = 0
             column.addArrangedSubview(row)
         }
-        let panel = VisualEffectView(
-            material: .popover, blendingMode: .withinWindow, state: .active)
-        panel.frame = Rect(x: 35, y: 8, width: 92, height: 208)
-        addSubview(panel)
+        if glass {
+            let panel = VisualEffectView(
+                material: .popover, blendingMode: .withinWindow, state: .active)
+            panel.frame = Rect(x: 35, y: 8, width: 92, height: 208)
+            addSubview(panel)
+        }
 
         let grid = View()
         grid.frame = Rect(x: Self.gridX, y: 14, width: 100, height: 100)

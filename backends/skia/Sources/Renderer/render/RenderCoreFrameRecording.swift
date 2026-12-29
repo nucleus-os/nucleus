@@ -23,6 +23,9 @@ extension RenderFrameTelemetry {
         work.drawn = drawnOperationCount
         work.painted = paintRepaintCount
         work.damagePixels = damagePixelCount
+        work.targetPixels = targetPixelCount
+        work.directTarget = directTarget
+        work.passes = passCount
         work.backdropRegions = backdropBlurRegionCount
         work.materialReadPixels = materialReadPixels
         work.planNs = timings.planNs
@@ -294,6 +297,8 @@ extension RenderCore {
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount
+        telemetry.targetPixelCount = drawn.written?.pixelCount ?? composition.output.pixelCount
+        telemetry.directTarget = prepared.isDirect
         telemetry.fullDamage = prepared.damage.full
         if let work = composer?.kept.takePaintWork() {
             telemetry.paintRepaintCount = work.paintings

@@ -308,7 +308,9 @@ returns to 100 tiles and grows the column from four rows to ten.
 
 Run these selectors on their owning machines. Coordinate physical
 display use first. The display tests check the fixture, accounting and
-attribution. Compare the three reports to judge scaling.
+attribution. Compare small, large and rows to judge scaling. Use the
+[plain and motion controls](#reusing-window-surfaces) to separate material
+work from final output work.
 
 | Collider test lane | Filter | Evidence |
 | --- | --- | --- |
@@ -639,7 +641,8 @@ single trials do not establish a repeatable tail improvement.
 
 **Composition and display.** Keep the [display-only drawable](https://developer.apple.com/documentation/quartzcore/cametallayer/framebufferonly)
 for application windows. Only the retired-pixel test needs readback.
-The last two observation fields hold GPU start and end in host nanoseconds
+Observation fields 25 and 26 (counting the edit kind as field 1)
+hold GPU start and end in host nanoseconds
 from [Metal commit feedback](https://developer.apple.com/documentation/metal/mtl4commitfeedback).
 This times the final composition submission. Graphite painting runs on
 another queue. Retirement, composition and presentation remain distinct.
@@ -693,6 +696,96 @@ comparison passed in `20261229T211939.168Z-3081187865`. Mac host,
 planning and renderer checks ran in `20261229T210757.788Z-2139231968`.
 The final Mac timing, drawable, renderer, composition and viewport
 checks passed in `20261229T211717.696Z-433115271`.
+
+### Reusing window surfaces
+
+**December 29, 2026 UTC. Keep one display-only Metal layer per Mac window.**
+Reusing pixels reduced median composition time. The prototype lost
+per-frame presentation evidence, used more process energy by the kernel
+counter and had slower p99 composition on several glass edits. Keep the
+shared Dual Kawase filter. Revisit window delivery if a path preserves
+display attribution and improves end-to-end timing or measured energy
+under comparable clock and load conditions.
+
+Use the [physical list tests](#swift-list-under-glass). Plain removes the
+glass from small. Motion keeps the glass and runs 360 accent moves after
+the same mixed warmup. Neither control reads a backdrop during measurement.
+Observation fields 27–29 give logical pixels written to the acquired
+target, frame graph pass count and direct drawing into that target (1 or
+0). Count a whole output when the renderer supplies no repair region.
+This measures coverage before GPU tiling, compression and system composition.
+It cannot establish memory bandwidth or the absence of copies.
+
+**Experiment.** On the M2 Ultra at 5120 × 2880, fixed 120 Hz, compare
+`CAMetalDisplayLink` and a display-only drawable against a temporary
+`CADisplayLink` presenter with three SDR BGRA8 IOSurfaces. The latter
+assigned one surface to a layer on the main thread after GPU completion.
+It held the previous surface through the replacing transaction and checked
+[system use](https://developer.apple.com/documentation/iosurface/iosurfaceisinuse(_:))
+before reuse. The three images alone require 168.75 MiB of pixel storage.
+Run it once with whole-target writes and once with
+[per-image history](../../../frameworks/rendering/Sources/FrameExecution/FinalPassHistory.swift)
+to distinguish the cost of repair from the host change. Each image needs
+every change since its own previous frame. The plain case can then render
+directly in one pass. Glass keeps the intermediate composition.
+
+The table shows median / p99 GPU microseconds for the composition submission
+and median repaired pixels. Each mixed row covers 120 edits. Whole-target
+paths wrote 14,745,600 logical pixels per frame. Commands that paint text
+on the other queue and work by WindowServer fall outside these spans.
+
+| Scene and edit | Drawable | Whole IOSurface | Repaired IOSurface | Pixels |
+| --- | ---: | ---: | ---: | ---: |
+| Small text | 652 / 750 | 553 / 930 | 390 / 890 | 67,296 |
+| Large text | 679 / 732 | 577 / 908 | 385 / 804 | 67,296 |
+| Large wrap | 684 / 748 | 596 / 944 | 411 / 851 | 67,296 |
+| Large move | 121 / 153 | 200 / 280 | 70 / 327 | 67,296 |
+| Rows wrap | 670 / 761 | 545 / 927 | 415 / 868 | 95,848 |
+| Plain text | 121 / 232 | 147 / 360 | 27 / 34 | 36,640 |
+| Motion only | 121 / 402 | 199 / 402 | 70 / 164 | 2,304 |
+
+The drawable run (`20261229T213251.959Z-2358059571`) confirmed 1,797
+presentations and three discards. Whole (`20261229T214524.759Z-3191058982`)
+and repaired (`20261229T213505.779Z-1211869181`) runs each returned
+1,800 layer receipts. Neither supplied a submission deadline or display
+confirmation. Large used 6.10 / 4.74 / 4.49 ms of process CPU per edit
+in table order, but cycles per CPU ns changed from 0.99 to 1.81 and 2.00.
+The process energy counter rose from 125 to 269 and 292 mJ over 360 edits.
+Keep clock selection and system-wide energy open. The repeat in reverse
+order gave 381 / 782 µs for repaired large text and 709 / 763 µs for the
+drawable. Motion p99 reversed order at 313 and 148 µs respectively.
+
+**Presentation check.** In separate fixture processes before the repeat,
+encode the edit number in nine small Gray code cells and sample only
+that window with ScreenCaptureKit. The repaired run
+(`20261229T214254.362Z-2917632723`) yielded 269 distinct edit numbers for
+360 receipts. The drawable control (`20261229T214413.311Z-490888891`)
+yielded 330 for 356 confirmed presentations and four discards. Two sampled
+edits belonged to discarded drawables. For 328 matched edits the median
+[capture timestamp](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime)
+preceded [drawable presentation](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime)
+by 7.04 ms. Capture also changed the drawable's typical response from
+about 16 to 33 ms. Exclude these processes from timings. Neither missing
+capture samples nor layer receipts determine display drops.
+
+**Checks.** Metal API, load/store and shader validation ran in
+`20261229T214743.677Z-2830564087`. Use `rotatingSurfacesMatchFreshScenes`
+in the Apple GPU lane above. Require all three real surfaces to receive
+repairs and each of six transitions per scene to match an independent
+2× redraw byte for byte. The regular Metal and Vulkan
+(`20261229T214739.327Z-1068413802`) pixel comparisons include plain.
+The Metal renderer, composition and presentation tests passed in
+`20261229T215140.576Z-2951802833`.
+
+The final Mac display run without validation
+(`20261229T214931.590Z-1897601539`) confirmed all 1,800 edits with four
+16.67 ms intervals. Linux (`20261229T215014.635Z-1751916686`) supplied
+1,800 Wayland estimates with one 16.67 ms interval. The Linux application
+already repaired the acquired image. Median target coverage was 17,488
+pixels for both small and large and 576 for motion at 1×. The two-output
+check passed in `20261229T214927.615Z-428980296`. The IOSurface experiment
+covered SDR on one Mac. HDR, color parity through the system compositor,
+iOS and lower-power devices remain unmeasured.
 
 ## Layout performance
 
