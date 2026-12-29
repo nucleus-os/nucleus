@@ -33,6 +33,10 @@ extension ShellHost {
             configurationEpoch = publication.epoch
             configurationGeneration = publication.generation
             applyShellPolicyPreferences()
+            Self.log.info(
+                "config: adopted generation \(configurationGeneration.rawValue) "
+                    + "idle_timeout_seconds=\(liveConfiguration.idleTimeoutSeconds) "
+                    + "idle_notification=\(idleNotification != nil)")
             reportConfigurationDiagnostics(publication.diagnostics)
             try configurationChannel.acknowledge(publication)
         } catch {

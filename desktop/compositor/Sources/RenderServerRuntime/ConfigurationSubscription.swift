@@ -63,7 +63,7 @@ extension CompositorRuntime {
         if projection.nightLight != previous.nightLight {
             refreshNightLight()
         }
-        logRuntime("config: adopted generation \(configurationGeneration.rawValue + 1)")
+        logRuntime("config: adopted generation \(configurationGeneration.rawValue)")
     }
 
     private func reportConfigurationDiagnostics(
