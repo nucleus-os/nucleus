@@ -167,6 +167,7 @@ extension ViewLayerPublisher {
                 snapshots.append(
                     makeSnapshot(
                         view,
+                        acceptedContent: state?.dirtyGenerations.content,
                         parentViewID: item.parentViewID,
                         rootPlacementID: item.rootPlacementID,
                         siblingIndex: item.siblingIndex))
@@ -229,6 +230,7 @@ extension ViewLayerPublisher {
 
     func makeSnapshot(
         _ view: View,
+        acceptedContent: UInt64?,
         parentViewID: ViewID?,
         rootPlacementID: WindowID?,
         siblingIndex: UInt32
@@ -263,7 +265,10 @@ extension ViewLayerPublisher {
             layerKind: view.semanticLayerKind,
             backdropMaterial: backdropMaterial,
             recording: content.recording,
-            paintDamage: content.recording.supportsLocalizedDamage
+            // A rejected or skipped recording can leave this publisher more
+            // than one paint behind. The last delta only covers one step.
+            paintDamage: content.damage != nil && acceptedContent == view.paintDamageBase
+                && content.recording.supportsLocalizedDamage
                 ? content.damage?.canonicalized : nil,
             external: content.external,
             role: presentation.role,
@@ -316,17 +321,20 @@ extension ViewLayerPublisher {
     }
 
     func removedCachedSubtrees(
-        rootedAt roots: Set<ViewID>
+        rootedAt roots: Set<ViewID>,
+        keeping present: Set<ViewID>
     ) -> [ViewID] {
         guard !roots.isEmpty else { return [] }
         var removed = Set<ViewID>()
         var pending = Array(roots)
-        while let viewID = pending.popLast(),
-            removed.insert(viewID).inserted
-        {
+        while let viewID = pending.popLast() {
+            // A surviving branch may have moved out of a removed ancestor.
+            // Its own structural edits contribute separate removal candidates.
+            guard !present.contains(viewID), removed.insert(viewID).inserted else { continue }
             pending.append(
                 contentsOf: visualLayers[viewID]?.childViewIDs ?? [])
         }
+        guard !removed.isEmpty else { return [] }
         return removalOrder(for: removed)
     }
 

@@ -1,14 +1,14 @@
 # Incremental UI layer publication
 
-Status: active. [Retain the ordered batch](../../graphics/render-benchmarking.md#sibling-acceptance)
-after the Linux range experiment. Validation and acceptance are next.
-Keep the single-edit timing variation open through qualification.
+Status: active. Phases 1–5 are complete on Linux. Qualify the complete
+path next. Keep the single-edit timing variation open through qualification.
 
 ## Invariant
 
 Publish the smallest change that preserves every observable effect of
 the committed views. A rejected transaction leaves the last accepted
-visual state intact and the pending changes available for retry.
+visual state intact. Retry pending model changes and retire failed
+animation requests.
 Keep [ViewLayerPublisher](../../../frameworks/ui/Sources/NucleusUI/ViewLayerPublisher.swift)
 as the sole authority for the accepted UI cache. Keep stable layer
 identities, exact fractional frames, native order, per-view policies,
@@ -138,6 +138,13 @@ next clean pass. Record a negative result if no range survives observation.
 
 ## Phase 5 — Reduce validation and acceptance work
 
+**Complete.** [Validation and acceptance](../../graphics/render-benchmarking.md#validation-and-acceptance)
+now share final ancestor checks within a transaction. The producer waits
+for acceptance before advancing a paced window's cache. Linux and macOS
+tests cover rejection, a newer request from a callback, a held tree,
+a branch transferred out of a removed parent and reclaiming capacity.
+The Linux apply workload for 256 changes went from 630 to 577 µs at p50.
+
 Use Phase 1 measurements to remove repeated validation, lookup and
 copying of the same affected identities. Stage only the pending changes
 until the sink accepts. Validate topology and resource references before
@@ -154,6 +161,13 @@ render revision throughout. Require a measured reduction in acceptance
 work with the same validation coverage.
 
 ## Phase 6 — Qualify the complete path
+
+Use the paired [sibling checks](../../graphics/render-benchmarking.md#sibling-acceptance)
+as the first complete intervals. Extend the 341-view resize through
+render-model application. Include the [paced rejection](../../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift)
+and subsequent retry in the end-to-end comparison. Validate rendered
+pixels and resource bindings against a fresh scene independently of
+the frame and topology checks.
 
 Repeat Phase 1 with matched builds and fresh samples. For each change
 measure the complete interval from mutation through layout, display,

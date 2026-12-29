@@ -104,6 +104,10 @@ The view keeps pending damage separate from damage for the last changed
 recording. A draw consumes the pending region at entry. An invalidation
 raised during that draw belongs to the next display. Full invalidation
 supersedes any pending region and needs no rectangle storage.
+Each partial recording identifies the content generation it replaces.
+A publisher can use its damage only if it accepted that generation.
+After it misses a recording, repaint the next changed backing in full.
+Resume local updates from that accepted base.
 
 The view fills its rectangular backing. The layer applies the presented
 corner radii once when compositing that backing. Changing only the corner
@@ -147,9 +151,15 @@ terminal semantic value for motion-scaled animation.
 NucleusUI mutations update the live semantic model immediately. A
 `Transaction` scopes immutable action policy around those writes; it does not
 hold a second copy of view state. Publication authors one sparse visual
-transaction from dirty generations. The publisher updates its accepted cache
-only after the commit sink accepts that transaction, so a rejected commit can
-be retried without semantic or visual cache divergence.
+transaction from dirty generations. A paced context holds ordinary explicit
+commits until the frame. Publication drains those earlier commits in order
+and waits for the sink to accept its own transaction before updating the
+visual cache. A rejected batch fails its own completions and those of
+the dropped suffix. Earlier accepted work still awaits presentation.
+The UI context coalesces requests through the end of each frame,
+including a frame that rejects the publication.
+When removing an old subtree, stop at each branch that moved to a
+surviving parent. It keeps its layers and registered content.
 
 Transaction and animation completion is exactly-once terminal state:
 completed, cancelled, superseded, skipped for reduced motion, or failed.
@@ -233,7 +243,11 @@ snapshots for resizes, external images, backdrops, property links, pending
 animation requests and mixed edits. Preserve native order across both
 representations and use the same geometry update for both. A rejected
 transaction preserves the last accepted layer state and leaves the
-pending damage available for retry. Acceptance acknowledges only the
+pending damage available for retry. Release provisional layers and
+retire captured animation additions with completion handles before
+invoking failure callbacks. Fail those handles once, even when paint
+preparation stops before animation binding. Preserve later requests on
+the same property. Acceptance acknowledges only the
 captured generations. Edits made inside the commit sink stay pending.
 Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.

@@ -15,6 +15,7 @@ private final class ApplyingCommitSink: CommitSink {
     private(set) var tree = LayerTree()
     var onAccept: (() -> Void)?
     var rejectsCommits = false
+    var invalidatesLastUpdate = false
     private(set) var rejectedCommitCount = 0
 
     func commit(_ transaction: LayerTransactionBatch) throws(LayerError) {
@@ -22,7 +23,10 @@ private final class ApplyingCommitSink: CommitSink {
             rejectedCommitCount += 1
             throw .backendFailure(detail: "injected publication failure")
         }
-        let lowered = RenderTransactionLowering.lower(transaction)
+        var lowered = RenderTransactionLowering.lower(transaction)
+        if invalidatesLastUpdate {
+            lowered.propertyUpdates.append(.init(nodeId: .max))
+        }
         switch TransactionApplier.apply(lowered, to: &tree) {
         case .success:
             transactions.append(transaction)
@@ -126,6 +130,32 @@ private final class DamagePaintView: View {
         #expect(root.uiContext === uiContext)
         #expect(sink.transactions.isEmpty)
         #expect(context.layers.isEmpty)
+    }
+
+    @Test func removingTheOldRootKeepsATransferredBranch() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_127, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let old = View()
+        let target = View()
+        let branch = makePaintedTree()
+        old.addSubview(branch.root)
+        _ = try publisher.publish(roots: [old, target])
+        let removed = try #require(publisher.visualLayer(for: old))
+        let parent = try #require(publisher.visualLayer(for: target))
+        let moved = try #require(publisher.visualLayer(for: branch.root))
+        let leaf = try #require(publisher.visualLayer(for: branch.child))
+        let paints = publisher.retainedPaintRegistrationCount
+        target.addSubview(branch.root)
+        _ = try publisher.publish(roots: [target])
+        #expect(sink.transactions.last?.removed == [removed.id])
+        #expect(publisher.visualLayer(for: branch.root) === moved)
+        #expect(publisher.visualLayer(for: branch.child) === leaf)
+        #expect(sink.tree.get(moved.id.rawValue)?.parent == parent.id.rawValue)
+        #expect(sink.tree.get(leaf.id.rawValue)?.parent == moved.id.rawValue)
+        #expect(publisher.retainedPaintRegistrationCount == paints)
+        _ = try publisher.publish(roots: [target])
+        #expect(publisher.lastMetrics.commits == 0)
     }
 
     @Test func reparentingPreservesVisualIdentityAndRegisteredContent() throws {
@@ -351,6 +381,78 @@ private final class DamagePaintView: View {
                 == [GeometryRect(x: 10, y: 12, width: 20, height: 16)])
         #expect(publisher.lastMetrics.localizedPaintUpdates == 1)
         #expect(publisher.lastMetrics.damageRegions == 1)
+    }
+
+    @Test func partialDamageRequiresTheAcceptedBaseRecording() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_125, sink: sink)
+        let view = DamagePaintView()
+        view.frame = Rect(width: 100, height: 80)
+        let publisher = ViewLayerPublisher(context: context)
+        _ = try publisher.publish(roots: [view])
+        let layer = try #require(publisher.visualLayer(for: view))
+        let held = sink.tree
+        let accepted = try #require(held.get(layer.id.rawValue)?.model.content)
+
+        view.color = Color(1, 0, 0, 1)
+        view.setNeedsDisplay(Rect(x: 1, y: 2, width: 10, height: 10))
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [view]) }
+        sink.rejectsCommits = false
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        #expect(sink.transactions.count == 1)
+        #expect(sink.tree.get(layer.id.rawValue)?.model.content == accepted)
+
+        view.color = Color(0, 1, 0, 1)
+        view.setNeedsDisplay(Rect(x: 51, y: 32, width: 10, height: 10))
+        _ = try publisher.publish(roots: [view])
+        let update = try #require(
+            sink.transactions.last?.propertyUpdates.first { $0.properties.content != nil })
+        #expect(update.properties.contentDamage == nil)
+        #expect(publisher.lastMetrics.fullPaintUpdates == 1)
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        #expect(held.get(layer.id.rawValue)?.model.content == accepted)
+        #expect(sink.tree.get(layer.id.rawValue)?.model.content != accepted)
+
+        view.color = Color(0, 0, 1, 1)
+        view.setNeedsDisplay(Rect(x: 16, y: 32, width: 10, height: 10))
+        _ = try publisher.publish(roots: [view])
+        let next = try #require(
+            sink.transactions.last?.propertyUpdates.first { $0.properties.content != nil })
+        #expect(
+            next.properties.contentDamage == [GeometryRect(x: 16, y: 32, width: 10, height: 10)])
+        _ = try publisher.publish(roots: [view])
+        #expect(publisher.lastMetrics.commits == 0)
+    }
+
+    @Test func removingALargeBranchReleasesPublicationStorage() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_126, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let branch = View()
+        root.addSubview(branch)
+        for index in 1...1024 {
+            let leaf = DamagePaintView()
+            leaf.frame = Rect(width: Double(index), height: 4)
+            branch.addSubview(leaf)
+        }
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        sink.rejectsCommits = false
+        #expect(context.layers.isEmpty && context.layers.capacity < 1024)
+        _ = try publisher.publish(roots: [root])
+        let accepted = publisher.visualLayer(for: root)
+        #expect(publisher.retainedPaintRegistrationCount == 1024)
+        #expect(publisher.visualLayers.count == 1026)
+        branch.removeFromSuperview()
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.visualLayer(for: root) === accepted)
+        #expect(publisher.publishedVisualLayerCount == 1)
+        #expect(publisher.retainedPaintRegistrationCount == 0)
+        #expect(publisher.visualLayers.capacity < 1024)
+        #expect(publisher.paintCache.capacity < 1024)
+        #expect(context.layers.capacity < 1024)
     }
 
     @Test func committedFramesReachEveryLayerBeforeTheCleanPass() throws {
@@ -632,6 +734,109 @@ private final class DamagePaintView: View {
         _ = try publisher.publish(roots: [tree.root])
         #expect(publisher.visualLayer(for: newChild) != nil)
         #expect(layer.frame == GeometryRect(x: 50, y: 60, width: 300, height: 200))
+    }
+
+    @Test func rejectedMotionFailsOnceAndRetryUsesTheNewerEdit() throws {
+        for failValidation in [false, true] {
+            let sink = ApplyingCommitSink()
+            let context = try makeContext(id: 8_124, sink: sink)
+            try Application.withContext(context) {
+                let publisher = ViewLayerPublisher(context: context)
+                let root = View()
+                root.frame = Rect(width: 100, height: 12)
+                _ = try publisher.publish(roots: [root])
+                let layer = try #require(publisher.visualLayer(for: root))
+                let count = context.layers.count
+                let held = sink.tree
+                let child = View()
+                root.addSubview(child)
+                var outcomes: [AnimationOutcome] = []
+                var successor: AnimationHandle?
+                let motion = root.animate(.opacity, from: 1, to: 0.25) { outcome in
+                    outcomes.append(outcome)
+                    #expect(context.layers.count == count)
+                    root.frame.x = 8.5
+                    if failValidation {
+                        successor = root.animate(.opacity, from: 1, to: 0.75)
+                    }
+                }
+                sink.invalidatesLastUpdate = failValidation
+                sink.rejectsCommits = !failValidation
+                #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+                sink.invalidatesLastUpdate = false
+                sink.rejectsCommits = false
+                #expect(motion.outcome == .failed && outcomes == [.failed])
+                #expect(publisher.visualLayer(for: child) == nil)
+                #expect(context.layers.count == count)
+                #expect(sink.tree.get(layer.id.rawValue)?.model.properties.opacity == 1)
+                if !failValidation { root.alphaValue = 0.75 }
+                _ = try publisher.publish(roots: [root])
+                let additions = try #require(sink.transactions.last?.animationsAdded)
+                if failValidation {
+                    let replacement = try #require(successor)
+                    #expect(additions.map { $0.1.id } == [replacement.id])
+                    sink.runtimeHost.presentationCompletions.resolve(
+                        rawToken: additions.first?.1.completionToken ?? 0, result: .completed)
+                    #expect(replacement.outcome == .completed)
+                } else {
+                    #expect(additions.isEmpty)
+                }
+                #expect(layer.frame.x == 8.5)
+                #expect(sink.tree.get(layer.id.rawValue)?.model.properties.opacity == 0.75)
+                #expect(held.get(layer.id.rawValue)?.model.properties.opacity == 1)
+                #expect(held.get(layer.id.rawValue)?.children.isEmpty == true)
+                #expect(publisher.visualLayer(for: child) != nil)
+                _ = try publisher.publish(roots: [root])
+                #expect(outcomes == [.failed])
+                #expect(publisher.lastMetrics.commits == 0)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func pacedWindowRejectsBeforeAcknowledgingTheFrame(rejectEarlierCommit: Bool) throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_128, sink: sink)
+        try Application.withContext(context) {
+            let root = View()
+            let window = Window(title: "Rejection")
+            window.setContentView(root)
+            window.orderFront()
+            let scene = WindowScene(
+                windows: [window], uiContext: root.uiContext, visualContext: context)
+            var requests = 0
+            scene.setFrameRequestHandler { requests += 1 }
+            _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 1))
+            if rejectEarlierCommit { try context.transaction { _ in } }
+            let count = context.layers.count
+            let child = View()
+            child.frame = Rect(width: 12, height: 8)
+            root.addSubview(child)
+            let motion = child.animate(.opacity, from: 0, to: 1)
+
+            sink.rejectsCommits = true
+            #expect(throws: UIError.self) {
+                _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 2))
+            }
+            sink.rejectsCommits = false
+            #expect(context.layers.count == count)
+            #expect(motion.outcome == .failed)
+            #expect(!context.hasPendingFrameCommits)
+            let before = requests
+            try context.transaction { _ in }
+            try context.transaction { _ in }
+            #expect(requests == before + 1)
+            child.frame.x = 1.5
+            _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 3))
+            let retry = try #require(sink.transactions.last)
+            #expect(retry.created.count == 1)
+            #expect(retry.created.first?.1.frame.x == 1.5)
+            #expect(retry.animationsAdded.isEmpty)
+            let commits = sink.transactions.count
+            _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 4))
+            #expect(sink.transactions.count == commits)
+            try scene.disconnect()
+        }
     }
 
     @Test func rejectedPublicationFailsScopedCompletion() throws {

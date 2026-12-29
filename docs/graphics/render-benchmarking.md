@@ -1750,6 +1750,61 @@ with application. The first repeat still missed with application.
 All repeat medians were inside the limits. Isolate the variation in
 matched runs before qualifying the complete path.
 
+#### Validation and acceptance
+
+After detachments and ordered insertions, the final parent relation
+is fixed. For property edits validate each affected node once. A walk
+may stop at an earlier validated path. A repeated node in the same
+walk is a cycle. Keep the checks for missing nodes and removed ancestors.
+Apply every write in order, including repeated writes to one node.
+For [256 siblings and a duplicate write](../../frameworks/rendering/Tests/RenderModelTests/RenderTransactionApplyTests.swift)
+check 257 visits including the common root. The next transaction moves
+the last child under a removal and must reject the entire batch.
+
+On Linux CPU 6 the same release controls ran 101 samples per row before
+(`434e8ee89bca`, `38bec144b02b`) and after (`cb245807433f`, `3ef473b1b9e5`).
+Each cell gives independent p50/p99 in µs. The first six rows start
+after layout and include application. The last two start at the edit
+and include layout, all frame reads and application.
+
+| Work | Before A | Before B | After A | After B |
+|---|---:|---:|---:|---:|
+| Last of 256 | 16.0/55.0 | 15.9/53.3 | 16.0/46.9 | 16.0/44.6 |
+| Last 32 of 256 | 93.6/113.6 | 93.7/115.4 | 86.8/102.5 | 86.5/124.9 |
+| All 256 | 630.8/754.0 | 629.9/722.1 | 577.2/708.9 | 575.9/651.6 |
+| Last of 1,024 | 21.3/75.3 | 21.8/114.0 | 22.0/62.6 | 21.4/89.1 |
+| Last 32 of 1,024 | 101.2/174.9 | 98.8/177.3 | 94.4/157.8 | 92.3/144.1 |
+| Last 256 of 1,024 | 639.5/833.4 | 639.9/816.1 | 589.4/691.3 | 585.4/723.9 |
+| First resize, all reads | 645.2/786.4 | 643.0/712.8 | 589.2/666.8 | 588.5/717.2 |
+| Wrap, all reads | 611.2/690.1 | 610.5/813.8 | 558.8/628.6 | 559.4/631.0 |
+
+The diagnostic pair `0c767798b31b` and `a5571f856b88` isolates the
+validation, lowering and root tracking changes before the pacing fix.
+For all 256, validation fell from 123.5/135.8 to 76.8/91.3 µs and
+lowering from 95.3/111.5 to 89.5/94.6. Application was 96.1/108.5
+and 97.3/111.5. Median allocation requests fell from 543 to 20.
+For one of 1,024, validation went from 1.7/5.6 to 2.6/8.9 and
+allocations from 24 to 19.
+
+An intermediate pair (`09ba0f6594a1`, `e9910fb54e21`) took 17.3 and
+17.2 µs at p50 for one of 256 with application and 13.7 and 14.4
+for one of 1,024 in memory. Both crossed the investigation limits.
+Reserve the parent and root alongside the edited nodes. Reuse
+unchanged root identities and build their membership set only for
+removals. The latter in-memory case returned to 12.5/52.8 and
+12.3/57.6 against 12.3/53.1 and 12.0/65.3. Continue to report the
+single-edit distribution. The timed sink accepts immediately.
+
+Exercise paced acceptance in the [publication tests](../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift).
+Reject both the window transaction and a queued predecessor. Check
+that the next frame can create the missing layer at its newest position.
+After a missed partial paint the next changed recording must repaint
+the whole backing. Reject a new 1,024-leaf branch, accept it, remove
+it and check the surviving root and capacities. After removals release
+dictionary storage of at least 1,024 entries when at most a quarter
+is in use. Check that rejected and dropped completions fail once
+while accepted work still waits for presentation.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

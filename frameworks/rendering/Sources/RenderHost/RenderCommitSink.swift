@@ -74,16 +74,6 @@ package final class RenderCommitSink: Layers.CommitSink {
         let lowered = RenderTransactionLowering.lower(transaction)
         lastLowered = lowered
         if case .failure(let error) = store.ingest(lowered) {
-            var tokens = Set(
-                transaction.animationsAdded.map { $0.animation.completionToken }
-            )
-            tokens.insert(transaction.completionToken)
-            for token in tokens where token != 0 {
-                runtimeHost.presentationCompletions.resolve(
-                    rawToken: token,
-                    result: .failed
-                )
-            }
             throw .backendFailure(detail: "render transaction rejected: \(error)")
         }
         requestFrame()

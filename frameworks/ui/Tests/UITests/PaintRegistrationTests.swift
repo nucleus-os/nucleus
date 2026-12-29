@@ -10,6 +10,7 @@ import Testing
 /// per-publish re-registration.
 final class CountingPaintContentRegistrar: PaintContentRegistrar {
     var registrationCount = 0
+    var rejectRegistration: Int?
     var lastPayloadByteCount = 0
     private var next: UInt64 = 1
 
@@ -22,6 +23,7 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
         resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         registrationCount += 1
+        if registrationCount == rejectRegistration { throw .outOfMemory }
         lastPayloadByteCount = payload.count
         defer { next += 1 }
         return next
@@ -271,6 +273,42 @@ private final class PayloadPaintView: View {
         second.removeFromSuperview()
         _ = try publisher.publish(roots: [root])
         #expect(publisher.retainedPaintRegistrationCount == 0)
+    }
+
+    @Test func failedPaintPreparationLeavesAcceptedContentAndRetriesNewerWork() throws {
+        let (registrar, context) = makeCountingContext()
+        try Application.withContext(context) {
+            let publisher = ViewLayerPublisher(context: context)
+            let root = makeStyledView()
+            _ = try publisher.publish(roots: [root])
+            let layer = try #require(publisher.visualLayer(for: root))
+            let count = context.layers.count
+            let child = makeStyledView()
+            child.frame.width = 18
+            root.addSubview(child)
+            root.frame.width = 56
+            let motion = child.animate(.opacity, from: 1, to: 0.25)
+            registrar.rejectRegistration = registrar.registrationCount + 2
+            #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+            #expect(context.layers.count == count)
+            #expect(layer.frame.width == 40)
+            #expect(publisher.visualLayer(for: child) == nil)
+            #expect(publisher.retainedPaintRegistrationCount == 1)
+            #expect(motion.outcome == .failed)
+            root.frame.width = 60
+            child.frame.width = 24
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.animationRequests == 0)
+            #expect(publisher.lastMetrics.contentRegistrations == 2)
+            #expect(layer.frame.width == 60)
+            #expect(publisher.visualLayer(for: child)?.frame.width == 24)
+            #expect(publisher.retainedPaintRegistrationCount == 2)
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.commits == 0)
+            try publisher.invalidate()
+            #expect(publisher.retainedPaintRegistrationCount == 0)
+            #expect(context.layers.isEmpty)
+        }
     }
 
     @Test func oneDirtyLeafHashesAndStagesOnlyItsPath() throws {

@@ -100,10 +100,12 @@ package final class ViewLayerPublisher: ~Sendable {
         #endif
 
         var metrics = ViewPublicationMetrics()
-        if canSkipPublication(
-            roots: roots,
-            rootParent: rootParent,
-            rootSiblingIndex: rootSiblingIndex)
+        let sameRoots = publishedRootViewIDs.elementsEqual(roots.lazy.map(\.view.id))
+        if sameRoots,
+            canSkipPublication(
+                roots: roots,
+                rootParent: rootParent,
+                rootSiblingIndex: rootSiblingIndex)
         {
             metrics.nodesVisited = UInt64(roots.count)
             metrics.cleanSubtreesSkipped = UInt64(roots.count)
@@ -119,12 +121,8 @@ package final class ViewLayerPublisher: ~Sendable {
 
         var snapshots: [ViewLayerSnapshot] = []
         var traversalUpdates: [TraversalUpdate] = []
-        let currentRootViewIDs = Set(roots.map(\.view.id))
-        var removalCandidates = Set(
-            publishedRootViewIDs.filter {
-                !currentRootViewIDs.contains($0)
-            })
-        var structurallyPresent = currentRootViewIDs
+        var removalCandidates: Set<ViewID> = sameRoots ? [] : Set(publishedRootViewIDs)
+        var structurallyPresent: Set<ViewID> = []
         var placementSnapshots: [PlacementSnapshot] = []
         var siblingReorders: [SiblingReorder] = []
         var traversalWork: [TraversalWorkItem] = []
@@ -157,8 +155,11 @@ package final class ViewLayerPublisher: ~Sendable {
             removalCandidates: &removalCandidates,
             structurallyPresent: &structurallyPresent,
             metrics: &metrics)
+        if !removalCandidates.isEmpty {
+            structurallyPresent.formUnion(roots.lazy.map(\.view.id))
+        }
         let removedViewIDs = removedCachedSubtrees(
-            rootedAt: removalCandidates.subtracting(structurallyPresent))
+            rootedAt: removalCandidates, keeping: structurallyPresent)
         #if PUBLICATION_PHASES
         PublicationPhases.end(.traversal)
         #endif
@@ -181,7 +182,7 @@ package final class ViewLayerPublisher: ~Sendable {
                 snapshot.view.markAnimationRequestsPublished(through: generation)
             }
         }
-        publishedRootViewIDs = roots.map(\.view.id)
+        if !sameRoots { publishedRootViewIDs = roots.map(\.view.id) }
         metrics.layersRetained = UInt64(visualLayers.count)
         metrics.layersHidden = UInt64(hiddenVisualLayerCount)
         lastMetrics = metrics
@@ -208,7 +209,7 @@ package final class ViewLayerPublisher: ~Sendable {
         }
     }
 
-    func canSkipPublication(
+    private func canSkipPublication(
         roots: [ViewLayerRootPublication],
         rootParent: Layer?,
         rootSiblingIndex: UInt32
@@ -217,7 +218,6 @@ package final class ViewLayerPublisher: ~Sendable {
             rootAttached,
             rootParentID == rootParent?.id,
             self.rootSiblingIndex == rootSiblingIndex,
-            publishedRootViewIDs == roots.map(\.view.id),
             placementLayers.count
                 == roots.lazy.filter({ $0.placement != nil }).count
         else {
@@ -297,8 +297,9 @@ package final class ViewLayerPublisher: ~Sendable {
         transaction.mutations.append(.removed(rootLayer.id))
 
         do {
-            try transaction.commit()
+            try transaction.commit(.publication)
             applyAcceptedMutations(transaction.mutations)
+            trimLayerRegistry()
             visualLayers.removeAll()
             placementLayers.removeAll()
             linkedViews.removeAll()
@@ -696,7 +697,7 @@ package final class ViewLayerPublisher: ~Sendable {
             metrics.retainedCacheCapacity = visualLayers.capacity
             #endif
 
-            try transaction.commit()
+            try transaction.commit(.publication)
             metrics.commits &+= 1
             applyAcceptedMutations(transaction.mutations)
             #if PUBLICATION_PHASES
@@ -713,14 +714,15 @@ package final class ViewLayerPublisher: ~Sendable {
             self.rootSiblingIndex = rootSiblingIndex
         } catch let error {
             transaction.abort()
-            resolveRejectedCompletions(
-                transaction: transaction,
-                transactionToken: transactionCompletionToken,
-                handles: transactionCompletionHandles)
             for id in newLayerIDs {
                 context.layers.removeValue(forKey: id)
             }
             discardUnacceptedRootIfNeeded()
+            if !newLayerIDs.isEmpty { trimLayerRegistry() }
+            resolveRejectedCompletions(
+                snapshots: snapshots,
+                transactionToken: transactionCompletionToken,
+                handles: transactionCompletionHandles)
             throw UIError(error)
         }
     }

@@ -409,20 +409,25 @@ package enum TransactionApplier: Sendable {
                 : .parent(insertion.parentId)
         }
 
-        // Removals delete their final descendants. Determine membership by
-        // walking each updated node upward rather than materializing the
-        // complete final child graph.
-        for update in txn.propertyUpdates {
+        // The parent relation is now final. An earlier walk proved its entire
+        // path reaches a root without crossing a removal. Only revisiting a
+        // node in the current walk denotes a cycle.
+        guard !txn.propertyUpdates.isEmpty else { return }
+        // Include the parent and root so a single leaf does not grow the table.
+        var visitedBy = [UInt64: Int](minimumCapacity: txn.propertyUpdates.count + 2)
+        for (walk, update) in txn.propertyUpdates.enumerated() {
             var current: UInt64? = update.nodeId
-            var visited: Set<UInt64> = []
             while let nodeID = current {
+                if let previous = visitedBy.updateValue(walk, forKey: nodeID) {
+                    guard previous != walk else {
+                        throw ApplyError.invalidTopology(nodeID: nodeID)
+                    }
+                    break
+                }
                 diagnostics.validationAncestorSteps &+= 1
                 if removalRoots.contains(nodeID) {
                     throw ApplyError.propertyUpdateMissingLayer(
                         nodeID: update.nodeId)
-                }
-                guard visited.insert(nodeID).inserted else {
-                    throw ApplyError.invalidTopology(nodeID: nodeID)
                 }
                 switch topology.parent(
                     of: nodeID,

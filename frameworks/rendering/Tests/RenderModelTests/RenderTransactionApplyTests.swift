@@ -473,6 +473,49 @@ extension Result where Success == Void {
         #expect(tree.get(2)?.parent == 1)
     }
 
+    @Test func propertyUpdatesShareAncestorValidationButKeepWriteOrder() {
+        let context = ContextID(raw: 13)
+        var tree = LayerTree()
+        var setup = Transaction(contextId: context)
+        var transaction = Transaction(contextId: context)
+        for id: UInt64 in 1...257 {
+            setup.created.append(LayerCreated(nodeId: id, kind: .container))
+            setup.inserted.append(
+                LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: .max))
+            if id > 1 {
+                var update = LayerPropertyUpdate(nodeId: id)
+                update.opacity = 0.5
+                transaction.propertyUpdates.append(update)
+            }
+        }
+        #expect(TransactionApplier.apply(setup, to: &tree).succeeded)
+        var last = LayerPropertyUpdate(nodeId: 2)
+        last.opacity = 0.25
+        transaction.propertyUpdates.append(last)
+        var diagnostics = TransactionApplier.ApplyDiagnostics()
+        #expect(
+            TransactionApplier.apply(
+                transaction, to: &tree, diagnostics: &diagnostics
+            ).succeeded)
+        #expect(diagnostics.validationAncestorSteps == 257)
+        #expect(diagnostics.validationNodesVisited == 257)
+        #expect(tree.get(2)?.model.properties.opacity == 0.25)
+        #expect(tree.get(257)?.model.properties.opacity == 0.5)
+
+        // The next transaction has different final parents and removals.
+        // A late invalid update must reject even the valid prefix.
+        transaction.inserted = [LayerInserted(nodeId: 257, parentId: 256, index: 0)]
+        transaction.removed = [LayerRemoved(nodeId: 256)]
+        transaction.propertyUpdates.removeAll { $0.nodeId == 256 }
+        transaction.propertyUpdates.removeLast()
+        #expect(
+            TransactionApplier.apply(
+                transaction, to: &tree
+            ).failure == .propertyUpdateMissingLayer(nodeID: 257))
+        #expect(tree.get(2)?.model.properties.opacity == 0.25)
+        #expect(tree.get(257)?.parent == 1)
+    }
+
     @Test func sparseValidationDoesNotVisitUnrelatedLayers() {
         let layerCount = 2_048
         let context = ContextID(raw: 12)

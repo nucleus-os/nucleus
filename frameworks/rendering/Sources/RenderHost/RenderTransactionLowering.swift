@@ -30,25 +30,19 @@ package enum RenderTransactionLowering {
         txn.groupSeq = batch.groupSequence
         txn.completionToken = batch.completionToken
 
-        for (id, descriptor) in batch.created {
-            txn.created.append(lowerCreated(id, descriptor, contextId: contextId))
+        txn.created = batch.created.map { id, descriptor in
+            lowerCreated(id, descriptor, contextId: contextId)
         }
-        for entry in batch.inserted {
-            txn.inserted.append(
-                RenderModel.LayerInserted(
-                    nodeId: entry.layer.rawValue,
-                    parentId: entry.parent?.rawValue ?? 0,
-                    index: entry.index
-                ))
+        txn.inserted = batch.inserted.map { entry in
+            RenderModel.LayerInserted(
+                nodeId: entry.layer.rawValue,
+                parentId: entry.parent?.rawValue ?? 0,
+                index: entry.index)
         }
-        for id in batch.removed {
-            txn.removed.append(RenderModel.LayerRemoved(nodeId: id.rawValue))
-        }
-        for id in batch.detached {
-            txn.detached.append(RenderModel.LayerDetached(nodeId: id.rawValue))
-        }
-        for (layer, properties) in batch.propertyUpdates {
-            txn.propertyUpdates.append(lowerPropertyUpdate(layer, properties, contextId: contextId))
+        txn.removed = batch.removed.map { RenderModel.LayerRemoved(nodeId: $0.rawValue) }
+        txn.detached = batch.detached.map { RenderModel.LayerDetached(nodeId: $0.rawValue) }
+        txn.propertyUpdates = batch.propertyUpdates.map { layer, properties in
+            lowerPropertyUpdate(layer, properties, contextId: contextId)
         }
         for (layer, animation) in batch.animationsAdded {
             guard

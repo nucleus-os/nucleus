@@ -1,6 +1,21 @@
 internal import Layers
 
+private extension Dictionary {
+    // Leave room for ordinary churn. Release a large high-water allocation
+    // only after enough removals to pay for copying the surviving entries.
+    mutating func trimPublicationCapacity() {
+        guard capacity >= 1024, count <= capacity / 4 else { return }
+        var survivors = Self(minimumCapacity: count)
+        for (key, value) in self { survivors[key] = value }
+        self = survivors
+    }
+}
+
 extension ViewLayerPublisher {
+    func trimLayerRegistry() {
+        context.layers.trimPublicationCapacity()
+    }
+
     struct VisualLayerCache: ~Sendable {
         var layer: Layer
         var parentViewID: ViewID?
@@ -140,5 +155,13 @@ extension ViewLayerPublisher {
 
         hiddenVisualLayerCount += cacheDelta.hiddenLayerCountDelta
         applyPaintCacheDelta(cacheDelta)
+        if !cacheDelta.visualRemovals.isEmpty || !cacheDelta.placementRemovals.isEmpty {
+            visualLayers.trimPublicationCapacity()
+            placementLayers.trimPublicationCapacity()
+            trimLayerRegistry()
+        }
+        if !cacheDelta.paintReferenceChanges.isEmpty {
+            paintCache.trimPublicationCapacity()
+        }
     }
 }

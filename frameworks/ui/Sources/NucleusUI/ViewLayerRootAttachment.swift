@@ -15,7 +15,7 @@ extension ViewLayerPublisher {
         }
 
         do {
-            try transaction.commit()
+            try transaction.commit(.publication)
             applyAcceptedMutations(transaction.mutations)
             rootCreated = true
             rootAttached = true

@@ -154,6 +154,7 @@ open class View: Responder, Accessible, ~Sendable {
     // A pending partial repaint and the last recording's damage can coexist.
     private final class PartialDamage {
         var cached: Rect?
+        var baseContentGeneration: UInt64 = 0
         var pending: Rect?
     }
     private var fullDisplayDamage = false
@@ -162,6 +163,7 @@ open class View: Responder, Accessible, ~Sendable {
         set { if newValue != nil || extras != nil { activeExtras.partialDamage = newValue } }
     }
     var cachedPaintDamage: Rect? { partialDamage?.cached }
+    var paintDamageBase: UInt64? { partialDamage?.baseContentGeneration }
     var pendingDisplayDamage: Rect? { fullDisplayDamage ? .zero : partialDamage?.pending }
 
     func invalidateAllPaint() {
@@ -192,6 +194,7 @@ open class View: Responder, Accessible, ~Sendable {
             // A nested display during draw may have cleared the previous damage.
             if damage != nil && partialDamage == nil { partialDamage = PartialDamage() }
             partialDamage?.cached = damage
+            partialDamage?.baseContentGeneration = dirtyGenerations.content
             recordMutation(.content)
         }
         if let partialDamage, partialDamage.cached == nil, partialDamage.pending == nil {

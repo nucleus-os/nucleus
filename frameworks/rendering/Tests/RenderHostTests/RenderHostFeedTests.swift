@@ -37,6 +37,57 @@ import Testing
         #expect(sink.store.hasPendingDamage)
     }
 
+    @Test @MainActor func rejectedAndDroppedBatchesFailOnlyTheirOwnCompletions() throws {
+        let sink = makeSink()
+        let context = try Layers.Context(id: ContextID(rawValue: 919), commitSink: sink)
+        let registry = sink.runtimeHost.presentationCompletions
+        var failures: [Int] = []
+        var accepted: PresentationCompletionResult?
+        context.paceCommits {}
+        let missing = context.makeLayer()
+        for i in 0..<3 {
+            let token = registry.register { result in
+                if i == 0 {
+                    accepted = result
+                    return
+                }
+                #expect(result == .failed)
+                failures.append(i)
+            }
+            var transaction = Layers.LayerTransaction(
+                context: context, completionToken: token.rawValue)
+            if i == 1 {
+                try transaction.setProperties(.init(opacity: 0.5), for: missing)
+            } else {
+                let layer = transaction.createLayer()
+                try transaction.insert(layer)
+            }
+            try transaction.commit()
+        }
+        #expect(failures.isEmpty)
+        #expect(throws: Layers.LayerError.self) { try context.flushFrame() }
+        #expect(failures == [1, 2])
+        #expect(!context.hasPendingFrameCommits)
+        #expect(registry.pendingCount == 1)
+
+        context.paceCommits(requestingFramesWith: nil)
+        let token = registry.register { result in
+            #expect(result == .failed)
+            failures.append(3)
+        }
+        #expect(throws: Layers.LayerError.self) {
+            var transaction = Layers.LayerTransaction(
+                context: context, completionToken: token.rawValue)
+            try transaction.setProperties(.init(opacity: 0.5), for: missing)
+            try transaction.commit()
+        }
+        #expect(failures == [1, 2, 3])
+        #expect(accepted == nil)
+        sink.store.markPresented()
+        #expect(accepted == .completed)
+        #expect(registry.pendingCount == 0)
+    }
+
     @Test @MainActor func animationCompletionWaitsForTerminalPresentation() throws {
         let sink = makeSink()
         let store = sink.store

@@ -46,15 +46,28 @@ extension ViewLayerPublisher {
     }
 
     func resolveRejectedCompletions(
-        transaction: borrowing LayerTransaction,
+        snapshots: [ViewLayerSnapshot],
         transactionToken: PresentationCompletionToken?,
         handles: [TransactionCompletionHandle]
     ) {
-        for token in animationCompletionTokens(in: transaction)
-        where token != 0 {
-            context.runtimeHost.presentationCompletions.resolve(
-                rawToken: token,
-                result: .failed)
+        // Paint preparation can fail before any animation reaches the journal.
+        // Retire the captured additions before a callback can publish again.
+        let completions = semanticContext?.runtimeHost.presentationCompletions
+        var rejected: [UInt64] = []
+        for snapshot in snapshots {
+            for request in snapshot.animationRequests {
+                guard case .add(let animation) = request.operation,
+                    animation.completionToken != 0
+                else { continue }
+                let animations = snapshot.view.animations
+                if animations?.requests[animation.keyPath]?.generation == request.generation {
+                    animations?.requests[animation.keyPath] = nil
+                }
+                rejected.append(animation.completionToken)
+            }
+        }
+        for token in rejected {
+            completions?.resolve(rawToken: token, result: .failed)
         }
         if let transactionToken {
             context.runtimeHost.presentationCompletions.resolve(
@@ -64,17 +77,6 @@ extension ViewLayerPublisher {
             for handle in handles {
                 handle.resolve(.failed)
             }
-        }
-    }
-
-    private func animationCompletionTokens(
-        in transaction: borrowing LayerTransaction
-    ) -> [UInt64] {
-        transaction.mutations.compactMap {
-            if case .animationAdded(_, let animation) = $0 {
-                return animation.completionToken
-            }
-            return nil
         }
     }
 }

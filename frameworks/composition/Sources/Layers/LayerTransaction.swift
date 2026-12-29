@@ -25,6 +25,7 @@ package protocol CommitSink: AnyObject {
     var resourceHostHandle: UInt64 { get }
     var runtimeHost: LayerRuntimeHost { get }
 
+    /// A throw leaves the producer responsible for its rejected completions.
     func commit(_ transaction: LayerTransactionBatch) throws(LayerError)
 }
 
@@ -187,13 +188,19 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
         propertyCapacity = count
     }
 
-    package mutating func commit() throws(LayerError) {
+    package enum Delivery {
+        case paced
+        /// The producer retains a tentative model until the sink accepts it.
+        case publication
+    }
+
+    package mutating func commit(_ delivery: Delivery = .paced) throws(LayerError) {
         let batch = self.materializedBatch()
         #if PUBLICATION_PHASES
         PublicationPhases.end(.materialize)
         #endif
         _ = context.nextRevision()
-        try context.submit(batch)
+        try context.submit(batch, delivery: delivery)
         #if PUBLICATION_PHASES
         PublicationPhases.end(.submit)
         #endif

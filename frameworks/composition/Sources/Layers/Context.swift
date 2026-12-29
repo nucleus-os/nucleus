@@ -88,8 +88,6 @@ package final class Context: ~Sendable {
     private var frameRequest: (@MainActor () -> Void)?
     /// Batches committed since the last frame, oldest first.
     private var pendingFrameBatches: [LayerTransactionBatch] = []
-    /// Whether a frame was requested for the held work and has not flushed.
-    private var frameRequested = false
 
     /// `commitSink` is required — there is no implicit default. Consumers that
     /// don't link a real host should pass `InMemoryCommitSink()` (the test sink
@@ -238,7 +236,6 @@ package final class Context: ~Sendable {
     /// Passing `nil` stops pacing; the caller flushes what is held first.
     package func paceCommits(requestingFramesWith requestFrame: (@MainActor () -> Void)?) {
         frameRequest = requestFrame
-        frameRequested = false
     }
 
     /// Whether work waits for the next frame.
@@ -252,40 +249,58 @@ package final class Context: ~Sendable {
     package func flushFrame() throws(LayerError) {
         let request = frameRequest
         frameRequest = nil
-        defer {
-            frameRequest = request
-            frameRequested = false
-        }
-        let batches = pendingFrameBatches
-        pendingFrameBatches.removeAll(keepingCapacity: true)
-        for batch in batches {
-            try commitSink.commit(batch)
-        }
+        defer { frameRequest = request }
+        try flushHeldBatches()
         try LayerTransaction.flushImplicit(in: self)
     }
 
-    /// Commit `batch` now, or hold it for the next frame while paced.
-    package func submit(_ batch: LayerTransactionBatch) throws(LayerError) {
-        guard frameRequest != nil else {
-            try commitSink.commit(batch)
+    /// A visual publication ends the wait for earlier explicit commits.
+    /// Its producer rolls back provisional layers before failing callbacks.
+    func submit(
+        _ batch: LayerTransactionBatch, delivery: LayerTransaction.Delivery
+    ) throws(LayerError) {
+        if delivery == .paced, frameRequest != nil {
+            pendingFrameBatches.append(batch)
+            if pendingFrameBatches.count >= Self.pendingFrameBatchLimit {
+                try flushHeldBatches()
+            }
+            requestFrameForHeldWork()
             return
         }
-        pendingFrameBatches.append(batch)
-        if pendingFrameBatches.count >= Self.pendingFrameBatchLimit {
-            let batches = pendingFrameBatches
-            pendingFrameBatches.removeAll(keepingCapacity: true)
-            for batch in batches {
-                try commitSink.commit(batch)
-            }
+        try flushHeldBatches()
+        do {
+            try commitSink.commit(batch)
+        } catch {
+            if delivery == .paced { reject(batch) }
+            throw error
         }
-        requestFrameForHeldWork()
     }
 
-    /// Ask the host for a frame once for whatever the context holds.
+    private func flushHeldBatches() throws(LayerError) {
+        guard !pendingFrameBatches.isEmpty else { return }
+        let batches = pendingFrameBatches
+        pendingFrameBatches.removeAll(keepingCapacity: true)
+        for index in batches.indices {
+            do {
+                try commitSink.commit(batches[index])
+            } catch {
+                for rejected in batches[index...] { reject(rejected) }
+                throw error
+            }
+        }
+    }
+
+    private func reject(_ batch: LayerTransactionBatch) {
+        let completions = runtimeHost.presentationCompletions
+        for (_, animation) in batch.animationsAdded {
+            completions.resolve(rawToken: animation.completionToken, result: .failed)
+        }
+        completions.resolve(rawToken: batch.completionToken, result: .failed)
+    }
+
+    /// The host coalesces requests until its frame ends, including on failure.
     package func requestFrameForHeldWork() {
-        guard let frameRequest, !frameRequested else { return }
-        frameRequested = true
-        frameRequest()
+        frameRequest?()
     }
 
     package func nextRevision() -> UInt32 {
