@@ -51,6 +51,16 @@ preferred width at the same hugging and compression priorities.
 Both rows now put the entire change into the field and return to their
 original widths. This checks allocation, not typographic equivalence.
 
+At 12 and 18 points, wrap a title above a flexible body with six points
+of spacing in a 480-point column. At widths 240, 104 and 240, AppKit
+and Nucleus each gave the title its measured height and the remaining
+height to the body. Both titles grew at the smaller width and returned
+to their original height. A hit at the bottom trailing corner reached
+the native body. In a separate row of two equal-width labels, align
+two 12-point lines next to one 18-point line. Both systems aligned
+the requested first and last baselines within 0.001 points. Keep
+the font metrics and absolute baseline heights local to each system.
+
 The UI suites exercise tie breaking, direction reversal, hit testing,
 hidden membership and a wrapped label at 12 and 18 points. Replay
 all 409 generated histories both with explicit flex and with filling as
@@ -109,8 +119,8 @@ For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
 Use fixed intrinsic test leaves to isolate allocation from font metrics.
-Extend the control comparison to columns, first and last baselines,
-wrapping, hit regions, direction reversal and increased text scale.
+Extend the control comparison to direction reversal and hit regions
+in both systems, including a live change of the text scale.
 For ambiguous ties state the Nucleus rule explicitly.
 
 Remove one arranged child, hide another and reorder the rest. Check

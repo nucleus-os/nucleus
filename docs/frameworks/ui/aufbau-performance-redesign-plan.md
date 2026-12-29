@@ -215,7 +215,8 @@ core in this order:
    use `View(axis:spacing:alignment:distribution:)` and default to fill.
    The existing line solver and hierarchy handle all four distributions.
    The [AppKit comparison](native-layout-qualification.md#application-layout-comparison)
-   checks both axes and a real row of controls. Continue application
+   checks both axes, a real row of controls, a wrapping column and
+   first and last baselines on multiline text. Continue application
    and accessibility checks as the container model expands.
 3. **Implemented.** [Custom containers](nucleus-ui-api-contract.md#layout-model)
    borrow children for one calculation. The tree owns the answer cache

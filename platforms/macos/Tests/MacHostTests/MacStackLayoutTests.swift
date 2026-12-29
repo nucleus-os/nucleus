@@ -89,6 +89,118 @@ import UITestSupport
         }
     }
 
+    @Test func wrappingColumnGivesRemainingSpaceToTheBody() {
+        let text = "A paragraph across several lines of text."
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 480))
+        let reference = NSStackView()
+        reference.translatesAutoresizingMaskIntoConstraints = false
+        reference.orientation = .vertical
+        reference.alignment = .leading
+        reference.spacing = 6
+        reference.distribution = .fill
+        let title = NSTextField(wrappingLabelWithString: text)
+        let body = AppleLeaf(frame: .zero)
+        body.setContentHuggingPriority(.init(100), for: .vertical)
+        host.addSubview(reference)
+        let width = reference.widthAnchor.constraint(equalToConstant: 240)
+        for child: NSView in [title, body] {
+            reference.addArrangedSubview(child)
+            reference.setVisibilityPriority(.mustHold, for: child)
+            child.widthAnchor.constraint(equalTo: reference.widthAnchor).isActive = true
+        }
+        NSLayoutConstraint.activate([
+            width, reference.heightAnchor.constraint(equalToConstant: 480),
+            reference.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            reference.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+
+        let column = View(axis: .vertical, spacing: 6)
+        let label = Label(text)
+        label.lineBreakMode = .byWordWrapping
+        label.numberOfLines = 8
+        let content = View()
+        content.layoutStyle.verticalPriorities.hugging = 100
+        column.replaceArrangedSubviews(with: [label, content])
+        for size: Float in [12, 18] {
+            label.font = .systemFont(ofSize: size)
+            title.font = .systemFont(ofSize: CGFloat(size))
+            var heights: [(Double, Double)] = []
+            for offer in [240.0, 104.0, 240.0] {
+                width.constant = offer
+                title.preferredMaxLayoutWidth = offer
+                host.layoutSubtreeIfNeeded()
+                column.arrange(in: Rect(width: offer, height: 480))
+                #expect(reference.bounds.size == NSSize(width: offer, height: 480))
+                #expect(title.frame.height == title.intrinsicContentSize.height)
+                #expect(body.frame.height == 474 - title.frame.height)
+                let measured = label.measure(LayoutConstraints(maxWidth: offer))
+                #expect(label.frame.height == measured.height)
+                #expect(content.frame.y == label.frame.height + 6)
+                #expect(content.frame.height == 474 - label.frame.height)
+                #expect(column.hitTest(Point(x: offer - 1, y: 479)) === content)
+                heights.append((title.frame.height, label.frame.height))
+            }
+            #expect(heights[1].0 > heights[0].0 && heights[1].1 > heights[0].1)
+            #expect(heights[0].0 == heights[2].0 && heights[0].1 == heights[2].1)
+        }
+    }
+
+    @Test(arguments: [false, true]) func multilineTextAlignsTheRequestedBaseline(last: Bool) {
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 100))
+        let reference = NSStackView()
+        reference.translatesAutoresizingMaskIntoConstraints = false
+        reference.orientation = .horizontal
+        reference.alignment = last ? .lastBaseline : .firstBaseline
+        reference.spacing = 6
+        reference.distribution = .fillEqually
+        host.addSubview(reference)
+        NSLayoutConstraint.activate([
+            reference.widthAnchor.constraint(equalToConstant: 240),
+            reference.heightAnchor.constraint(equalToConstant: 100),
+            reference.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            reference.topAnchor.constraint(equalTo: host.topAnchor),
+        ])
+        let row = View(
+            axis: .horizontal, spacing: 6, alignment: last ? .lastBaseline : .firstBaseline,
+            distribution: .fillEqually)
+        var apple: [NSTextField] = []
+        var labels: [Label] = []
+        for (text, size) in [("One\nTwo", 12), ("Value", 18)] {
+            let field = NSTextField(wrappingLabelWithString: text)
+            field.font = .systemFont(ofSize: CGFloat(size))
+            reference.addArrangedSubview(field)
+            reference.setVisibilityPriority(.mustHold, for: field)
+            apple.append(field)
+            let label = Label(text)
+            label.numberOfLines = 2
+            label.lineBreakMode = .byWordWrapping
+            label.font = .systemFont(ofSize: Float(size))
+            row.addArrangedSubview(label)
+            labels.append(label)
+        }
+        host.layoutSubtreeIfNeeded()
+        row.arrange(in: Rect(width: 240, height: 100))
+        let expected = apple.map { field in
+            let top = reference.isFlipped ? field.frame.minY : 100 - field.frame.maxY
+            let offset =
+                last
+                ? field.frame.height - field.lastBaselineOffsetFromBottom
+                : field.firstBaselineOffsetFromTop
+            return top + offset
+        }
+        let actual = labels.map { label in
+            let offset =
+                last
+                ? label.frame.height - label.lastBaselineOffsetFromBottom
+                : label.firstBaselineOffsetFromTop
+            return label.frame.y + offset
+        }
+        #expect(apple[0].frame.height > apple[1].frame.height)
+        #expect(labels[0].frame.height > labels[1].frame.height)
+        #expect(abs(expected[0] - expected[1]) < 0.001)
+        #expect(abs(actual[0] - actual[1]) < 0.001)
+    }
+
     @Test(arguments: [2, 3]) func sharedDistributionsOnBothAxes(count: Int) {
         let distributions: [(StackDistribution, NSStackView.Distribution)] = [
             (.fill, .fill), (.fillEqually, .fillEqually),
