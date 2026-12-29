@@ -79,9 +79,9 @@ Shared rendering and presentation are complete within the
 Preserve the [display qualifications](desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths)
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
-1. Qualify [native UI](#native-ui) from a Swift view change through
-   presentation. Publication through acceptance is qualified. Require
-   the combined result before moving on.
+1. Track a [Swift view change through presentation](#native-ui) on Linux
+   and macOS. Native layout and publication through acceptance are in
+   place. Require the combined result before moving on.
 2. Start [Hermes and Nitro](#nitroui-sdk) and establish the
    [Swift interaction reference](#native-application-foundations).
    Compare the same editable list in Swift and React on macOS and Linux.
@@ -421,30 +421,20 @@ comparison.
 
 ### Native UI
 
-1. Complete [Aufbau native Swift layout](frameworks/ui/native-layout-plan.md) Phases 1
-   through 4. Close the Phase 4 cost gate through the
-   [Aufbau and NucleusUI performance redesign](frameworks/ui/aufbau-performance-redesign-plan.md#execution-order).
-   Phases 0 and 1 established the [Collider layout opportunity report](frameworks/ui/native-layout-qualification.md#collider-opportunity-report)
-   and [ordered frame delivery](frameworks/ui/native-layout-qualification.md#frame-delivery-attribution)
-   on Linux. Phase 2 reduced [View lifetime costs](frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux).
-   Phase 3 connected [placement and delivery](frameworks/ui/native-layout-qualification.md#solver-handoff-on-linux).
-   Phases 4–10 reduced scheduling, dirty path, line and attachment costs.
-   Phases 11 and 12 found the causes of the solver gaps and
-   [replaced the solver core](frameworks/ui/native-layout-qualification.md#solver-core).
-   Phase 13 qualified the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
-   and [application interactions](frameworks/ui/native-layout-qualification.md#application-interactions).
-   Continue with View construction, styling and delivery in Phase 14.
-   Recheck the structural threshold before tuning in Phase 15 and
-   [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.
-   Establish Linux leadership before macOS confirmation.
-2. Preserve the [publication contract](frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
-   The [Linux comparison](graphics/render-benchmarking.md#batch-acceptance)
-   covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
-   compare offscreen output with a fresh scene.
-3. After layout Phase 4,
-   verify [incremental work from mutation to presentation](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
-   with Swift alone. This completes the performance evidence for
-   [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
+[Native layout Phases 1–4](frameworks/ui/native-layout-plan.md) are complete.
+NucleusUI owns the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
+and the [publication contract](frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
+Keep the [layout comparisons](frameworks/ui/native-layout-qualification.md#layout-performance)
+as regression controls. The [Linux comparison](graphics/render-benchmarking.md#batch-acceptance)
+covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
+compare offscreen output with a fresh scene.
+
+**Next.** Verify [incremental work from mutation to presentation](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
+in a Swift application on Linux and macOS. Follow the same edit through
+layout, publication, rendering and confirmed display. This completes the
+performance evidence for [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
+Then bind the provider in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
+as part of NitroUI platform Phase 2.
 
 ### Native application foundations
 

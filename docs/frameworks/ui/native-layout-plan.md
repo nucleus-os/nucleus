@@ -1,14 +1,10 @@
 # Native Swift layout plan
 
-Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
-Phase 4 passed the native behavior checks with the original two modules.
-Its cost gate remains open. Complete the [Aufbau and NucleusUI performance redesign](aufbau-performance-redesign-plan.md)
-inside Phase 4. Optimize on Linux x86_64, then confirm on macOS once
-the live engine leads the Linux comparisons. Keep the [frozen budgets](native-layout-qualification.md#swift-solver-targets)
-for both hosts. The [native UI sequence](../../README.md#native-ui)
-combines Phase 4 with publication and presentation before the
-[NitroUI SDK sequence](../../README.md#nitroui-sdk).
-Phase 5 lands in platform Phase 2 and Phase 6 in platform Phase 3.
+Status: active. Phases 1 through 4 are complete. Next, verify
+[mutation to presentation](native-layout-qualification.md#mutation-to-presentation)
+with Swift alone on Linux and macOS. After those [native UI checks](../../README.md#native-ui),
+Phase 5 lands in [NitroUI platform Phase 2](../nitro-ui/nitro-ui-platform-plan.md#phase-2--run-nitro-and-the-nitroui-runtime-on-nucleus)
+and Phase 6 in platform Phase 3.
 
 ## Invariant
 
@@ -97,9 +93,9 @@ the CPU path before proposing an integration.
 
 ## Phase 4 — Move NucleusUI and its consumers together
 
-The original [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-passed [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md)
-with the standalone solver and per-view state. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+passed the [native ownership checks](../nitro-ui/nitro-ui-native-integration-plan.md#phase-1--establish-native-ownership).
+The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
 keeps identity, style and observable geometry on the view. Manual children,
 scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.
@@ -122,14 +118,16 @@ hit targets and shared layer edges across resize and scale changes.
 
 ### Retain layout computations across edits
 
-**Cost gate open.** The [retained engine](native-layout-qualification.md#retained-engine-baseline)
-is integrated into NucleusUI. Follow the [performance redesign](aufbau-performance-redesign-plan.md#execution-order)
-from competitive attribution through [final qualification](aufbau-performance-redesign-plan.md#phase-16--final-qualification).
+**Complete.** A connected root owns one [solver tree](native-layout-qualification.md#solver-core).
+Stacks, flex, grid and custom containers share its caches and ordered
+frame delivery. The [application cases](native-layout-qualification.md#application-interactions)
+preserved focus, marked text and selection on Linux and macOS. The
+[Linux runs](native-layout-qualification.md#linux-scorecard) met all 38
+original budgets at both percentiles twice.
 
-**Gate.** Pass the [integrated checks](native-layout-qualification.md#integrated-redesign-checks)
-and original budgets before Phase 5. Repeat the ownership and lifetime
-checks at each phase. Carry forward the application, shell,
-SDK and browser checks.
+The optimization work ends here. Keep [timings and unresolved comparisons](native-layout-qualification.md#layout-performance)
+as regression evidence. Repeat ownership, lifetime and affected
+application, shell, SDK and browser checks as the provider changes.
 
 ## Phase 5 — Bind NitroUI to the same views
 

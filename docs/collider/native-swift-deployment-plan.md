@@ -118,7 +118,7 @@ for cold builds, warm hits, edits, restoration and remote reuse.
 **Gate.** Run Collider's Go tests, both native role selections, staged SDK
 checks and the desktop generation tests. Check Android and Wasm for changes
 in shared inputs. Repeat Phase 1 on the final graph. Compare NucleusUI with
-Taffy, Starlight and Yoga under the [live layout protocol](../frameworks/ui/native-layout-qualification.md#integrated-redesign-checks)
+Taffy, Starlight and Yoga under the [live layout protocol](../frameworks/ui/native-layout-qualification.md#layout-performance)
 separately from compiler effects. Report workload regressions, build cost
 and storage alongside gains. Resolve correctness or unexplained performance
 regressions before switching defaults. Keep one build policy. Move the

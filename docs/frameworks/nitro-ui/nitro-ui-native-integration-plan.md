@@ -41,9 +41,9 @@ separately.
 
 The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
 passed the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
-with per-view state. Repeat them during the [Aufbau and NucleusUI performance redesign](../ui/aufbau-performance-redesign-plan.md)
-in native layout Phase 4. Exercise mixed slots, reentrant edits and
-destruction during measurement with root-owned state. Bind foreign
+with root-owned solver state. Repeat the [lifetime cases](../ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
+when binding the provider. Exercise mixed slots, reentrant edits and
+destruction during measurement. Bind foreign
 handles to checked view identities. Keep storage slots and indices
 private to NucleusUI even when a view moves between roots.
 

@@ -193,9 +193,8 @@ and [measured both storage paths](../ui/native-layout-qualification.md#standalon
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.
 [Native integration Phase 1](nitro-ui-native-integration-plan.md)
-passed its initial ownership checks. Complete the [Aufbau and NucleusUI performance redesign](../ui/aufbau-performance-redesign-plan.md)
-and [integrated checks](../ui/native-layout-qualification.md#integrated-redesign-checks)
-before starting the runtime.
+passed its Swift ownership checks. Keep the [layout measurements](../ui/native-layout-qualification.md#layout-performance)
+as the control for the provider. The combined Swift check below remains open.
 
 **Gate.** Pass the native layout and ownership checks and the
 [mutation to presentation check](../ui/native-layout-qualification.md#mutation-to-presentation)

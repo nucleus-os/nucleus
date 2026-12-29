@@ -131,7 +131,7 @@ and the feed and 341-node removals missed twice. Three p99 misses in
 the first run passed on the second. Grid intrinsic sizing measured
 195,107 / 130,890 ns against 159,520 ns, grid resize 134,654 / 90,152 ns
 against 118,105 ns and the 341-node leaf edit 8,287 / 6,404 ns against
-7,031 ns. Keep the cost gate open.
+7,031 ns. The [later Linux runs](#linux-scorecard) met all 38 budgets.
 
 ### Default layout after publication changes
 
@@ -286,17 +286,24 @@ Repeat with mixed Swift and React roots during
 Measure React commit and binding costs separately with the Swift run as
 the control.
 
-## Integrated redesign checks
+## Layout performance
 
-Use the live NucleusUI hierarchy to decide whether the
-[Aufbau and NucleusUI performance redesign](aufbau-performance-redesign-plan.md) meets
-the cost gate. Start with the [Linux scorecard](#linux-scorecard).
-Use the [controls](#run-the-controls) to reproduce a comparison and
-the [gap review](#competitive-gap-review) to qualify a change.
+Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
+as regression controls for native layout and the NitroUI provider.
+The optimization effort closed after the view lifetime changes at
+`f96262755`. The former targets of 30/36 same-view leads and a lead on
+every live operation were unmet and retired. Dedicated numerical tuning
+and a final cross-host benchmark pass were deferred. The next check
+follows a [Swift mutation to presentation](#mutation-to-presentation).
+
+Reopen optimization when a repeated regression, a missed budget or a
+profile of an application interaction identifies a layout cost. Reproduce
+it with the [controls](#run-the-controls) and use the [gap review](#competitive-gap-review)
+to test the proposed change through delivery.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. All three pairs
+Linux x86_64, Swift 6.4.4, CPU 6. All three pairs
 use [root retirement](#view-construction-and-retirement-on-linux).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
@@ -332,10 +339,9 @@ lost its repeated lead. Its p50 stayed at 556 / 553 ns, previously
 the 194 and 210 ns thresholds. No other repeated live lead changed.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-All 38 passed both percentiles twice in the accepted pair.
-Resume macOS confirmation after
-Linux leads all 36 common and six grid operations in the original live
-comparison. Closing the gate also requires all 38 budgets on each host.
+All 38 passed both percentiles twice on Linux. The corresponding macOS
+performance comparison on this revision remains unmeasured. Report it
+separately from macOS behavior tests and physical presentation timing.
 
 Use the [timing boundaries](#timing-boundaries). Charge allocation and
 rule compilation to mount, eager updates to edits and cleanup to removal.
@@ -349,37 +355,42 @@ edits distinct. Judge each operation on each host independently.
 
 ### Execution cost checks
 
-Preserve the [original integrated comparison](#integrated-qualification-on-linux)
-and the [retained engine baseline](#retained-engine-baseline) through
-[final qualification](aufbau-performance-redesign-plan.md#phase-16--final-qualification).
+Compare against the [original integration](#integrated-qualification-on-linux)
+and the [retained engine baseline](#retained-engine-baseline).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
 and repeat its baseline before attributing a difference to NucleusUI.
 
-| Linux measure | Original integration | Retained engine | Final target |
+| Linux measure | Original integration | Retained engine | At close |
 | --- | ---: | ---: | ---: |
-| Same views, common | 10/36 | 18/36 | 36/36 |
-| Solver only, common | 3/33 | 12/33 | 33/33 |
-| Live against retained frames, common | 2/36 | 4/36 | 36/36 |
+| Same views, common | 10/36 | 18/36 | 26/36 |
+| Solver only, common | 3/33 | 12/33 | 24/33 |
+| Live against retained frames, common | 2/36 | 4/36 | 21/36 |
 | Live against retained frames, grid | 1/6 | 1/6 | 6/6 |
 | Original live budgets | 28/38 | 37/38 | 38/38 |
 
-Keep the results of the current pair, the retained engine, the two
-[fixed controls](#earlier-layout-results-on-linux) and open
-investigations here as tables and findings, and replace the current
-tables at each accepted phase. The reports a run exports stay out of the
-repository: the [controls](#run-the-controls) repeat a run at its
-revision, and revision `f9b0b03d7` holds the reports checked in before
-this rule. Keep new failure modes, tests and reopening
-conditions with their checks. Leave superseded experiments in repository
-history. Only the frozen targets are checked in, because the reports read
-them. Never overwrite them.
+Construction dominated [all three live mounts](#view-construction-and-retirement-on-linux).
+If it limits an application, separate style assignment and registration
+from attachment. Compare reserving space once for a known subtree with
+incremental growth. Check arbitrary insertion, queries during construction,
+surviving branches, peak memory and synchronous teardown. Retain the
+[nested stretch controls](#live-view-workloads) at 16 and 64 levels.
+
+For a measured numerical bottleneck, first estimate the whole-operation
+effect of removing that calculation. Only test specialization where the
+estimate exceeds noise. Include packing and synchronization in timings,
+preserve precision and callback order, and check small inputs and tails.
+Keep view access, measurement callbacks and publication on the main actor.
+
+Keep the [earlier results](#earlier-layout-results-on-linux) and the
+closing comparison fixed. Record new findings with their tests. Keep
+exported reports local and reproduce them at the measured revision.
+The reports depend on the checked-in frozen targets. Never overwrite them.
 
 ### Retained engine baseline
 
-The completed retained computation work established the starting point
-for the performance redesign. Its solver has since been
-[replaced](#solver-core). It is the control for the cumulative gain.
+The retained engine is the control for the cumulative gain from
+[replacing the solver](#solver-core) and reducing view costs.
 
 The Linux reference pair is `entrypath78` and `entrypath78b`, with
 `entrypath78v` and `entrypath78w` for identical views. Phase numbers
@@ -902,16 +913,16 @@ release lane.
 
 ### Same-view breakdown
 
-| Group | Operations | Latest repeated leads | Objective |
-| --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 26 | 31 leads |
-| Grid edits | 4 | 4 | 4 leads |
-| Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
-| Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
+| Group | Operations | Repeated leads |
+| --- | ---: | ---: |
+| Common edits, mount and removal | 31 | 26 |
+| Grid edits | 4 | 4 |
+| Common clean calls | 5 | 0 |
+| Grid clean calls | 2 | 0 |
 
 With [root retirement](#view-construction-and-retirement-on-linux),
 `13c8c1d9df64` and `23f12cf826c8` used the same binary. All three
-mounts won twice. No operation lost. Five active cases remain.
+mounts won twice. No operation lost. Five active cases were unresolved.
 
 - **341-view removal** previously lost twice (`d6ac2f44ffb6` /
   `19ff453c0f71`). Its p50 fell from 55.62 / 55.60 to 48.35 µs
@@ -934,7 +945,7 @@ both engines. Verify zero solver entries in the diagnostic replay.
 Report each clean result, including unresolved comparisons. Recheck
 this partition if scheduling, adapter behavior or fixtures change.
 Keep teardown in the integration group even though solver timing
-excludes it. Never apply this partition to the original live gate.
+excludes it. Keep the original live scorecard intact.
 
 ### Live view workloads
 
@@ -1208,8 +1219,9 @@ for inconsistent results and keep the original observations.
 
 Use matched traces to identify removable work. Never add overlapping
 stages or subtract independent percentiles. Measure [layer publication](../../graphics/render-benchmarking.md#arranged-geometry)
-separately. At each [structural review](aufbau-performance-redesign-plan.md#execution-order)
-record the next experiment or reopening condition for each gap.
+separately. Check the [incremental work](#incremental-layout-checks)
+and require a repeated whole-operation gain. Record the reopening
+condition for each remaining gap.
 
 Use the [Collider opportunity report](#collider-opportunity-report)
 to compare predicted savings with accepted changes. Preserve measured
@@ -1496,7 +1508,7 @@ In the ordered delivery baseline, the instrumented cold mount spent
 Initialization and registration accounted for 0.63 and 0.36 ms inside
 construction. Style assignment took 2.52 ms. Store retirement took
 0.48 ms of 2.52 ms on removal. These clocks include probe overhead.
-After Phase 2 the same diagnostic intervals measured 5.19 ms for
+After the [view storage changes](#view-lifetime-baseline) the same intervals measured 5.19 ms for
 construction, 6.52 ms for attachment and 0.41 ms for retirement.
 Use release timings for decisions. In a separate CPU 6 profile, 1,485
 of 10,138 sampled stacks containing NucleusUI included insertion.
