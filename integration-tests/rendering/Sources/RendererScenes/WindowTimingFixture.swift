@@ -50,20 +50,24 @@ package final class WindowTimingFixture {
                     id, event, run: measuring ? 1 : nil, effects: marker.map { [$0.effect] } ?? [])
                 guard let sample = state.history.samples[id], sample.end != nil else { return nil }
                 if measuring { state.steps.insert(markerStep) }
-                if final, !state.finished, sample.shown != nil {
+                if final, !state.finished, sample.completion != nil {
                     state.finished = true
                     return Self.summary(state.history) + " steps=\(state.steps.count)"
                 }
-                if let marker, !state.answered.contains(marker.effect),
-                    case .shown(let first, let latency, let source, _) = state.history.response(
-                        window: window, effect: marker.effect, occurred: marker.occurred)
+                guard let marker, !state.answered.contains(marker.effect) else { return nil }
+                let prefix = "effect \(marker.effect) occurred=\(marker.occurred) "
+                let line: String
+                switch state.history.response(
+                    window: window, effect: marker.effect, occurred: marker.occurred)
                 {
-                    state.answered.insert(marker.effect)
-                    return
-                        "effect \(marker.effect) occurred=\(marker.occurred) latency_ns=\(latency) "
-                        + "frame=\(first.serial) source=\(source)"
+                case .shown(let first, let latency, let source, _):
+                    line = prefix + "latency_ns=\(latency) frame=\(first.serial) source=\(source)"
+                case .receipt(let first, let elapsed):
+                    line = prefix + "receipt_ns=\(elapsed) frame=\(first.serial) source=receipt"
+                case .noEffect, .unknown: return nil
                 }
-                return nil
+                state.answered.insert(marker.effect)
+                return line
             }
             if let line { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
         }
@@ -76,7 +80,8 @@ package final class WindowTimingFixture {
             .sorted { $0.id.serial < $1.id.serial }
         let times = samples.compactMap(\.duration).sorted()
         let rendering = samples.compactMap(\.renderer).sorted()
-        let shown = samples.compactMap(\.shown)
+        let completed = samples.compactMap(\.completion)
+        let receipts = completed.filter { $0.source == .receipt }.count
         let gaps = zip(samples, samples.dropFirst()).compactMap { $1.missed(since: $0) }
         let discarded = samples.filter {
             if case .discarded = $0.feedback { return true }
@@ -86,11 +91,11 @@ package final class WindowTimingFixture {
         let unknown = samples.count - 1 - gaps.count
         let retired = samples.filter { $0.retirement?.success == true }.count
         let prefix =
-            "timing frames=\(samples.count) timed=\(times.count) shown=\(shown.count) "
-            + "discarded=\(discarded) "
+            "timing frames=\(samples.count) timed=\(times.count) "
+            + "shown=\(completed.count - receipts) receipts=\(receipts) discarded=\(discarded) "
             + "retired=\(retired) missed=\(gaps.isEmpty ? "unknown" : String(missed)) "
             + "unknown_gaps=\(unknown) lost=\(history.lostEvents)"
-        guard let first = samples.first, let presentation = shown.first,
+        guard let first = samples.first, let presentation = completed.first,
             let output = presentation.output, !times.isEmpty
         else { return prefix + " budget=unknown" }
         let index = (99 * times.count - 1) / 100
@@ -103,8 +108,8 @@ package final class WindowTimingFixture {
             + "max_ns=\(times[times.count - 1]) renderer_p99_ns=\(renderer)"
         guard history.lostEvents == 0, times.count == samples.count,
             samples.allSatisfy({ $0.id.generation == first.id.generation }),
-            shown.count + discarded == samples.count,
-            shown.allSatisfy({ $0.output == output && $0.refresh == presentation.refresh })
+            receipts == 0, completed.count + discarded == samples.count,
+            completed.allSatisfy({ $0.output == output && $0.refresh == presentation.refresh })
         else { return details + " budget=unknown" }
         let period: UInt64
         switch presentation.refresh {

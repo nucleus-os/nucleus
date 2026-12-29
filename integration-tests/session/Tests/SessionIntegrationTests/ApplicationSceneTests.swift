@@ -95,7 +95,26 @@ extension SessionTests {
                         app.log.split(separator: "\n").first { $0.hasPrefix("timing ") },
                         "\(app.report)")
                     TestSession.report(String(line))
-                    #expect(line.contains("budget=pass") && line.hasSuffix("steps=250"))
+                    let fields = SeatTests.fields(of: String(line))
+                    #expect(fields["steps"] == "250")
+                    if try SeatTests.completionOnly(session, output) {
+                        // The client has no refresh evidence. Compare callback-to-submit
+                        // work against the configured fixed mode independently.
+                        let display = try #require(
+                            try session.frames().first { $0.output == output })
+                        try #require(!display.variableRefresh && display.refreshNanoseconds > 0)
+                        for key in ["frames", "timed", "retired", "receipts"] {
+                            #expect(fields[key] == "250")
+                        }
+                        #expect(fields["shown"] == "0" && fields["lost"] == "0")
+                        #expect(fields["source"] == "receipt" && fields["budget"] == "unknown")
+                        #expect(fields["missed"] == "unknown" && fields["unknown_gaps"] == "249")
+                        let p99 = try #require(fields["p99_ns"].flatMap { UInt64($0) })
+                        #expect(p99 <= display.refreshNanoseconds)
+                        TestSession.report("Work budget period_ns=\(display.refreshNanoseconds)")
+                    } else {
+                        #expect(fields["budget"] == "pass")
+                    }
                 }
                 try app.signal(SIGTERM)
                 let end = ContinuousClock.now + .seconds(10)

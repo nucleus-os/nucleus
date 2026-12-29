@@ -28,11 +28,14 @@ package struct WindowFrameHistory: Sendable {
             return end - start
         }
 
-        package var shown: Presentation? {
-            guard case .received(let result) = feedback, result.source != .receipt else {
-                return nil
-            }
+        package var completion: Presentation? {
+            guard case .received(let result) = feedback else { return nil }
             return result
+        }
+
+        package var shown: Presentation? {
+            guard let completion, completion.source != .receipt else { return nil }
+            return completion
         }
 
         package var targetError: Int64? {
@@ -110,11 +113,13 @@ package struct WindowFrameHistory: Sendable {
 
     package enum Response {
         case noEffect, unknown
+        /// The first frame carrying the effect completed. Visibility is unknown.
+        case receipt(ID, elapsed: UInt64)
         case shown(ID, latency: UInt64, source: WindowFrameProbe.Source, uncertainty: UInt64?)
     }
 
-    /// Resolve only a declared visual effect against its first showing.
-    /// A receipt or missing earlier report could hide that first showing.
+    /// Resolve a declared effect against its first completed submission.
+    /// A later showing can never upgrade an earlier receipt.
     package func response(window: UInt64, effect: UInt64?, occurred: UInt64) -> Response {
         guard let effect else { return .noEffect }
         guard lostEvents == 0 else { return .unknown }
@@ -126,9 +131,10 @@ package struct WindowFrameHistory: Sendable {
             case .pending, .cancelled: return .unknown
             case .discarded: continue
             case .received(let feedback):
-                guard sample.end != nil, feedback.source != .receipt,
-                    feedback.time >= occurred
-                else { return .unknown }
+                guard sample.end != nil, feedback.time >= occurred else { return .unknown }
+                if feedback.source == .receipt {
+                    return .receipt(sample.id, elapsed: feedback.time - occurred)
+                }
                 return .shown(
                     sample.id, latency: feedback.time - occurred,
                     source: feedback.source, uncertainty: feedback.uncertainty)

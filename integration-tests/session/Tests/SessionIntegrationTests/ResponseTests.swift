@@ -62,6 +62,14 @@ extension SessionTests {
                         let record = try #require(
                             app.log.split(separator: "\n").first { $0.hasPrefix(effect) },
                             "\(app.report)")
+                        if try SeatTests.completionOnly(session, output) {
+                            let fields = SeatTests.fields(of: String(record))
+                            #expect(fields["source"] == "receipt" && fields["latency_ns"] == nil)
+                            let elapsed = try #require(fields["receipt_ns"].flatMap { UInt64($0) })
+                            let start = try #require(fields["occurred"].flatMap { UInt64($0) })
+                            #expect(start + elapsed >= times[2])
+                            #expect(start + elapsed <= shown.presentationNanoseconds)
+                        }
                         TestSession.report(String(record))
                     }
                     let image = try session.capture(output, source: .composited)

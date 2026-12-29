@@ -84,16 +84,43 @@ import Testing
     @Test func anEarlyReceiptAndATruncatedTraceCannotProvePresentation() throws {
         var history = WindowFrameHistory(capacity: 1)
         history.record(id(1), shown(20, source: .receipt), run: nil, effects: [5])
-        history.record(id(1), submit(10, target: 15), run: nil, effects: [5])
         guard case .unknown = history.response(window: 1, effect: 5, occurred: 8) else {
+            Issue.record("The submission is still pending")
+            return
+        }
+        history.record(id(1), submit(10, target: 15), run: nil, effects: [5])
+        let response = history.response(window: 1, effect: 5, occurred: 8)
+        guard case .receipt(let frame, 12) = response else {
             Issue.record("A receipt cannot prove visibility")
             return
         }
+        #expect(frame == id(1))
         let sample = try #require(history.samples[id(1)])
         #expect(sample.duration == 4)
         #expect(sample.shown == nil)
         history.record(id(2), shown(40), run: nil, effects: [])
         #expect(history.samples.count == 1)
         #expect(history.lostEvents == 1)
+        guard case .unknown = history.response(window: 1, effect: 5, occurred: 8) else {
+            Issue.record("An incomplete history cannot establish first completion")
+            return
+        }
+    }
+
+    @Test func laterVisibilityCannotRedateAReceipt() {
+        var history = WindowFrameHistory(capacity: 3)
+        for serial: UInt64 in 1...3 {
+            history.record(
+                id(serial), submit(serial * 10, target: serial * 10 + 5), run: nil, effects: [5])
+        }
+        history.record(id(1), .discarded, run: nil, effects: [])
+        history.record(id(2), shown(25, source: .receipt), run: nil, effects: [])
+        history.record(id(3), shown(35), run: nil, effects: [])
+        let response = history.response(window: 1, effect: 5, occurred: 8)
+        guard case .receipt(let frame, 17) = response else {
+            Issue.record("Expected completion without a presentation date")
+            return
+        }
+        #expect(frame == id(2))
     }
 }

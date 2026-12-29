@@ -386,9 +386,7 @@ extension SessionTests {
             }
         }
 
-        private static func completionOnly(_ session: TestSession, _ output: OutputID) throws
-            -> Bool
-        {
+        static func completionOnly(_ session: TestSession, _ output: OutputID) throws -> Bool {
             let line = try #require(
                 session.log.split(separator: "\n").last {
                     $0.contains("[renderer-drm]") && $0.contains(": attached ")
@@ -1105,8 +1103,8 @@ extension SessionTests {
             ["sh", "-c", "while :; do printf x; sleep \(seconds); done"]
         }
 
-        /// The `key=value` fields of an attach line.
-        private static func fields(of line: String) -> [String: String] {
+        /// The `key=value` fields of a diagnostic line.
+        static func fields(of line: String) -> [String: String] {
             var fields: [String: String] = [:]
             for field in line.split(separator: " ") {
                 guard let equals = field.firstIndex(of: "=") else { continue }

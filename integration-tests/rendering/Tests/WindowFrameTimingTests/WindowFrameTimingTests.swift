@@ -122,7 +122,7 @@ import Testing
         }
     }
 
-    @Test func receiptAloneLeavesInputUnresolved() {
+    @Test func completionAloneLeavesVisibilityUnresolved() {
         var history = WindowFrameHistory(capacity: 1)
         history.record(id(1), submission(10), run: nil, effects: [1])
         #if os(macOS)
@@ -136,7 +136,15 @@ import Testing
         #endif
         history.record(id(1), event, run: nil, effects: [])
         #expect(history.samples[id(1)]?.shown == nil)
-        guard case .unknown = history.response(window: 1, effect: 1, occurred: 9 * period)
-        else { Issue.record("Completion alone settled input"); return }
+        let response = history.response(window: 1, effect: 1, occurred: 9 * period)
+        #if os(macOS)
+        guard case .unknown = response else { Issue.record("Retirement settled input"); return }
+        #else
+        guard case .receipt(let frame, let elapsed) = response else {
+            Issue.record("Expected time to receipt only")
+            return
+        }
+        #expect(frame == id(1) && elapsed == period)
+        #endif
     }
 }
