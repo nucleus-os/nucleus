@@ -64,6 +64,18 @@ removal and the feed and 341-node removals still miss. These runs cover
 the default priority path before the button change. Keep the difference
 from the earlier [static comparison](#static-programs) open for diagnosis.
 
+For Swift stacks, compare the deployed live run `3686c6f2` after the
+button sizing fix with `1c7d8544` and `ea06e6e2` on the same CPU.
+All three met 33 of 38 budgets. The median change in ranked p50 against
+the single reference was −0.06% using the mean of the later pair. The
+pair was 2.07% slower than the priority pair. Display scheduling also
+changed between runs, so these comparisons cannot isolate stack cost.
+The additional miss was a leaf edit in the 341-node tree. Its p99 was
+5,713 and 5,964 ns in the priority pair, 7,225 ns before stacks and
+9,318 and 11,936 ns after, against 7,031 ns. The corresponding p50
+before and after stacks held at 4,629 and 4,628 / 4,608 ns against
+5,250 ns. Keep this tail open.
+
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).

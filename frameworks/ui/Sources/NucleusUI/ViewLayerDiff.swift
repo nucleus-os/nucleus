@@ -23,28 +23,30 @@ extension ViewLayerPublisher {
 
     struct AuthoredPropertyUpdate {
         var generation: UInt64
-        var sequence: Int
         var update: LayerPropertyUpdate
     }
 
-    func propertyUpdates(
+    func publishProperties(
         for snapshot: ViewLayerSnapshot,
-        state: inout VisualLayerCache
-    ) -> [LayerPropertyUpdate] {
-        var authored: [AuthoredPropertyUpdate] = []
-        var sequence = 0
+        state: inout VisualLayerCache,
+        emit: (LayerPropertyUpdate) -> Void
+    ) {
+        // A single changed domain requires neither an array nor a sort.
+        var first: AuthoredPropertyUpdate?
+        var mixed: [AuthoredPropertyUpdate] = []
 
         func append(
             _ update: LayerPropertyUpdate,
             domain: ViewDirtyDomain
         ) {
-            authored.append(
-                AuthoredPropertyUpdate(
-                    generation: snapshot.dirtyGenerations[domain],
-                    sequence: sequence,
-                    update: update
-                ))
-            sequence += 1
+            let entry = AuthoredPropertyUpdate(
+                generation: snapshot.dirtyGenerations[domain], update: update)
+            if let first {
+                if mixed.isEmpty { mixed.append(first) }
+                mixed.append(entry)
+            } else {
+                first = entry
+            }
         }
 
         let frame = snapshot.frame
@@ -146,13 +148,11 @@ extension ViewLayerPublisher {
             append(styleUpdate, domain: .style)
         }
 
-        guard !authored.isEmpty else { return [] }
-        return authored.sorted {
-            if $0.generation != $1.generation {
-                return $0.generation < $1.generation
-            }
-            return $0.sequence < $1.sequence
-        }.map(\.update)
+        guard let first else { return }
+        if mixed.isEmpty { return emit(first.update) }
+        // Stable sorting preserves authoring order within a generation.
+        mixed.sort { $0.generation < $1.generation }
+        for entry in mixed { emit(entry.update) }
     }
 
     func policy(

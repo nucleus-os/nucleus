@@ -1671,6 +1671,49 @@ Initial publication stayed within the limits on every row. These
 results include both changes to sparse scheduling. They cover CPU
 acceptance only.
 
+#### Property batches
+
+Compare matched Linux builds on CPU 6 with and without batch reservation
+and direct emission of single property updates. Use the new
+[batch fixtures](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/PublicationBatchBenchmarks.swift)
+on both sides. Release keys were `9566be70d086` and `8d1d8156650e`
+before, `2c44495bb02b` and `c56f8f156b75` after. Each cell gives
+p50/p99 in µs over 101 changed publications after layout. Allocation
+requests are medians from separate diagnostics `af4af8042afd` and
+`5f24fa4d2f1f`. Only the apply rows include the render model.
+
+| Edit | Before A | Before B | After A | After B | Allocations |
+|---|---:|---:|---:|---:|---:|
+| Last of 256 | 10.0/19.3 | 9.8/31.4 | 9.6/19.5 | 9.5/19.0 | 24 → 21 |
+| First of 256 | 335.0/384.1 | 334.9/391.2 | 288.9/331.6 | 288.9/334.9 | 56 → 22 |
+| First of 256, apply | 672.8/822.5 | 674.0/770.5 | 631.4/700.4 | 629.3/688.0 | 577 → 543 |
+| Last of 1,024 | 12.5/43.6 | 12.2/48.9 | 13.0/49.2 | 11.9/63.8 | 24 → 21 |
+| Last of 1,024, apply | 21.9/71.0 | 21.3/74.6 | 23.1/92.3 | 21.4/53.8 | 27 → 24 |
+| Contiguous 128 | 165.9/188.5 | 166.7/190.6 | 142.8/165.3 | 142.2/167.2 | 46 → 19 |
+| Alternating 128 | 167.8/203.5 | 167.5/193.7 | 145.0/167.4 | 144.6/178.2 | 55 → 28 |
+| Disjoint 64 + 64 | 167.5/191.8 | 167.6/193.6 | 144.4/183.4 | 144.8/157.5 | 55 → 28 |
+| All 32 feed rows | 321.3/364.9 | 322.3/354.9 | 309.0/354.4 | 308.9/368.5 | 437 → 127 |
+| Resize 341 views | 292.7/338.6 | 291.2/330.7 | 279.4/329.3 | 280.9/333.3 | 393 → 122 |
+
+The three 128-child patterns visit the parent and exactly 128 children.
+The feed changes 96 frames and the resize changes 85. Check every frame
+and identity, one commit, no clean commit and empty storage at teardown.
+For first of 256, traversal fell from 127 to 88 µs. Staged bytes stayed
+at 231,056 and cache capacity held at 384 and 1,536 for the two sizes.
+Initial publication stayed inside the limits. In the separate three-sample
+[sibling check](#sibling-translations), median time per edit including
+layout and all layer reads fell from 371–378 to 324–334 µs for wrap,
+176–177 to 169–171 µs for bar reorder and 125–127 to 120–121 µs for
+window recycling.
+
+Last of 1,024 exceeded the p99 investigation limit in each sink once
+and the p50 limit once with application. Repeat keys `90a460f1707e`,
+`dcc7867f124a`, `07632d9b12a2` and `4e7ea894a4cc` gave p99 of
+52.1 / 23.9 / 21.8 / 15.7 µs in memory and 97.5 / 32.3 / 27.3 / 23.4 µs
+with application. The first repeat still missed with application.
+All repeat medians were inside the limits. Isolate the variation in
+matched runs before qualifying the complete path.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

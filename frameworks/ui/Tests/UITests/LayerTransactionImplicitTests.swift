@@ -102,6 +102,42 @@ import Testing
         #expect(opacity.properties.actionPolicy == .none)
     }
 
+    @Test func adjacentTranslationsKeepPoliciesGenerationAndCompletionOrder() throws {
+        let sink = InMemoryCommitSink()
+        let context = try Context(contextID: 6_404, commitSink: sink)
+        try Application.withContext(context) {
+            let root = View()
+            let children = (0..<4).map { _ in View() }
+            for child in children { root.addSubview(child) }
+            let publisher = ViewLayerPublisher(context: context)
+            _ = try publisher.publish(roots: [root])
+            var completed: [Int] = []
+            let first = try Transaction.run(
+                in: root, configuration: .animated, completion: { _ in completed.append(1) }
+            ) {
+                for child in children.reversed() { child.frame.x = 0.75 }
+                children[2].alphaValue = 0.5
+            }
+            let second = try Transaction.run(in: root, completion: { _ in completed.append(2) }) {
+                children[1].frame.x = 1.25
+                children[2].frame.x = 2.5
+            }
+            #expect(completed.isEmpty)
+            _ = try publisher.publish(roots: [root])
+            let updates = try #require(sink.transactions.last?.propertyUpdates)
+            let ids = try children.map { try #require(publisher.visualLayer(for: $0)?.id) }
+            #expect(updates.map(\.layer) == [ids[0], ids[1], ids[2], ids[2], ids[3]])
+            #expect(updates.map(\.properties.position?.x) == [0.75, 1.25, nil, 2.5, 0.75])
+            let policies = updates.map(\.properties.actionPolicy)
+            #expect(policies == [.default, .none, .default, .none, .default])
+            #expect(publisher.lastMetrics.translationsAuthored == 3)
+            #expect(first.outcome == .completed && second.outcome == .completed)
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.commits == 0)
+            #expect(completed == [1, 2])
+        }
+    }
+
     @Test func transactionCompletionWaitsForPublicationAcceptance() throws {
         let sink = InMemoryCommitSink()
         let context = try Context(contextID: 6_402, commitSink: sink)

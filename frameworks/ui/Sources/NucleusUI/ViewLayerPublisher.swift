@@ -518,6 +518,9 @@ package final class ViewLayerPublisher: ~Sendable {
         do {
             // Pass 3: sparse property/content changes and semantic animation
             // requests target a now-created, now-inserted visual layer.
+            if newLayerIDs.isEmpty, metrics.dirtyGeometry > 0 {
+                transaction.reservePropertyUpdates(Int(metrics.dirtyGeometry))
+            }
             for placement in placements {
                 guard
                     var state = cacheDelta.placement(
@@ -563,12 +566,9 @@ package final class ViewLayerPublisher: ~Sendable {
                     )
                 else { continue }
                 let wasHidden = state.isHidden
-                for update in propertyUpdates(for: snapshot, state: &state) {
-                    transaction.mutations.append(
-                        .properties(
-                            layer: state.layer.id,
-                            update
-                        ))
+                let layer = state.layer.id
+                publishProperties(for: snapshot, state: &state) { update in
+                    transaction.mutations.append(.properties(layer: layer, update))
                     didMutate = true
                     metrics.propertyUpdates &+= 1
                 }

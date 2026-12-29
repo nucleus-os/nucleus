@@ -61,6 +61,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
     package var groupSequence: UInt32
     package var completionToken: UInt64
     package var mutations: [LayerMutation]
+    private var propertyCapacity = 0
     private var completed: Bool
 
     package init(
@@ -179,6 +180,13 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
         try setProperties(update, for: layer)
     }
 
+    // The journal and the materialized batch each store the properties.
+    // Reserve both once. Each update keeps its place in the journal.
+    package mutating func reservePropertyUpdates(_ count: Int) {
+        mutations.reserveCapacity(mutations.count + count)
+        propertyCapacity = count
+    }
+
     package mutating func commit() throws(LayerError) {
         let batch = self.materializedBatch()
         #if PUBLICATION_PHASES
@@ -239,12 +247,13 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
         try t.commit()
     }
 
-    package func materializedBatch() -> LayerTransactionBatch {
+    private func materializedBatch() -> LayerTransactionBatch {
         var created: [(LayerID, LayerDescriptor)] = []
         var inserted: [(layer: LayerID, parent: LayerID?, index: UInt32)] = []
         var removed: [LayerID] = []
         var detached: [LayerID] = []
         var properties: [(layer: LayerID, properties: LayerPropertyUpdate)] = []
+        properties.reserveCapacity(propertyCapacity)
         var animationsAdded: [(layer: LayerID, animation: Animation)] = []
         var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)] = []
         var linkChanges: [(layer: LayerID, property: LinkedProperty, link: PropertyLink?)] = []

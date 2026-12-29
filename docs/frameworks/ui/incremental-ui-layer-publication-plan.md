@@ -1,7 +1,8 @@
 # Incremental UI layer publication
 
-Status: active. [Direct translations](../../graphics/render-benchmarking.md#direct-translation-results)
-are complete on Linux. Phase 3 is next.
+Status: active. [Property batches](../../graphics/render-benchmarking.md#property-batches)
+are implemented on Linux. Evaluate retained translations next. Keep the
+single-edit timing variation open through qualification.
 
 ## Invariant
 
@@ -88,6 +89,13 @@ Exercise held frames, clipping, scrolling, hidden views, custom content,
 mixed dirty domains and publication during an arrangement callback.
 
 ## Phase 3 — Batch adjacent property updates
+
+**Implemented on Linux.** Reserve the traversal from the damage interval
+and sparse entries. Use the count of dirty frames on existing layers
+to reserve the journal and materialized properties. Emit a single update
+directly and sort only mixed updates. The existing transaction format
+preserves each layer's policy and order. [Paired runs](../../graphics/render-benchmarking.md#property-batches)
+reduced time and allocation counts in all five new workloads.
 
 Consume the [Phase 17 damage intervals](native-layout-qualification.md#geometry-transactions-on-linux)
 in native order. Merge sparse overlaps once. Reserve mutation and cache

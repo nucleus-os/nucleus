@@ -149,17 +149,17 @@ extension ViewLayerPublisher {
                 dirty: view.dirtyGenerations,
                 subtree: view.subtreeDirtyGenerations,
                 children: childIDs)
-            recordDirtyDomains(
-                previous: state?.dirtyGenerations,
-                current: view.dirtyGenerations,
-                metrics: &metrics)
-
             if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
                 let state, let change = translation(of: view, from: state)
             {
+                metrics.dirtyGeometry &+= 1
                 update.change = change
                 if case .translation = change { metrics.translationsAuthored &+= 1 }
             } else if hierarchyChanged || ownChanged {
+                recordDirtyDomains(
+                    previous: state?.dirtyGenerations,
+                    current: view.dirtyGenerations,
+                    metrics: &metrics)
                 #if PUBLICATION_PHASES
                 PublicationPhases.end(.traversal)
                 #endif
@@ -205,6 +205,16 @@ extension ViewLayerPublisher {
                 continue
             }
 
+            let pending = view.pendingChildCapacity
+            guard pending != 0 else { continue }
+            let queued = work.count + pending
+            if queued > work.capacity {
+                work.reserveCapacity(max(queued, work.capacity * 2))
+            }
+            let entries = traversalUpdates.count + queued
+            if entries > traversalUpdates.capacity {
+                traversalUpdates.reserveCapacity(max(entries, traversalUpdates.capacity * 2))
+            }
             view.visitDirtyChildren(scratch: &dirtyChildren) { index, child in
                 work.append(
                     TraversalWorkItem(

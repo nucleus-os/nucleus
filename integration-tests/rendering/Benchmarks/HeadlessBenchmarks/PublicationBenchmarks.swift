@@ -306,7 +306,7 @@ func arrangedPublicationBenchmarks() -> [BenchmarkWorkload] {
                 arrangedPublicationWorkload(count: count, changedCount: changed, apply: apply)
             }
         }
-    }
+    } + batchPublicationBenchmarks()
 }
 
 @MainActor

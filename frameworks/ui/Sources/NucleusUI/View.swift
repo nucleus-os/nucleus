@@ -1061,6 +1061,12 @@ open class View: Responder, Accessible, ~Sendable {
         dirtyChildrenSince = uiContext.latestGeneration
     }
 
+    // Sparse positions may overlap a delivery interval that grew later.
+    // Reserve for both without a second pass to find that overlap.
+    final var pendingChildCapacity: Int {
+        Int(dirtyEnd - dirtyStart) + dirtyOthers.count
+    }
+
     // Append in reverse native order for the publisher's traversal stack.
     // The run may since have grown over some of the others.
     func visitDirtyChildren(scratch: inout [Int], _ visit: (Int, View) -> Void) {
