@@ -439,6 +439,11 @@ extension SessionTests {
             session.keyboard.strike(42)  // Shift
             try session.configure(
                 #"{"config_version": 1, "shell": {"idle_timeout_seconds": 4}}"#)
+            // The first write can create the directory before the session
+            // has a watch on it. A watch that already delivered the change
+            // makes this reload a validation of the same configuration.
+            let response = try session.client.send(.reloadConfiguration)
+            try #require(response == .completed || response == .validation([]), "\(response)")
         }
 
         static func openWindow(in session: TestSession, fill: UInt32 = idleColor) throws
