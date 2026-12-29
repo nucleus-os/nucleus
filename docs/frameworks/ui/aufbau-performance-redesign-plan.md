@@ -243,9 +243,14 @@ The [Phase 13 comparison](native-layout-qualification.md#observation-cost)
 won 22/36 common and 6/6 grid rows twice. This phase owns the six
 mounts and removals that lost. All three mounts won on the
 [same views](native-layout-qualification.md#same-view-breakdown).
+The [view lifetime controls](../../graphics/render-benchmarking.md#view-lifetime)
+showed that ordinary subclasses registered for observation even without
+model reads. Checking `ViewPropertyUpdating` on the first pass reduced
+the scheduler time for 512 plain cells from 450 to 64 µs and release
+from 356 to 70 µs. The live comparison excludes this pass.
+
 Isolate the cost of constructing views and the extra work of removing
-the 341-view tree. Measure the first property update on
-ordinary subclasses alongside the [view lifetime controls](../../graphics/render-benchmarking.md#view-lifetime).
+the 341-view tree.
 Moving rarely used state to storage allocated on demand reduced a View
 from 960 to 624 bytes in the earlier delivery trials. Measure the current
 stride before testing construction and release of a known subtree as a unit.

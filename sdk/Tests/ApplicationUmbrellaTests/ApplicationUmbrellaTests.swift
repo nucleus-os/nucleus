@@ -47,11 +47,11 @@ private final class SwitchModel {
     var selected = false
 }
 
-private final class SwitchControl: Control {
+private final class SwitchControl: Control, ViewPropertyUpdating {
     let model = SwitchModel()
     var painted: [Bool] = []
 
-    override func updateProperties() { isSelected = model.selected }
+    func updateProperties() { isSelected = model.selected }
 
     override func draw(in context: GraphicsContext) { painted.append(isSelected) }
 }

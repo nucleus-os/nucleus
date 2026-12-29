@@ -181,8 +181,10 @@ operations, three limits edits and percentage resize remained unresolved.
 The only lost lead against the [earlier delivery pair](#edits-and-frame-delivery)
 was the clean words operation. It measured 36 ns at p50 in both runs,
 unresolved against Starlight.
-Keep the cost of first property updates on subclasses in the construction
-review. Each still establishes one registration even without model reads.
+The [construction review](../../graphics/render-benchmarking.md#view-lifetime)
+subsequently confined registrations to `ViewPropertyUpdating` views.
+The live driver calls layout directly. It measures neither the first
+property pass nor drawing.
 
 ### Application interactions
 

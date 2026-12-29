@@ -1,16 +1,26 @@
 import Observation
 import Synchronization
 
+/// A view that projects model values into retained state before layout.
+/// Only conforming views participate in automatic observation.
+@MainActor
+public protocol ViewPropertyUpdating: View {
+    /// Read observable model values here. A change to any of those values
+    /// schedules another update. Apply them to controls or invalidate the
+    /// layout and drawing that depend on changed values.
+    func updateProperties()
+}
+
 /// A property update can replace its dependencies before any of them
 /// change. The private read lets retirement cancel that registration.
 final class ViewObservation: Observable, Sendable {
     private let registrar = ObservationRegistrar()
     private let changed = Atomic<Bool>(false)
     private var retired: Bool { false }
-    @MainActor private weak var owner: View?
+    @MainActor private weak var owner: (any ViewPropertyUpdating)?
 
     @MainActor
-    init(owner: View) {
+    init(owner: any ViewPropertyUpdating) {
         self.owner = owner
     }
 
@@ -40,6 +50,30 @@ final class ViewObservation: Observable, Sendable {
     }
 }
 
+extension ViewPropertyUpdating {
+    /// Schedules a content update before the next layout pass. Repeated
+    /// requests before the pass coalesce into one call to `updateProperties()`.
+    public func setNeedsUpdateProperties() {
+        guard !propertiesNeedUpdate else { return }
+        propertiesNeedUpdate = true
+        parentView?.markSubtreeNeedsProperties()
+        uiContext.requestFrame()
+    }
+
+    /// Applies pending property changes to this view immediately, including
+    /// observed writes awaiting delivery. Leaves descendant updates scheduled.
+    public func updatePropertiesIfNeeded() {
+        guard takePropertyUpdate() else { return }
+        observeProperties()
+    }
+
+    fileprivate func observeProperties() {
+        let observation = ViewObservation(owner: self)
+        propertyObservation = observation
+        observation.update()
+    }
+}
+
 extension View {
     final var hasPropertyWork: Bool { propertiesNeedUpdate || subtreePropertiesNeedUpdate }
 
@@ -51,24 +85,10 @@ extension View {
         }
     }
 
-    /// Schedules a content update before the next layout pass. Repeated
-    /// requests before the pass coalesce into one call to `updateProperties()`.
-    public final func setNeedsUpdateProperties() {
-        guard !propertiesNeedUpdate else { return }
-        propertiesNeedUpdate = true
-        parentView?.markSubtreeNeedsProperties()
-        uiContext.requestFrame()
-    }
-
-    /// Applies pending property changes to this view immediately, including
-    /// observed writes awaiting delivery. Leaves descendant updates scheduled.
-    public final func updatePropertiesIfNeeded() {
-        guard propertiesNeedUpdate || propertyObservation?.needsUpdate == true else { return }
+    fileprivate final func takePropertyUpdate() -> Bool {
+        guard propertiesNeedUpdate || propertyObservation?.needsUpdate == true else { return false }
         propertiesNeedUpdate = false
-        guard type(of: self) != View.self else { return }
-        let observation = ViewObservation(owner: self)
-        propertyObservation = observation
-        observation.update()
+        return true
     }
 
     final func updateSubtreeProperties() {
@@ -76,7 +96,11 @@ extension View {
         var stack = [(self, attachmentGeneration)]
         while let (view, generation) = stack.popLast() {
             guard generation == view.attachmentGeneration else { continue }
-            view.updatePropertiesIfNeeded()
+            // Discover participation on the first pass. Construction and
+            // ancestors traversed for a dirty child need no type check.
+            if view.takePropertyUpdate() {
+                (view as? any ViewPropertyUpdating)?.observeProperties()
+            }
             guard generation == view.attachmentGeneration, view.subtreePropertiesNeedUpdate else {
                 continue
             }

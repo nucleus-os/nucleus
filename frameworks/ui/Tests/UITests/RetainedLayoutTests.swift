@@ -6,7 +6,7 @@ import UITestSupport
 @Suite(.uiContext) struct RetainedLayoutTests {
     init() { installTestTextBackend() }
 
-    private final class Probe: View {
+    private final class Probe: View, ViewPropertyUpdating {
         var updates = 0
         var measurements = 0
         var placements = 0
@@ -14,7 +14,7 @@ import UITestSupport
         var onArrange: (() -> Void)?
         var desired = Size(width: 16, height: 12)
 
-        override func updateProperties() { updates += 1 }
+        func updateProperties() { updates += 1 }
 
         override func measure(_ constraints: LayoutConstraints) -> Size {
             measurements += 1

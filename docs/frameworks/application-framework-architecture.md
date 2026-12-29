@@ -64,7 +64,8 @@ Use the [UI contract](ui/nucleus-ui-api-contract.md) for exact semantics.
 Check the selected SDK before using new features. NucleusUI tracks model
 reads with Swift Observation on native targets and the single-threaded
 [browser runtime](../platforms/web/web-platform-qualification.md#application-module-availability).
-Each view observes its model in [property updates](ui/nucleus-ui-api-contract.md#automatic-observation).
+Views that conform to `ViewPropertyUpdating` observe their models in
+[property updates](ui/nucleus-ui-api-contract.md#automatic-observation).
 Layout and drawing consume the resulting retained values. The application
 owns its model and each view owns its registration. The explicit
 transaction observation helper remains package-only.

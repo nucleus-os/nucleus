@@ -254,11 +254,11 @@ private func observationWorkload(changeCount: Int) -> BenchmarkWorkload {
 }
 
 /// Only the row reads a model. Each cell receives geometry and records paint.
-private final class BenchmarkRow: View {
+private final class BenchmarkRow: View, ViewPropertyUpdating {
     let model = BenchmarkObservableModel()
     var updates = 0
 
-    override func updateProperties() {
+    func updateProperties() {
         updates += 1
         frame = Rect(width: Double(1024 + model.value), height: 16)
     }

@@ -1527,6 +1527,34 @@ Compare individual phases when adding probes changes total work.
 Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
 on the original hierarchy and include final release.
 
+Also measure 512 plain subclasses with settled geometry and paint.
+Time their first scheduler pass, then release the array. Separately
+measure 512 [property owners](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
+that count their updates without reading a model. Flush each twice
+and require exactly one update. Both groups release the first instance
+synchronously.
+
+On Linux CPU 6, compare the implicit registration on all subclasses
+(`093e3ef7df09`), testing protocol conformance during initialization
+(`cdaa2883b648`) and testing on the first property pass (`954f01f893e2`).
+Each run used 101 samples. Values are p50/p99 in µs.
+
+| Interval | All subclasses | Check at init | Check at first pass |
+| --- | ---: | ---: | ---: |
+| Construct plain cells | 36.9/44.0 | 49.4/52.0 | 36.2/40.7 |
+| First scheduler pass | 450.2/475.3 | 37.7/44.9 | 63.7/69.7 |
+| Release plain cells | 355.7/375.4 | 70.8/74.1 | 69.9/73.1 |
+| First explicit updates | 380.7/401.1 | 380.2/491.2 | 377.6/407.3 |
+| Release property owners | 354.7/381.3 | 354.0/374.9 | 351.8/385.9 |
+| Initial row through drawing | 431.3/463.6 | 178.0/192.8 | 189.7/215.3 |
+
+Check on the first pass. It preserves construction cost for every view,
+including views measured or arranged before a property pass. The check
+at initialization added about 12 µs per 512 views. It also skipped
+the first property traversal of plain branches. Revisit this tradeoff
+if that traversal dominates full settlement. Conforming views still pay
+for cancellation even when their update reads no model.
+
 ### Property updates through drawing
 
 Run [resource/view-passes](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/ResourceBenchmarks.swift)

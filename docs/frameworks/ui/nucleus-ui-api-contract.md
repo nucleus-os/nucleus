@@ -170,25 +170,28 @@ supersedes the previous request.
 
 ## Automatic observation
 
-`updateProperties()` owns the view's model dependencies. Keep UI models
-on the main actor. Read observable values once per update and apply them
-to retained controls. Layout assigns geometry and drawing records paint
-from that state. Calling either hook creates no observation. Resizing
-and repainting leave the current property registration intact.
+Conform a view to [`ViewPropertyUpdating`](../../../frameworks/ui/Sources/NucleusUI/ViewObservation.swift)
+to project observable inputs into retained controls. Keep UI models on
+the main actor. `updateProperties()` owns the view's model dependencies.
+Layout assigns geometry and drawing records paint from that state.
+Resizing and repainting leave the current property registration intact.
+Ordinary views and controls have no observation registration.
 
-When migrating a view that read a model in `layout()` or `draw(in:)`,
-move that read into `updateProperties()`. Prefer an existing setter.
+When migrating a subclass that overrides `View.updateProperties()`,
+add `ViewPropertyUpdating` and remove `override` from that method.
+Move model reads from `layout()` or `draw(in:)` into `updateProperties()`.
+Prefer an existing setter.
 For example, the [SDK control test](../../../sdk/Tests/ApplicationUmbrellaTests/ApplicationUmbrellaTests.swift)
 assigns `isSelected` and uses it when drawing. The control already
-invalidates its paint. For custom
-state compare the new value with the stored one. If it changed,
+invalidates its paint. For custom state compare the new value with
+the stored one. If it changed,
 use `invalidateIntrinsicContentSize()` for measurement, `setNeedsLayout()`
 for placement or `setNeedsDisplay()` for paint. A value can affect
 more than one output.
 
 `LayoutScheduler.run(roots:)` visits pending property updates from
-parents to children before layout and display. Every view starts with
-an update pending. Call `setNeedsUpdateProperties()` for inputs outside
+parents to children before layout and display. Every conforming view starts
+with an update pending. Call `setNeedsUpdateProperties()` for inputs outside
 Observation or `updatePropertiesIfNeeded()` to apply pending content
 immediately on one view. Avoid writing a dependency from its own hook.
 

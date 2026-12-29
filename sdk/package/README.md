@@ -23,15 +23,32 @@ runtime and `icudtl.dat` alongside the executable as required by the build.
 
 ## Updating views from a model
 
-Read `@Observable` models in `View.updateProperties()`. Model writes
-schedule a property update before layout. Use retained values in
-`layout()` and `draw(in:)`.
+Conform to `ViewPropertyUpdating` to read `@Observable` models before
+layout. Model writes schedule a property update. Use the resulting
+control state in `layout()` and `draw(in:)`.
 
-**Migrating from SDK 0.0.9–0.0.14.** Reads during layout and drawing
-no longer schedule another pass. Move them into `updateProperties()`.
-For a toggle, set `isSelected` there and draw from `isSelected`. For
-custom values, invalidate just the affected measurement, layout or
-paint when the value changes.
+```swift
+import Nucleus
+import Observation
+
+@MainActor @Observable
+final class Settings {
+    var enabled = false
+}
+
+final class Toggle: Control, ViewPropertyUpdating {
+    let settings = Settings()
+
+    func updateProperties() { isSelected = settings.enabled }
+}
+```
+
+**Migrating from SDK 0.0.9–0.0.14.** Add the conformance and remove
+`override` from `updateProperties()`. Move model reads from layout
+and drawing into that method. Only conforming views provide
+`setNeedsUpdateProperties()` and `updatePropertiesIfNeeded()`. For custom
+values, invalidate the affected measurement, layout or paint when the
+value changes. Rebuild clients with this SDK.
 
 ## Web support
 

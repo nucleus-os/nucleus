@@ -132,6 +132,14 @@ private func leafLineWorkload() -> BenchmarkWorkload {
         })
 }
 
+private final class PlainCell: View {}
+
+private final class PropertyProbe: View, ViewPropertyUpdating {
+    var updates = 0
+
+    func updateProperties() { updates += 1 }
+}
+
 @MainActor
 private func viewLifetimeWorkload() -> BenchmarkWorkload {
     let count = 512
@@ -140,6 +148,7 @@ private func viewLifetimeWorkload() -> BenchmarkWorkload {
         name: "view-lifetime-512",
         inputSize: UInt64(count),
         seed: 0x4c49_4645,
+        minimumIterations: 101,
         budgets: [.exact("attached", UInt64(count)), .exact("surviving", 0)],
         body: {
             var phases = BenchmarkPhaseRecorder()
@@ -164,6 +173,40 @@ private func viewLifetimeWorkload() -> BenchmarkWorkload {
                 }
                 phases.measure("release") { items.removeAll() }
                 let surviving = first == nil ? 0 : 1
+                var plain: [View] = phases.measure("plain_cells") {
+                    (0..<count).map { _ in PlainCell() }
+                }
+                weak let firstPlain = plain.first
+                // Settle geometry and paint before measuring the scheduler's
+                // first property pass over views without model bindings.
+                for cell in plain {
+                    cell.layoutIfNeeded()
+                    cell.displayIfNeeded()
+                }
+                phases.measure("plain_properties") {
+                    LayoutScheduler.run(roots: plain)
+                }
+                phases.measure("release_plain") { plain.removeAll() }
+                guard firstPlain == nil else {
+                    throw BenchmarkFailure.semantic("retained a plain cell")
+                }
+                var cells = phases.measure("subclass_views") {
+                    (0..<count).map { _ in PropertyProbe() }
+                }
+                weak let firstCell = cells.first
+                phases.measure("first_properties") {
+                    for cell in cells { cell.updatePropertiesIfNeeded() }
+                }
+                phases.measure("clean_properties") {
+                    for cell in cells { cell.updatePropertiesIfNeeded() }
+                }
+                guard cells.allSatisfy({ $0.updates == 1 }) else {
+                    throw BenchmarkFailure.semantic("unexpected property update count")
+                }
+                phases.measure("release_subclasses") { cells.removeAll() }
+                guard firstCell == nil else {
+                    throw BenchmarkFailure.semantic("retained a property probe")
+                }
                 let probes = (0..<count).map { _ in View() }
                 phases.measure("interaction") {
                     for view in probes { view.contextMenuProvider = { Menu(items: []) } }

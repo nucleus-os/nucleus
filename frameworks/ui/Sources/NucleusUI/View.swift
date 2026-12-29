@@ -1386,12 +1386,6 @@ open class View: Responder, Accessible, ~Sendable {
         if childSlot.participates { layoutRoot.parentView?.setNeedsLayout() }
     }
 
-    /// Reads observable model values into retained view state before layout.
-    /// Changes to those inputs schedule another update. When a custom value
-    /// changes, invalidate the layout or drawing that uses it. For other
-    /// inputs call `setNeedsUpdateProperties()` instead of invoking this hook.
-    open func updateProperties() {}
-
     open func setNeedsLayout() {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
@@ -1407,7 +1401,7 @@ open class View: Responder, Accessible, ~Sendable {
         invalidateDisplay(rect)
     }
 
-    /// Positions subviews using retained state. Read models in `updateProperties()`.
+    /// Positions subviews using retained state. Use `ViewPropertyUpdating` for model reads.
     open func layout() {}
 
     /// The part of this view, in its own coordinates, whose content is ready
@@ -1440,7 +1434,7 @@ open class View: Responder, Accessible, ~Sendable {
         preparedContentRect = rect
     }
 
-    /// Records content using retained state. Read models in `updateProperties()`.
+    /// Records content using retained state. Use `ViewPropertyUpdating` for model reads.
     open func draw(in context: GraphicsContext) {
         _ = context
     }

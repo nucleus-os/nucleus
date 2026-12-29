@@ -224,8 +224,9 @@ final class RootView: View {
 ```
 
 - Use `import Observation` and a main-actor `@Observable` class for model
-  state. Have actions change the model. Override `updateProperties()` to
-  copy values into retained controls before layout. Only reads in that
+  state. Have actions change the model. Conform the view to
+  `ViewPropertyUpdating` and implement `func updateProperties()` without
+  `override` to copy values into controls before layout. Only reads in that
   hook establish dependencies. When migrating from SDK 0.0.9–0.0.14,
   move model reads from `layout()` and `draw(in:)` into `updateProperties()`.
   Use setters such as `isSelected` that invalidate their own output.

@@ -16,7 +16,7 @@ private final class RetainedObservationModel {
 }
 
 @MainActor
-private final class ObservedView: View {
+private final class ObservedView: View, ViewPropertyUpdating {
     let model = RetainedObservationModel()
     var values: [Int] = []
     var layouts = 0
@@ -27,7 +27,7 @@ private final class ObservedView: View {
     var paintedAccent = 0
     var onUpdate: (() -> Void)?
 
-    override func updateProperties() {
+    func updateProperties() {
         values.append(model.usesPrimary ? model.primary : model.secondary)
         if fraction != model.alpha {
             fraction = model.alpha
@@ -215,6 +215,28 @@ struct NucleusFoundationLifecycleStressTests {
         LayoutScheduler.run(roots: [root])
         #expect(view.values == [0, 2, 2, 2, 3, 5])
         #expect(view.layouts == 2 && view.paints == 2)
+    }
+
+    @Test
+    func onlyModelOwnersRegisterInANestedControlTree() {
+        final class Container: View {}
+        let root = Container()
+        let button = Button(title: "Save")
+        let owner = ObservedView()
+        root.addSubview(button)
+        button.addSubview(owner)
+        LayoutScheduler.run(roots: [root])
+        #expect(root.propertyObservation == nil && button.propertyObservation == nil)
+        #expect(!root.hasPropertyWork && !button.hasPropertyWork)
+        #expect(owner.values == [0])
+
+        button.removeFromSuperview()
+        owner.model.primary = 7
+        root.addSubview(button)
+        LayoutScheduler.run(roots: [root])
+        #expect(root.propertyObservation == nil && button.propertyObservation == nil)
+        #expect(owner.values == [0, 7])
+        #expect(!root.hasPropertyWork)
     }
 
     @Test
