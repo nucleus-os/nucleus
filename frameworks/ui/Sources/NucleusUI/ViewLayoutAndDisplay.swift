@@ -237,7 +237,7 @@ extension View {
             if view.layoutNeedsUpdate {
                 view.layoutNeedsUpdate = false
                 view.intrinsicContentSizeNeedsUpdate = false
-                if view.layoutMemberCount > 0 && !view.childSlot.participates {
+                if view.usesLayoutSolver && !view.childSlot.participates {
                     view.solveLayout()
                     // A callback can queue edits that schedule another solve.
                     if view.layoutNeedsUpdate { continue }

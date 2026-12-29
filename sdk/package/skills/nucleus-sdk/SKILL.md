@@ -255,6 +255,12 @@ final class RootView: View {
   collapses a member. `layoutStyle.visibility = .hidden` reserves its
   space and `.excluded` gives a zero frame. The nearest positioned
   ancestor or root supplies an absolute box's reference edges.
+- For a custom arrangement assign a `LayoutContainer` to `view.layoutContainer`.
+  Implement `layout(in:children:)` with `children: borrowing LayoutChildren`.
+  Return the content size and call `children.place(_:at:in:)` once per
+  in-flow child, including on size queries. Call `measure(_:in:)` for
+  earlier offers. Keep the calculation free of side effects and reassign
+  the container when its configuration changes.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events

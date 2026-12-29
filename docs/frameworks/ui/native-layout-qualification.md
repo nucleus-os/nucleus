@@ -76,6 +76,20 @@ The additional miss was a leaf edit in the 341-node tree. Its p99 was
 before and after stacks held at 4,629 and 4,628 / 4,608 ns against
 5,250 ns. Keep this tail open.
 
+The [custom container tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
+place three overlapping children in reverse order. A repeated size query
+uses the cached answer and delivers no frames. Arrangement delivers in
+native order. After changing the middle child's intrinsic width, only that
+child measures and receives a frame. A separate nested case skips the
+unaffected container callback and defers a membership edit made during
+measurement. Exercise direction reversal, insets, absolute positioning,
+exclusion, compaction, 260 levels of nesting and a switch to grid and
+back. The [baseline test](../../../frameworks/ui/Tests/UITests/LayoutSolverTests.swift)
+offers a wrapping child 32 then 90 points. Its container's first baseline
+stays at 13 and the last moves from 27 to 15. These cases check skipped
+callbacks and delivery. A changed custom parent still builds a placement
+list for its children.
+
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).

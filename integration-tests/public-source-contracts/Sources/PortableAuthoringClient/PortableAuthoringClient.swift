@@ -1,5 +1,19 @@
 import Nucleus
 
+private struct Overlay: LayoutContainer {
+    func layout(in constraints: LayoutConstraints, children: borrowing LayoutChildren) -> Size {
+        var size = Size.zero
+        for i in children.indices {
+            let limits = constraints.looseningMinima
+            let answer = children.measure(i, in: limits)
+            children.place(i, at: .zero, in: limits)
+            size.width = max(size.width, answer.size.width)
+            size.height = max(size.height, answer.size.height)
+        }
+        return size
+    }
+}
+
 @MainActor
 public func makePortableViewHierarchy() -> View {
     let scene = WindowScene(inMemoryWindows: [])
@@ -14,6 +28,9 @@ public func makePortableViewHierarchy() -> View {
         }
         root.arrange(in: Rect(x: 0, y: 0, width: 64, height: 32))
         precondition(root.arrangedSubviews.last?.frame.size.width == 48)
+        root.layoutContainer = Overlay()
+        root.layoutIfNeeded()
+        precondition(root.arrangedSubviews.last?.frame.x == 0)
         return root
     }
 }

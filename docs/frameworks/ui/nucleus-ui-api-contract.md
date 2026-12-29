@@ -380,9 +380,43 @@ shrink weights. Zero weights stay fixed. Reserve the other items'
 preferred sizes and pass unused space or remaining compression on to
 the next priority.
 
-There is no global constraint solver. The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
-covers custom containers, anchored placement and alignment guides.
-For now a view that needs another arrangement overrides `layout()`.
+For other arrangements, assign a [LayoutContainer](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutContainer.swift)
+to `view.layoutContainer`. Setting it to `nil` restores the view's stack
+or grid. Reassign the container when its configuration changes. Use
+`invalidateIntrinsicContentSize()` when a child's intrinsic metrics change.
+
+```swift
+struct Overlay: LayoutContainer {
+    func layout(in constraints: LayoutConstraints, children: borrowing LayoutChildren) -> Size {
+        var size = Size.zero
+        for i in children.indices {
+            let child = children.place(i, at: .zero, in: constraints.looseningMinima)
+            size.width = max(size.width, child.size.width)
+            size.height = max(size.height, child.size.height)
+        }
+        return size
+    }
+}
+```
+
+The callback sees the content box inside the border and padding. Its
+borrowed children follow native order, omitting collapsed and absolute
+boxes. The parent chooses physical origins, spacing, margins and how
+to use `children.direction`. Child sizes still honor style limits.
+`measure(_:in:)` returns size and optional baselines measured from the
+top. Call `place(_:at:in:)` once per child with the final offer. Its
+answer can position the next child. The enclosing box takes the first
+and last available baselines in native order.
+
+Build the same arrangement during measurement and placement. The solver
+may skip or repeat a callback. Keep it free of other effects. A size
+query never delivers frames. Placement uses the existing ordered delivery,
+including for children the callback positioned out of order. An algorithm
+can visit every child when it runs. The shared cache skips measurement
+and placement callbacks for unchanged subtrees with the same offer.
+
+The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
+covers the remaining shell trials of anchors and alignment guides.
 
 ## Responder, focus, pointer, and keyboard behavior
 

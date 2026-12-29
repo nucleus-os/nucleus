@@ -2,8 +2,9 @@
 
 Status: active. Phases 0–12 are complete on Linux. The
 [application layout comparison](native-layout-qualification.md#application-layout-comparison)
-records the Phase 13 priority and Swift stack checks. Custom containers
-are next. Wider application qualification remains open.
+records the Phase 13 checks for priorities, Swift stacks and custom
+containers. Prototype anchors and guides in the shell next. Wider
+application qualification remains open.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -216,8 +217,12 @@ core in this order:
    The [AppKit comparison](native-layout-qualification.md#application-layout-comparison)
    checks both axes and a real row of controls. Continue application
    and accessibility checks as the container model expands.
-3. A public container protocol with the same caching and skipped work as
-   the built-in containers. Only a custom container pays for a callback.
+3. **Implemented.** [Custom containers](nucleus-ui-api-contract.md#layout-model)
+   borrow children for one calculation. The tree owns the answer cache
+   and shares final placement with grid. Only custom containers build a
+   callback's placement list. Check repeated offers, edits to one child,
+   ordered delivery and unchanged nested branches in the
+   [retained layout tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift).
 4. Anchored placement, then alignment guides resolved by a named
    ancestor. Prototype both on shell screens before making either
    public. Guides join otherwise independent rows, so bound an edit to

@@ -28,6 +28,31 @@ import UITestSupport
         }
     }
 
+    @Test func customLayoutPropagatesBaselinesFromFinalWrappedOffer() {
+        struct Caption: LayoutContainer {
+            func layout(in constraints: LayoutConstraints, children: borrowing LayoutChildren)
+                -> Size
+            {
+                let offered = constraints.looseningMinima
+                let answer = children.measure(0, in: offered)
+                let y = 11 - (answer.firstBaseline ?? 0)
+                children.place(0, at: Point(x: 0, y: y), in: offered)
+                return Size(width: answer.size.width, height: y + answer.size.height)
+            }
+        }
+        let root = View()
+        let leaf = Probe()
+        root.layoutContainer = Caption()
+        root.layoutStyle.padding = LayoutInsets(top: 2)
+        root.addArrangedSubview(leaf)
+        root.arrange(in: Rect(width: 32, height: 50))
+        #expect(leaf.frame == Rect(x: 0, y: 5, width: 32, height: 24))
+        #expect(root.layoutResult?.firstBaseline == 13)
+        #expect(root.layoutResult?.lastBaseline == 27)
+        root.arrange(in: Rect(width: 90, height: 50))
+        #expect(root.layoutResult?.lastBaseline == 15)
+    }
+
     private func mount(_ children: [[Int]]) -> [Probe] {
         let nodes = children.indices.map { index in
             let node = Probe()

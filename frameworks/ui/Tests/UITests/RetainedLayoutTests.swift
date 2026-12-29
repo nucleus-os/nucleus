@@ -41,6 +41,165 @@ import UITestSupport
         return child
     }
 
+    private final class Overlap: LayoutContainer {
+        var calls = 0
+
+        func layout(in constraints: LayoutConstraints, children: borrowing LayoutChildren) -> Size {
+            calls += 1
+            var size = Size.zero
+            for i in children.indices.reversed() {
+                let margin = children.margins(at: i)
+                let answer = children.measure(i, in: constraints.looseningMinima)
+                let step = children.direction == .leftToRight ? i : children.count - i - 1
+                let x = Double(step) * 8.5 + margin.left
+                children.place(i, at: Point(x: x, y: margin.top), in: constraints.looseningMinima)
+                size.width = max(size.width, x + answer.size.width + margin.right)
+                size.height = max(size.height, margin.top + answer.size.height + margin.bottom)
+            }
+            return size
+        }
+    }
+
+    @Test func customLayoutBorrowsAnswersAndDeliversInNativeOrder() {
+        let root = View()
+        let overlap = Overlap()
+        root.layoutContainer = overlap
+        let items = [Probe(), Probe(), Probe()]
+        var order: [Int] = []
+        for i in items.indices {
+            items[i].onArrange = { order.append(i) }
+        }
+        root.replaceArrangedSubviews(with: items)
+        let natural = root.measure(.unconstrained)
+        #expect(natural == Size(width: 33, height: 12))
+        #expect(root.measure(.unconstrained) == natural)
+        #expect(overlap.calls == 1)
+        #expect(order.isEmpty && items.allSatisfy { $0.frame == .zero })
+        root.arrange(in: Rect(width: 80, height: 30))
+        #expect(items.map(\.frame.x) == [0, 8.5, 17])
+        #expect(order == [0, 1, 2])
+        let calls = overlap.calls
+        let reads = items.map(\.measurements)
+        root.setNeedsLayout()
+        root.layoutIfNeeded()
+        #expect(overlap.calls == calls)
+        items[1].desired.width = 22
+        items[1].invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(items.map(\.measurements) == [reads[0], reads[1] + 1, reads[2]])
+        #expect(items.map(\.placements) == [1, 2, 1])
+        #expect(items[1].frame.width == 22)
+        root.layoutDirection = .rightToLeft
+        root.layoutIfNeeded()
+        #expect(items.map(\.frame.x) == [17, 8.5, 0])
+    }
+
+    @Test func customLayoutPreservesInsetsExclusionsAndAbsoluteChildren() {
+        let root = View(flow: .row, alignment: .start)
+        root.layoutContainer = Overlap()
+        root.layoutStyle.padding = LayoutInsets(top: 3, left: 4)
+        let first = item(10)
+        let excluded = item(10)
+        excluded.isHidden = true
+        let badge = item(8)
+        badge.layoutStyle.position = .absolute
+        badge.layoutStyle.offsets = LayoutOffsets(top: .points(1), right: .points(2))
+        let last = item(16)
+        last.layoutStyle.margin = LayoutInsets(top: 2, left: 1)
+        root.replaceArrangedSubviews(with: [first, excluded, badge, last])
+        root.arrange(in: Rect(width: 26, height: 20))
+        #expect(first.frame == Rect(x: 4, y: 3, width: 10, height: 12))
+        #expect(excluded.frame == .zero)
+        #expect(badge.frame == Rect(x: 16, y: 1, width: 8, height: 12))
+        #expect(last.frame == Rect(x: 13.5, y: 5, width: 16, height: 12))
+        #expect(root.layoutResult?.overflow.right == 3.5)
+        root.replaceArrangedSubviews(with: [last, first])
+        root.layoutIfNeeded()
+        #expect(last.frame.x == 5 && first.frame.x == 12.5)
+        #expect(root.layoutResult?.overflow.right == 0)
+        root.layoutContainer = nil
+        root.layoutIfNeeded()
+        #expect(first.frame.x == 21)
+    }
+
+    @Test func customLayoutReusesCleanNestedContainersAndDefersEdits() {
+        let root = View()
+        let nested = View()
+        let algorithm = Overlap()
+        nested.layoutContainer = algorithm
+        root.layoutContainer = Overlap()
+        let leaf = Probe()
+        let sibling = Probe()
+        nested.addArrangedSubview(leaf)
+        root.replaceArrangedSubviews(with: [nested, sibling])
+        root.arrange(in: Rect(width: 90, height: 40))
+        let initial = algorithm.calls
+        sibling.invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(algorithm.calls == initial)
+        let next = item(14)
+        leaf.onMeasure = { nested.addArrangedSubview(next) }
+        leaf.invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(next.frame == Rect(x: 8.5, y: 0, width: 14, height: 12))
+        #expect(nested.frame.width == 22.5)
+    }
+
+    @Test func customLayoutCanLoseMembersAndReturnFromExclusion() {
+        let root = View()
+        let group = View()
+        let overlap = Overlap()
+        root.layoutContainer = overlap
+        group.layoutContainer = Overlap()
+        let members = (0..<64).map { _ in item(16) }
+        root.replaceArrangedSubviews(with: members + [group])
+        group.replaceArrangedSubviews(with: [item(8), item(20)])
+        root.arrange(in: Rect(width: 80, height: 30))
+        #expect(group.frame.width == 28.5)
+        root.replaceArrangedSubviews(with: [group])
+        root.layoutIfNeeded()
+        #expect(group.frame == Rect(width: 28.5, height: 12))
+        group.isHidden = true
+        root.layoutIfNeeded()
+        #expect(group.arrangedSubviews.allSatisfy { $0.frame == .zero })
+        group.isHidden = false
+        root.layoutIfNeeded()
+        #expect(group.arrangedSubviews.last?.frame.x == 8.5)
+        root.replaceArrangedSubviews(with: [])
+        root.layoutIfNeeded()
+        let calls = overlap.calls
+        #expect(root.measure(.unconstrained) == .zero)
+        #expect(overlap.calls == calls + 1)
+    }
+
+    @Test func customLayoutSurvivesDeepTraversalAndSwitchingContainerKinds() {
+        let root = View()
+        let algorithm = Overlap()
+        var parent = root
+        for _ in 0..<260 {
+            parent.layoutContainer = algorithm
+            let child = View()
+            parent.addArrangedSubview(child)
+            parent = child
+        }
+        let leaf = Probe()
+        parent.addArrangedSubview(leaf)
+        root.arrange(in: Rect(width: 80, height: 30))
+        #expect(leaf.frame.size == leaf.desired)
+        leaf.desired.width = 19
+        leaf.invalidateIntrinsicContentSize()
+        root.layoutIfNeeded()
+        #expect(leaf.frame.width == 19)
+        let original = root.arrangedSubviews[0]
+        root.layoutStyle.grid = LayoutGrid(columns: [.fixed(24)])
+        root.layoutContainer = nil
+        root.layoutIfNeeded()
+        #expect(original.frame.width == 24)
+        root.layoutContainer = algorithm
+        root.layoutIfNeeded()
+        #expect(original.frame.width == 19)
+    }
+
     @Test func stableEdgeStopsTranslationButLaterOverflowStillEscapes() {
         let root = View(flow: .row, alignment: .start)
         let items = (0..<8).map { _ in item(10) }

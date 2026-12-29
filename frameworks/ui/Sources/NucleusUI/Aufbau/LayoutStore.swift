@@ -119,6 +119,14 @@ final class LayoutStore {
 
     func view(_ node: Int32) -> NodeView { unsafe lent.pointee.views[Int(node)] }
 
+    /// The custom callback borrows the current tree and depth budget.
+    func measureChild(_ node: Int32, _ offer: Offer, base: Extent, pass: LayoutPass)
+        -> (Offer, Metrics)
+    {
+        let resolved = unsafe lent.pointee.resolve(node, offer, base: base)
+        return (resolved, unsafe lent.pointee.ask(node, resolved, pass, final: false))
+    }
+
     /// Keep the buffer of a finished delivery for the next pass.
     func recycle(_ entries: consuming UniqueArray<LayoutRevision>) {
         let limit = min(64 * 1024, max(4096, count * 64))
@@ -239,7 +247,7 @@ extension View {
     func detachLayoutChild(_ child: View) {
         layoutMemberCount -= 1
         child.childSlot = .ordinary
-        if child.layoutMemberCount == 0, let old = child.layoutAttachment {
+        if !child.usesLayoutSolver, let old = child.layoutAttachment {
             child.detachedLayout = child.layoutResult.map(DetachedLayout.init)
             old.store.remove(old.token)
             old.store.compact()
@@ -247,7 +255,7 @@ extension View {
             return
         }
         child.moveLayout(to: LayoutStore(root: child))
-        if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
+        if child.usesLayoutSolver { child.layoutNeedsUpdate = true }
     }
 
     /// Preserve the last published geometry for comparison. All other

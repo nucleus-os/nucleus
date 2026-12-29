@@ -42,7 +42,7 @@ struct AnswerCache {
 /// Where a node sits. Separate from styles and frames so that invalidation
 /// and traversal touch little else.
 struct LayoutLink {
-    enum Kind: UInt8 { case free, leaf, line, grid }
+    enum Kind: UInt8 { case free, leaf, line, grid, custom }
 
     /// The parent node. A free slot links to the next free one.
     var parent: Int32 = -1
@@ -50,7 +50,7 @@ struct LayoutLink {
     var ordinal: Int32 = -1
     /// Position among all the children of the parent's view.
     var native: Int32 = -1
-    /// Index of this container's line or grid.
+    /// Index in the pool for this container's kind.
     var container: Int32 = -1
     /// Index of published details, or -1 while there are only defaults.
     var details: Int32 = -1
@@ -149,6 +149,7 @@ struct LayoutTree: ~Copyable {
     var others = LayoutPool<AnswerCache.Other>()
     var lines = LayoutPool<FlexLine>()
     var grids = LayoutPool<GridState>()
+    var customOverflows = LayoutPool<LayoutInsets>()
     /// Containing blocks that static boxes inherit for their descendants.
     var blocks: [Int32: Placed] = [:]
 
@@ -267,8 +268,12 @@ struct LayoutTree: ~Copyable {
     /// Give the node the container its style and members call for.
     mutating func updateKind(_ node: Int32, _ view: View) {
         let grid = view.authoredLayout.grid
-        let kind: LayoutLink.Kind =
-            grid != nil ? .grid : view.layoutMemberCount > 0 ? .line : .leaf
+        let kind: LayoutLink.Kind
+        if view.layoutContainer != nil {
+            kind = .custom
+        } else {
+            kind = grid != nil ? .grid : view.layoutMemberCount > 0 ? .line : .leaf
+        }
         let old = links[Int(node)].kind
         if old != kind {
             discardContainer(node)
@@ -276,9 +281,10 @@ struct LayoutTree: ~Copyable {
             switch kind {
             case .line: links[Int(node)].container = lines.insert(FlexLine())
             case .grid: links[Int(node)].container = grids.insert(GridState(grid!))
+            case .custom: links[Int(node)].container = customOverflows.insert(LayoutInsets())
             default: break
             }
-        } else if let grid {
+        } else if kind == .grid, let grid {
             grids[links[Int(node)].container].redefine(grid)
         }
     }
@@ -288,6 +294,8 @@ struct LayoutTree: ~Copyable {
         guard container >= 0 else { return }
         if links[Int(node)].kind == .line {
             lines.remove(container, leaving: FlexLine())
+        } else if links[Int(node)].kind == .custom {
+            customOverflows.remove(container, leaving: LayoutInsets())
         } else {
             grids.remove(container, leaving: GridState(LayoutGrid()))
         }
@@ -304,6 +312,7 @@ struct LayoutTree: ~Copyable {
         others = LayoutPool()
         lines = LayoutPool()
         grids = LayoutPool()
+        customOverflows = LayoutPool()
         blocks = [:]
         revisions = UniqueArray()
         replacedDetails = UniqueArray()
@@ -359,6 +368,8 @@ struct LayoutTree: ~Copyable {
                 var grid = GridState(grids[link.container].definition)
                 grid.overflow = grids[link.container].overflow
                 link.container = fresh.grids.insert(grid)
+            } else if link.kind == .custom {
+                link.container = fresh.customOverflows.insert(customOverflows[link.container])
             }
             if let block = blocks[Int32(i)] { fresh.blocks[target[i]] = block }
             moved(views[i].view, Int(target[i]))
@@ -381,7 +392,7 @@ struct LayoutTree: ~Copyable {
             + rare.bytes + details.bytes + others.bytes + containerBytes
     }
     private var containerBytes: Int {
-        var total = lines.bytes + grids.bytes
+        var total = lines.bytes + grids.bytes + customOverflows.bytes
         for i in lines.indices { total += lines[i].bytes }
         for i in grids.indices { total += grids[i].bytes }
         return total
@@ -594,11 +605,13 @@ struct LayoutTree: ~Copyable {
     ) -> LayoutInsets {
         let i = Int(node)
         let link = links[i]
-        let overflow =
-            link.container < 0
-            ? LayoutInsets()
-            : link.kind == .line
-                ? lines[link.container].overflow : grids[link.container].overflow
+        let overflow: LayoutInsets
+        switch link.kind {
+        case .line: overflow = lines[link.container].overflow
+        case .grid: overflow = grids[link.container].overflow
+        case .custom: overflow = customOverflows[link.container]
+        default: overflow = LayoutInsets()
+        }
         let old = frames[i]
         var changes = false
         var replaced: Int32 = -2
@@ -658,6 +671,8 @@ struct LayoutTree: ~Copyable {
                 if link.kind == .line {
                     lines[link.container].reset()
                     lines[link.container].overflow = LayoutInsets()
+                } else if link.kind == .custom {
+                    customOverflows[link.container] = LayoutInsets()
                 } else {
                     grids[link.container].reset()
                     grids[link.container].overflow = LayoutInsets()

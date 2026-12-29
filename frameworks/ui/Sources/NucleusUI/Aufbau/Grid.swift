@@ -680,20 +680,12 @@ extension LayoutTree {
             let frame = Placed(
                 x: origin.width, y: origin.height, width: cell.answer.size.width,
                 height: cell.answer.size.height)
-            let visibility = pass.visibility(cell.visibility)
-            if cell.isLeaf {
-                if cell.unplaced {
-                    store(child, cell.offer, cell.answer, placed: true, query: false)
-                }
-            } else {
-                if cell.isStatic { inherit(child, block, frame) }
-                if prepare(child, visibility) || cell.isStatic || cell.unplaced {
-                    _ = evaluate(child, cell.offer, pass.inside(visibility))
-                    if deep.isPending { return }
-                }
-            }
+            let overflow = placeMeasuredChild(
+                child, frame, cell.offer, cell.answer,
+                visibility: cell.visibility, leaf: cell.isLeaf, isStatic: cell.isStatic,
+                unplaced: cell.unplaced, block: block, pass: pass)
+            if deep.isPending { return }
             grid.cells[i].unplaced = false
-            let overflow = publish(child, frame, cell.answer, visibility)
             reach.include(frame, cell.propagates ? overflow : LayoutInsets())
         }
         while aside < grid.asides.count {

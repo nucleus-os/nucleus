@@ -26,7 +26,7 @@ func deploymentProductsExposeTheirSupportedContracts() {
     #expect(input.text == "é")
     _ = makeDesktopHost
     _ = makeDesktopConfiguration()
-    _ = makePortableViewHierarchy
+    _ = makePortableViewHierarchy()
 }
 
 @Test

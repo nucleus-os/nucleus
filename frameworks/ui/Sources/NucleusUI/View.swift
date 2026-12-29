@@ -68,6 +68,7 @@ open class View: Responder, Accessible, ~Sendable {
         var ownedObservationTokens: [ObjectIdentifier: RetainedObservationToken] = [:]
         var storedFadeTargetOpacity: Double?
         var removalTransaction: LayoutRemovalTransaction?
+        var layoutContainer: (any LayoutContainer)?
         var externalLayerFrame: ExternalLayerFrame?
         var focusKey: String?
         var ringVisual: GraphicsContext.Visual<RingInputs>?
@@ -411,6 +412,22 @@ open class View: Responder, Accessible, ~Sendable {
         return nil
     }
     final var layoutMemberCount = 0
+    final var usesLayoutSolver: Bool { layoutMemberCount > 0 || extras?.layoutContainer != nil }
+
+    /// The algorithm for this view's arranged children. Set to nil to
+    /// resume the stack or grid described by the layout style.
+    public final var layoutContainer: (any LayoutContainer)? {
+        get { extras?.layoutContainer }
+        set {
+            if uiContext.deferringLayoutChanges {
+                uiContext.layoutEdits.append { self.layoutContainer = newValue }
+                return
+            }
+            guard newValue != nil || extras?.layoutContainer != nil else { return }
+            activeExtras.layoutContainer = newValue
+            invalidateLayout(.style)
+        }
+    }
     var explicitSize: Size?
     final var removalTransaction: LayoutRemovalTransaction? {
         get { extras?.removalTransaction }
@@ -515,7 +532,7 @@ open class View: Responder, Accessible, ~Sendable {
             child.parentLink = ViewLink(nil)
             if layoutAttachment != nil, child.childSlot.participates {
                 child.childSlot = .ordinary
-                if child.layoutMemberCount > 0 { child.layoutNeedsUpdate = true }
+                if child.usesLayoutSolver { child.layoutNeedsUpdate = true }
             }
         }
         var children: [View] = []
@@ -1334,7 +1351,7 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// Measures a styled hierarchy or a manual view without publishing geometry.
     open func measure(_ constraints: LayoutConstraints) -> Size {
-        if layoutMemberCount > 0 {
+        if usesLayoutSolver {
             return measureLayout(constraints)
         }
         let intrinsic = intrinsicContentSize

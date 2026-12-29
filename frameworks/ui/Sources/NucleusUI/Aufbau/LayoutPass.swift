@@ -138,7 +138,12 @@ extension LayoutTree {
             }
             var inner = pass
             inner.depth += 1
-            metrics = kind == .line ? flex(node, offer, inner) : grid(node, offer, inner)
+            switch kind {
+            case .line: metrics = flex(node, offer, inner)
+            case .grid: metrics = grid(node, offer, inner)
+            case .custom: metrics = customLayout(node, offer, inner)
+            default: preconditionFailure("Expected a layout container")
+            }
             if deep.isPending { return Metrics() }
         }
         store(node, offer, metrics, placed: isLeaf ? pass.final : pass.places, query: pass.query)
@@ -302,6 +307,28 @@ extension LayoutTree {
             height: size.height)
         let overflow = publish(child, frame, answer, visibility)
         reach.include(frame, styles[i].propagatesOverflow ? overflow : LayoutInsets())
+    }
+
+    /// Finish a box whose parent already chose its offer and position.
+    /// A leaf has answered in full. A container may still need to place
+    /// descendants or propagate an inherited containing block.
+    @inline(always)
+    mutating func placeMeasuredChild(
+        _ child: Int32, _ frame: Placed, _ offer: Offer, _ answer: Metrics,
+        visibility: LayoutVisibility, leaf: Bool, isStatic: Bool, unplaced: Bool,
+        block: Placed, pass: LayoutPass
+    ) -> LayoutInsets {
+        let visibility = pass.visibility(visibility)
+        if leaf {
+            if unplaced { store(child, offer, answer, placed: true, query: false) }
+        } else {
+            if isStatic { inherit(child, block, frame) }
+            if prepare(child, visibility) || isStatic || unplaced {
+                _ = evaluate(child, offer, pass.inside(visibility))
+                if deep.isPending { return LayoutInsets() }
+            }
+        }
+        return publish(child, frame, answer, visibility)
     }
 
     /// Make a container place its children again when they inherit a
