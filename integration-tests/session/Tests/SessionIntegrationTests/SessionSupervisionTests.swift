@@ -64,7 +64,7 @@ extension SessionTests {
         /// locking it anew. Until then its displays show nothing.
         @Test(arguments: ["NucleusShell", "NucleusCompositor"])
         func aLockedSessionLocksAgainWhenItsProcessIsReplaced(_ name: String) async throws {
-            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+            try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 // Only a virtual display writes back what it shows.
                 let source: ControlCaptureSource =
@@ -73,6 +73,7 @@ extension SessionTests {
                 try await session.awaitQuiet(output)
                 let desktop = try session.capture(output, source: source)
                 try #require(DeviceLossTests.showsWindows(desktop), "the window is not shown")
+                try DeviceLossTests.startIdleLock(in: session)
                 var locked = desktop
                 var deadline = Date().addingTimeInterval(20)
                 while DeviceLossTests.showsWindows(locked), Date() < deadline {

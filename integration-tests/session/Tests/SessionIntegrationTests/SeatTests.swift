@@ -252,15 +252,15 @@ extension SessionTests {
         /// A session that locked, was switched away from and came back is still
         /// locked, and shows none of its windows from its first frame.
         @Test func aLockedSessionStaysLockedAcrossAVTSwitch() async throws {
-            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+            try await TestSession.run { session in
                 let client = try DeviceLossTests.openWindow(in: session)
                 defer { withExtendedLifetime(client) {} }
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 try await session.awaitQuiet(output)
-                session.keyboard.strike(42)
                 try #require(
                     DeviceLossTests.showsWindows(try session.capture(output, source: .composited)),
                     "the window is not shown")
+                try DeviceLossTests.startIdleLock(in: session)
                 try await Task.sleep(for: .seconds(7))
                 let locked = try session.capture(output, source: .composited)
                 try #require(

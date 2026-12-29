@@ -23,20 +23,13 @@ extension SessionTests {
             defer { try? FileManager.default.removeItem(at: scratch) }
             try await Self.encodeClip(at: scratch.appendingPathComponent("clip.webm"))
 
-            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+            try await TestSession.run { session in
                 try browser.open(Self.page, bare: true, profile: scratch, in: session)
-                // Input until the page is up, so the session does not lock first.
-                let deadline = Date().addingTimeInterval(60)
-                var isOpen = false
-                while !isOpen, Date() < deadline {
-                    session.keyboard.strike(Self.shift)
-                    isOpen = try session.windows().contains {
-                        $0.title.hasPrefix("video-ready") && $0.focused && !$0.animating
-                    }
-                    try await Task.sleep(for: .milliseconds(250))
+                _ = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title.hasPrefix("video-ready") && $0.focused && !$0.animating
                 }
-                try #require(isOpen, "the page did not open")
                 try await Task.sleep(for: .seconds(1))
+                try DeviceLossTests.startIdleLock(in: session)
                 session.keyboard.strike(Self.space)
                 let window = try await session.awaitWindow {
                     $0.title.hasPrefix("video-playing") && !$0.animating
@@ -73,7 +66,7 @@ extension SessionTests {
         /// seconds, its request never taken back, no longer holds the display.
         @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: python)))
         func aRequestEndsWithItsApplication() async throws {
-            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+            try await TestSession.run { session in
                 let fill = 0xFF30_5070 as UInt32
                 let client = try DeviceLossTests.openWindow(in: session, fill: fill)
                 defer { withExtendedLifetime(client) {} }
@@ -83,7 +76,7 @@ extension SessionTests {
                     DeviceLossTests.region(
                         of: fill, in: try session.capture(output, source: .composited)) != nil
                 }
-                session.keyboard.strike(Self.shift)
+                try DeviceLossTests.startIdleLock(in: session)
                 _ = try session.launch(Self.python, arguments: ["-c", Self.requester])
                 let asked = ContinuousClock.now
                 while ContinuousClock.now - asked < .seconds(7) {
@@ -113,7 +106,6 @@ extension SessionTests {
             os._exit(1)
             """
 
-        private static let shift: UInt16 = 42
         private static let space: UInt16 = 57
 
         private static let page = """

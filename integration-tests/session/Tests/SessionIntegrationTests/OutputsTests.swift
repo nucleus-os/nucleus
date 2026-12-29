@@ -450,14 +450,14 @@ extension SessionTests {
         /// the display that comes back shows no window of it, from its first
         /// frame.
         @Test func aSessionLocksWithoutADisplayAndShowsNoWindowOnTheNext() async throws {
-            try await TestSession.run(configuration: DeviceLossTests.locking) { session in
+            try await TestSession.run { session in
                 let idle = try DeviceLossTests.openWindow(in: session)
                 let first = try #require(try session.outputs().first)
                 try await session.awaitQuiet(first.id)
-                session.keyboard.strike(42)
                 try #require(
                     DeviceLossTests.showsWindows(try session.capture(first.id)),
                     "the window is not shown")
+                try DeviceLossTests.startIdleLock(in: session)
                 try await session.unplug(connector: 0)
                 _ = try await Self.awaitOutputs([], in: session)
                 try await Task.sleep(for: .seconds(7))

@@ -433,18 +433,18 @@ extension SessionTests {
             region(of: idleColor, in: capture) != nil || region(of: heldColor, in: capture) != nil
         }
 
-        /// A session that locks once it has gone four seconds without input.
-        static let locking = """
-            {"config_version": 1, "shell": {"idle_timeout_seconds": 4}}
-            """
+        /// Enable the short timeout only once the test can observe the
+        /// unlocked session. Startup itself can take more than four seconds.
+        static func startIdleLock(in session: TestSession) throws {
+            session.keyboard.strike(42)  // Shift
+            try session.configure(
+                #"{"config_version": 1, "shell": {"idle_timeout_seconds": 4}}"#)
+        }
 
-        /// Start the idle interval with the test's first interaction.
-        /// Bringing up the shell can consume most of the four seconds.
         static func openWindow(in session: TestSession, fill: UInt32 = idleColor) throws
             -> DeliveryClient
         {
-            session.keyboard.strike(42)  // Shift
-            return try DeliveryClient(
+            try DeliveryClient(
                 session, width: 560, height: 400, verifyPixels: false, fill: fill)
         }
 
@@ -452,8 +452,7 @@ extension SessionTests {
         /// display shows the lock screen again once the device is replaced,
         /// and never a window, and no client draws anything new.
         @Test func aLockedSessionStaysLockedWhenTheDeviceIsLost() async throws {
-            try await TestSession.run(configuration: Self.locking, deviceLoss: true) {
-                session in
+            try await TestSession.run(deviceLoss: true) { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 let idle = try Self.openWindow(in: session)
                 let held = try DeliveryClient(
@@ -468,6 +467,7 @@ extension SessionTests {
                     "the windows are not shown: \(open.keep(named: "device-loss-lock-open"))")
                 // Without input the session locks, and the lock screen
                 // covers the windows.
+                try Self.startIdleLock(in: session)
                 let locking = ContinuousClock.now.advanced(by: .seconds(20))
                 var locked = open
                 while Self.showsWindows(locked), ContinuousClock.now < locking {

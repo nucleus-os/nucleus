@@ -358,11 +358,15 @@ On December 29 UTC debug virtual KMS runs
 failed five opening window checks across supervision, output removal,
 device loss and video wake. The optimized control passed. Tracing lock
 transitions in `20261229T023541.267Z-1103555932` showed the four-second
-idle lock could engage during setup, before the first capture. The
-[opening action](../../integration-tests/session/Tests/SessionIntegrationTests/DeviceLossTests.swift)
-now presses Shift before creating the window. All five debug cases passed
-in `20261229T023643.107Z-2657993798` with the same idle deadline and
-visibility checks.
+idle lock could engage during setup, before the first capture. Pressing
+Shift before creating the window passed all five debug cases in
+`20261229T023643.107Z-2657993798`. In optimized four-seat run
+`20261229T040154.313Z-732673338` a full-screen lock surface already
+existed when the first device-loss window mapped. The
+[idle tests](../../integration-tests/session/Tests/SessionIntegrationTests/DeviceLossTests.swift)
+now open the content with the normal timeout. Once the test can observe
+it, press Shift and set the four-second timeout through live configuration.
+Keep the same visibility and recovery checks.
 
 Open evidence:
 
