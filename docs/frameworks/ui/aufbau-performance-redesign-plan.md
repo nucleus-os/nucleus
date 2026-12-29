@@ -255,8 +255,14 @@ The solver stores a movable slot. The hierarchy checks a child's parent
 by identity after callbacks. Removal still costs about 52 µs for 341
 views. Reducing the object size alone did little for teardown.
 
-Next separate style assignment and registration from attachment and
-release. For a known subtree, compare one reservation with incremental
+The [same-view pair](native-layout-qualification.md#same-view-breakdown)
+won 27/36 common and all four active grid operations twice. Isolate
+the 3.2 µs extra cost of removing 341 views first. Compare retirement
+of the solver store with the common work of dropping the native hierarchy.
+Keep cold and feed removals and percentage resize as controls.
+
+Separate style assignment and registration from attachment and release.
+For a known subtree, compare one reservation with incremental
 growth and count pages touched. Keep arbitrary insertions in the live
 comparison. Check a query partway through construction and a child that
 outlives its root. Keep one hierarchy, iterative release of deep trees

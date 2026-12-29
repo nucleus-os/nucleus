@@ -289,9 +289,8 @@ the [gap review](#competitive-gap-review) to qualify a change.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. Live results use
-the [attachment runs](#view-construction-and-retirement-on-linux).
-The other controls use the [property update runs](#observation-cost).
+**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. All three pairs
+use the [smaller attachment](#view-construction-and-retirement-on-linux).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
@@ -299,15 +298,16 @@ controls. A repeated win requires the same operation to win twice.
 | --- | ---: | ---: | ---: |
 | Live common | 22 / 6 / 8 | 23 / 6 / 7 | 22/36 |
 | Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
-| Same views common | 27 / 1 / 8 | 25 / 1 / 10 | 24/36 |
+| Same views common | 28 / 1 / 7 | 27 / 1 / 8 | 27/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
-| Solver common | 27 / 2 / 4 | 23 / 3 / 7 | 23/33 |
+| Solver common | 23 / 2 / 8 | 25 / 3 / 5 | 23/33 |
 | Solver grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
 
 On the [same views](#same-view-breakdown), all three mounts won twice.
-In the solver alone, cold mount and the clean bar lost twice. Cold
-mount took 1.64 / 1.62 ms against 1.17 ms both times for unrounded
-Taffy. The clean wrap lost once at 50 ns against 38 ns for Starlight.
+In the solver alone (`0c18027892f1` / `776ef009963f`), cold mount took
+1.62 / 1.63 ms against 1.17 ms both times for unrounded Taffy. The
+clean bar lost twice at 46 ns against 26 ns for Starlight. The clean
+wrap lost once at 46 ns against 38 ns for Starlight.
 
 The median live p50 ratio to the fastest reference on each common
 operation is 0.557× / 0.557×. Live common wins
@@ -885,18 +885,26 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 24 | 31 leads |
+| Common edits, mount and removal | 31 | 27 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
 
-Only removal of the 341-view tree lost twice, at 55.67 / 55.58 µs
-against 52.47 / 52.44 µs for the faster Taffy mode in each run. Cold
-and feed removals remained unresolved. Three limits edits and percentage
-resize each won once. For example, growing limits fell from 5,141 ns
-to 609 / 613 ns. On the repeat, the paired 95% interval against
-unrounded Taffy showed a saving of 277–426 ns. Its lower bound fell
-short of the 279 ns threshold. Keep the result unresolved.
+On the [smaller views](#view-construction-and-retirement-on-linux),
+`d6ac2f44ffb6` and `19ff453c0f71` used the same binary. All three
+mounts and three limits edits won twice. Four active cases remain.
+
+- **341-view removal** lost twice at 55.62 / 55.60 µs p50 and
+  61.10 / 72.99 µs p99. Unrounded Taffy took 52.35 / 52.33 µs p50.
+  The paired 95% intervals for extra time were 3.20–3.33 and
+  3.19–3.32 µs, both above the 2.62 µs threshold.
+- **Cold removal** took 912 / 913 µs against 960 / 958 µs for Yoga.
+  The lower bounds on the savings were 42 / 38 µs against thresholds
+  of 48 µs. **Feed removal** took 32.33 / 32.31 µs against 30.80 /
+  30.78 µs for unrounded Taffy. Both intervals crossed 1.54 µs.
+  Both removals remain unresolved.
+- **Percentage resize** won once. The repeat saved 312–514 ns against
+  unrounded Taffy, below the 657 ns threshold. Keep it unresolved.
 
 Clean bar, tree, wrap, words, shaped text, tracks and spans bypass
 both engines. Verify zero solver entries in the diagnostic replay.
@@ -914,6 +922,16 @@ use the [native constructors](../../../integration-tests/layout/Benchmarks/Layou
 and preserve default shrink and stretch except where the trace specifies
 independent wrapping. Their timings include the
 cost of the live hierarchy. They carry no competitor ranking.
+
+Linux runs `13b95605dd53` / `1e12190e4a58` exercised all 20 workloads
+on the [smaller views](#view-construction-and-retirement-on-linux).
+For each launch sum native samples from mount through removal, excluding
+warmups. Across 20 launches per run, inbox took 4.71 / 4.72 ms at the
+median and 5.40 / 4.86 ms at the maximum. Median drag totals were
+439 / 434 µs for wrap, 183 / 189 µs for limits and 263 / 270 µs for
+percentages. The largest median total was the 256-item freeze sequence
+at 22.56 / 22.45 ms. These intervals cover complete edit sequences
+and exclude rendering and presentation.
 
 For diagnostics alone request only `layout.diagnose.$host` and its
 four outputs. For timed controls use the same affinity as the live run.
