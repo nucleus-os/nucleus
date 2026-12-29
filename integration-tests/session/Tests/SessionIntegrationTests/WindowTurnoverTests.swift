@@ -387,10 +387,14 @@ extension SessionTests {
         /// last one put them. Everything shown is dark gray.
         @Test(.seatTier)
         func dragsAfterIdle() async throws {
+            // A wall-clock tick on the panel can restart vblank callbacks
+            // during the long pause. Keep the primary still between drags.
+            let shell = URL(fileURLWithPath: CommandLine.arguments[0])
+                .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let configuration = """
                 {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
                 """
-            try await TestSession.run(configuration: configuration) { session in
+            try await TestSession.run(configuration: configuration, shell: shell.path) { session in
                 let client = try DeliveryClient(
                     session, width: 480, height: 300, verifyPixels: false, fill: 0xff_34_34_34)
                 let window = try await session.awaitWindow {
@@ -402,7 +406,9 @@ extension SessionTests {
                     dx: Int32((window.frame.x + window.frame.width / 2).rounded()),
                     dy: Int32((window.frame.y + 14).rounded()))
                 var dx: Int32 = 2
-                for idle in [1500, 1500, 1500, 1500, 1500, 1500, 5000, 12000, 30000] {
+                // The longest pause can expire the clock fit. Return after
+                // its two-second acquisition interval, before callbacks stop.
+                for idle in [1500, 1500, 1500, 1500, 1500, 1500, 5000, 12000, 30000, 3000] {
                     try await session.awaitQuiet(output)
                     try await Task.sleep(for: .milliseconds(idle))
                     let start = monotonicNS()
@@ -413,6 +419,10 @@ extension SessionTests {
                     }
                     session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
                     TestSession.report("Drag after \(idle) ms start=\(start) end=\(monotonicNS())")
+                    let x = window.frame.x + (dx > 0 ? 40 : 0)
+                    _ = try await session.awaitWindow {
+                        $0.id == window.id && !$0.animating && abs($0.frame.x - x) <= 1
+                    }
                     dx = -dx
                 }
                 withExtendedLifetime(client) {}
