@@ -21,12 +21,33 @@ package struct WindowFrameHistory: Sendable {
         package fileprivate(set) var end: UInt64?
         package fileprivate(set) var renderer: UInt64?
         package fileprivate(set) var work: WindowFrameProbe.Work?
-        package fileprivate(set) var retirement: (time: UInt64, success: Bool)?
+        package fileprivate(set) var retirement:
+            (
+                time: UInt64, success: Bool, composition: Range<UInt64>?
+            )?
         package fileprivate(set) var feedback: Feedback = .pending
 
         package var duration: UInt64? {
             guard let start = target?.callbackNanoseconds, let end, start <= end else { return nil }
             return end - start
+        }
+
+        /// The host's submission deadline can precede even the callback.
+        /// A negative margin measures lateness, independent of visibility.
+        package var submissionMargin: Int64? {
+            guard let deadline = target?.deadlineNanoseconds,
+                let limit = Int64(exactly: deadline), let end, let time = Int64(exactly: end)
+            else { return nil }
+            return limit - time
+        }
+
+        /// Use the window granted to this particular callback. A refresh
+        /// period alone gives no deadline, and a late submit can exceed 1.
+        package var submissionFraction: Double? {
+            guard let duration, let start = target?.callbackNanoseconds,
+                let deadline = target?.deadlineNanoseconds, deadline > start
+            else { return nil }
+            return Double(duration) / Double(deadline - start)
         }
 
         package var completion: Presentation? {
@@ -113,8 +134,10 @@ package struct WindowFrameHistory: Sendable {
             samples[id]?.end = end
             samples[id]?.renderer = renderer
             samples[id]?.work = work
-        case .retired(let time, let success):
-            if samples[id]?.retirement == nil { samples[id]?.retirement = (time, success) }
+        case .retired(let time, let success, let composition):
+            if samples[id]?.retirement == nil {
+                samples[id]?.retirement = (time, success, composition)
+            }
         case .presented, .discarded, .cancelled:
             guard case .pending = samples[id]?.feedback else { return }
             switch event {

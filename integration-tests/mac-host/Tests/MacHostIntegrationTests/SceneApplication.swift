@@ -13,6 +13,10 @@ final class SceneApplication: Sendable {
         var nanoseconds: UInt64
         var instructions: UInt64
         var cycles: UInt64
+        var performanceCycles: UInt64
+        var performanceInstructions: UInt64
+        var energyNJ: UInt64
+        var qos: [UInt64]
         /// The part of `nanoseconds` that the thread which renders took.
         var rendererNanoseconds: UInt64
 
@@ -34,6 +38,15 @@ final class SceneApplication: Sendable {
                 / UInt64(timebase.denom)
             instructions = info.ri_instructions
             cycles = info.ri_cycles
+            performanceCycles = info.ri_pcycles
+            performanceInstructions = info.ri_pinstructions
+            energyNJ = info.ri_energy_nj
+            qos = [
+                info.ri_cpu_time_qos_user_interactive, info.ri_cpu_time_qos_user_initiated,
+                info.ri_cpu_time_qos_default, info.ri_cpu_time_qos_utility,
+                info.ri_cpu_time_qos_background, info.ri_cpu_time_qos_maintenance,
+                info.ri_cpu_time_qos_legacy,
+            ]
             guard let renderer = Self.nanoseconds(of: "Nucleus Metal", in: process) else {
                 return nil
             }
@@ -65,6 +78,10 @@ final class SceneApplication: Sendable {
             spent.nanoseconds -= start.nanoseconds
             spent.instructions -= start.instructions
             spent.cycles -= start.cycles
+            spent.performanceCycles -= start.performanceCycles
+            spent.performanceInstructions -= start.performanceInstructions
+            spent.energyNJ -= start.energyNJ
+            spent.qos = zip(end.qos, start.qos).map { $0 - $1 }
             spent.rendererNanoseconds -= start.rendererNanoseconds
             return spent
         }

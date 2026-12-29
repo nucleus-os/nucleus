@@ -4,6 +4,37 @@ import Testing
 
 @Suite("Region algebra")
 struct RegionTests {
+    @Test func singleBoxOperationsMatchTheGeneralSweep() {
+        let a = RegionRect(x: 0, y: 0, width: 4, height: 4)
+        let lhs = Region(a)
+        for y in -3...5 {
+            for x in -3...5 {
+                for side: Int32 in [0, 2, 4, 6] {
+                    let b = RegionRect(x: Int32(x), y: Int32(y), width: side, height: side)
+                    let rhs = Region(b)
+                    var difference = lhs
+                    let accepted = difference.apply(b, subtracting: true, maximum: 4)
+                    #expect(accepted)
+                    #expect(lhs.subtracting(rhs) == difference)
+                    #expect(lhs.union(rhs) == Region(rectangles: [a, b]))
+                    #expect(lhs.intersection(rhs) == lhs.subtracting(difference))
+                    #expect(rhs.contains(a) == difference.isEmpty)
+                }
+            }
+        }
+    }
+
+    @Test func aRegionWithManyBandsCanSeparateThenRejoin() {
+        let rect = RegionRect(x: -5, y: -6, width: 18, height: 20)
+        let holes = (0..<6).map { RegionRect(x: 2, y: Int32($0 * 2), width: 3, height: 1) }
+        let cut = Region(rectangles: holes)
+        let expected = Region(rect)
+        let rest = expected.subtracting(cut)
+        #expect(rest.intersection(cut).isEmpty)
+        #expect(rest.union(cut) == expected)
+        #expect(expected.subtracting(rest) == cut)
+    }
+
     @Test("union coalesces adjacent coverage")
     func unionCoalesces() {
         var region = Region(RegionRect(x: 0, y: 0, width: 10, height: 10))

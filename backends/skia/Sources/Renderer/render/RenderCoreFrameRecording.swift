@@ -115,15 +115,18 @@ extension RenderCore {
         // The copies' destinations are made first, so that what the frame draws
         // is settled before any of it is.
         var damage: [FrameCopyRegion]?
-        if !copies.isEmpty, !prepared.damage.full {
-            damage = prepared.damage.presented.rectangles.map {
-                FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+        var ready: [ReadyFrameCopy<GPU.FrameTarget>] = []
+        if !copies.isEmpty {
+            if !prepared.damage.full {
+                damage = prepared.damage.presented.rectangles.map {
+                    FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                }
             }
+            let shown = FrameCopySource(
+                frame: admission.shownFrame(outputID: outputID) &+ 1,
+                changed: admission.changesOfNextFrame(outputID: outputID, damage))
+            ready = readyFrameCopies(copies, from: prepared.composition.output, showing: shown)
         }
-        let shown = FrameCopySource(
-            frame: admission.shownFrame(outputID: outputID) &+ 1,
-            changed: admission.changesOfNextFrame(outputID: outputID, damage))
-        let ready = readyFrameCopies(copies, from: prepared.composition.output, showing: shown)
         let drawn: DrawnFrame
         let serial: UInt64
         switch compose(

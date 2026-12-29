@@ -403,7 +403,7 @@ import Testing
             }
             #expect(composer.submitted == 0 && composer.firstPending == nil)
             let shown = target {
-                (drawable, { notice.calls.wrappingAdd($0 ? 1 : -1, ordering: .releasing) })
+                (drawable, { notice.calls.wrappingAdd($0 != nil ? 1 : -1, ordering: .releasing) })
             }
             try composer.submit(draws, as: 1, into: shown) { _ in nil }
         }

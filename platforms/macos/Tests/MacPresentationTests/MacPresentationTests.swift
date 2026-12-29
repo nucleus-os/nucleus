@@ -71,6 +71,7 @@ let patience = Duration.seconds(180)
         let probe = Probe()
         let (recovered, completion) = AsyncStream<(UInt64, UInt64)>.makeStream()
         let output = try #require(services.makeOutput(id: 1, layer: layer, observe: probe.hold))
+        #expect(layer.framebufferOnly)
         probe.output = output
         let (ticks, sink) = AsyncStream<FrameTarget>.makeStream()
         let (published, publication) = AsyncStream<Void>.makeStream()

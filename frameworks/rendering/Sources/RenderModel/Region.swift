@@ -59,6 +59,10 @@ package struct Region: Equatable, Sendable {
     /// The union of `rectangles`, which may overlap. It costs far less than
     /// adding them one after another.
     package init(rectangles: [RegionRect]) {
+        if rectangles.count == 1 {
+            self = Region(rectangles[0])
+            return
+        }
         self = Self.sweep(rectangles, [], maximum: nil, where: { either, _ in either }) ?? Region()
     }
 
@@ -89,20 +93,37 @@ package struct Region: Equatable, Sendable {
 
     package func contains(_ rect: RegionRect) -> Bool {
         guard !rect.isEmpty else { return true }
+        if rectangles.count <= 1 { return rectangles.first?.intersection(rect) == rect }
         return Region(rect).subtracting(self).isEmpty
     }
 
     package mutating func formUnion(_ rect: RegionRect) {
         guard !rect.isEmpty else { return }
-        self = Self.combine(self, Region(rect), where: { $0 || $1 })
+        self = union(Region(rect))
     }
 
     package mutating func formUnion(_ other: Region) {
-        self = Self.combine(self, other, where: { $0 || $1 })
+        self = union(other)
     }
 
     package func union(_ other: Region) -> Region {
-        Self.combine(self, other, where: { $0 || $1 })
+        // The usual repair clips, expands and reunites a single box. Let
+        // the general sweep handle fragmentation and oversized unions.
+        if rectangles.count <= 1 && other.rectangles.count <= 1 {
+            guard let a = rectangles.first else { return other }
+            guard let b = other.rectangles.first else { return self }
+            let overlap = a.intersection(b)
+            if overlap == a { return other }
+            if overlap == b { return self }
+            if let joined = Self.rect(
+                minX: min(a.minX, b.minX), minY: min(a.minY, b.minY),
+                maxX: max(a.maxX, b.maxX), maxY: max(a.maxY, b.maxY)),
+                joined.area == a.area + b.area - (overlap?.area ?? 0)
+            {
+                return Region(joined)
+            }
+        }
+        return Self.combine(self, other, where: { $0 || $1 })
     }
 
     package mutating func subtract(_ rect: RegionRect) {
@@ -111,11 +132,25 @@ package struct Region: Equatable, Sendable {
     }
 
     package func subtracting(_ other: Region) -> Region {
-        Self.combine(self, other, where: { $0 && !$1 })
+        if isEmpty || (other.isEmpty && rectangles.count == 1) { return self }
+        if rectangles.count == 1, other.rectangles.count == 1 {
+            guard let overlap = rectangles[0].intersection(other.rectangles[0]) else { return self }
+            if overlap == rectangles[0] { return Region() }
+        }
+        return Self.combine(self, other, where: { $0 && !$1 })
     }
 
     package func intersection(_ other: Region) -> Region {
-        Self.combine(self, other, where: { $0 && $1 })
+        if isEmpty || other.isEmpty { return Region() }
+        if rectangles.count == 1, other.rectangles.count == 1 {
+            guard let overlap = rectangles[0].intersection(other.rectangles[0]) else {
+                return Region()
+            }
+            if overlap == rectangles[0] { return self }
+            if overlap == other.rectangles[0] { return other }
+            return Region(overlap)
+        }
+        return Self.combine(self, other, where: { $0 && $1 })
     }
 
     package func translated(x: Int32, y: Int32) -> Region {
@@ -216,7 +251,11 @@ package struct Region: Equatable, Sendable {
         guard !rects.isEmpty else { return Region() }
         rects.sort { $0.rect.minY < $1.rect.minY }
         var ys: [Int64] = []
-        for (rect, _) in rects { ys += [rect.minY, rect.maxY] }
+        ys.reserveCapacity(rects.count * 2)
+        for (rect, _) in rects {
+            ys.append(rect.minY)
+            ys.append(rect.maxY)
+        }
         ys.sort()
         var output: [RegionRect] = []
         // The edges of the rectangles that cross a band, from left to right,
@@ -226,12 +265,14 @@ package struct Region: Equatable, Sendable {
         // The spans of the band above and the output they went to, from left
         // to right.
         var above: [(span: Span, output: Int)] = []
+        var here: [(span: Span, output: Int)] = []
+        var spans: [Span] = []
 
         for yIndex in 0..<(ys.count - 1) {
             let minY = ys[yIndex]
             let maxY = ys[yIndex + 1]
             guard maxY > minY else { continue }
-            var spans: [Span] = []
+            spans.removeAll(keepingCapacity: true)
             var spanStart: Int64?
 
             edges.removeAll { $0.maxY <= minY }
@@ -272,7 +313,7 @@ package struct Region: Equatable, Sendable {
                 }
             }
 
-            var here: [(span: Span, output: Int)] = []
+            here.removeAll(keepingCapacity: true)
             here.reserveCapacity(spans.count)
             var candidate = 0
             for span in spans {
@@ -296,7 +337,7 @@ package struct Region: Equatable, Sendable {
                     return nil
                 }
             }
-            above = here
+            swap(&above, &here)
         }
         var result = Region()
         result.rectangles = output

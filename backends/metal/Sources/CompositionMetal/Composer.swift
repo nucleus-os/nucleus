@@ -137,7 +137,7 @@ package final class Composer {
         _ = slot.write(division.parts)
         let records = Records(
             quads: quads, styled: slot.write(draws.styled), decoded: slot.write(draws.decoded),
-            conversion: conversion.map { slot.write([$0.values]) })
+            conversion: conversion.map { slot.write(one: $0.values) })
         // A material reads what the target holds by then.
         func texture(_ source: FrameDraws.Source) -> (any MTLTexture)? {
             source == .image(.target) ? destination : image(source)
@@ -173,8 +173,8 @@ package final class Composer {
         submitted = serial
         isSubmitted = true
         queue.commit(slot.command, after: waits, showing: frame) {
-            [slot, completed = frame?.completed] isCompleted in
-            withExtendedLifetime(slot) { outcome.settle(isCompleted, telling: completed) }
+            [slot, completed = frame?.completed] feedback in
+            withExtendedLifetime(slot) { outcome.settle(feedback, telling: completed) }
         }
     }
 
@@ -313,12 +313,12 @@ package final class Composer {
                 originX: 0, originY: 0, width: Double(extent.x), height: Double(extent.y),
                 znear: 0, zfar: 1))
         let scale = SIMD4(2 / Float(extent.x), -2 / Float(extent.y), 0, 0)
-        vertex.setAddress(slot.write([scale]), index: 1)
+        vertex.setAddress(slot.write(one: scale), index: 1)
         let format = texture.pixelFormat
         if !whole, let clear = run.clearQuad {
             encoder.setRenderPipelineState(
                 try pipelines.state(.fill, replacing: true, into: format))
-            let address = slot.write([clear])
+            let address = slot.write(one: clear)
             vertex.setAddress(address, index: 0)
             fragment.setAddress(address, index: 1)
             bind(unused, to: fragment, at: 0)

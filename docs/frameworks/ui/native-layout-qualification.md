@@ -433,8 +433,8 @@ macOS in `20261229T200826.265Z-619714755`. Vulkan
 `20261229T200948.861Z-1956227339` checked reuse, damage and fresh pixels.
 Linux `20261229T201118.152Z-826419458` passed the native and browser
 frame comparison and reused passing shell and browser application results.
-The remaining [output check](../../graphics/native-render-qualification.md#output-demand)
-concerns wakes before a frame attempt.
+The subsequent [output check](../../graphics/native-render-qualification.md#output-demand)
+counts wakes before a frame attempt.
 
 | Case | Edit | Visits | Lowered | Copies | Comparisons | Candidates | Drawn |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -582,6 +582,117 @@ passed in `20261229T203151.623Z-2751858814` and
 in `20261229T204120.119Z-1020474977`. In the two-output virtual test
 `20261229T204328.570Z-3929787316`, the untouched output made no frame
 attempt. This test does not count individual reactor wakes.
+
+### Native frame headroom
+
+**December 29, 2026 UTC.** Repeat the [physical list tests](#swift-list-under-glass)
+alone under the same conditions. Both displays ran at fixed 120 Hz,
+automatic clocks and ordinary desktop load. The RTX 4090 rendered and
+scanned out 3840 × 2160 over HDMI-A-2. The M2 Ultra rendered the Mac
+display at 5120 × 2880 backing. Keep profiles separate from timing runs.
+
+Read the process CPU clock from resume through the clean turn. Divide
+by 360 edits for each case, including any discarded submissions. The
+Mac harness also samples the process at the two signals. Report instructions,
+cycles, their performance-core subsets and the kernel energy counter.
+The seven CPU time counters are interactive, initiated, default, utility,
+background, maintenance and legacy, in kernel ticks. These counters cover
+the fixture process. They cannot establish machine power.
+
+**Where the time went.** On Linux, add `--trace --trace-stacks` to the
+seat test. In Perfetto run `20261229T205141.441Z-899904219`, select each
+fixture process from its first edit to its last submission. Complete
+running intervals summed to 272 / 275 / 308 µs per edit on the main thread
+and 701 / 739 / 722 µs on dispatch workers for Small / Large / Rows.
+107 of 1,025 sampled leaves were recognizable Swift reference counting
+operations. 94 samples had unwind errors. Use stacks to find repeated
+work, without inferring individual savings from small counts.
+
+On the Mac, Instruments CPU Profiler with Thread Activity
+(`20261229T205328.718Z-2426865926`) lost events and changed core placement.
+System Trace (`20261229T210121.214Z-1921726456`) showed effective Utility
+on the main thread and on the Metal thread requesting Default. In two
+untraced Rows runs, about 6.4 million instructions per edit took 6.58 ms
+of process CPU with no performance-core instructions and 1.27 ms with
+97.6% on performance cores (`20261229T210245.533Z-2565061613` for the
+latter). The energy counter rose from 123 to 944 million nJ for the
+case. Placement varied even under the same effective QoS. Changing
+thread or launch preferences did not reliably reproduce the faster run.
+Keep scheduling policy unchanged. Measure an ordinary foreground launch
+separately from the remotely launched test process.
+
+**Work per edit.** Compare the instrumented fixture without profilers
+before and after simplifying single-rectangle damage, image retention,
+unused capture processing and Metal record writes. The Mac drawable
+still allowed readback in both runs. Process CPU is summed over threads
+and can exceed the elapsed time to submit.
+
+| Host | Before / after run | Small | Large | Rows |
+| --- | --- | ---: | ---: | ---: |
+| Linux CPU ms | `20261229T205936.671Z-1139662873` / `20261229T211019.101Z-3900930828` | 0.92 / 0.90 | 0.88 / 0.86 | 1.00 / 0.91 |
+| Mac CPU ms | `20261229T205818.321Z-3813850879` / `20261229T211023.892Z-2293305544` | 6.33 / 6.07 | 6.53 / 6.48 | 6.58 / 6.35 |
+| Mac million instructions | Same runs | 5.78 / 5.46 | 5.94 / 5.63 | 6.40 / 6.04 |
+
+All 1,080 edits showed on each host in the second runs. Linux had 359
+intervals of 8.33 ms per case. The Mac had one 16.67 ms interval. These
+single trials do not establish a repeatable tail improvement.
+
+**Composition and display.** Keep the [display-only drawable](https://developer.apple.com/documentation/quartzcore/cametallayer/framebufferonly)
+for application windows. Only the retired-pixel test needs readback.
+The last two observation fields hold GPU start and end in host nanoseconds
+from [Metal commit feedback](https://developer.apple.com/documentation/metal/mtl4commitfeedback).
+This times the final composition submission. Graphite painting runs on
+another queue. Retirement, composition and presentation remain distinct.
+Compare the same probe with readable drawables (`20261229T211554.729Z-2337385797`)
+and display-only drawables (`20261229T211641.281Z-2653884075`).
+
+For each submitted edit, subtract submission time from its own
+[deadline](https://developer.apple.com/documentation/quartzcore/cametaldisplaylink/update/targettimestamp).
+Divide callback-to-submit time by the positive callback-to-deadline
+interval. Report its distribution in basis points, including discards.
+Report late submissions and margins below 1 ms even when the callback
+arrived after the deadline. Wayland supplied no deadline or composition
+span here. Blank fields and zero sample counts mean unknown.
+
+| Case | Edit | GPU median µs, readable / display-only | Display-only callback to submit p99 ms | Window used p50 / p99 |
+| --- | --- | ---: | ---: | ---: |
+| Small | Text | 739 / 703 | 4.66 | 60% / 63% |
+| Small | Wrap | 746 / 716 | 5.08 | 66% / 69% |
+| Small | Move | 184 / 124 | 2.75 | 33% / 38% |
+| Large | Text | 673 / 674 | 5.27 | 67% / 72% |
+| Large | Wrap | 674 / 662 | 5.69 | 68% / 77% |
+| Large | Move | 174 / 123 | 3.00 | 34% / 41% |
+| Rows | Text | 704 / 703 | 4.98 | 62% / 73% |
+| Rows | Wrap | 706 / 721 | 5.74 | 74% / 79% |
+| Rows | Move | 209 / 124 | 3.02 | 33% / 41% |
+
+The readable run had three late submissions and two discards. With
+display-only drawables all 1,080 submitted on time, one with less than
+1 ms left. One wrap was discarded. Four shown edits landed a refresh
+after target despite finishing composition 0.94–4.94 ms before the
+submission deadline. Median callback to target was 15.67 ms, including
+an 8.33 ms interval after the deadline. Large text edits reached
+submission in 4.83 ms and showed in 15.63 ms at the median. Earlier
+submission alone cannot move that target.
+
+**Next measurements.** Compare launch contexts and account for the
+remaining work from publication through command encoding. Investigate
+where the host places late drawables. Measure final surface traffic
+and material passes with GPU counters. Extend the control to a first
+interaction after idle and sustained scrolling with edits. Track CPU,
+memory, energy and the return to idle. Use 40% median window use and
+p99 callback-to-submit times of 1 / 2 / 3 ms for move / text / wrap
+as investigative targets. Qualify a modest 60 Hz machine with integrated
+graphics before generalizing. Neither current workstation covers it.
+
+**Checks.** Linux region, planning, execution and renderer checks passed
+in `20261229T210920.684Z-2821864753`, Vulkan pixel checks in
+`20261229T210650.312Z-3313117508` and the final timing and renderer checks
+in `20261229T211549.994Z-1412802991`. The browser and native frame
+comparison passed in `20261229T211939.168Z-3081187865`. Mac host,
+planning and renderer checks ran in `20261229T210757.788Z-2139231968`.
+The final Mac timing, drawable, renderer, composition and viewport
+checks passed in `20261229T211717.696Z-433115271`.
 
 ## Layout performance
 

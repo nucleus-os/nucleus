@@ -101,7 +101,7 @@ import Testing
             guard let (drawable, completed) = presentation.admit() else { return nil }
             count += 1
             let fails = script.fails(frame)
-            return (drawable, { completed($0 && !fails) })
+            return (drawable, { completed(fails ? nil : $0) })
         }
     }
 
@@ -288,8 +288,11 @@ import Testing
                         ClipOp(rect: .init(x: 0, y: 0, width: 48, height: 40), cornerRadius: 12))),
                 for: plate)
             try creation.commit()
+            // Only this pixel comparison blits from a retired drawable.
+            let layer = CAMetalLayer()
+            layer.framebufferOnly = false
             output = try #require(
-                services.makeOutput(id: 1, layer: CAMetalLayer(), observe: observer.observe))
+                services.makeOutput(id: 1, layer: layer, observe: observer.observe))
             observer.output = output
             watchdog = Task { [sink = observer.retirements.continuation] in
                 try await Task.sleep(for: patience)

@@ -35,6 +35,16 @@ struct ApplicationSceneTests {
             _ = try await app.measurement("list ready")
             try #require(Self.fillsTheDisplay(app.processID))
             app.resume()
+            let start = try await app.event("moves", after: -1)
+            let end = try await app.event("rests")
+            let spent = end.usage - start.usage
+            print(
+                "usage \(variant) pid=\(app.processID) steps=\(end.step - start.step)"
+                    + " start=\(start.time) end=\(end.time) render_ns=\(spent.rendererNanoseconds)"
+                    + " cpu_ns=\(spent.nanoseconds) instructions=\(spent.instructions)"
+                    + " cycles=\(spent.cycles) pcycles=\(spent.performanceCycles)"
+                    + " pinstructions=\(spent.performanceInstructions) energy_nj=\(spent.energyNJ)"
+                    + " qos=\(spent.qos.map(String.init).joined(separator: "/"))")
             let result = try await app.measurement("mutation ")
             for line in app.log.split(separator: "\n")
             where line.hasPrefix("edit ") || line.hasPrefix("observation ") {

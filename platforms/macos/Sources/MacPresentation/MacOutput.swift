@@ -123,7 +123,6 @@ final class MacOutput: MacWindowOutput {
         self.services = services
         self.executor = executor
         layer.device = device
-        layer.framebufferOnly = false
         layer.isOpaque = true
         layer.maximumDrawableCount = 3
     }

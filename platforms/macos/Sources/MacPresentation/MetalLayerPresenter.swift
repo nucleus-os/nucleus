@@ -274,11 +274,19 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             return (probe, id)
         }
         let completed = {
-            @Sendable [executor, outputID, generation = attachment.generation] (success: Bool) in
+            @Sendable [executor, outputID, generation = attachment.generation]
+            (feedback: (any MTL4CommitFeedback)?) in
+            let success = feedback != nil
             if let (probe, id) = observation {
+                let time = FrameTarget.nanoseconds(CACurrentMediaTime())
+                var composition: Range<UInt64>?
+                if let feedback {
+                    let start = FrameTarget.nanoseconds(feedback.gpuStartTime)
+                    let end = FrameTarget.nanoseconds(feedback.gpuEndTime)
+                    if start > 0 && end > start { composition = start..<end }
+                }
                 probe.observe(
-                    id,
-                    .retired(time: FrameTarget.nanoseconds(CACurrentMediaTime()), success: success))
+                    id, .retired(time: time, success: success, composition: composition))
             }
             if let retirement { gate.observe?(retirement) }
             if gate.retire(serial, success: success) {

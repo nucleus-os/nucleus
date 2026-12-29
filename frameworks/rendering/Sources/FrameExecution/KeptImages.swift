@@ -35,13 +35,21 @@ package struct KeptImages<Key, Image> {
 
     /// The submission being made was given to the device, or came to nothing.
     package mutating func settle(submitted: Bool, isShort: Bool) {
-        for index in entries.indices where submitted {
-            entries[index].unused = entries[index].isUsed ? 0 : entries[index].unused + 1
+        // Keep first-fit order. The common case updates the flags in
+        // place without copying any image or its storage hold.
+        var kept = 0
+        for index in entries.indices {
+            if entries[index].isUsed {
+                entries[index].isUsed = false
+                if submitted { entries[index].unused = 0 }
+            } else {
+                if submitted { entries[index].unused += 1 }
+                if isShort || entries[index].unused >= CompositionRetention.heldFrames { continue }
+            }
+            if index != kept { entries[kept] = entries[index] }
+            kept += 1
         }
-        entries.removeAll {
-            !$0.isUsed && (isShort || $0.unused >= CompositionRetention.heldFrames)
-        }
-        for index in entries.indices { entries[index].isUsed = false }
+        entries.removeLast(entries.count - kept)
     }
 
     package mutating func removeAll() { entries.removeAll() }

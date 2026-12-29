@@ -327,11 +327,14 @@ extension RenderCore {
         _ copies: [PendingFrameCopy<GPU.FrameTarget>], from bounds: RegionRect,
         showing shown: FrameCopySource?
     ) -> [ReadyFrameCopy<GPU.FrameTarget>] {
-        copies.compactMap { copy in
+        let ready = copies.compactMap { copy in
             let ready = readyFrameCopy(copy, from: bounds, showing: shown)
             if ready == nil { copy.report.send(.failed) }
             return ready
         }
+        // When every request failed there is no submission to report the drained queue.
+        if ready.isEmpty && !copies.isEmpty { publishCaptureQueueTelemetry() }
+        return ready
     }
 
     /// Hold copies that were submitted at `serial`, until `showFrameCopies` or
@@ -341,16 +344,24 @@ extension RenderCore {
     func trackFrameCopies(
         _ copies: [ReadyFrameCopy<GPU.FrameTarget>], drawn: DrawnCopies, serial: UInt64
     ) -> [UInt64] {
+        guard !copies.isEmpty else { return [] }
         let startedAt = telemetryClock.now
+        var failed: [UInt64] = []
+        var tracked: [UInt64] = []
         for copy in copies {
             frameCopySequence &+= 1
             inFlightFrameCopies[copy.id] = InFlightFrameCopy(
                 copy, rows: drawn.rows[copy.id], sequence: frameCopySequence, serial: serial,
                 startedAt: startedAt)
+            if drawn.failed.contains(copy.id) {
+                failed.append(copy.id)
+            } else {
+                tracked.append(copy.id)
+            }
         }
-        abandonFrameCopies(copies.map(\.id).filter(drawn.failed.contains))
+        abandonFrameCopies(failed)
         publishCaptureQueueTelemetry()
-        return copies.map(\.id).filter { !drawn.failed.contains($0) }
+        return tracked
     }
 
     /// What the tracked copies `ids` hold was shown: complete them as the GPU

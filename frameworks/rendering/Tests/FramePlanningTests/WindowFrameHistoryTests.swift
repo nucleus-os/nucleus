@@ -40,6 +40,34 @@ import Testing
         #expect(history.samples[id(2)]?.work == nil)
     }
 
+    @Test func compositionCanFinishBeforeSubmissionReturns() {
+        var history = WindowFrameHistory(capacity: 1)
+        history.record(
+            id(1), .retired(time: 90, success: true, composition: 40..<80), run: nil, effects: [])
+        history.record(id(1), submit(95, target: 110), run: nil, effects: [])
+        history.record(id(1), .retired(time: 100, success: false), run: nil, effects: [])
+        #expect(history.samples[id(1)]?.retirement?.composition == 40..<80)
+        #expect(history.samples[id(1)]?.retirement?.time == 90)
+        #expect(history.samples[id(1)]?.shown == nil)
+    }
+
+    @Test func eachSubmissionUsesItsOwnDeadlineEvenIfDiscarded() throws {
+        var history = WindowFrameHistory(capacity: 4)
+        for (index, deadline) in [UInt64(108), 102, 99, nil].enumerated() {
+            var aim = FrameTarget.immediate(110)
+            aim.callbackNanoseconds = 100
+            aim.deadlineNanoseconds = deadline
+            let frame = id(UInt64(index))
+            history.record(
+                frame, .submitted(revision: 1, target: aim, end: 104, renderer: nil),
+                run: 1, effects: [])
+            history.record(frame, .discarded, run: 1, effects: [])
+        }
+        let frames = history.samples.values.sorted { $0.id.serial < $1.id.serial }
+        #expect(frames.map(\.submissionMargin) == [4, -2, -5, nil])
+        #expect(frames.map(\.submissionFraction) == [0.5, 2, nil, nil])
+    }
+
     @Test func delayedCallbackMissesTwoSlotsWithoutIncreasingFrameTime() throws {
         var history = WindowFrameHistory(capacity: 8)
         for (serial, time) in [100, 110, 140, 150, 160, 170, 180].enumerated() {

@@ -22,9 +22,10 @@ package struct MetalFrameTarget {
 /// What a window gives a frame that draws into its drawable. Whoever draws the
 /// frame presents it, with the last commands that touch the drawable.
 package protocol MetalPresentation: AnyObject {
-    /// Call `completed` once with whether the GPU completed the frame, from any
-    /// thread.
-    typealias Admission = (drawable: any MTLDrawable, completed: @Sendable (Bool) -> Void)
+    /// Call once from any thread with the successful commit's feedback or nil on failure.
+    typealias Admission = (
+        drawable: any MTLDrawable, completed: @Sendable ((any MTL4CommitFeedback)?) -> Void
+    )
 
     /// Keeps every drawable of the window in memory for the commands that use
     /// it.

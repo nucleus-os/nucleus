@@ -58,16 +58,23 @@ final class CompositionSlot: @unchecked Sendable {
     /// Copy `values` in after the previous ones, and give their GPU address.
     /// Every type written is made of 16-byte rows, or is padded to them.
     func write<Value: BitwiseCopyable>(_ values: [Value]) -> UInt64 {
-        values.withUnsafeBytes { bytes in
-            guard let records else { preconditionFailure("records without room") }
-            precondition(written + bytes.count <= records.length)
-            defer { written += (bytes.count + 15) & ~15 }
-            if unsafe !bytes.isEmpty {
-                unsafe records.contents().advanced(by: written).copyMemory(
-                    from: bytes.baseAddress!, byteCount: bytes.count)
-            }
-            return records.gpuAddress + UInt64(written)
+        values.withUnsafeBytes { bytes in unsafe append(bytes) }
+    }
+
+    /// A single record such as the scale of each pass needs no array.
+    func write<Value: BitwiseCopyable>(one value: Value) -> UInt64 {
+        withUnsafeBytes(of: value) { bytes in unsafe append(bytes) }
+    }
+
+    private func append(_ bytes: UnsafeRawBufferPointer) -> UInt64 {
+        guard let records else { preconditionFailure("records without room") }
+        precondition(written + bytes.count <= records.length)
+        defer { written += (bytes.count + 15) & ~15 }
+        if unsafe !bytes.isEmpty {
+            unsafe records.contents().advanced(by: written).copyMemory(
+                from: bytes.baseAddress!, byteCount: bytes.count)
         }
+        return records.gpuAddress + UInt64(written)
     }
 
     /// Keep `used` in memory for the commands about to be committed. Successive
@@ -109,9 +116,9 @@ final class CompositionOutcome: Sendable {
 
     /// Settle it, then tell `listener`, then whoever waits. A listener can
     /// start the next frame, which has to find this one settled.
-    func settle(_ isCompleted: Bool, telling listener: (@Sendable (Bool) -> Void)?) {
-        state.store(isCompleted ? 1 : 2, ordering: .releasing)
-        listener?(isCompleted)
+    func settle(_ feedback: (any MTL4CommitFeedback)?, telling listener: CompositionCompletion?) {
+        state.store(feedback != nil ? 1 : 2, ordering: .releasing)
+        listener?(feedback)
         reported.signal()
     }
 

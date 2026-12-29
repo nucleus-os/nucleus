@@ -3,10 +3,12 @@ package import Metal
 internal import NucleusSynchronization
 
 /// A drawable its window has given to a frame. `completed` is called once, on a
-/// thread of Metal's, with whether the GPU completed the frame.
+/// thread of Metal's, with the successful commit's feedback or nil on failure.
 package typealias PresentedFrame = (
-    drawable: any MTLDrawable, completed: @Sendable (Bool) -> Void
+    drawable: any MTLDrawable, completed: CompositionCompletion
 )
+
+package typealias CompositionCompletion = @Sendable ((any MTL4CommitFeedback)?) -> Void
 
 /// The Metal 4 queue that composes every window of a device and presents what
 /// it composed. Graphite paints on a queue of its own, so events order the two.
@@ -19,7 +21,7 @@ package final class CompositionQueue {
 
     private struct State {
         var hasFailed = false
-        var pending: [UInt64: @Sendable (Bool) -> Void] = [:]
+        var pending: [UInt64: CompositionCompletion] = [:]
     }
 
     package let device: any MTLDevice
@@ -51,7 +53,7 @@ package final class CompositionQueue {
     /// called, because they retain nothing themselves.
     func commit(
         _ command: any MTL4CommandBuffer, after waits: [Point], showing frame: PresentedFrame?,
-        done: @escaping @Sendable (Bool) -> Void
+        done: @escaping CompositionCompletion
     ) {
         let value = committed + 1
         let isAccepted = state.withLock {
@@ -59,7 +61,7 @@ package final class CompositionQueue {
             $0.pending[value] = done
             return true
         }
-        guard isAccepted else { return done(false) }
+        guard isAccepted else { return done(nil) }
         committed = value
         unreported.enter()
 
@@ -69,7 +71,7 @@ package final class CompositionQueue {
         options.addFeedbackHandler { [state, timeline, unreported] feedback in
             guard feedback.error != nil else {
                 if let done = state.withLock({ $0.pending.removeValue(forKey: value) }) {
-                    done(true)
+                    done(feedback)
                     unreported.leave()
                 }
                 return
@@ -85,7 +87,7 @@ package final class CompositionQueue {
                 timeline.signaledValue = last
             }
             for (_, done) in lost {
-                done(false)
+                done(nil)
                 unreported.leave()
             }
         }

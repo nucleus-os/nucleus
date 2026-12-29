@@ -36,6 +36,8 @@ package final class MutationWindow: View {
     private var warmup = 18
     private var edits: [Edit] = []
     private var idle = false
+    private var cpuStart: UInt64?
+    private var cpuSpent: UInt64?
     private let history = Lock(WindowFrameHistory(capacity: 1024))
 
     package init(_ variant: Variant) {
@@ -47,7 +49,14 @@ package final class MutationWindow: View {
         edits.reserveCapacity(360)
         signal(SIGUSR1, SIG_IGN)
         resume.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.start() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.structural {
+                    self.mark("moves")
+                    self.cpuStart = self.processTime()
+                }
+                self.start()
+            }
         }
         resume.resume()
         WindowFrameProbe.capture = { [weak self] window, _ in
@@ -69,6 +78,19 @@ package final class MutationWindow: View {
 
     private func start() {
         movement = requestFrames { [weak self] _ in self?.advance() }
+    }
+
+    // Read the entire fixture process twice. Keep the per-edit path free
+    // of sampling, logging and queries to the host.
+    private func processTime() -> UInt64? {
+        var time = timespec()
+        guard unsafe clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time) == 0 else { return nil }
+        return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
+    }
+
+    private func mark(_ name: String) {
+        let stamp = DispatchTime.now().uptimeNanoseconds
+        FileHandle.standardOutput.write(Data("scene \(name) \(edits.count) \(stamp)\n".utf8))
     }
 
     package override func layout() {
@@ -97,6 +119,8 @@ package final class MutationWindow: View {
         // Observe the previous turn after the host has flushed it. Do no
         // traversals or formatting on the measured path.
         if idle {
+            if let cpuStart, let end = processTime(), end >= cpuStart { cpuSpent = end - cpuStart }
+            if !structural { mark("rests") }
             movement?.cancel()
             movement = nil
             WindowFrameProbe.capture = nil
@@ -205,6 +229,15 @@ package final class MutationWindow: View {
             line += " revisions=\(revisions.count) shown=\(latency.count)"
             line += " latency_ns=\(Self.times(latency)) receipt_ns=\(Self.times(receipt))"
             line += " cpu_ns=\(Self.times(attempts.compactMap(\.duration)))"
+            let margins = submitted.compactMap(\.submissionMargin)
+            let fractions = submitted.compactMap(\.submissionFraction)
+            line += " deadlines=\(margins.count) late=\(margins.filter { $0 < 0 }.count)"
+            line += " below_1ms=\(margins.filter { $0 < 1_000_000 }.count)"
+            line += " window_count=\(fractions.count)"
+            line += " window_used_bp=\(Self.times(fractions.map { ($0 * 10_000).rounded() }))"
+            let spans = submitted.compactMap(\.retirement?.composition)
+            line += " composition_count=\(spans.count)"
+            line += " composition_gpu_ns=\(Self.times(spans.map { $0.upperBound - $0.lowerBound }))"
             line += " plan_ns=\(Self.times(work.map(\.planNs)))"
             line += " to_callback_ns=\(Self.times(toCallback)) callback_count=\(toCallback.count)"
             line += " to_submit_ns=\(Self.times(toSubmit))"
@@ -234,6 +267,7 @@ package final class MutationWindow: View {
         }
         let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))
         var result = "mutation \(variant.rawValue) clean=\(clean) submissions=\(submittedCount)"
+        result += " process_cpu_ns=\(cpuSpent.map(String.init) ?? "unknown")"
         // The three edit kinds interleave. Measure delivery in submission
         // order across them all, independently of per-edit response time.
         let intervals = zip(presented, presented.dropFirst()).compactMap { first, second in
@@ -272,15 +306,16 @@ package final class MutationWindow: View {
             sample.target?.presentationNanoseconds, sample.renderer,
             sample.work?.damageNs, sample.work?.accumulatorNs, sample.work?.resolveNs,
             sample.work?.compositeNs, sample.work?.submitNs,
+            sample.retirement?.composition?.lowerBound, sample.retirement?.composition?.upperBound,
         ]
         let breakdown = stages.map { $0.map(String.init) ?? "" }.joined(separator: ",")
         return "observation \(edit.change.rawValue),\(data),\(outcome),\(breakdown)"
     }
 
-    private static func times(_ values: [UInt64]) -> String {
+    private static func times<T: Comparable>(_ values: [T]) -> String {
         let sorted = values.sorted()
         guard let maximum = sorted.last else { return "unknown" }
-        func rank(_ p: Int) -> UInt64 { sorted[(p * sorted.count - 1) / 100] }
+        func rank(_ p: Int) -> T { sorted[(p * sorted.count - 1) / 100] }
         return "\(rank(50))/\(rank(95))/\(rank(99))/\(maximum)"
     }
 

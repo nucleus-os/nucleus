@@ -78,7 +78,9 @@ package struct WindowFrameProbe: Sendable {
         case submitted(
             revision: UInt64, target: FrameTarget, end: UInt64, renderer: UInt64?,
             work: Work? = nil)
-        case retired(time: UInt64, success: Bool)
+        /// GPU execution of the final composition submission in host nanoseconds,
+        /// when available. Earlier work on independent queues is outside this span.
+        case retired(time: UInt64, success: Bool, composition: Range<UInt64>? = nil)
         case presented(Presentation)
         case discarded, cancelled
     }
