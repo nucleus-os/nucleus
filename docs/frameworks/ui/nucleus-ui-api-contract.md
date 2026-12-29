@@ -212,12 +212,14 @@ is internal. `measure(_:)` returns a size without changing geometry.
 minimums, maximums and invalid proposals. Each view stores its own
 [`LayoutStyle`](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
 The connected layout root stores measurement caches and logical
-results. Reordering preserves identity. Moving to another root retires
-the old attachment and preserves the last published geometry for
-comparison. A detached subtree can measure independently.
-When a root dies, outstanding deliveries expire. The retiring store
-preserves each surviving member's last result until it moves to a new
-store or dies. Its pages release as their final members leave.
+results. Reordering preserves identity. A solver slot can move during
+compaction or be reused after removal. Work that survives a pass checks
+the view and its attachment generation. Detaching changes that generation
+even if reattachment gives the view the same slot. A detached subtree can
+measure independently and carries its last published geometry to a new root.
+When a root dies, outstanding deliveries expire. The retiring store drops
+its solver caches and keeps the published results until its last member
+moves to a new store or dies.
 `View(flow:)` configures flex and `View(grid:)` configures grid. A view's
 style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines
@@ -233,11 +235,10 @@ duplicate, an ancestor or a child from another context leaves the tree
 unchanged. A scroll document belongs to its clip view. Moving a child
 clears its previous membership, including document and window roots.
 
-The native order is authoritative. Short runs of consecutive child IDs
-can use their first ID and count as an index. A gap, reorder or growth
-can replace that index with explicit positions. Resolve pending work
-by identity after every edit. Recheck ownership after callbacks before
-installing a layout attachment.
+Each child records its position in native order. An edit updates the
+positions it moves and invalidates pending lists that used the old
+positions. Recheck ownership after callbacks before installing a layout
+attachment.
 
 Invalidate intrinsic size when a measurement input changes. The scheduler
 commits the connected root's logical results before arranging its members.

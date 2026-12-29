@@ -20,7 +20,7 @@ extension View {
         if owner === self && (child.childSlot == slot || child.childSlot != .ordinary) { return }
         insertValidatedSubview(child, at: childViews.count, owner: owner)
         // A detach, appearance or frame request callback can change ownership.
-        guard child.parentView === self else { return }
+        guard owns(child) else { return }
         // Reattach the existing members before the new child joins
         // their slot. A retiring store cannot accept new records.
         if slot.participates, layoutAttachment?.store.retiring == true { _ = layoutRoot }
@@ -33,7 +33,7 @@ extension View {
     }
 
     func removeChild(_ child: View, from slot: ChildSlot) {
-        guard child.parentView === self, child.childSlot == slot else { return }
+        guard owns(child), child.childSlot == slot else { return }
         child.removeFromSuperview()
     }
 
@@ -84,7 +84,7 @@ extension View {
                 child.parentView = self
                 if child.hasPropertyWork { markSubtreeNeedsProperties() }
                 child.childSlot = slot
-                attachment.store.insert(child, parent: attachment.token)
+                attachment.store.insert(child, parent: attachment.slot)
                 if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
                     scheduleLayoutChild(child)
                 }
@@ -98,12 +98,12 @@ extension View {
         if additions > 0 {
             editChildren { $0.reserveCapacity($0.count + additions) }
         }
-        for child in desired where child.parentView !== self {
+        for child in desired where !owns(child) {
             appendChild(child, in: slot)
         }
         // Detach callbacks may have changed membership during the edit.
         guard childViews.count(where: { $0.childSlot == slot }) == desired.count,
-            desired.allSatisfy({ $0.parentView === self && $0.childSlot == slot })
+            desired.allSatisfy({ owns($0) && $0.childSlot == slot })
         else { return }
         var next = 0
         var firstChange: Int?
@@ -200,8 +200,14 @@ extension View {
         parentLink.borrow { ObjectIdentifier($0) == parent } == true
     }
 
+    /// The receiver already keeps the candidate parent alive. Checking a
+    /// back reference for identity needs no second retain of that parent.
+    func owns(_ child: View) -> Bool {
+        child.isChild(of: ObjectIdentifier(self))
+    }
+
     func indexOfChild(_ child: View) -> Int? {
-        child.isChild(of: ObjectIdentifier(self)) ? Int(child.siblingIndex) : nil
+        owns(child) ? Int(child.siblingIndex) : nil
     }
 
     func appendNativeChild(_ child: View) {

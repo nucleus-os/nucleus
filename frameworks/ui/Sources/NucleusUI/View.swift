@@ -129,14 +129,15 @@ open class View: Responder, Accessible, ~Sendable {
     final var intrinsicContentSizeNeedsUpdate: Bool
     final var propertiesNeedUpdate = true
     final var subtreePropertiesNeedUpdate = false
-    final var propertyObservation: ViewObservation?
     final var layoutNeedsUpdate = false
+    final var displayNeedsUpdate: Bool
+    private var fullDisplayDamage = false
+    final var propertyObservation: ViewObservation?
     final var pendingLayout = PendingChildren()
     final var otherPendingLayout: [Int32] {
         get { extras?.otherPendingLayout ?? [] }
         _modify { yield &activeExtras.otherPendingLayout }
     }
-    final var displayNeedsUpdate: Bool
     /// Whether some descendant needs layout, even if this view does not. Without
     /// it `layoutIfNeeded` has to walk every view on every pass to find out.
     final var subtreeLayoutNeedsUpdate: Bool { !pendingLayout.isEmpty }
@@ -155,7 +156,6 @@ open class View: Responder, Accessible, ~Sendable {
         var baseContentGeneration: UInt64 = 0
         var pending: Rect?
     }
-    private var fullDisplayDamage = false
     private final var partialDamage: PartialDamage? {
         get { extras?.partialDamage }
         set { if newValue != nil || extras != nil { activeExtras.partialDamage = newValue } }
@@ -389,14 +389,22 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     private var storedFrame: Rect
-    private var storedIsHidden: Bool
     private var storedAlphaValue: Double
     private var storedBoundsOrigin: Point
+    private var storedIsHidden: Bool
     private var storedClipsToBounds: Bool
     private var storedIsHitTestingEnabled: Bool
+    /// Whether the pointer is in a tracking area of this view. The scene
+    /// knows when the pointer has crossed into a sibling.
+    public internal(set) var isHovered = false {
+        didSet {
+            guard isHovered != oldValue else { return }
+            hoverStateDidChange()
+        }
+    }
+
     final var authoredLayout = AuthoredStyle.initial
     final var layoutAttachment: LayoutAttachment?
-    final var detachedLayout: DetachedLayout?
     var measuringLayout = false
     // Conformance is a property of the concrete view, independent of
     // membership and offers. Never cache the provider or its metrics here.
@@ -412,6 +420,7 @@ open class View: Responder, Accessible, ~Sendable {
         lacksLayoutBaselines = true
         return nil
     }
+    final var detachedLayout: DetachedLayout?
     final var layoutMemberCount = 0
     final var usesLayoutSolver: Bool { layoutMemberCount > 0 || extras?.layoutContainer != nil }
 
@@ -525,7 +534,7 @@ open class View: Responder, Accessible, ~Sendable {
             let start = ContinuousClock.now
             defer { ViewLayoutDiagnostics.current.retiring += start.duration(to: .now) }
             #endif
-            attachment.store.remove(attachment.token)
+            attachment.store.remove(attachment.slot)
         }
         guard !childViews.isEmpty else { return }
         for child in childViews {
@@ -1269,16 +1278,6 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// This view's tracking areas, in the order added.
     public var trackingAreas: [TrackingArea] { extras?.trackingAreas ?? [] }
-
-    /// Whether the pointer is currently inside one of this view's tracking
-    /// areas. Maintained by the scene, which is the only thing that can know the
-    /// pointer left for a sibling.
-    public internal(set) var isHovered: Bool = false {
-        didSet {
-            guard isHovered != oldValue else { return }
-            hoverStateDidChange()
-        }
-    }
 
     /// Called when `isHovered` flips. The hook a view overrides to restyle,
     /// rather than watching enter/exit events.

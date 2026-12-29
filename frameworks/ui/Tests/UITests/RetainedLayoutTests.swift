@@ -987,6 +987,33 @@ import UITestSupport
         #expect(manual.frame == .zero)
     }
 
+    @Test func reparentingDuringAppearanceChangeKeepsTheNewLayoutOwner() {
+        final class MovingChild: View {
+            weak var destination: View?
+
+            override func viewDidChangeEffectiveAppearance() {
+                super.viewDidChangeEffectiveAppearance()
+                guard let parent = destination else { return }
+                destination = nil
+                parent.addArrangedSubview(self)
+            }
+        }
+
+        let source = View(flow: .row)
+        let destination = View(flow: .row)
+        let child = MovingChild()
+        source.appearance = child.effectiveAppearance == .dark ? .light : .dark
+        child.destination = destination
+        source.addArrangedSubview(child)
+        source.removeArrangedSubview(child)
+
+        #expect(source.arrangedSubviews.isEmpty && source.layoutMemberCount == 0)
+        #expect(child.superview === destination)
+        #expect(destination.arrangedSubviews.map(\.id) == [child.id])
+        #expect(child.layoutRoot === destination)
+        #expect(destination.layoutAttachment?.store.count == 2)
+    }
+
     @Test func reorderPreservesIdentityAndRemovalRetiresIt() throws {
         let row = View(flow: .row, alignment: .start)
         let a = Probe()
@@ -994,18 +1021,19 @@ import UITestSupport
         let c = Probe()
         row.replaceArrangedSubviews(with: [a, b, c])
         row.arrange(in: Rect(x: 0, y: 0, width: 200, height: 30))
-        let first = try #require(a.layoutAttachment?.token)
-        let last = try #require(c.layoutAttachment?.token)
+        let first = try #require(a.layoutAttachment?.slot)
+        let last = try #require(c.layoutAttachment?.slot)
+        let generation = a.attachmentGeneration
         row.replaceArrangedSubviews(with: [c, b, a])
         row.replaceArrangedSubviews(with: [c, b, b])
         b.addArrangedSubview(row)
         row.insertSubview(a, at: -1)
         #expect(row.arrangedSubviews.map(\.id) == [c.id, b.id, a.id])
-        #expect(a.layoutAttachment?.token == first && c.layoutAttachment?.token == last)
+        #expect(a.layoutAttachment?.slot == first && c.layoutAttachment?.slot == last)
+        #expect(a.attachmentGeneration == generation)
         row.removeArrangedSubview(a)
         row.addArrangedSubview(a)
-        let recycled = try #require(a.layoutAttachment?.token)
-        #expect(recycled.slot == first.slot && recycled.generation != first.generation)
+        #expect(a.layoutAttachment?.slot == first && a.attachmentGeneration != generation)
         row.layoutIfNeeded()
         #expect(c.frame.origin.x == 0 && a.frame.origin.x == 32)
         #expect(c.placements == 2 && a.placements == 2 && b.placements == 1)
@@ -1013,7 +1041,7 @@ import UITestSupport
         row.removeArrangedSubview(a)
         row.addArrangedSubview(d)
         row.layoutIfNeeded()
-        #expect(d.layoutAttachment?.token.slot == first.slot)
+        #expect(d.layoutAttachment?.slot == first)
         #expect(d.placements == 1 && a.placements == 2)
     }
 
@@ -1100,7 +1128,7 @@ import UITestSupport
         let root = View(flow: .column, alignment: .start)
         let anchor = item(12)
         root.addArrangedSubview(anchor)
-        let token = try #require(anchor.layoutAttachment?.token)
+        let slot = try #require(anchor.layoutAttachment?.slot)
         for _ in 0..<64 {
             let row = View(flow: .row)
             row.addArrangedSubview(item(8))
@@ -1108,7 +1136,7 @@ import UITestSupport
             root.addArrangedSubview(row)
         }
         root.arrange(in: Rect(x: 0, y: 0, width: 100, height: 1024))
-        #expect(anchor.layoutAttachment?.token == token)
+        #expect(anchor.layoutAttachment?.slot == slot)
         #expect(root.layoutAttachment?.store.count == 194)
         #expect(root.arrangedSubviews.last?.frame.origin.y == 768)
     }
@@ -1204,13 +1232,13 @@ import UITestSupport
         group.reverse()
         #expect(row.subviews.first === first && row.subviews.last === last)
         row.replaceArrangedSubviews(with: group)
-        let token = first.layoutAttachment?.token
+        let slot = first.layoutAttachment?.slot
         row.replaceArrangedSubviews(with: [last, last])
         #expect(row.subviews.count == 70 && row.subviews.first === last)
         row.removeSubviews(Array(group.dropFirst().dropLast()))
         row.arrange(in: Rect(width: 100, height: 12))
         #expect(last.frame.x == 0 && first.frame.x == 1)
-        #expect(first.layoutAttachment?.token == token)
+        #expect(first.layoutAttachment?.slot == slot)
         #expect(row.arrangedSubviews.map(\.id) == [last.id, first.id])
     }
 
@@ -1353,7 +1381,7 @@ import UITestSupport
             let survivor = item(12)
             root.addArrangedSubview(survivor)
             let store = try #require(root.layoutAttachment?.store)
-            let token = survivor.layoutAttachment?.token
+            let slot = survivor.layoutAttachment?.slot
             let bounds = Rect(x: 0, y: 0, width: 80, height: 100)
             var retained = 0
             var peak = 0
@@ -1370,7 +1398,7 @@ import UITestSupport
                 peak = max(peak, store.capacityBytes + store.scratchBytes)
                 root.replaceArrangedSubviews(with: [survivor])
                 root.arrange(in: bounds)
-                #expect(store.count == 2 && survivor.layoutAttachment?.token == token)
+                #expect(store.count == 2 && survivor.layoutAttachment?.slot == slot)
                 #expect(survivor.layoutResult?.frame.size.width == 12)
                 let bytes = store.capacityBytes + store.scratchBytes
                 // Small roots keep a partial page and bounded scratch.
@@ -1393,11 +1421,11 @@ import UITestSupport
         let peak = store.capacityBytes
         let count = store.count
         let survivor = root.subviews[0]
-        let token = try #require(survivor.layoutAttachment?.token)
+        let slot = try #require(survivor.layoutAttachment?.slot)
         root.replaceArrangedSubviews(with: [survivor])
         #expect(released == nil && store.count == 2)
         #expect(store.capacityBytes < peak / 32)
-        #expect(survivor.layoutAttachment?.token == token)
+        #expect(survivor.layoutAttachment?.slot == slot)
         print(
             "Layout store \(count) views \(peak) bytes, \(store.count) views \(store.capacityBytes) bytes"
         )

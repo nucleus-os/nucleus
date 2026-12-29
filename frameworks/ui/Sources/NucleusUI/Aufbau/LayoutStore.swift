@@ -1,15 +1,10 @@
-/// A view's place in its root's layout. The slot can move when the tree
-/// compacts. The generation never repeats, so it tells one attachment from
-/// a later one in the same slot.
-struct LayoutToken: Equatable {
-    let slot: Int
-    let generation: UInt64
-}
-
+/// The current address of a view in its root's tree. Compaction can move it
+/// and removal can recycle it. Work that outlives a pass must use the view
+/// and its attachmentGeneration, never a saved slot.
 @MainActor
 struct LayoutAttachment {
     let store: LayoutStore
-    let token: LayoutToken
+    let slot: Int32
 }
 
 // A detached leaf needs only its last published result. No identity or
@@ -59,21 +54,21 @@ final class LayoutStore {
     // MARK: Passes
 
     /// Publish a new arrangement and return what changed.
-    func layout(_ token: LayoutToken, _ proposal: LayoutProposal) -> LayoutChanges {
+    func layout(_ slot: Int32, _ proposal: LayoutProposal) -> LayoutChanges {
         var changes = LayoutChanges(self)
         withTree(proposal) { tree in
             tree.revisions.removeAll()
             tree.replacedDetails.removeAll()
-            tree.layout(Int32(token.slot), proposal.offer, base: proposal.base, self)
+            tree.layout(slot, proposal.offer, base: proposal.base, self)
             swap(&changes.entries, &tree.revisions)
         }
         return changes
     }
 
-    func measure(_ token: LayoutToken, _ proposal: LayoutProposal) -> Metrics {
+    func measure(_ slot: Int32, _ proposal: LayoutProposal) -> Metrics {
         var metrics = Metrics()
         withTree(proposal) { tree in
-            metrics = tree.measure(Int32(token.slot), proposal.offer, base: proposal.base, self)
+            metrics = tree.measure(slot, proposal.offer, base: proposal.base, self)
         }
         return metrics
     }
@@ -137,38 +132,36 @@ final class LayoutStore {
 
     // MARK: Nodes
 
-    func published(_ token: LayoutToken) -> LayoutResult? {
-        unsafe lent.pointee.published(Int32(token.slot))
+    func published(_ slot: Int32) -> LayoutResult? {
+        unsafe lent.pointee.published(slot)
     }
 
     func reserve(_ additional: Int) { unsafe lent.pointee.reserve(additional) }
 
-    func insert(_ view: View, parent: LayoutToken? = nil, published: LayoutResult? = nil) {
+    func insert(_ view: View, parent: Int32 = -1, published: LayoutResult? = nil) {
         let node = unsafe lent.pointee.insert(
-            view, parent: Int32(parent?.slot ?? -1),
+            view, parent: parent,
             published: published ?? view.detachedLayout?.result)
         if view.detachedLayout != nil { view.detachedLayout = nil }
-        view.layoutAttachment = LayoutAttachment(
-            store: self,
-            token: LayoutToken(slot: Int(node), generation: view.uiContext.allocateGeneration()))
+        view.layoutAttachment = LayoutAttachment(store: self, slot: node)
     }
 
-    fileprivate func attachRoot(_ child: LayoutToken, to parent: LayoutToken) {
-        unsafe lent.pointee.attach(Int32(child.slot), to: Int32(parent.slot))
+    fileprivate func attachRoot(_ child: Int32, to parent: Int32) {
+        unsafe lent.pointee.attach(child, to: parent)
     }
 
-    func remove(_ token: LayoutToken) {
+    func remove(_ slot: Int32) {
         if retiring || root == nil {
             if !retiring {
                 retiring = true
                 root = nil
                 unsafe lent.pointee.retire()
             }
-            unsafe lent.pointee.removeRetired(Int32(token.slot))
+            unsafe lent.pointee.removeRetired(slot)
             if count == 0 { unsafe lent.pointee = LayoutTree() }
             return
         }
-        unsafe lent.pointee.remove(Int32(token.slot))
+        unsafe lent.pointee.remove(slot)
     }
 
     /// Return memory after a removal leaves most slots vacant. A subtree
@@ -176,9 +169,7 @@ final class LayoutStore {
     func compact() {
         guard !retiring, unsafe lent.pointee.isSparse, passes == 0 else { return }
         unsafe lent.pointee.compact { view, slot in
-            let generation = view.layoutAttachment!.token.generation
-            view.layoutAttachment = LayoutAttachment(
-                store: self, token: LayoutToken(slot: slot, generation: generation))
+            view.layoutAttachment = LayoutAttachment(store: self, slot: slot)
         }
     }
 
@@ -193,17 +184,17 @@ final class LayoutStore {
 
     func membersChanged(_ view: View) {
         guard !retiring else { return }
-        unsafe lent.pointee.membersChanged(Int32(view.layoutAttachment!.token.slot), view)
+        unsafe lent.pointee.membersChanged(view.layoutAttachment!.slot, view)
     }
 
     func restyle(_ view: View) {
         guard !retiring else { return }
-        unsafe lent.pointee.restyle(Int32(view.layoutAttachment!.token.slot), view)
+        unsafe lent.pointee.restyle(view.layoutAttachment!.slot, view)
     }
 
-    func invalidate(_ token: LayoutToken) {
+    func invalidate(_ slot: Int32) {
         guard hasQueries, !retiring else { return }
-        unsafe lent.pointee.invalidate(Int32(token.slot))
+        unsafe lent.pointee.invalidate(slot)
     }
 }
 
@@ -229,15 +220,15 @@ extension View {
         {
             existing.store.root = self
             existing.store.insert(self)
-            existing.store.attachRoot(existing.token, to: layoutAttachment!.token)
+            existing.store.attachRoot(existing.slot, to: layoutAttachment!.slot)
             // Hiding a view collapses it only once it has a parent.
             if child.collapsesLayout { existing.store.restyle(child) }
         } else {
             let attachment = ensureLayoutAttachment()
             if child.layoutAttachment == nil && child.layoutMemberCount == 0 {
-                attachment.store.insert(child, parent: attachment.token)
+                attachment.store.insert(child, parent: attachment.slot)
             } else {
-                child.moveLayout(to: attachment.store, parent: attachment.token)
+                child.moveLayout(to: attachment.store, parent: attachment.slot)
             }
         }
         layoutMemberCount += 1
@@ -249,7 +240,7 @@ extension View {
         child.childSlot = .ordinary
         if !child.usesLayoutSolver, let old = child.layoutAttachment {
             child.detachedLayout = child.layoutResult.map(DetachedLayout.init)
-            old.store.remove(old.token)
+            old.store.remove(old.slot)
             old.store.compact()
             child.layoutAttachment = nil
             return
@@ -260,7 +251,7 @@ extension View {
 
     /// Preserve the last published geometry for comparison. All other
     /// data depends on the old root.
-    private func moveLayout(to destination: LayoutStore, parent: LayoutToken? = nil) {
+    private func moveLayout(to destination: LayoutStore, parent: Int32 = -1) {
         let source = layoutAttachment?.store
         let whole = source?.root === self ? source : nil
         // Exact reservation must at least double the destination. Let
@@ -271,7 +262,7 @@ extension View {
         while let parent = stack.popLast() {
             for child in parent.childViews where child.childSlot.participates {
                 child.transferLayout(
-                    to: destination, parent: parent.layoutAttachment!.token, leaving: whole)
+                    to: destination, parent: parent.layoutAttachment!.slot, leaving: whole)
                 if child.layoutMemberCount > 0 { stack.append(child) }
             }
         }
@@ -279,10 +270,10 @@ extension View {
     }
 
     private func transferLayout(
-        to destination: LayoutStore, parent: LayoutToken?, leaving whole: LayoutStore?
+        to destination: LayoutStore, parent: Int32, leaving whole: LayoutStore?
     ) {
         let published = layoutResult
-        if let old = layoutAttachment, old.store !== whole { old.store.remove(old.token) }
+        if let old = layoutAttachment, old.store !== whole { old.store.remove(old.slot) }
         destination.insert(self, parent: parent, published: published)
     }
 

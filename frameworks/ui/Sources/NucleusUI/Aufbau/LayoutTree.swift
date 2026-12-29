@@ -329,7 +329,7 @@ struct LayoutTree: ~Copyable {
 
     /// Move the survivors together, in order, and drop the rest. Answers
     /// and published geometry survive. Items are read again.
-    mutating func compact(_ moved: (View, Int) -> Void) {
+    mutating func compact(_ moved: (View, Int32) -> Void) {
         var fresh = LayoutTree()
         fresh.isCompiled = isCompiled
         fresh.reserve(count)
@@ -372,7 +372,7 @@ struct LayoutTree: ~Copyable {
                 link.container = fresh.customOverflows.insert(customOverflows[link.container])
             }
             if let block = blocks[Int32(i)] { fresh.blocks[target[i]] = block }
-            moved(views[i].view, Int(target[i]))
+            moved(views[i].view, target[i])
             fresh.links.append(link)
             fresh.frames.append(frames[i])
             fresh.views.append(views[i])
@@ -662,7 +662,7 @@ struct LayoutTree: ~Copyable {
                 while next < children.count, !children[next].childSlot.participates { next += 1 }
                 if next < children.count {
                     stack[stack.count - 1].next = next + 1
-                    let child = Int32(children[next].layoutAttachment!.token.slot)
+                    let child = children[next].layoutAttachment!.slot
                     links[Int(child)].native = Int32(next)
                     if !links[Int(child)].excluded { stack.append((child, 0)) }
                     continue

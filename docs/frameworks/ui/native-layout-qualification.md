@@ -289,14 +289,15 @@ the [gap review](#competitive-gap-review) to qualify a change.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. All comparisons
-use the [property update runs](#observation-cost).
+**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. Live results use
+the [attachment runs](#view-construction-and-retirement-on-linux).
+The other controls use the [property update runs](#observation-cost).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 22 / 6 / 8 | 22 / 6 / 8 | 22/36 |
+| Live common | 22 / 6 / 8 | 23 / 6 / 7 | 22/36 |
 | Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
 | Same views common | 27 / 1 / 8 | 25 / 1 / 10 | 24/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
@@ -309,9 +310,9 @@ mount took 1.64 / 1.62 ms against 1.17 ms both times for unrounded
 Taffy. The clean wrap lost once at 50 ns against 38 ns for Starlight.
 
 The median live p50 ratio to the fastest reference on each common
-operation is 0.552× / 0.549×. Live common wins
-against individual providers were 26 / 26 versus unrounded Taffy, 27 / 26
-versus Taffy 1×, 25 / 22 versus Starlight and 30 / 29 versus Yoga. A loss against any
+operation is 0.557× / 0.557×. Live common wins
+against individual providers were 26 / 26 versus unrounded Taffy, 26 / 26
+versus Taffy 1×, 23 / 26 versus Starlight and 30 / 30 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
@@ -1354,6 +1355,46 @@ percentiles. Exclude intervening resizes from that sum while preserving
 their effects on removal. Measure mounted heap, retained capacity,
 peak usage and final release. Check a query during construction, a
 surviving detached branch and a transfer between roots.
+
+**One attachment generation.** The view owns identity across callbacks.
+The solver needs only the store and a 32-bit slot. Grouping flags around
+that slot reduced the Linux Swift instance size from 641 to 600 bytes
+(8-byte alignment, before allocator rounding). The attachment stride
+fell from 24 to 16 bytes. Packing alone increased the 341-view median
+from 207 to 211 / 210 µs. Checking the borrowed parent link against the
+live receiver after insertion removed that regression. The check still
+rejects a child moved to another owner by an appearance callback.
+
+Compare live controls `1227e72f10b9` / `b5c4c45369f8` with
+`f3d23f91c605` / `29236c37c98c` on CPU 6 with ordinary desktop activity.
+Each pair reused one deployed binary. The live driver calls layout
+directly and excludes the [property scheduler](../../graphics/render-benchmarking.md#view-lifetime).
+
+| Interval | Before p50 µs | After p50 µs | Before p99 µs | After p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| 5,461 views, mount | 4,145 / 4,142 | 4,039 / 4,037 | 4,354 / 4,593 | 4,533 / 4,415 |
+| First edit | 4.38 / 4.35 | 4.29 / 4.33 | 6.40 / 5.98 | 6.02 / 6.25 |
+| Removal | 858 / 859 | 856 / 857 | 898 / 921 | 913 / 928 |
+| Full cycle | 5,008 / 5,008 | 4,901 / 4,902 | 5,222 / 5,480 | 5,389 / 5,297 |
+| 341 views, cycle | 207 / 210 | 205 / 204 | 234 / 238 | 229 / 228 |
+| Feed, cycle | 124.4 / 124.9 | 123.1 / 123.7 | 152 / 147 | 143 / 146 |
+
+An intervening repeat (`92ee55638cc7` / `6a924bfd6d76`) gave
+5.03 / 4.91 ms at p50 but 5.29 / 12.16 ms at p99. All five engines
+had slow cold mounts around launches 131–182. Collider planning also
+ran during this interval. The fresh interleaved pair above isolated the
+timing runs. Claim a median gain only. The same six mounts and removals
+lost and the clean words row won once.
+
+Mounted heap fell from 8,248,864 to 7,986,816 bytes on the large tree,
+541,760 to 525,248 on 341 views and 311,184 to 304,752 on the feed.
+After removal the deltas were 22,048 → 21,760, 22,784 → 21,872 and
+46,288 → 48,352 bytes respectively. Large-tree peak RSS ranged from
+21.58–21.59 MB before and 21.09–21.30 MB after. Allocation requests
+and measurements matched on all 6,675 retained steps. The diagnostic
+runs (`3e89d36153e0` / `eabad54c5b84`) matched on all 931 rows outside
+the clocks, including tree and scratch bytes. Replay and change records
+matched byte for byte.
 
 In the ordered delivery baseline, the instrumented cold mount spent
 5.73 ms constructing 5,461 views and 7.76 ms attaching 5,460 of them.

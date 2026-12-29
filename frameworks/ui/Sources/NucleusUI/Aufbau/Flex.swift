@@ -205,7 +205,7 @@ struct FlexLine: ~Copyable {
         asides.removeAll()
         if previous == 0 { items.reserveCapacity(count) }
         for native in children.indices where children[native].childSlot.participates {
-            let node = Int32(children[native].layoutAttachment!.token.slot)
+            let node = children[native].layoutAttachment!.slot
             tree.links[Int(node)].native = Int32(native)
             guard tree.styles[Int(node)].inFlow else {
                 tree.links[Int(node)].ordinal = -1

@@ -159,7 +159,7 @@ extension View {
     /// Most recent logical geometry, including baselines, insets and overflow.
     public var layoutResult: LayoutResult? {
         guard let attachment = layoutAttachment else { return detachedLayout?.result }
-        return attachment.store.published(attachment.token)
+        return attachment.store.published(attachment.slot)
     }
 
     /// Swift-managed layout members in native child order.
@@ -194,10 +194,10 @@ extension View {
         if let attachment = layoutAttachment {
             switch change {
             case .style: attachment.store.restyle(self)
-            case .content: attachment.store.invalidate(attachment.token)
+            case .content: attachment.store.invalidate(attachment.slot)
             case .children:
                 attachment.store.membersChanged(self)
-                attachment.store.invalidate(attachment.token)
+                attachment.store.invalidate(attachment.slot)
             }
         }
         #if LAYOUT_PHASES

@@ -1,7 +1,7 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–13 are complete on Linux. Phase 14 is measuring
-view construction, first property updates and retirement. Six mounts
+Status: active. Phases 0–13 are complete on Linux. Phase 14 is reducing
+view construction, attachment and retirement costs. Six mounts
 and removals still lose in the [live comparison](native-layout-qualification.md#linux-scorecard).
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
@@ -249,17 +249,18 @@ model reads. Checking `ViewPropertyUpdating` on the first pass reduced
 the scheduler time for 512 plain cells from 450 to 64 µs and release
 from 356 to 70 µs. The live comparison excludes this pass.
 
-Isolate the cost of constructing views and the extra work of removing
-the 341-view tree.
-Moving rarely used state to storage allocated on demand reduced a View
-from 960 to 624 bytes in the earlier delivery trials. Measure the current
-stride before testing construction and release of a known subtree as a unit.
+The [attachment measurements](native-layout-qualification.md#view-construction-and-retirement-on-linux)
+show a smaller View and faster mounts with one attachment generation.
+The solver stores a movable slot. The hierarchy checks a child's parent
+by identity after callbacks. Removal still costs about 52 µs for 341
+views. Reducing the object size alone did little for teardown.
 
-Compare construction, attachment and teardown separately. Keep the
-state a dirty line reads contiguous. Test reserving a known subtree
-once and count the pages touched during mount. Release
-of a deep tree stays iterative. Keep one
-hierarchy and synchronous teardown.
+Next separate style assignment and registration from attachment and
+release. For a known subtree, compare one reservation with incremental
+growth and count pages touched. Keep arbitrary insertions in the live
+comparison. Check a query partway through construction and a child that
+outlives its root. Keep one hierarchy, iterative release of deep trees
+and synchronous teardown.
 
 Carry these controls from the superseded first-use and retained-line
 experiments: the first cold edit targets 7.409 µs p50 and 8.942 µs p99,

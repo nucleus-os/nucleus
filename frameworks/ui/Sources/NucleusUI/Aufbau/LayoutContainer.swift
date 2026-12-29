@@ -86,15 +86,16 @@ private final class PlacementPlan {
     init(_ parent: View, _ tree: inout LayoutTree) {
         items.reserveCapacity(parent.layoutMemberCount)
         for (native, child) in parent.childViews.enumerated() where child.childSlot.participates {
-            let i = child.layoutAttachment!.token.slot
+            let node = child.layoutAttachment!.slot
+            let i = Int(node)
             tree.links[i].native = Int32(native)
             tree.links[i].ordinal = -1
             let style = tree.styles[i]
             if style.inFlow {
                 let margin = style.rare < 0 ? LayoutInsets() : tree.rare[style.rare].margin
-                items.append(Item(node: Int32(i), margin: margin))
+                items.append(Item(node: node, margin: margin))
             } else {
-                asides.append(Aside(node: Int32(i), before: items.count))
+                asides.append(Aside(node: node, before: items.count))
             }
         }
     }

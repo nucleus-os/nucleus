@@ -47,7 +47,7 @@ extension View {
         reflow: ArrangedSubviewReflowTransition, didRemove: (() -> Void)? = nil,
         completion: ((AnimationOutcome) -> Void)? = nil
     ) -> Bool {
-        guard view.parentView === self, view.childSlot == .arranged else { return false }
+        guard owns(view), view.childSlot == .arranged else { return false }
         if removalTransaction == nil { removalTransaction = LayoutRemovalTransaction(self) }
         return removalTransaction!.enqueue(view, transition, reflow, didRemove, completion)
     }

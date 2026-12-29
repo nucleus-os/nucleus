@@ -57,7 +57,8 @@ import UITestSupport
         let last = Probe()
         row.replaceArrangedSubviews(with: [first, middle, last])
         row.arrange(in: Rect(x: 0, y: 0, width: 160, height: 32))
-        let retired = try #require(middle.layoutAttachment?.token)
+        let retired = try #require(middle.layoutAttachment?.slot)
+        let generation = middle.attachmentGeneration
         for leaf in [first, middle, last] {
             leaf.deliveries = []
             leaf.width = 30
@@ -66,8 +67,8 @@ import UITestSupport
         row.removeArrangedSubview(middle)
         let replacement = Probe()
         row.addArrangedSubview(replacement)
-        let reused = try #require(replacement.layoutAttachment?.token)
-        #expect(retired.slot == reused.slot && retired.generation != reused.generation)
+        #expect(middle.attachmentGeneration != generation)
+        #expect(replacement.layoutAttachment?.slot == retired && replacement.id != middle.id)
         last.width = 41
         last.invalidateIntrinsicContentSize()
         row.removeArrangedSubview(first)

@@ -3,7 +3,7 @@
 extension View {
     /// Make layout compute this view's answers again without an edit.
     func evictLayoutCache() {
-        if let layoutAttachment { layoutAttachment.store.invalidate(layoutAttachment.token) }
+        if let layoutAttachment { layoutAttachment.store.invalidate(layoutAttachment.slot) }
     }
 }
 
