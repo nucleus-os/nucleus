@@ -526,7 +526,8 @@ import Testing
             #expect(attachment?.blendingMode == .behindWindow, "backdrop-blend")
             #expect(attachment?.appearance == .dark, "backdrop-appearance")
             #expect(attachment?.groupId == 42, "backdrop-group")
-            #expect(node?.model.visualStyle?.backgroundColor == NucleusGraphics.Color(0, 0, 0, 0.9))
+            #expect(attachment?.opacity == 0.9)
+            #expect(node?.model.visualStyle?.backgroundColor.a == 0)
             let initialRadii = node?.model.visualStyle?.cornerRadii
             #expect(
                 initialRadii?.0 == 18 && initialRadii?.1 == 18

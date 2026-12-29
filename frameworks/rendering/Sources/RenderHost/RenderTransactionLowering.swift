@@ -293,9 +293,7 @@ package enum RenderTransactionLowering {
         }
 
         if let effect = p.backdropMaterial {
-            let style = makeRenderVisualStyle(effect)
-            update.backgroundColor = style.backgroundColor
-            update.cornerRadii = style.cornerRadii
+            update.cornerRadii = materialRadii(effect)
             update.backdropAttachment = .some(
                 lowerBackdropAttachment(
                     contextId: contextId,
@@ -462,7 +460,7 @@ package enum RenderTransactionLowering {
     ) -> RenderModel.VisualStyle? {
         var style: RenderModel.VisualStyle?
         if descriptor.backdropMaterial.material != .none {
-            style = makeRenderVisualStyle(descriptor.backdropMaterial)
+            style = RenderModel.VisualStyle(cornerRadii: materialRadii(descriptor.backdropMaterial))
         }
         if case .set(let shadow) = lowerShadowDelta(descriptor.shadow) {
             var resolved = style ?? RenderModel.VisualStyle()
@@ -494,25 +492,15 @@ package enum RenderTransactionLowering {
             ))
     }
 
-    /// The fill rounds to the same per-corner shape as the backdrop: explicit
-    /// shape radii win over the uniform `cornerRadius`. Background fill is
-    /// normalized black at the material opacity.
-    private static func makeRenderVisualStyle(_ effect: Layers.BackdropMaterial)
-        -> RenderModel.VisualStyle
+    /// Shape the layer to match its material. The attachment already carries
+    /// tint and opacity. A synthesized fill would cover the filtered result.
+    private static func materialRadii(_ effect: Layers.BackdropMaterial)
+        -> (Float, Float, Float, Float)
     {
         let shapeRadii = lowerEffectShapeRadii(effect)
         let hasShapeRadii =
             shapeRadii.0 > 0 || shapeRadii.1 > 0 || shapeRadii.2 > 0 || shapeRadii.3 > 0
-        let cornerRadii =
-            hasShapeRadii ? shapeRadii : uniformRadii(renderFloat(effect.cornerRadius))
-        return RenderModel.VisualStyle(
-            backgroundColor: NucleusGraphics.Color(
-                0, 0, 0,
-                effect.clearBlurSigma == nil && effect.material != .none
-                    ? renderFloat(effect.opacity) : 0),
-            cornerRadii: cornerRadii,
-            shadow: nil
-        )
+        return hasShapeRadii ? shapeRadii : uniformRadii(renderFloat(effect.cornerRadius))
     }
 
     // MARK: - Backdrop attachment
