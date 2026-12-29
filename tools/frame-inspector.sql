@@ -34,7 +34,7 @@ WITH stream AS (
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'renderer.capture_import','display.commit','display.flip','display.image',
-                 'display.feedback','desktop.cursor')
+                 'display.feedback','display.fence_deadline','desktop.cursor')
   UNION ALL
   SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
   WHERE name GLOB 'frame.*'
@@ -95,6 +95,8 @@ SELECT m.upid, s.id, s.ts, s.name, s.dur,
        max(CASE WHEN m.name='frame.error_ns' THEN m.value END) AS error_ns,
        max(CASE WHEN m.name='frame.accepted_ns' THEN m.value END) AS accepted_ns,
        max(CASE WHEN m.name='frame.offered_ns' THEN m.value END) AS offered_ns,
+       max(CASE WHEN m.name='frame.fence_deadline_ns' THEN m.value END) AS fence_deadline_ns,
+       max(CASE WHEN m.name='frame.fence_ioctl_ok' THEN m.value END) AS fence_ioctl_ok,
        max(CASE WHEN m.name='frame.render_complete_ns' THEN m.value END) AS render_complete_ns,
        max(CASE WHEN m.name='frame.cursor_start_ns' THEN m.value END) AS cursor_start_ns,
        max(CASE WHEN m.name='frame.received_ns' THEN m.value END) AS received_ns,
@@ -564,6 +566,44 @@ SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_marg
 FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
 LEFT JOIN nucleus_completions d USING(upid,context,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
+
+-- For a composed frame, keep the display's hint separate from the
+-- renderer's offer. A retry can have the same request but another offer.
+-- The kernel trace has no sync_file ID. Report a candidate only for one
+-- fence created in the exporting dispatch and one unambiguous signal.
+-- Compare the signal with the sync_file timestamp before attribution.
+CREATE PERFETTO VIEW nucleus_render_fences AS
+WITH events AS (
+  SELECT ts,utid,name,extract_arg(arg_set_id,'context') AS ctx,
+         extract_arg(arg_set_id,'seqno') AS seq,
+         extract_arg(arg_set_id,'driver') AS driver,
+         extract_arg(arg_set_id,'timeline') AS timeline
+  FROM ftrace_event WHERE name IN ('dma_fence_init','dma_fence_signaled')
+), signals AS (
+  SELECT ctx,seq,max(CASE WHEN name='dma_fence_signaled' THEN ts END) AS signal_ns
+  FROM events GROUP BY ctx,seq
+  HAVING sum(name='dma_fence_init')=1 AND sum(name='dma_fence_signaled')=1
+), candidates AS (
+  SELECT s.request_id,max(e.ctx) AS ctx,max(e.seq) AS seq,
+         max(e.ts) AS init_ns,max(e.driver) AS driver,max(e.timeline) AS timeline
+  FROM nucleus_stages s JOIN events e ON e.utid=s.utid AND e.name='dma_fence_init'
+    AND e.ts>=s.ts AND e.ts<s.ts+s.dispatch_ns
+  WHERE s.fence_export_ns>0 AND s.direct=0 GROUP BY s.request_id HAVING count(*)=1
+), hints AS (
+  SELECT d.upid,d.output,d.generation,d.submission,
+         max(h.ts) AS hint_ns,max(h.ts+h.dur) AS hint_end_ns,
+         max(h.fence_deadline_ns) AS deadline_ns,max(h.fence_ioctl_ok) AS ioctl_ok
+  FROM nucleus_events d JOIN nucleus_events h USING(upid,output,generation,frame_request,offered_ns)
+  WHERE d.name='display.commit' AND h.name='display.fence_deadline' AND d.submission IS NOT NULL
+  GROUP BY d.upid,d.output,d.generation,d.submission HAVING count(*)=1
+)
+SELECT g.upid,g.output,g.generation,g.submission,g.offered_ns,g.render_complete_ns,
+       c.driver,c.timeline,c.ctx,c.seq,c.init_ns,c.signal_ns,
+       h.hint_ns,h.hint_end_ns,h.deadline_ns,h.ioctl_ok
+FROM nucleus_gpu g JOIN nucleus_stages s USING(upid,output,generation,submission)
+LEFT JOIN (SELECT * FROM candidates JOIN signals USING(ctx,seq)
+           WHERE signal_ns>=init_ns) c USING(request_id)
+LEFT JOIN hints h USING(upid,output,generation,submission);
 
 -- Bind roles per submission. Surface IDs can recur with a different role.
 -- Keep missing or ambiguous bindings out of the attribution.

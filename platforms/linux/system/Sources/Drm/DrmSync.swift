@@ -181,10 +181,10 @@ package enum DmaBufSync {
     }
 
     /// Ask the fences of the sync_file `fd` to signal by `deadlineNs` on
-    /// `CLOCK_MONOTONIC`, so a driver that implements fence deadlines raises
-    /// its clocks to meet it.
-    package static func setDeadline(syncFile fd: Int32, _ deadlineNs: UInt64) {
-        _ = nucleus_drm_sync_file_set_deadline(fd, deadlineNs)
+    /// `CLOCK_MONOTONIC`. Success means the kernel accepted the ioctl.
+    /// The fence owner may ignore the hint.
+    package static func setDeadline(syncFile fd: Int32, _ deadlineNs: UInt64) -> Bool {
+        nucleus_drm_sync_file_set_deadline(fd, deadlineNs) == 0
     }
 
     /// Attach a sync_file fence to a DMA-BUF's implicit reservation. The

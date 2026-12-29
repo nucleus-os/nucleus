@@ -113,6 +113,9 @@ struct DrmDisplayAdmission: Equatable, Sendable {
 struct DrmImageTiming: Sendable, Equatable {
     let observe: UInt32
     let earliest: UInt32
+    /// The driver permits destination-only moves during a timed primary.
+    /// Device and mode qualification are separate.
+    let advertisesTimedMotion: Bool
 
     init?(_ entries: [DrmPropertyEntry]) {
         func unique(_ name: String) -> DrmPropertyEntry? {
@@ -130,6 +133,14 @@ struct DrmImageTiming: Sendable, Equatable {
         else { return nil }
         observe = request.id
         earliest = threshold.id
+        if let motion = unique("NV_NUCLEUS_TIMED_CURSOR_ABI") {
+            advertisesTimedMotion =
+                motion.immutable && motion.value == 1
+                && motion.range == 0...1
+                && ![clock.id, abi.id, observe, earliest].contains(motion.id)
+        } else {
+            advertisesTimedMotion = false
+        }
     }
 }
 

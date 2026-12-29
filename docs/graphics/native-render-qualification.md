@@ -3261,6 +3261,17 @@ samples had no stacks, so they cannot assign time inside registration.
 Test ordering the flip before that work. Preserve reference counting,
 software completion before the first interrupt and expiry at idle.
 
+**Render fence owner.** In the same trace, all 258 composed submissions
+had one fence initialized in the exporting dispatch. All used NVIDIA
+`nvidia.semaphore_surface` on context 202. Each context and sequence
+had one signal, recorded 119–1,607 ns after its sync file timestamp.
+The two slow commits started 4.63 and 26.07 µs after signal. The
+[semaphore fence operations](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/469f781b530e3f9c6e5e4b4d05105e4b8e286d48/kernel-open/nvidia-drm/nvidia-drm-fence.c#L1373)
+have no `set_deadline`. The display's deadline cannot reach a driver
+callback on these fences. This trace predates hint markers. Check
+[offer and hint times](render-benchmarking.md#frame-inspector) before
+considering any driver response. Queue delay remains unknown.
+
 ##### Advance notice after idle
 
 On the physical RTX 4090 at 3840×2160 and 120 Hz, idle eight seconds

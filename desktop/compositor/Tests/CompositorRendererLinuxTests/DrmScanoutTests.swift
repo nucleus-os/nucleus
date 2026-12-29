@@ -70,6 +70,21 @@ import Testing
         #expect(driver.accepts(rebound))
         #expect(rebound.imageTiming?.observe == 52)
         #expect(rebound.imageTiming?.earliest == 53)
+        let motion = DrmPropertyEntry(
+            id: 14, value: 1, name: "NV_NUCLEUS_TIMED_CURSOR_ABI", immutable: true, range: 0...1)
+        #expect(discover(complete + [motion]).imageTiming?.advertisesTimedMotion == true)
+        var invalid = [DrmPropertyEntry](repeating: motion, count: 6)
+        invalid[0].id = 0
+        invalid[1].id = clock.id
+        invalid[2].value = 0
+        invalid[3].value = 2
+        invalid[4].immutable = false
+        invalid[5].range = 0...2
+        for optional in [[], [motion, motion]] + invalid.map({ [$0] }) {
+            let props = discover(replacement + optional)
+            #expect(driver.accepts(props))
+            #expect(props.imageTiming?.advertisesTimedMotion == false)
+        }
         for index in complete.indices {
             var malformed = complete
             malformed[index].id = 0

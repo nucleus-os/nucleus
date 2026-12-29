@@ -23,7 +23,7 @@ package final class DrmClientSynchronization: ClientSynchronization {
             let fd = DmaBufSync.exportSyncFile(dmabufFd: planeFD, flags: DmaBufSync.read)?
                 .release()
         else { return nil }
-        DmaBufSync.setDeadline(syncFile: fd, deadlineNs)
+        _ = DmaBufSync.setDeadline(syncFile: fd, deadlineNs)
         return fd
     }
 }

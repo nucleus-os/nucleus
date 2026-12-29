@@ -125,7 +125,9 @@ final class DisplayBinding {
                     + " noClock=\(images.noClock) noStart=\(images.noStart)"
                     + " unsupported=\(images.unsupported) applyFailed=\(images.applyFailed)"
                     + " rasterMiss=\(images.rasterMiss) expired=\(images.expired)"
-                    + " outstanding=\(images.outstanding)")
+                    + " outstanding=\(images.outstanding)"
+                    + " timedMotionAdvertised=\(drm.props.imageTiming?.advertisesTimedMotion == true)"
+                    + " timedMotionQualified=\(supportsTimedMotion)")
         }
     }
 
@@ -528,7 +530,17 @@ private final class CoveredBuffer {
             // A commit would have the kernel give the fence the vblank it
             // aims at. The display waits for the fence itself instead.
             for fence in undrawn {
-                DmaBufSync.setDeadline(syncFile: fence.fileDescriptor, deadline)
+                let zone = Trace.enabled ? Trace.beginZone("display.fence_deadline") : nil
+                let accepted = DmaBufSync.setDeadline(syncFile: fence.fileDescriptor, deadline)
+                if let zone {
+                    Trace.plot("frame.output", offer.outputID)
+                    Trace.plot("frame.generation", offer.generation)
+                    Trace.plot("frame.request_id", offer.requestID)
+                    Trace.plot("frame.offered_ns", waiting.offeredNs)
+                    Trace.plot("frame.fence_deadline_ns", deadline)
+                    Trace.plot("frame.fence_ioctl_ok", UInt64(accepted ? 1 : 0))
+                    zone.end()
+                }
             }
         }
         binding.waiting = waiting

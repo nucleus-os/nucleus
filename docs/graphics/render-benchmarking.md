@@ -591,6 +591,16 @@ response. Using the last flip would have reported 107.145 ms.
   (`outside_gpu_min_ns`). Zero proves no upper bound. Separate queue
   delay from notification latency only with independent start and end
   evidence. Never place an inferred GPU interval against a fence signal.
+- Use `nucleus_render_fences` for composed submissions. A candidate needs
+  one fence created on the rendering thread inside the exporting request
+  and a unique initialization and signal for its kernel context and
+  sequence. Check the timeline and compare `signal_ns` with the exported
+  sync file's `render_complete_ns`. Check for trace loss and missing
+  coverage. A tracepoint supplies no file identity. The display thread's
+  `display.fence_deadline` span brackets its request. Only one hint for
+  the accepted offer qualifies. Compare `hint_end_ns` with the signal
+  and `deadline_ns`. A successful `ioctl_ok` says only that the kernel
+  accepted the request. Check the fence owner's deadline operation.
 - Request `--trace-passes` to inspect actual Vulkan passes. Each
   `renderer.vulkan.pass` carries its context, recording, submission serial,
   one-based pass index, resource, extent and elapsed nanoseconds in one instant.

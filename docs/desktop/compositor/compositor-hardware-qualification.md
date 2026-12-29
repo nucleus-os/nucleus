@@ -93,6 +93,25 @@ presentations in ten seconds. Six isolated cursor positions repeated
 three distinct checksums without composition. This leaves independent
 motion during a timed flip and physical rollback open.
 
+Driver [`56e32e3`](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
+(`620.85.02.nucleus29`) orders a single fixed, observed flip before
+the [vblank registration it queues](../../graphics/native-render-qualification.md#vblank-registration-after-idle).
+Two isolated builds on 7.3.0-15-generic produced identical source archives
+and modules. All six C checks and the temporary-root rehearsal passed
+with 108 modeset and 300 DRM imports. These IDs await boot verification.
+
+| Module | Candidate build ID |
+| --- | --- |
+| nvidia-modeset | `791c70f45dba60d1a9534457a831c1b6fd59ed45` |
+| nvidia-drm | `76a7267668f2871c1ee641c5ca350d26598f7d65` |
+
+The optional immutable CRTC property `NV_NUCLEUS_TIMED_CURSOR_ABI=1`
+advertises destination-only motion of the same cursor during a timed
+primary. Require one distinct property with range 0–1. Ignore malformed,
+missing or unknown revisions. Compare `timedMotionAdvertised` with
+`timedMotionQualified` at binding retirement. Keep the Candidate 5
+build check until the [physical controls](#timed-presentation) pass.
+
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
