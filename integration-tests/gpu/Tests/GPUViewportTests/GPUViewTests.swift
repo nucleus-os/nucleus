@@ -80,6 +80,10 @@ private final class MacRenderer: GPUViewTestRenderer {
 /// `GPUView` on Metal. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func publicationMatchesAFreshScene() throws {
+        try PublicationPixels.compare { try MacRenderer() }
+    }
+
     @Test func aViewDrawsOnceFollowsItsSizeAndRests() async throws {
         try await GPUViewChecks.drawsOnceFollowsItsSizeAndRests(on: MacRenderer())
     }

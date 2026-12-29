@@ -80,8 +80,8 @@ Preserve the [display qualifications](desktop/compositor/compositor-hardware-qua
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
 1. Qualify [native UI](#native-ui) from a Swift view change through
-   presentation. Layout and publication can progress independently.
-   Require the combined result before moving on.
+   presentation. Publication through acceptance is qualified. Require
+   the combined result before moving on.
 2. Start [Hermes and Nitro](#nitroui-sdk) and establish the
    [Swift interaction reference](#native-application-foundations).
    Compare the same editable list in Swift and React on macOS and Linux.
@@ -436,10 +436,11 @@ comparison.
    Recheck the structural threshold before tuning in Phase 15 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.
    Establish Linux leadership before macOS confirmation.
-2. Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
-   independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
-   in publication Phase 4.
-3. After layout Phase 4 and publication Phase 6,
+2. Preserve the [publication contract](frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
+   The [Linux comparison](graphics/render-benchmarking.md#batch-acceptance)
+   covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
+   compare offscreen output with a fresh scene.
+3. After layout Phase 4,
    verify [incremental work from mutation to presentation](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
    with Swift alone. This completes the performance evidence for
    [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).

@@ -249,6 +249,11 @@ invoking failure callbacks. Fail those handles once, even when paint
 preparation stops before animation binding. Preserve later requests on
 the same property. Acceptance acknowledges only the
 captured generations. Edits made inside the commit sink stay pending.
+Reserve the ordered batch from dirty frames. Carry absolute coordinates
+for each identity through validation and acceptance. A shared damage
+interval permits different translations, resizes and action policies.
+After ordered topology changes, validate shared ancestor paths once
+per transaction. Keep all writes in order, including repeated writes.
 Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.
 

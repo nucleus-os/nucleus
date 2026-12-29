@@ -154,9 +154,10 @@ logical geometry and input. Physical presentation remains separate.
 Check the [structural contract](nucleus-ui-api-contract.md#structural-performance-contract)
 across layout, publication and rendering in one Swift application. Run
 on Linux and macOS. Keep the layout scorecard, the
-[publication comparison](../../graphics/render-benchmarking.md#arranged-geometry)
+[publication comparison](../../graphics/render-benchmarking.md#batch-acceptance)
 and the [renderer controls](../../graphics/native-render-qualification.md#incremental-scene-and-display-checks)
-as separate evidence. The combined check remains open.
+as separate evidence. The [publication pixels](../../graphics/render-benchmarking.md#publication-pixels)
+match fresh scenes on Vulkan and Metal. The combined check remains open.
 
 1. Warm a list under glass. Edit one visible label without changing its
    size. Repeat with a wrapping edit that moves later rows. Translate a
@@ -1059,7 +1060,7 @@ tails and memory growth. Interleave fresh control and candidate pairs
 for inconsistent results and keep the original observations.
 
 Use matched traces to identify removable work. Never add overlapping
-stages or subtract independent percentiles. Measure [layer publication](incremental-ui-layer-publication-plan.md#phase-1--attribute-publication-cost)
+stages or subtract independent percentiles. Measure [layer publication](../../graphics/render-benchmarking.md#arranged-geometry)
 separately. At each [structural review](aufbau-performance-redesign-plan.md#execution-order)
 record the next experiment or reopening condition for each gap.
 
@@ -1344,9 +1345,9 @@ all committed frames. Neither sample measures GPU presentation.
 
 Both authored 257 initial snapshots and 256 changed snapshots and
 property updates. Neither emitted another snapshot or transaction on
-the clean pass. All layers were released. Follow the
-[incremental UI layer publication plan](incremental-ui-layer-publication-plan.md)
-before projecting layout savings onto rendering.
+the clean pass. All layers were released. The later
+[publication comparison](../../graphics/render-benchmarking.md#validation-and-acceptance)
+measures the same change through render-model acceptance.
 
 ### Sibling translations on Linux
 

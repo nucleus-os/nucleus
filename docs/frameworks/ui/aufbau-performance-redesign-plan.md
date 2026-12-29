@@ -17,7 +17,7 @@ answers, containers and logical geometry. An edit tells each ancestor
 which child to read again, and lines and grids resume from what they
 remember. Views accept frames in placement order after logical results
 commit. Keep the [View contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
-and independent [layer publication](incremental-ui-layer-publication-plan.md)
+and independent [layer publication](../../graphics/render-benchmarking.md#batch-acceptance)
 boundary. Swift and NitroUI use the same views.
 
 ## Execution order

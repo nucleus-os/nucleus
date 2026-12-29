@@ -406,7 +406,7 @@ times. Report per frame:
 
 Name the first late stage of every missed frame. A stall in row building
 or layout belongs to the [layout qualification](../frameworks/ui/native-layout-qualification.md).
-One in publication belongs to [layer publication](../frameworks/ui/incremental-ui-layer-publication-plan.md).
+One in publication belongs to [the layer checks](#arranged-geometry).
 Trace the remaining stages through [frame execution](rendering-architecture.md#scene-and-execution-graph). For
 other clients report only what the compositor observes.
 
@@ -1616,8 +1616,9 @@ overhead, referenced storage, growth copies and the sink's own records.
 
 The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux)
 separates the in-memory publisher from the competitive layout samples.
-Use the [UI layer publication plan](../frameworks/ui/incremental-ui-layer-publication-plan.md)
-to attribute that interval and check the real render model separately.
+Apply the [acceptance contract](../frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
+Check the [whole interval](#batch-acceptance) and [painted output](#publication-pixels)
+separately.
 
 #### Arranged publication baseline
 
@@ -1821,6 +1822,96 @@ both accepted models intact. Retry at x = 3.5 and check the held revision.
 Require one changed commit, one retry commit, zero clean commits,
 stable membership and empty layer storage in both scenes after teardown.
 These are CPU controls with unpainted views and an immediate sink.
+
+On Linux x86_64 CPU 6, compare the same fixtures with the publisher
+before and after shared validation and transactional acceptance.
+Each run has 101 samples per workload. The table gives p50/p99 in µs
+from individual samples for the last two interleaved pairs. The first
+five rows include layout and display within publication. The next two
+use the sibling control with all frame reads. The last two isolate
+publication after layout, including application to the render model.
+
+| Work | Before E | Before F | After E | After F |
+|---|---:|---:|---:|---:|
+| Contiguous 128 | 310.7/341.2 | 308.5/332.0 | 280.9/303.0 | 283.2/311.7 |
+| Alternating 128 | 315.4/337.8 | 312.6/336.1 | 285.8/303.9 | 286.7/313.8 |
+| Disjoint 64 + 64 | 313.9/336.0 | 313.2/341.3 | 284.7/312.6 | 285.6/308.9 |
+| Feed, 96 changed | 514.5/549.3 | 540.6/570.6 | 474.9/504.8 | 474.2/511.0 |
+| Resize, 85 of 341 | 451.3/477.6 | 450.2/503.9 | 405.1/449.0 | 401.7/441.5 |
+| Widen first of 256 | 611.8/650.2 | 609.7/637.3 | 582.7/594.8 | 558.3/595.0 |
+| Wrap 256 | 580.2/627.8 | 579.7/632.1 | 528.0/550.5 | 529.2/559.4 |
+| Last of 256 | 14.8/48.7 | 15.8/31.4 | 14.4/30.4 | 14.6/28.0 |
+| Last of 1,024 | 18.9/25.8 | 18.4/26.7 | 18.3/30.6 | 17.5/24.7 |
+
+On the resize, separately check the surrounding work.
+
+| Interval | Before E | Before F | After E | After F |
+|---|---:|---:|---:|---:|
+| Mount | 1,462.1/1,529.0 | 1,466.4/1,587.4 | 1,452.5/1,564.3 | 1,445.7/1,516.1 |
+| First reads | 1.6/2.1 | 1.6/2.3 | 1.6/2.2 | 1.6/2.1 |
+| Consume | 160.9/176.4 | 161.5/185.7 | 163.4/175.0 | 166.3/181.8 |
+| Reject | 19.8/36.3 | 19.7/31.3 | 20.0/33.7 | 19.9/32.8 |
+| Retry | 9.0/12.4 | 9.0/12.7 | 9.0/13.1 | 9.1/14.0 |
+| Clean | 1.4/1.7 | 1.4/1.5 | 1.4/1.6 | 1.3/1.6 |
+| Teardown | 286.7/310.0 | 288.7/315.0 | 289.4/322.2 | 287.4/305.8 |
+
+| Pair | Before | After |
+|---|---|---|
+| A | `90406f64302e` | `e9a7e65c6422` |
+| B | `8d1db8e44118` | `fec0f4dc3c78` |
+| C | `0ac97fc55d34` | `c499175384bd` |
+| D | `f53a246558dd` | `b96784529b46` |
+| E | `12dff1a0627d` | `70edf861357f` |
+| F | `cbb78ef99603` | `23304c13882b` |
+
+Across all six pairs, median time fell 8.1–10.0% for contiguous
+translations, 8.9–11.9% for resize and 8.2–9.1% for wrap. Keep
+the long samples. In A, contiguous edits before the change reached
+3.98 ms at p99 and resize after it reached 6.33 ms. Widening the
+first child with all reads after the change reached 3.40 ms in A
+and D. Slow intervals clustered across edits, mount, consumption and
+teardown. The measurements do not establish the cause. Repeat with
+thread scheduling data if these clusters recur in a physical trace.
+
+E and F both improved the whole-edit medians and p99s in the first
+table. Against the [original baseline](#arranged-publication-baseline),
+one initial publication crossed the investigation limits. In the
+256-of-1,024 apply case, p99 reached 6,874 µs in E against 4,386 µs.
+F measured 4,168 µs. Keep the limits for future checks. These runs
+establish repeatable median gains and leave occasional stalls unexplained.
+
+The final diagnostic `36b2be0bad15` kept 384 and 1,536 visual slots.
+One edited child at either width still visits two identities. For all
+256, staged bytes fell from 594,080 in the original control to 231,056,
+lookups from 768 to three and allocation requests with application
+from 1,359 to 20. Clean commits and retained layers after teardown
+were zero. Keep the [physical check](../frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
+separate from acceptance.
+
+#### Publication pixels
+
+Run the [painted scene](../../integration-tests/gpu-view/Support/GPUViewTestSupport/PublicationPixels.swift)
+with `collider test gpu-drm.linux-x86_64 --filter publicationMatchesAFreshScene`
+and `collider test apple-gpu.GPUViewportTests.macos-arm64 --filter publicationMatchesAFreshScene`.
+Use the real resource host, commit sink, retained tree and window renderer.
+Each run creates two independent renderers on the same backend.
+
+Fit four of six red tiles on the first row. Reject a repaint of the
+left half of the second tile by attaching the scene to a missing parent.
+Then repaint its right half and widen the first tile from 8 to 9.5
+points. This moves the fourth tile onto the next row. Interrupt a fade
+at opacity 0.75, finish its replacement at 0.5 and compare every byte
+with a scene built directly at the final state. Sample both repaint
+halves, the vacated blue area and the blended tile independently.
+Require stable identity, no clean commit and a return to the original
+paint count after showing the removal and reclaiming returned snapshots.
+
+Vulkan on the RTX 4090 with NVIDIA 620.85.02
+(`20261229T090706.880Z-1363190637`) and Metal with validation enabled
+(`20261229T090712.369Z-3864000650`) each matched all 16,384 bytes
+within their own backend. Both returned to zero registered paints.
+The fixture treats a completed 64 × 64 readback as acknowledgement.
+It measures neither visible presentation nor GPU timing.
 
 ### Held revision publication
 
