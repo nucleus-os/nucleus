@@ -33,10 +33,10 @@ func WorkloadTasks(build framework.Build) []task.Task {
 		if config != "shipped" {
 			variant.Configuration.Name = config
 			define := strings.ToUpper(strings.ReplaceAll(config, "-", "_"))
-			variant.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D"+define)
+			variant.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D", define)
 			if config == "layout-diagnostics" {
 				// Replay callback order with the same split as the solve lane.
-				variant.Configuration.Swift = append(variant.Configuration.Swift, "-DLAYOUT_SOLVE")
+				variant.Configuration.Swift = append(variant.Configuration.Swift, "-D", "LAYOUT_SOLVE")
 			}
 			tasks = append(tasks, variant.Tasks(modules)...)
 		}

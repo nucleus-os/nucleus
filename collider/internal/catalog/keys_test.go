@@ -26,27 +26,27 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
+func localClosure(patterns ...string) []task.Task {
+	products := Local(framework.Release, patterns)
+	wanted := map[string]bool{}
+	for _, pattern := range patterns {
+		wanted[pattern] = true
+	}
+	for _, product := range slices.Backward(products) {
+		if wanted[product.Name] {
+			for _, need := range product.Needs {
+				wanted[need] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(products, func(p task.Task) bool { return !wanted[p.Name] })
+}
+
 func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	selectWeb := func(patterns ...string) []task.Task {
-		var selected []task.Task
-		products := Local(framework.Release, patterns)
-		wanted := map[string]bool{}
-		for _, pattern := range patterns {
-			wanted[pattern] = true
-		}
-		for _, product := range slices.Backward(products) {
-			if wanted[product.Name] {
-				for _, need := range product.Needs {
-					wanted[need] = true
-				}
-			}
-		}
-		for _, product := range products {
-			if strings.HasPrefix(product.Name, "web.") && wanted[product.Name] {
-				selected = append(selected, product)
-			}
-		}
-		return selected
+		return slices.DeleteFunc(localClosure(patterns...), func(p task.Task) bool {
+			return !strings.HasPrefix(p.Name, "web.")
+		})
 	}
 	for _, product := range Local(framework.Release, []string{"*", "web.*"}) {
 		if product.Name == websdk.Threaded {
@@ -198,6 +198,28 @@ func TestLayoutControlsRequireExactLocalReleaseSelection(t *testing.T) {
 					t.Errorf("split measurement mixed configurations: %s", input)
 				}
 			}
+		}
+	}
+}
+
+// Deriving the real keys exercises the Swift frontend lowering in each
+// instrumented configuration, which the hosted release graph omits.
+func TestLayoutControlKeys(t *testing.T) {
+	workspace, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{
+		"layout.diagnose." + role.Linux, "layout.solve." + role.Linux, "layout.views." + role.Linux,
+		"layout.diagnose." + role.MacOS, "layout.solve." + role.MacOS,
+	}
+	keys, err := plan.Keys(t.Context(), workspace, localClosure(roots...), plan.EveryOutputFollowsItsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range roots {
+		if _, ok := keys[root]; !ok {
+			t.Errorf("missing control %s", root)
 		}
 	}
 }

@@ -36,7 +36,7 @@ func shipped(build framework.Build) framework.Build {
 
 func solveBuild(build framework.Build) framework.Build {
 	build.Configuration.Name = "layout-solve"
-	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SOLVE")
+	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D", "LAYOUT_SOLVE")
 	return build
 }
 
@@ -95,7 +95,7 @@ func Tasks(build framework.Build) []task.Task {
 func ViewTasks(build framework.Build) []task.Task {
 	build = shipped(build)
 	build.Configuration.Name = "layout-views"
-	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-DLAYOUT_SUBSTITUTION")
+	build.Configuration.Swift = append(slices.Clone(build.Configuration.Swift), "-D", "LAYOUT_SUBSTITUTION")
 	products := build.Tasks([]string{swift})
 	product := build.ProductTask(swift)
 	shaping := reference.Shaping(build.Role)
