@@ -3258,8 +3258,41 @@ The driver queues registration at the flip's vblank reference. First
 registration submits a synchronous display update under the same NVKMS
 lock used to apply the flip. This explains the competing order. Worker
 samples had no stacks, so they cannot assign time inside registration.
-Test ordering the flip before that work. Preserve reference counting,
-software completion before the first interrupt and expiry at idle.
+The [.29 pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+orders an eligible observed flip before the registration it queues.
+
+On December 29 UTC the same RTX 4090 rendered and scanned out over HDMI
+at fixed 4K 120 Hz with automatic clocks, ordinary desktop applications
+open and no load workers. The initial sample was P8 at 17% use. In
+`20261229T044615.553Z-1345814602` and
+`20261229T045016.303Z-2845944970`, the display thread ran throughout
+each first commit. After 5 and 12 seconds it woke the registration worker,
+which continued running on another CPU after the commit returned. Each
+trace skipped ten perf samples and reported no data loss.
+
+| Requested pause | Time since previous commit (s) | First commit (ms) | First projected image from press (ms) |
+| --- | ---: | ---: | ---: |
+| 5 s | 5.566, 5.571 | 0.227, 0.297 | 6.93, 9.09 |
+| 12 s | 11.134, 12.570 | 0.297, 0.307 | 3.84, 8.25 |
+
+These are individual observations across different refresh phases.
+They demonstrate the removal of the wait in those commits. A covered
+direct startup commit still took 8.046 ms on CPU. The first run settled
+259 submissions once each, with 229 ready projections. The 30-second
+drag had no clock fit. In the second run the panel committed 27 seconds
+into that pause, reactivating callbacks before the drag. Exclude this
+interval from the idle comparison. Use the static shell and check for
+intervening commits in every long pause.
+
+With the static shell in `20261229T045254.365Z-2086253552`, gaps were
+5.567, 12.568 and 30.566 seconds, within 6 ms of the .28 control. The
+first commits took 0.246, 0.331 and 0.331 ms without sleeping. The first
+two images followed the press by 3.68 and 4.66 ms. All 20 images after
+the longest gap used receipt. The next drag started 3.56 seconds after
+the previous commit and all 20 images had calibrated projections again.
+All 278 submissions completed once. The 258 projections matched ready
+images. Perfetto skipped eight perf samples and reported no data loss.
+No new link warnings, flip timeouts or Xids appeared across these runs.
 
 **Render fence owner.** In the same trace, all 258 composed submissions
 had one fence initialized in the exporting dispatch. All used NVIDIA

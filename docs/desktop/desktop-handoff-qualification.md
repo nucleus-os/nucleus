@@ -370,9 +370,11 @@ Keep the same visibility and recovery checks.
 
 The optimized four-seat rerun `20261229T043700.080Z-1490129590` accepted
 the explicit reload but failed the idle checks for device loss, process
-replacement, output removal and video wake. Verify the shell's adoption
-of the new timeout and its idle notification before judging recovery.
-The control response alone cannot establish that the session locked.
+replacement, output removal and video wake. In optimized run
+`20261229T045415.626Z-2747666363` the compositor and shell both adopted
+generation 2. The shell configured a four-second idle notification, but
+the test still saw the window before injecting device loss. Check the
+notification's delivery and the lock request before judging recovery.
 
 Open evidence:
 

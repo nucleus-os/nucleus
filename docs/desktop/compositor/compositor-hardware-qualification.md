@@ -98,12 +98,23 @@ Driver [`56e32e3`](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/56
 the [vblank registration it queues](../../graphics/native-render-qualification.md#vblank-registration-after-idle).
 Two isolated builds on 7.3.0-15-generic produced identical source archives
 and modules. All six C checks and the temporary-root rehearsal passed
-with 108 modeset and 300 DRM imports. These IDs await boot verification.
+with 108 modeset and 300 DRM imports. The loaded IDs matched after
+replacement on December 29 UTC. Verification confirmed both import
+sets, vblank enabled and stock selection on 7.3.0-11-generic.
 
-| Module | Candidate build ID |
+| Module | Loaded .29 build ID |
 | --- | --- |
 | nvidia-modeset | `791c70f45dba60d1a9534457a831c1b6fd59ed45` |
 | nvidia-drm | `76a7267668f2871c1ee641c5ca350d26598f7d65` |
+
+The RTX 4090 at 01:00.0 rendered and scanned out to the Dell S2725QC
+over HDMI-A-2 at fixed 3840 × 2160, 120 Hz, VRR off, automatic clocks.
+GSP and userspace were 620.85.02. As on .28, the boot logged two HDMI
+FRL training warnings. A newly opened DRM file reported monotonic
+timestamps. After enabling atomic mode, all four CRTCs exposed the
+three immutable properties at revision 1 and both transient controls
+at zero with the ranges below. The active binding reported
+`timedMotionAdvertised=true` and `timedMotionQualified=false`.
 
 The optional immutable CRTC property `NV_NUCLEUS_TIMED_CURSOR_ABI=1`
 advertises destination-only motion of the same cursor during a timed
@@ -477,6 +488,23 @@ those markers. Five bounds survived to commit and four expired before
 latch. All 94 projections matched ready images. No commit carried
 `earliest_ptimer`. This establishes userspace timing for the tested
 sequence. Hardware enforcement and independent cursor motion remain open.
+
+Run `20261229T044756.172Z-3695369959` repeated the test on .29 with
+the same display mode. All nine markers reached the first eligible
+refresh within 7.789 µs of prediction, 1.048–7.299 ms after their
+bounds. Five bounds reached commit. None programmed the GPU threshold.
+The nine composed and nine direct controls each repeated three distinct
+checksums. Each of the 27 feedback timestamps matched one ready projected
+image. The stationary interval had no commits or flips in ten seconds.
+Six isolated moves repeated three cursor checksums.
+
+Across those five fixtures and resize and replacement, all 1,032
+submissions completed once. All 1,015 projections matched ready images
+with at least 23.079 µs dispatch margin. Sixteen unsupported layouts and
+one missing observation used receipt. The eight resize and replacement
+intervals had no misses in 152 scored frames, with nine unscored.
+Six render fences signaled past deadline outside the measured transitions.
+Keep that separate from the display's completion and presentation checks.
 
 On the [physical marker run](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention),
 alternate explicit Wayland deadlines and untimed controls. Replace one

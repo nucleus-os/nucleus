@@ -630,7 +630,9 @@ can now consume the qualified samples and their coverage for the public report.
 ## Phase 13 — Qualify hardware, display paths and hosts
 
 Under way. The [replacement modules](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
-booted and passed initial display checks. Timed motion remains gated.
+booted and passed initial display checks. On the fixed 4K 120 Hz
+control, .29 removed the observed wait for registration after idle
+and recovered calibrated timing after a long pause. Timed motion remains gated.
 
 The driver's remaining observations, its recovery and the use of more planes
 need the same displays, modes and restarts, so qualify them together. Keep
