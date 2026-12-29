@@ -115,6 +115,26 @@ the first run passed on the second. Grid intrinsic sizing measured
 against 118,105 ns and the 341-node leaf edit 8,287 / 6,404 ns against
 7,031 ns. Keep the cost gate open.
 
+### Default layout after publication changes
+
+The deployed Linux CPU 6 runs `e4a0a2a5` and `3338b3d2` used the same
+executable and reference engines. Only the run label changed between
+measurement tasks. Against the pair before priorities, the median change
+in paired mean p50 across 42 ranked rows was −0.07%. Against the custom
+container pair it was −0.69%. All 6,675 retained steps matched the custom
+pair in both measurement and allocation counts. The extra allocations
+on mount and removal relative to the original pair remain.
+
+The runs met 34 and 33 of 38 budgets. Cold first edit took 29.35 / 29.42 µs
+at p50 against 7.41 µs. Cold, feed and 341-node removals also missed
+both times. The 341-node leaf edit missed once at 7,508 ns p99 against
+7,031 ns. The live comparison won 10/36 common and 2/6 grid operations
+twice. All 23 common and four grid operations that lost twice also lost
+twice before priorities. Reproduce the [earlier delivery results](#edits-and-frame-delivery)
+under matched build conditions before attributing the gap to a layout rule.
+
+### Remaining application checks
+
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
@@ -204,9 +224,10 @@ the [gap review](#competitive-gap-review) to qualify a change.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The latest accepted
-pair includes the [cheaper edits](#edits-and-frame-delivery) and runs as a
-[static program](#static-programs).
+**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. This table records
+the accepted [edits and delivery pair](#edits-and-frame-delivery)
+using a [static program](#static-programs). The [Phase 13 live runs](#default-layout-after-publication-changes)
+have yet to reproduce its lead or budget coverage.
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
@@ -228,7 +249,8 @@ prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
-All 38 passed both percentiles twice. Resume macOS confirmation after
+All 38 passed both percentiles twice in the accepted pair.
+Resume macOS confirmation after
 Linux leads all 36 common and six grid operations in the original live
 comparison. Closing the gate also requires all 38 budgets on each host.
 
