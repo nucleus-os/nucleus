@@ -158,17 +158,20 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
         var outcome = OutputRenderOutcome.blocked
         observedSubmission = nil
-        var renderer: UInt64?
+        let before = core.compiledRecordCount
+        var measurement: RenderFrameTelemetry?
         core.renderReady(backend: self, adopted: scene) {
             outcome = $0.outcome
-            renderer = $0.telemetry?.timings.totalNs
+            if probe != nil { measurement = $0.telemetry }
         }
         if let probe, let id = observedSubmission {
             probe.observe(
                 id,
                 .submitted(
                     revision: revision, target: target,
-                    end: FrameTarget.nanoseconds(CACurrentMediaTime()), renderer: renderer))
+                    end: FrameTarget.nanoseconds(CACurrentMediaTime()),
+                    renderer: measurement?.timings.totalNs,
+                    work: measurement?.windowWork(compiled: core.compiledRecordCount &- before)))
         }
         // A frame drawn again shows a revision the core already counts as
         // shown, so only its own outcome tells whether it is still due.

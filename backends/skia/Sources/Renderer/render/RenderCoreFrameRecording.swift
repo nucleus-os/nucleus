@@ -2,10 +2,26 @@ package import FrameExecution
 internal import FramePlanning
 import NucleusDiagnostics
 internal import NucleusGraphics
+package import NucleusPresentation
 internal import NucleusRendering
 package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
+
+extension RenderFrameTelemetry {
+    package func windowWork(compiled: UInt64) -> WindowFrameProbe.Work {
+        var work = WindowFrameProbe.Work()
+        work.compiled = compiled
+        work.planned = operationCount
+        work.drawn = drawnOperationCount
+        work.painted = paintRepaintCount
+        work.damagePixels = damagePixelCount
+        work.backdropRegions = backdropBlurRegionCount
+        work.materialReadPixels = materialReadPixels
+        work.planNs = timings.planNs
+        return work
+    }
+}
 
 extension RenderCore {
     /// The scene had no room for a publication and no release is on its way.
@@ -245,7 +261,17 @@ extension RenderCore {
         telemetry.intermediateBytes = graph.intermediateBytes
         telemetry.paintRequestCount = UInt64(graph.paintings.count)
         telemetry.uniqueTextureCount = UInt64(graph.imports.count) + telemetry.paintRequestCount
-        telemetry.backdropBlurRegionCount = UInt64(drawn.backdropDraws)
+        func recordBackdrops(_ composition: FrameComposition) {
+            for pass in composition.passes {
+                switch pass {
+                case .filter(let filter): telemetry.materialReadPixels += filter.reads.pixelCount
+                case .backdrop: telemetry.backdropBlurRegionCount += 1
+                default: break
+                }
+            }
+        }
+        recordBackdrops(composition)
+        if let prefix { recordBackdrops(prefix) }
         telemetry.changedSurfaceCount = UInt64(commitAges.count)
         telemetry.damageRectCount = UInt64(prepared.damage.repair.rectangleCount)
         telemetry.damagePixelCount = prepared.damagePixelCount

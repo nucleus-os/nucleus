@@ -341,6 +341,8 @@ public final class WindowScene: ~Sendable {
         publisher.publishedVisualLayerCount
     }
 
+    package var lastPublicationMetrics: ViewPublicationMetrics { publisher.lastMetrics }
+
     package var retainedPaintRegistrationCount: Int {
         publisher.retainedPaintRegistrationCount
     }

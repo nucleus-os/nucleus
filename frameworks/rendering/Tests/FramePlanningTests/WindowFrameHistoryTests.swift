@@ -23,6 +23,23 @@ import Testing
             .init(time: time, source: source, output: output, refresh: refresh, uncertainty: 1))
     }
 
+    @Test func earlyFeedbackKeepsTheWorkOfItsOwnSubmission() throws {
+        var history = WindowFrameHistory(capacity: 2)
+        var work = WindowFrameProbe.Work()
+        work.compiled = 1
+        work.planned = 108
+        history.record(id(1), shown(100), run: 1, effects: [5])
+        history.record(id(2), submit(105, target: 110), run: 1, effects: [6])
+        history.record(
+            id(1),
+            .submitted(
+                revision: 7, target: .immediate(100),
+                end: 96, renderer: 2, work: work), run: 1, effects: [5])
+        #expect(history.samples[id(1)]?.shown?.time == 100)
+        #expect(history.samples[id(1)]?.work?.planned == 108)
+        #expect(history.samples[id(2)]?.work == nil)
+    }
+
     @Test func delayedCallbackMissesTwoSlotsWithoutIncreasingFrameTime() throws {
         var history = WindowFrameHistory(capacity: 8)
         for (serial, time) in [100, 110, 140, 150, 160, 170, 180].enumerated() {

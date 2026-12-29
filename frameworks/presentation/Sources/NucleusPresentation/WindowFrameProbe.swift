@@ -46,9 +46,26 @@ package struct WindowFrameProbe: Sendable {
         }
     }
 
+    /// Work recorded by the window renderer for this submission. The plan
+    /// can contain more operations than the damaged region needs to draw.
+    package struct Work: Sendable {
+        package var compiled: UInt64 = 0
+        package var planned: UInt64 = 0
+        package var drawn: UInt64 = 0
+        package var painted: UInt64 = 0
+        package var damagePixels: UInt64 = 0
+        package var backdropRegions: UInt64 = 0
+        package var materialReadPixels: UInt64 = 0
+        package var planNs: UInt64 = 0
+
+        package init() {}
+    }
+
     /// Report independently. A drawable can retire before submission returns.
     package enum Event: Sendable {
-        case submitted(revision: UInt64, target: FrameTarget, end: UInt64, renderer: UInt64?)
+        case submitted(
+            revision: UInt64, target: FrameTarget, end: UInt64, renderer: UInt64?,
+            work: Work? = nil)
         case retired(time: UInt64, success: Bool)
         case presented(Presentation)
         case discarded, cancelled

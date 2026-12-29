@@ -134,6 +134,8 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var uniqueTextureCount: UInt64 = 0
     package var paintRequestCount: UInt64 = 0
     package var backdropBlurRegionCount: UInt64 = 0
+    /// Source footprint of the material filters run this frame, including halos.
+    package var materialReadPixels: UInt64 = 0
     package var changedSurfaceCount: UInt64 = 0
     package var damageRectCount: UInt64 = 0
     package var damagePixelCount: UInt64 = 0

@@ -413,10 +413,14 @@ private final class RenderOwner {
         if recording != nil, core.onFrameRecord == nil {
             core.onFrameRecord = { [weak self] in self?.record($0) }
         }
-        var measurement: (serial: UInt64, renderer: UInt64)?
+        let before = core.compiledRecordCount
+        var measurement: (serial: UInt64, renderer: UInt64, work: WindowFrameProbe.Work)?
         let submitted = core.renderReady(backend: presenter, adopted: publication) { report in
             if frame.probe != nil, let telemetry = report.telemetry {
-                measurement = (telemetry.frameSerial, telemetry.timings.totalNs)
+                measurement = (
+                    telemetry.frameSerial, telemetry.timings.totalNs,
+                    telemetry.windowWork(compiled: core.compiledRecordCount &- before)
+                )
             }
         }
         recording = nil
@@ -426,7 +430,7 @@ private final class RenderOwner {
                     .init(window: id, generation: frame.geometry, serial: sample.serial),
                     .submitted(
                         revision: publication.scene.revision, target: frame.target,
-                        end: renderNow(), renderer: sample.renderer))
+                        end: renderNow(), renderer: sample.renderer, work: sample.work))
             }
             // A different surface can upload a decoded image before the
             // Wayland reply. Only this draw can attest to what it used.

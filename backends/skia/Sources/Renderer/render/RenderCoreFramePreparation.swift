@@ -10,6 +10,7 @@ extension RenderCore {
     /// before any frame of it is drafted.
     func synchronize(with snapshot: RenderSnapshot, through driver: FrameDriver) {
         let updated = scene.update(snapshot, paints: resourceHost.paintContents)
+        compiledRecordCount &+= UInt64(updated)
         if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
         driver.updateImages(of: scene)
     }

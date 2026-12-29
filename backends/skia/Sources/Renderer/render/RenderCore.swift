@@ -71,6 +71,8 @@ import Tracy
     var shortageRetry = ShortageRetry()
     /// The adopted scene, compiled for its frames.
     var scene = CompiledScene()
+    /// Sample the difference around one synchronous window render.
+    package internal(set) var compiledRecordCount: UInt64 = 0
     /// Whoever keeps client content outside the core until something reads
     /// it.
     package weak var clientContentSource: (any ClientContentSource)?

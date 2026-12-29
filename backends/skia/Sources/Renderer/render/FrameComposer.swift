@@ -179,7 +179,6 @@ package struct DrawnFrame {
     /// What was written into the target; nil when it was drawn whole.
     package var written: Region?
     package var copies: DrawnCopies
-    package var backdropDraws: Int
     package var timings: RenderFrameTimings
     package var attachments: FrameAttachments?
     /// The pipelines of its own that a composer had to make first, by name.
@@ -187,7 +186,7 @@ package struct DrawnFrame {
 
     package init(
         scene: FrameGraph.Scene, graph: FrameGraph, clients: FrameClients, written: Region?,
-        copies: DrawnCopies = DrawnCopies(), backdropDraws: Int = 0,
+        copies: DrawnCopies = DrawnCopies(),
         timings: RenderFrameTimings = RenderFrameTimings(), attachments: FrameAttachments? = nil,
         compiledPipelines: [String] = []
     ) {
@@ -196,7 +195,6 @@ package struct DrawnFrame {
         self.clients = clients
         self.written = written
         self.copies = copies
-        self.backdropDraws = backdropDraws
         self.timings = timings
         self.attachments = attachments
         self.compiledPipelines = compiledPipelines

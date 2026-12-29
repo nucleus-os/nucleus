@@ -20,6 +20,7 @@ package struct WindowFrameHistory: Sendable {
         package fileprivate(set) var target: FrameTarget?
         package fileprivate(set) var end: UInt64?
         package fileprivate(set) var renderer: UInt64?
+        package fileprivate(set) var work: WindowFrameProbe.Work?
         package fileprivate(set) var retirement: (time: UInt64, success: Bool)?
         package fileprivate(set) var feedback: Feedback = .pending
 
@@ -92,12 +93,13 @@ package struct WindowFrameHistory: Sendable {
             samples[id] = Sample(id: id, effects: effects, run: run)
         }
         switch event {
-        case .submitted(let revision, let target, let end, let renderer):
+        case .submitted(let revision, let target, let end, let renderer, let work):
             guard samples[id]?.end == nil else { return }
             samples[id]?.revision = revision
             samples[id]?.target = target
             samples[id]?.end = end
             samples[id]?.renderer = renderer
+            samples[id]?.work = work
         case .retired(let time, let success):
             if samples[id]?.retirement == nil { samples[id]?.retirement = (time, success) }
         case .presented, .discarded, .cancelled:

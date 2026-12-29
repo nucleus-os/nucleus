@@ -53,6 +53,8 @@ package final class WindowLayerPublisher: ~Sendable {
         viewPublisher.publishedVisualLayerCount
     }
 
+    var lastMetrics: ViewPublicationMetrics { viewPublisher.lastMetrics }
+
     package var retainedPaintRegistrationCount: Int {
         viewPublisher.retainedPaintRegistrationCount
     }
