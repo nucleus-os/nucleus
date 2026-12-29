@@ -3,8 +3,8 @@
 Status: active. Phases 0–12 are complete on Linux. The
 [application layout comparison](native-layout-qualification.md#application-layout-comparison)
 records the Phase 13 checks for priorities, Swift stacks and custom
-containers. Prototype anchors and guides in the shell next. Wider
-application qualification remains open.
+containers, plus the shell trials of anchors and guides. Wider
+application comparisons and the cost gate remain open.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -223,10 +223,12 @@ core in this order:
    callback's placement list. Check repeated offers, edits to one child,
    ordered delivery and unchanged nested branches in the
    [retained layout tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift).
-4. Anchored placement, then alignment guides resolved by a named
-   ancestor. Prototype both on shell screens before making either
-   public. Guides join otherwise independent rows, so bound an edit to
-   the subtree of that ancestor.
+4. **Prototyped in the shell.** The bar anchors each section independently.
+   The shortcut list owns the action guide across its rows. Both use the
+   current public layout model. Keep these rules local until another
+   consumer needs behavior that model cannot express. The
+   [shell trials](native-layout-qualification.md#shell-layout-trials)
+   check that edits stay within the owning subtree.
 
 **Gate.** Arrangements shared with AppKit match it. A tree without
 priorities keeps its geometry, measurement counts and cost. A custom

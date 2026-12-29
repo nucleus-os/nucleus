@@ -415,8 +415,10 @@ including for children the callback positioned out of order. An algorithm
 can visit every child when it runs. The shared cache skips measurement
 and placement callbacks for unchanged subtrees with the same offer.
 
-The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
-covers the remaining shell trials of anchors and alignment guides.
+For an anchor relative to a parent, measure the child and use the
+remaining space along each axis to choose its origin. For alignment
+across independent rows, resolve a shared value at their common parent.
+See the [shell trials](native-layout-qualification.md#shell-layout-trials).
 
 ## Responder, focus, pointer, and keyboard behavior
 

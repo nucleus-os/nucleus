@@ -65,7 +65,7 @@ extension ShellHost {
                 case .hotkey:
                     view.showHotkeys(
                         liveConfiguration.displayedBinds.map {
-                            "\($0.keys.text) — \($0.action.name)"
+                            (keys: $0.keys.text, action: $0.action.name)
                         })
                 case .windowMenu(
                     let windowID, _, _, let capabilities):

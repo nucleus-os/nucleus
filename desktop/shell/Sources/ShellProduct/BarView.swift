@@ -17,15 +17,14 @@ package final class BarView: View {
         didSet {
             guard axis != oldValue else { return }
             for stack in sectionStacks.values { stack.layoutStyle.flow = axis }
-            setNeedsLayout()
+            updateAnchors()
         }
     }
 
     package var thickness: Double = 30 {
         didSet {
             guard thickness != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsLayout()
+            updateAnchors()
         }
     }
 
@@ -40,7 +39,7 @@ package final class BarView: View {
 
     /// Room between the bar's edge and the start and end sections.
     package var edgeMargin: Double = 10 {
-        didSet { if edgeMargin != oldValue { setNeedsLayout() } }
+        didSet { if edgeMargin != oldValue { updateAnchors() } }
     }
 
     /// Padding inside a capsule, around the widgets it covers.
@@ -77,11 +76,11 @@ package final class BarView: View {
         addSubview(underlay)
         for section in Section.allCases {
             let stack = View(flow: .row, gap: widgetSpacing, alignment: .center)
-            stack.layoutStyle.shrink = 0
             sectionStacks[section] = stack
             widgets[section] = []
-            addSubview(stack)
+            addArrangedSubview(stack)
         }
+        updateAnchors()
     }
 
     // MARK: - Widgets
@@ -100,13 +99,12 @@ package final class BarView: View {
         guard let stack = sectionStacks[section] else { return }
         for widget in widgets[section] ?? [] {
             widget.barNeedsChromeUpdate = nil
-            widget.removeFromSuperview()
         }
         widgets[section] = replacement
         for widget in replacement {
             widget.barNeedsChromeUpdate = { [weak self] in self?.updateChrome() }
-            stack.addArrangedSubview(widget)
         }
+        stack.replaceArrangedSubviews(with: replacement)
         setNeedsLayout()
         updateChrome()
     }
@@ -131,43 +129,45 @@ package final class BarView: View {
 
     package override func layout() {
         super.layout()
-        let size = bounds.size
-        underlay.frame = Rect(origin: .zero, size: size)
-
-        for section in Section.allCases {
-            guard let stack = sectionStacks[section] else { continue }
-            let fitting = stack.measure(LayoutConstraints.upTo(size))
-            stack.arrange(in: sectionFrame(section, fitting: fitting, in: size))
-        }
+        underlay.frame = bounds
         updateChrome()
     }
 
-    /// Where a section sits.
-    ///
-    /// The centre section is centred on the *bar*, not on the space left over
-    /// between the other two. A clock that drifts when a tray icon appears is
-    /// the thing every status bar gets wrong, and flexible spacers on either
-    /// side produce exactly that — they only centre when the two ends happen to
-    /// be the same size.
-    private func sectionFrame(_ section: Section, fitting: Size, in size: Size) -> Rect {
-        let horizontal = axis == .row
-        let available = horizontal ? size.width : size.height
-        let length = horizontal ? fitting.width : fitting.height
-        let breadth = horizontal ? size.height : size.width
+    private func updateAnchors() {
+        layoutContainer = SectionAnchors(
+            horizontal: axis == .row, margin: edgeMargin, natural: intrinsicContentSize)
+    }
 
-        let position: Double
-        switch section {
-        case .start:
-            position = edgeMargin
-        case .center:
-            position = (available - length) / 2
-        case .end:
-            position = available - length - edgeMargin
+    /// Each section owns a fixed anchor on the whole bar. Resizing the
+    /// taskbar leaves the clock centered, even with an empty tray.
+    private struct SectionAnchors: LayoutContainer {
+        let horizontal: Bool
+        let margin: Double
+        let natural: Size
+
+        func layout(in constraints: LayoutConstraints, children: borrowing LayoutChildren) -> Size {
+            let size = constraints.constrain(natural)
+            let available = horizontal ? size.width : size.height
+            for (i, section) in Section.allCases.enumerated() {
+                let fitting = children.measure(i, in: constraints.looseningMinima).size
+                let length = horizontal ? fitting.width : fitting.height
+                let space = available - length
+                let offset =
+                    switch section {
+                    case .start: margin
+                    case .center: space / 2
+                    case .end: space - margin
+                    }
+                let x = horizontal && children.direction == .rightToLeft ? space - offset : offset
+                let origin = horizontal ? Point(x: x, y: 0) : Point(x: 0, y: offset)
+                let box =
+                    horizontal
+                    ? Size(width: length, height: size.height)
+                    : Size(width: size.width, height: length)
+                children.place(i, at: origin, in: .tight(box))
+            }
+            return size
         }
-
-        return horizontal
-            ? Rect(x: position, y: 0, width: length, height: breadth)
-            : Rect(x: 0, y: position, width: breadth, height: length)
     }
 
     // MARK: - Chrome

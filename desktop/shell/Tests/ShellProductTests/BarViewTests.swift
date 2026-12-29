@@ -87,6 +87,46 @@ private final class TestWidget: BarWidget {
         #expect(start.origin.y == bar.edgeMargin)
     }
 
+    @Test func anchorsTrackTheBarAcrossResizeReversalAndContentChanges() {
+        let bar = makeBar(width: 401.5)
+        let clock = TestWidget(width: 40)
+        let tray = TestWidget(width: 24)
+        bar.setWidgets([clock], in: .center)
+        bar.setWidgets([tray], in: .end)
+        bar.layoutIfNeeded()
+        let before = clock.barCoordinateFrame()
+        #expect(before.x == 180.75)
+        bar.setWidgets([TestWidget(width: 88)], in: .start)
+        bar.edgeMargin = 12.5
+        bar.layoutIfNeeded()
+        #expect(clock.barCoordinateFrame() == before)
+        #expect(tray.barCoordinateFrame().x == 365)
+        bar.layoutDirection = .rightToLeft
+        bar.layoutIfNeeded()
+        #expect(tray.barCoordinateFrame().x == 12.5)
+        #expect(clock.barCoordinateFrame() == before)
+        bar.axis = .column
+        bar.frame = Rect(width: 30, height: 403.5)
+        bar.layoutIfNeeded()
+        #expect(clock.barCoordinateFrame().y == 181.75)
+        #expect(tray.barCoordinateFrame().y == 367)
+        let point = Point(x: 15, y: 201.75)
+        #expect(bar.hitTest(point) === clock)
+    }
+
+    @Test func sectionRemeasuresAfterAWidgetChangesItsOwnSize() {
+        let bar = makeBar()
+        let tray = TestWidget(width: 40)
+        bar.setWidgets([tray], in: .end)
+        bar.layoutIfNeeded()
+        #expect(tray.barCoordinateFrame().x == 350)
+        tray.layoutStyle.basis = .points(72)
+        bar.layoutIfNeeded()
+        #expect(tray.barCoordinateFrame().x == 318)
+        let underlay = bar.subviews.first as? BarUnderlayView
+        #expect(underlay?.shapes.first?.rect.x == 318 - bar.capsulePadding)
+    }
+
     @Test func replacingASectionDetachesTheOldWidgets() {
         let bar = makeBar()
         let first = TestWidget()

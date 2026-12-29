@@ -5,7 +5,7 @@ package import NucleusUI
 package final class ShellFeedbackView: View {
     package let backgroundEffectView: VisualEffectView
     package let titleLabel: Label
-    package let bodyLabel: Label
+    private var shortcuts: ShortcutList?
     private var actionButtons: [Button] = []
     /// Escape was pressed.
     package var onDismiss: (() -> Void)?
@@ -27,26 +27,23 @@ package final class ShellFeedbackView: View {
             state: .active,
             cornerRadius: 14)
         titleLabel = Label("")
-        bodyLabel = Label("")
         super.init()
         addSubview(backgroundEffectView)
         addSubview(titleLabel)
-        addSubview(bodyLabel)
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
-        bodyLabel.font = .systemFont(ofSize: 13)
-        bodyLabel.numberOfLines = 20
-        bodyLabel.lineBreakMode = .byWordWrapping
         isAccessibilityElement = true
         accessibilityRole = .window
     }
 
-    package func showHotkeys(_ descriptions: [String]) {
+    package func showHotkeys(_ bindings: [(keys: String, action: String)]) {
         removeActionButtons()
+        shortcuts?.removeFromSuperview()
+        let list = ShortcutList(bindings)
+        shortcuts = list
+        addSubview(list)
         titleLabel.text = "Nucleus Keybindings"
-        bodyLabel.text = descriptions.joined(separator: "\n")
-        bodyLabel.isHidden = false
         accessibilityLabel = "Keyboard shortcuts"
-        accessibilityChildren = [titleLabel, bodyLabel]
+        accessibilityChildren = [titleLabel] + list.rows.arrangedSubviews
         setNeedsLayout()
     }
 
@@ -56,7 +53,8 @@ package final class ShellFeedbackView: View {
     ) {
         removeActionButtons()
         titleLabel.text = "Window"
-        bodyLabel.isHidden = true
+        shortcuts?.removeFromSuperview()
+        shortcuts = nil
         let commands: [(UInt32, String, UInt32)] = [
             (1, "Minimize", 1 << 1),
             (2, "Zoom", 1 << 2),
@@ -85,8 +83,9 @@ package final class ShellFeedbackView: View {
             y: inset,
             width: max(0, bounds.size.width - inset * 2),
             height: 24)
-        if actionButtons.isEmpty {
-            bodyLabel.frame = Rect(
+        if let shortcuts {
+            shortcuts.layoutDirection = layoutDirection
+            shortcuts.frame = Rect(
                 x: inset,
                 y: 48,
                 width: max(0, bounds.size.width - inset * 2),
@@ -109,5 +108,62 @@ package final class ShellFeedbackView: View {
             button.removeFromSuperview()
         }
         actionButtons.removeAll(keepingCapacity: true)
+    }
+}
+
+/// This list owns the leading edge of every action in its rows. Neither
+/// a second overlay nor a neighboring window participates in the guide.
+@MainActor
+private final class ShortcutList: ScrollView {
+    let rows = View(flow: .column, alignment: .stretch)
+    private let keyLabels: [Label]
+    private static let spacing = 12.0
+
+    init(_ bindings: [(keys: String, action: String)]) {
+        keyLabels = bindings.map { Label($0.keys) }
+        super.init()
+        scrollableAxes = .vertical
+        for (keys, binding) in zip(keyLabels, bindings) {
+            let action = Label(binding.action)
+            for label in [keys, action] {
+                label.font = .systemFont(ofSize: 13)
+                label.numberOfLines = 20
+                label.lineBreakMode = .byWordWrapping
+            }
+            keys.layoutStyle.shrink = 0
+            action.layoutStyle.grow = 1
+            action.layoutStyle.basis = .points(0)
+            let row = View(flow: .row, gap: Self.spacing, alignment: .firstBaseline)
+            row.layoutStyle.minHeight = .points(20)
+            row.replaceArrangedSubviews(with: [keys, action])
+            row.isAccessibilityElement = true
+            row.accessibilityRole = .staticText
+            row.accessibilityLabel = "\(binding.keys) — \(binding.action)"
+            row.accessibilityChildren = []
+            rows.addArrangedSubview(row)
+        }
+        documentView = rows
+    }
+
+    override var environmentDependencies: UIEnvironmentChanges {
+        super.environmentDependencies.union(.textScale)
+    }
+
+    override func environmentDidChange(_ changes: UIEnvironmentChanges) {
+        super.environmentDidChange(changes)
+        if changes.contains(.textScale) { setNeedsLayout() }
+    }
+
+    override func layout() {
+        let width = bounds.size.width
+        let longest = keyLabels.reduce(0.0) { max($0, $1.intrinsicContentSize.width) }
+        let keyWidth = min(longest, max(0, width - Self.spacing) / 2)
+        for label in keyLabels where label.layoutStyle.width != .points(keyWidth) {
+            label.layoutStyle.width = .points(keyWidth)
+        }
+        rows.layoutDirection = layoutDirection
+        let size = rows.measure(LayoutConstraints(minWidth: width, maxWidth: width))
+        rows.arrange(in: Rect(origin: .zero, size: size))
+        super.layout()
     }
 }

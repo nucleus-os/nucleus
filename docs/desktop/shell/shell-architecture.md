@@ -85,3 +85,19 @@ testing and widget layout. A widget reports activation with its anchor in bar
 coordinates. The shell decides which panel to present. Widgets refresh when
 their data changes and use `UIContext` animation demand for animated content.
 Bar settings come from the configuration service's typed shell projection.
+
+[BarView](../../../desktop/shell/Sources/ShellProduct/BarView.swift)
+uses a custom container to give each section its own anchor in the bar.
+The two ends follow inline direction on a horizontal bar. On a vertical
+bar they stay at the top and bottom. Each section fits its widgets and
+fills the thickness of the bar. Underlay geometry follows frame delivery.
+
+## Shortcut alignment
+
+Pass the keys and action separately to the
+[shortcut list](../../../desktop/shell/Sources/ShellProduct/ShellFeedbackView.swift).
+The list resolves a shared edge for the action labels from the widest
+key combination. Reserve at least half the usable width for actions.
+Each row wraps independently and exposes the shortcut and action as a
+single accessible item. Resize and text scaling recompute the guide in
+that list alone. Scroll the document when rows exceed the overlay.

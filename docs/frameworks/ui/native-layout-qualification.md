@@ -121,6 +121,24 @@ side-by-side content in Cape Solis. Preserve selection, scroll position
 and marked text across the switch. Keep timing evidence in the existing
 physical qualification lanes.
 
+### Shell layout trials
+
+The Linux [bar tests](../../../desktop/shell/Tests/ShellProductTests/BarViewTests.swift)
+place a 40-point clock at 180.75 on a 401.5-point bar. Adding an
+88-point taskbar, changing margins and reversing direction leave it
+there. A vertical bar centers the same widget on the other axis and
+hits it at its new position. A tray growing from 40 to 72 points moves
+its left edge from 350 to 318 and the capsule follows it.
+
+The [shortcut tests](../../../desktop/shell/Tests/ShellProductTests/ShortcutGuideTests.swift)
+change the longest binding in one of two lists. Check the shared action
+edge after resizing and reversing direction. With 32 bindings at 1.75×
+text scale, scroll to the last action, then switch to the window menu
+and check the accessible children. The independent list keeps its original
+frames. The [shell](../../desktop/shell/shell-architecture.md#shortcut-alignment)
+can express both cases with the public layout API. These tests exercise
+logical geometry and input. Physical presentation remains separate.
+
 ## Mutation to presentation
 
 Check the [structural contract](nucleus-ui-api-contract.md#structural-performance-contract)
