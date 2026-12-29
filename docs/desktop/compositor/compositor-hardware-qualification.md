@@ -49,8 +49,10 @@ The Research Candidate 21 pair built twice byte for byte on Linux
 replacement, fresh install and rollback. Both loaded modules matched
 the staged build. Keep 7.3.0-11-generic on stock drivers. Recovery
 boot and live rollback remain open. Verify the running build IDs before
-measuring. Vblank defaults on. Use a one-boot `nvidia-drm.vblank=0`
-override for the disabled-path refusal check.
+measuring. Vblank defaults on. A one-boot `nvidia-drm.vblank=0`
+override on .29 removes all five properties. Expect completion-only
+feedback. A reported clock property with value zero is a partial or
+disabled extension and fails admission.
 
 Candidate 4 at `f3087d1` reproduced both modules and the source archive
 byte for byte on 7.3.0-15-generic. Test signing, failed migration, paired
