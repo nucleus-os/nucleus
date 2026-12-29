@@ -103,6 +103,28 @@ storage cannot be secured, refuse the frame safely and keep demand.
 Never expose another security domain's pixels through caches, copies,
 filter halos or recycled storage.
 
+### Animation samples and output demand
+
+The publisher owns the model and animation lifecycle. Each target samples
+an immutable revision with its own time and eligible input. Keep the
+source, revision and sampled values distinct. Two samples of one revision
+can differ, even at the same time. Retain enough information to remove a
+previous sample's effects as well as apply the next one's. Dropping all
+compiled state must yield the same result on reconstruction.
+
+Use the scene's ordered dependencies for sampling, visibility, damage and
+output demand. Before preparing a frame, bound what a change can affect,
+including revealed content, moving ancestors and reads beyond a visible
+edge. An output can sleep while its contribution is provably unchanged
+and no independent work is due. Wake it in time for the next possible
+change. If the bounds or timing are uncertain, include the output.
+
+An acknowledgment records which revision a binding accepted or proved
+unchanged against its own history. With at least one output, the publisher
+can retire change records once all current bindings have caught up.
+Acknowledgment alone cannot establish scanout, permit storage reuse
+or settle client presentation feedback.
+
 ## Painting and composition
 
 Graphite paints text, paths, complex graphics and application shaders.
@@ -336,10 +358,8 @@ keeps it and sends it as a value with each completion, a frame's or the
 cursor plane's, so the cursor, the fences and the desktop's frames predict
 the same refreshes. Each value counts what the display learned, and a late
 report never replaces a later one. It uses one clock, `CLOCK_MONOTONIC`,
-and predicts for a second. Where it predicts nothing, work starts at once. A
-prediction
-schedules work and is never evidence: only a completion, an image
-observation or a receipt says when something showed. The driver's image
+and predicts for a second. Where it predicts nothing, work starts at once.
+Predictions schedule work. A receipt alone dates completion. The driver's image
 observation tells applications when their frame appeared and enforces an
 earliest time a client asked for. The display adapter
 matches events and publishes immutable evidence. Nucleus chooses the
@@ -349,11 +369,25 @@ and feedback through their host. Ordinary Wayland clients need no
 private driver connection. Preserve independent displays, GPU ownership
 and bounded demand. A slow display or client cannot stall another.
 
-Keep acceptance, render readiness, flip completion, observed image,
-retrace phase and storage release distinct. A delayed timing result can
-settle visibility without blocking the next commit. A refused offer
-advances no displayed state. Every use retires once after its last
-reader, including presentation, capture and cross-device copies.
+The output clock owns one work state at a time. Only the corresponding
+request, credit or submission can advance a pending operation. Demand
+and timer deadlines accumulate independently. Changing the binding
+invalidates its predictions and waits. Cleanup for the former binding
+continues independently.
+
+### Display submissions
+
+An accepted display submission has one identity across the display
+adapter, clock, feedback, copies and diagnostics. Scope its serial to
+the output and binding generation. Keep its exact contributors. A
+request may end without acceptance, and one accepted submission may
+depend on zero or more [GPU submissions](#submission-and-retirement).
+
+Completion returns the commit slot. Evidence for the specific image
+settles visibility, which can remain unknown. A delayed timing result
+cannot block the next commit. Each storage use retires once after its
+last reader, including presentation, capture and cross-device copies.
+Preserve these separate lifetimes through replacement and loss.
 See the [image observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract)
 and [window frame timing](application-render-qualification.md#window-frame-timing).
 

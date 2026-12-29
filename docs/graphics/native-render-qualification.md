@@ -13,6 +13,82 @@ removed. The leased runs and temporary clock controls below document
 historical comparisons only. Repeat the automatic controls on physical
 output before attributing a change to rendering or scheduling.
 
+## Incremental scene and display checks
+
+Run these controls in order as each owner changes. Keep the earlier
+controls passing. Use [both scenes](rendering-plan.md#invariant) and
+stepped time. Count work at the boundary where it should disappear.
+Compare CPU cost, latency and idle power only on
+[matched hardware](render-benchmarking.md#acceptance-and-reporting).
+
+### Animation samples
+
+In the [compiler tests](../../frameworks/rendering/Tests/FramePlanningTests/CompiledSceneTests.swift)
+move one layer and a linked follower among 1,024 layers. Grow the static
+part alone, then grow the affected subtree alone. Count sampled values,
+recompiled records, traversed dependencies and copied storage separately
+from [publication](render-benchmarking.md#held-revision-publication)
+and frame planning. Include the return to the model and one further
+unchanged sample. Check that retained storage falls back to its steady
+bound after releasing held views.
+
+Compare each result with a fresh walk for placement, order, clips, paint
+and effect inputs. Compare damage against the same preceding frame and
+repaired pixels against a full redraw. Include nested and looping motion,
+changed scroll input at the same instant, cancellation, skipped revisions,
+removal and a new source reusing layer IDs. Hold two samples and read
+them in reverse order. Verify that neither changed the other's values,
+the model or the number of lifecycle events.
+
+The December 29 UTC control on the original sampler
+(`20261229T020345.828Z-2031498274`) visited all 1,024 records on each
+change of sample. Require two visits for the mover and follower, two
+to restore the model, zero for its repeat and three when a separate
+model edit follows a sample. These counts cover recompilation alone.
+
+### Output demand
+
+Step [two outputs](../../desktop/compositor/Tests/RenderServerRuntimeTests/OutputClockTests.swift)
+at different rates. After both settle, animate only one. Count clock
+wakes, requests, preparations and commits independently on each. Expect
+zero on the still output. Add a capture there and check its own cadence
+and the absence of new flips. Repeat with a callback and cursor motion.
+
+Move a window across the boundary and back, then remove it. Include a
+shadow reaching across first, a covered source sampled by glass, delayed
+entry, a blocked destination and a final value after motion stops.
+Compare both outputs at each eligible sample with full evaluation.
+Change layout and lock state, remove the last output and attach another.
+Check for lost work, stale acknowledgments and wakeups after settling.
+
+### Display submissions
+
+In the [request histories](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
+reuse a serial on two outputs and again after replacing a binding.
+Reorder, duplicate and omit completion and observation events. Delay
+a capture or cross-device reader past the next flip. Cover direct scanout,
+composition, refusal after GPU work, lock, suspension and device loss.
+Count commit slots returned, feedback outcomes per contributor and
+releases per use. Require exactly one of each owed outcome and no use
+after release. Verify that incomplete evidence stays bounded and old
+events cannot alter the new binding. Repeat the
+[presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
+
+### Clock replay
+
+Feed identical demands, times, credits, costs and
+[timeline updates](../../desktop/compositor/Tests/CompositorServerTests/RefreshTimelineTests.swift)
+through the [clock tests](../../desktop/compositor/Tests/CompositorServerTests/PresentationClockTests.swift).
+Compare targets, start times, deadlines, actions and cost history after
+each event. Cover fixed and variable refresh, idle expiry, stale cursor
+predictions, publication and binding waits, retry exhaustion and rebind.
+Include a still recording alongside motion, overlay drawing on a client
+image and a waiting cursor whose frame returns unchanged. Check that
+the overlay's readiness counts and the cursor can move immediately.
+Preserve the [start rule](#one-start-rule) and repeat the
+[physical comparison](#first-frames-and-pointer-motion-on-one-timeline)
+on the same driver and mode for timing claims.
+
 ## Frame attribution controls
 
 Which measured operation can exceed a frame budget on its own? Run
@@ -905,7 +981,7 @@ FROM samples GROUP BY 1;
 
 #### Physical refresh comparison
 
-The [refresh prediction work](rendering-plan.md#phase-7--schedule-and-report-from-one-timeline)
+The [refresh prediction work](rendering-plan.md#phase-7--schedule-from-one-timeline)
 needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
 identifies a wake-up case. Both runs below cover fixed-rate composition.
@@ -1065,7 +1141,7 @@ WHERE f.receipt_only = 1 GROUP BY 1, 2;
 ##### NVIDIA display baseline
 
 Research Candidates 1–21 establish which observations can support
-[hardware observation](rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts).
+[hardware observation](rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts).
 The [full research record](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/docs/graphics/native-render-qualification.md#first-patched-clock-run)
 preserves individual runs, rejected approaches, SQL replays, background
 load and trace health. The findings below come from separate builds.

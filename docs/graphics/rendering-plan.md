@@ -1,11 +1,12 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 to 6 are complete, and
-[Phase 7](#phase-7--schedule-and-report-from-one-timeline) is
-under way: the desktop schedules from one timeline, and the report of a
-window's frame times is left. Nobody has watched a native window resize, change displays or
-move glass on a Mac's display. That is deferred and holds nothing up: all
-three are [taken to work](native-render-qualification.md#mac-windows-on-metal).
+Status: active. Phases 1 through 7 are complete.
+[Phase 8](#phase-8--compile-animation-samples-incrementally) is under way.
+[Window frame timing](#phase-12--qualify-window-frame-timing) remains open.
+The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
+for resize, display changes and moving glass do not block this sequence.
+The physical timing checks still apply.
+
 The [desktop](native-render-qualification.md#vulkan-composition-on-the-desktop)
 and the [applications](native-render-qualification.md#vulkan-composition-of-applications)
 on Linux, Android and Windows compose through the Vulkan composer, and a Mac's
@@ -542,9 +543,9 @@ each backend has one frame path. The first frame after an install or a driver
 update takes the desktop [about 50 ms longer](native-render-qualification.md#vulkan-composition-on-the-desktop)
 than with Graphite.
 
-## Phase 7 — Schedule and report from one timeline
+## Phase 7 — Schedule from one timeline
 
-The desktop's scheduling is done. What is left is the report to a window.
+Complete. Keep this scheduling policy fixed through the remaining phases.
 
 - **[One timeline](rendering-architecture.md#one-display-timeline)** per output
   binding predicts the refreshes the cursor plane, the fences and the
@@ -560,28 +561,152 @@ The desktop's scheduling is done. What is left is the report to a window.
   appeared and holds back an update that asked for a time. It schedules
   nothing else. No prediction is reported as a presentation.
 
-The [display run](native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline)
-records the first frame after idle, pointer motion and late frames.
+On the [fixed 4K 120 Hz RTX 4090 control](native-render-qualification.md#first-frames-and-pointer-motion-on-one-timeline),
+the first frame of a drag after idle took 4.5–11.0 ms from request to
+scanout, down from 13.4–24.5 ms. No cursor commit went ahead of it.
+Pointer-only motion was steady on the same driver. That measurement
+ends at receipt. Phase 12 qualifies what a window can report.
 
-Still open: check public Wayland feedback and
-[window frame timing](application-render-qualification.md#window-frame-timing)
-through coalescing and migration, with a third-party compositor
-and a GPU producer alongside the native clients. Deliver the qualified samples to
-[desktop foundations](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
+## Phase 8 — Compile animation samples incrementally
 
-**Exit.** The window frame timing gate passes on both hosts. No estimated
-timestamp becomes a presentation claim.
+Start at an immutable publication. Preserve its source and base revision
+when [sampling the tree](../../frameworks/rendering/Sources/RenderModel/RetainedTreeStore.swift)
+for an application window or desktop output. Two targets can sample the
+same publication at different times and hold both results. A new sample
+must leave the publication and earlier samples intact.
 
-## Phase 8 — Qualify hardware, display paths and hosts
+1. Track which local values each sample changes, including linked motion
+   and authorized scroll input. Include the previous sample's changes
+   when a value returns to the model or an animation ends.
+2. In the [scene compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+   combine those changes with a publication delta only when its base
+   matches. Across skipped or reordered revisions compare shared storage
+   in both directions, including removals. Rebuild on unrelated sources
+   or when a complete difference cannot be established.
+3. Update the affected records and their dependents. Preserve drawing,
+   clips, effect inputs and the existing damage and repair rules. Keep
+   publication cost separate from sampling and compilation.
+4. Repeat with an earlier compiled view still in use. If changing two
+   records copies a whole table, share unchanged storage across views.
+   Measure this before changing the representation.
+
+**Exit.** The [sample comparisons](native-render-qualification.md#animation-samples)
+match a fresh walk and a full redraw. With the change and its dependencies
+fixed, growing the static scene adds no layer visits or whole-table
+copies to the ordinary sample update. Report remaining walks and
+allocations by stage.
+
+## Phase 9 — Derive demand per output
+
+First resolve the [virtual display visibility failures](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
+with the existing demand policy. Keep the opening frame, lock and
+recovery cases passing as demand becomes selective.
+
+Replace the [desktop's broadcast of scene and animation demand](../../desktop/compositor/Sources/RenderServerRuntime/DisplayFrameDemand.swift)
+with a decision for each output binding. Derive it from the
+[retained scene](rendering-architecture.md#animation-samples-and-output-demand)
+before asking a clock for work. Reuse the compiler's dependency records
+so a local change needs no full scene walk or frame preparation to
+decide which outputs to wake.
+
+1. Map changed contributions and pending motion to affected outputs.
+   Include the old and new footprints, dependencies and what motion
+   can cross before the next sample. Arrange the next wake for delayed
+   starts, entry and the final value. Wake conservatively on uncertainty.
+2. Let a binding acknowledge an unchanged contribution to the revision.
+   Preserve outstanding damage and obligations. Settle a revision only
+   when every current binding has accepted its part or proved it unchanged,
+   and at least one output exists. Invalidate the proof on a change to
+   layout, binding or authorization. Start a new binding with a full view.
+3. Keep cursor, capture, client callbacks, timers, lock and recovery
+   requests independent. Retain demand while blocked and reconsider
+   it when the binding or available credit changes.
+
+**Exit.** On [two stepped displays](native-render-qualification.md#output-demand)
+an animation local to one causes no frame wake, preparation or submission
+on the other. Both show crossings, removals and final values correctly.
+An unchanged acknowledgment creates no presentation feedback or buffer
+release. A capture of the still output stays paced at its own refresh.
+
+## Phase 10 — Unify display submission identity
+
+Give each [accepted display submission](rendering-architecture.md#display-submissions)
+one identity. Keep the [renderer attempt](render-benchmarking.md#frame-attribution),
+the clock's request and each device queue submission distinct. A request
+can end unchanged or refused. Direct scanout can succeed without GPU work.
+
+1. At acceptance bind the output, binding generation and submission
+   serial to the exact request and contributors. Carry that identity
+   through the [desktop](../../desktop/compositor/Sources/RenderServerRuntime/Desktop.swift),
+   [surface feedback](../../desktop/compositor/Sources/CompositorWaylandRuntime/SurfacePresentationState.swift),
+   [copies](../../desktop/compositor/Sources/CompositorWaylandRuntime/FrameCopyScheduler.swift)
+   and observations. Remove independent reconstruction from serials.
+2. Bound the outstanding records. Return commit capacity on completion.
+   Settle feedback in order from matched evidence or a terminal outcome.
+   Retire storage after its last reader and fences. Keep the three
+   lifetimes with their owners and let them finish independently.
+3. Drain old generations through replacement, lock, revocation and loss.
+   A missing completion requires recovery before reusing the commit
+   slot. A missing observation leaves visibility unknown. A capture
+   alone has no new display submission.
+
+**Exit.** The [submission checks](native-render-qualification.md#display-submissions)
+settle each obligation once, including cancellation. Reused serials and
+late results cannot complete newer work. Missing visibility evidence
+cannot hold the next commit or retain buffers indefinitely.
+
+## Phase 11 — Make clock transitions explicit
+
+Once the accepted submission owns its identity, the
+[output clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+only needs to track the work it can advance. Replace overlapping optional
+fields with one state per binding. Give each state the data required
+to leave it.
+
+1. Model idle, armed, composing, waiting for binding or publication credit and
+   submitted awaiting completion. Match every reply to its request,
+   wait or accepted submission. Keep delayed visibility and storage
+   retirement outside the clock's work state.
+2. Accumulate new demand and timer deadlines while busy. Preserve
+   suspension and retry limits across transitions. Release a waiting
+   cursor when a frame will make no commit.
+3. Replay the same histories before removing the old representation.
+   Preserve the [start rule](native-render-qualification.md#one-start-rule),
+   cost samples, timeline ordering and capture pacing.
+
+**Exit.** [Clock replay](native-render-qualification.md#clock-replay)
+produces the same targets, wake times and actions. Every wait has a
+matching way to resume or cancel. No second scheduling path remains.
+
+## Phase 12 — Qualify window frame timing
+
+Follow input through the stable request and submission identities to
+the first presentation containing its effect. Run the
+[window timing gate](application-render-qualification.md#window-frame-timing)
+on the macOS Phase 4 and Linux Phase 2 application hosts. Check drawable
+presented times and public Wayland `wp_presentation` feedback. Include
+an independent Wayland client, a third-party compositor and a GPU
+producer alongside native clients.
+
+Replay coalescing, replacement, discard, unrelated publications, output
+migration and changes of refresh policy. Keep frame cost, missed eligible
+refreshes and input latency separate. Preserve the source and uncertainty
+of every timestamp. Receipt alone measures completion.
+
+**Exit.** Both hosts pass the stepped histories and physical frame-budget
+checks. Deliver the qualified samples and coverage to
+[desktop foundations Phase 3](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
+That plan owns the public report and can proceed before Phase 13.
+
+## Phase 13 — Qualify hardware, display paths and hosts
 
 The driver's remaining observations, its recovery and the use of more planes
 need the same displays, modes and restarts, so qualify them together. Keep
 the timeline's policy fixed meanwhile. Require the patched driver for
 physical NVIDIA scanout. Follow the [driver qualification](../desktop/compositor/compositor-hardware-qualification.md#driver-qualification)
 and [observation contract](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract).
-Replace build-specific feature selection with negotiated semantics.
-Validate on join and rebind. Keep driver construction, signing and
-recovery outside application and renderer builds.
+Keep driver construction, signing and recovery outside application
+and renderer builds.
 
 1. Verify [earliest-time enforcement](../desktop/compositor/compositor-hardware-qualification.md#timed-presentation)
    on both sides of a refresh, with independent readiness, replacement and
@@ -605,11 +730,19 @@ recovery outside application and renderer builds.
    the timeline's predictions at other modes, on several displays with
    independent refresh rates, and on a driver that dates a completion with
    the refresh that shows it.
-5. Repeat handoff, stale color state, suspend, hotplug, compositor
+5. Keep the [Candidate 5 timed cursor check](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+   until the replacement pair passes physical checks for the clock,
+   image attribution, time thresholds and independent same-image cursor
+   motion. Then replace the build check with a versioned capability
+   that distinguishes the qualified behavior for the device and mode.
+   Revalidate in the display adapter at join, rebind and resume. Refuse
+   missing required support and fall back safely for optional features.
+   Keep exact build identities in the evidence.
+6. Repeat handoff, stale color state, suspend, hotplug, compositor
    death, loss, rollback and cold boot, with frames in flight on each path.
    Use the [archived controls](native-render-qualification.md#nvidia-display-baseline)
    for historical comparisons. Requalify each production pair independently.
-6. Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
+7. Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
    on each supported host, the browser included. Reconcile the runtime, SDK,
    diagnostics and platform contracts.
 

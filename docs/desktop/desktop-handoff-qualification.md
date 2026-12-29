@@ -355,6 +355,17 @@ This phase adds no unsafe operation outside a test fixture.
 
 Open evidence:
 
+- The December 29 UTC debug virtual KMS run
+  `20261229T015946.322Z-3082416517` failed five window visibility checks.
+  Both supervision cases, [output removal](../../integration-tests/session/Tests/SessionIntegrationTests/OutputsTests.swift)
+  and device loss failed to establish the initial unlocked view.
+  [Video wake](../../integration-tests/session/Tests/SessionIntegrationTests/VideoWakeTests.swift)
+  could not find the expected window during a request. Run
+  `20261229T021548.104Z-2735652232` repeated all five failures with the
+  same renderer, with a timeout in the device loss case. The cause is
+  open. Compare composition and writeback with the first accepted frame,
+  the lock deadline and actual lock state. Establish the initial view
+  before drawing conclusions about replacement, removal or loss.
 - A locker other than the shell that dies while the shell runs leaves the
   displays blank until the idle timer locks the session again. The
   [lock plan](shell/shell-lock-idle-and-session-plan.md) owns the takeover.

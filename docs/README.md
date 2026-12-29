@@ -156,11 +156,22 @@ verification below.
     - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
     - **Phase 6** is complete: frames reuse filtered content, and every host
       and the browser compose natively.
-    - **Phase 7** is under way: the cursor and the desktop schedule from
-      [one display timeline](graphics/rendering-architecture.md#one-display-timeline).
-      [Window frame timing](graphics/application-render-qualification.md#window-frame-timing)
-      is left.
-    - **Phase 8** qualifies the driver's other observations, recovery,
+    - [Phase 7](graphics/rendering-plan.md#phase-7--schedule-from-one-timeline)
+      is complete. The cursor and desktop schedule from one display timeline.
+    - [Phase 8](graphics/rendering-plan.md#phase-8--compile-animation-samples-incrementally)
+      is under way. Update only the layers a sample changes and their dependents.
+    - [Phase 9](graphics/rendering-plan.md#phase-9--derive-demand-per-output)
+      uses those dependencies to wake only affected outputs.
+    - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
+      gives each accepted display submission one identity through completion,
+      feedback and release.
+    - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
+      simplifies the clock's work states while preserving scheduling policy.
+    - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
+      qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+      on macOS and Linux.
+    - [Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
+      qualifies driver capabilities, recovery,
       [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
       and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
       Physical NVIDIA scanout requires the
@@ -443,7 +454,7 @@ consumer before verifying published packages.
 2. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) are complete.
    Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md) establishes commands and the keymap in the [shell order](#desktop-shell-parity).
    Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   after [rendering Phase 7](graphics/rendering-plan.md#phase-7--schedule-and-report-from-one-timeline) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+   after [rendering Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
    on the macOS Phase 4 and Linux Phase 2 hosts. This work can proceed
    independently of macOS Phase 7.
 3. Phase 7 of the [macOS Metal app host plan](platforms/macos/macos-metal-app-host-plan.md):
@@ -558,7 +569,7 @@ and the following work independent of each other.
    Phases 1 through 5 passed with native Swift views, disposable emulator
    coverage and Pixel 7 Pro presentation at 120 Hz. NitroUI integration
    remains deferred.
-4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts)
+4. Complete the [rendering host gate](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
    with repair, lifetimes and recovery evidence for each supported path.
 5. Complete the [distributed actors plan](desktop/session/distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
@@ -569,7 +580,7 @@ and the following work independent of each other.
 ## Deferred infrastructure plans
 
 - Revisit [Collider project isolation](collider/collider-project-architecture-plan.md)
-  after [rendering Phase 8](graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts).
+  after [rendering Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts).
   Start with an independent SDK consumer and the current build and reuse
   baselines. No active platform phase depends on this work.
 - Resume [product-store collection](collider/product-store-collection-plan.md)

@@ -7,7 +7,7 @@ frame callback follows accepted submission. Only a confirmed flip
 supplies presentation feedback. Today this path takes one
 explicitly synchronized RGB or YCbCr surface on the display's own GPU,
 alone or [with something over it](#a-covered-client). The
-[rendering plan](../../graphics/rendering-plan.md#phase-8--qualify-hardware-display-paths-and-hosts)
+[rendering plan](../../graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
 qualifies further assignments against the same image and lifetime rules.
 
 **Storage eligibility.** NVIDIA's display hardware reads a framebuffer
