@@ -769,6 +769,36 @@ extension PresentationClock {
         #expect(blocked.nextTickNs != nil)
     }
 
+    @Test func aTimerSurvivesCreditSuspensionAndAnAbandonedRequest() throws {
+        let request = FrameRequestID(serial: 8)
+        let now = Self.flip + Self.refresh
+        let later = now + 5 * Self.refresh
+        var clock = try Self.composing(request)
+        #expect(clock.composingClientUpdate)
+        clock.wake(atNs: later, nowNs: now)
+        #expect(clock.blocked(request) == true)
+        clock.request(.animation, nowNs: now)
+        clock.suspend()
+        clock.credited(.binding(request), nowNs: now)
+        #expect(clock.nextTickNs == nil)
+        clock.resume(nowNs: now)
+        #expect(clock.nextTickNs == now)
+        #expect(clock.demand == [.surfaceDamage, .animation, .recovery])
+        let resumed = FrameRequestID(serial: 9)
+        #expect(clock.tick(nowNs: now, as: resumed) == now + Self.unmeasured)
+        #expect(!clock.composingClientUpdate)
+        #expect(clock.composing?.requestedNs == Self.flip)
+        clock.credited(.binding(request), nowNs: now)
+        #expect(clock.retry(request, nowNs: now) == false)
+        #expect(clock.unchanged(resumed, revision: 9, nowNs: now) == true)
+        #expect(clock.nextTickNs == later)
+        #expect(clock.timerNs == later)
+        #expect(clock.tick(nowNs: later) == later + Self.unmeasured)
+        #expect(clock.timerNs == nil)
+        clock.unchanged(nowNs: later)
+        #expect(clock.isIdle)
+    }
+
     @Test func suspensionKeepsTheDemandOfTheFrameItAbandons() throws {
         let request = FrameRequestID(serial: 7)
         let now = Self.flip + Self.refresh

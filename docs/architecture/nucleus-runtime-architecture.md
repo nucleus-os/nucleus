@@ -1099,7 +1099,10 @@ Only application changes the advertised layout. A cleared modeset
 buffer establishes no client timing or session-lock evidence.
 
 The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-preserves demand on failure. A blocked output waits for the credit its
+is idle, armed for a deadline, composing a request, waiting for credit
+or awaiting completion of one accepted submission. New demand, timers
+and suspension are independent. A failed request restores the demand it
+took at latch. A blocked output waits for the credit its
 request lacked, and one whose scene could not be published waits for
 room. A rejected commit or failed attempt gets up to two automatic
 retries at least one refresh apart. After that, new content, input or

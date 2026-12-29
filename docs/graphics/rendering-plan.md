@@ -1,8 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 through 10 are complete.
-[Phase 11](#phase-11--make-clock-transitions-explicit) is under way.
-[Window frame timing](#phase-12--qualify-window-frame-timing) remains open.
+Status: active. Phases 1 through 11 are complete.
+[Phase 12](#phase-12--qualify-window-frame-timing) is under way.
 The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
 for resize, display changes and moving glass do not block this sequence.
 The physical timing checks still apply.
@@ -609,26 +608,12 @@ recovery remain in [Phase 13](#phase-13--qualify-hardware-display-paths-and-host
 
 ## Phase 11 — Make clock transitions explicit
 
-Once the accepted submission owns its identity, the
-[output clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
-only needs to track the work it can advance. Replace overlapping optional
-fields with one state per binding. Give each state the data required
-to leave it.
-
-1. Model idle, armed, composing, waiting for binding or publication credit and
-   submitted awaiting completion. Match every reply to its request,
-   wait or accepted submission. Keep delayed visibility and storage
-   retirement outside the clock's work state.
-2. Accumulate new demand and timer deadlines while busy. Preserve
-   suspension and retry limits across transitions. Release a waiting
-   cursor when a frame will make no commit.
-3. Replay the same histories before removing the old representation.
-   Preserve the [start rule](native-render-qualification.md#one-start-rule),
-   cost samples, timeline ordering and capture pacing.
-
-**Exit.** [Clock replay](native-render-qualification.md#clock-replay)
-produces the same targets, wake times and actions. Every wait has a
-matching way to resume or cancel. No second scheduling path remains.
+Complete. The [output clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+advances one operation per binding. Idle, armed, composing, waiting for
+credit and submitted carry only the state each needs. New demand and
+deadlines accumulate independently. The [stepped replay](native-render-qualification.md#clock-replay)
+preserved target selection, start times, cost history and retry limits.
+Visibility reports can still follow a subsequent request.
 
 ## Phase 12 — Qualify window frame timing
 

@@ -135,6 +135,15 @@ Preserve the [start rule](#one-start-rule) and repeat the
 [physical comparison](#first-frames-and-pointer-motion-on-one-timeline)
 on the same driver and mode for timing claims.
 
+The stepped Linux suites passed before and after the work state changed
+in `20261229T030907.535Z-1940228814` and `20261229T030937.069Z-1070531733`.
+The same assertions checked target and start selection, costs, retries,
+unchanged frames and credits. A timer survived a binding wait, suspension,
+credit during suspension and an abandoned request's late reply. Recovery
+repainted immediately and the timer still fired at its own deadline.
+The changed suites passed in `20261229T031009.224Z-2879889116`.
+These are scheduling checks with stepped time.
+
 ## Frame attribution controls
 
 Which measured operation can exceed a frame budget on its own? Run

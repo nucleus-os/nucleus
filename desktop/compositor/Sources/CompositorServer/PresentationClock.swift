@@ -144,20 +144,15 @@ package struct PresentationClock: Sendable {
     private var lastUnchangedTargetNs: UInt64?
     /// The earliest time a timer wants a frame composed at or after.
     package private(set) var timerNs: UInt64?
-    /// The armed frame: the presentation it aims at and when to compose it.
-    package private(set) var armed:
-        (
-            targetNs: UInt64, tickNs: UInt64, armedNs: UInt64, earliestNs: UInt64,
-            refreshedNs: UInt64?
-        )?
-    /// The frame being composed: its request, when it latched and what it
-    /// aims at. Only a reply to that request settles it.
-    package private(set) var composing: FrameTiming?
-    private var composingDemand: RedrawReasons = []
-    package var composingClientUpdate: Bool {
-        composingDemand.contains(.surfaceDamage)
-            && composingDemand.subtracting([.surfaceDamage, .frameCallback]).isEmpty
+
+    package struct Armed: Sendable {
+        package let targetNs: UInt64
+        package let tickNs: UInt64
+        package let armedNs: UInt64
+        package let earliestNs: UInt64
+        package let refreshedNs: UInt64?
     }
+
     /// What must come back before the clock asks for another frame.
     package enum Credit: Sendable, Equatable {
         /// The output's binding can take the work it blocked as this request.
@@ -165,7 +160,45 @@ package struct PresentationClock: Sendable {
         /// The scene can be published again.
         case publication
     }
-    package private(set) var awaiting: Credit?
+
+    /// Only one operation can advance. New demand and timers accumulate
+    /// independently, even when the output is suspended.
+    private enum Work: Sendable {
+        case idle
+        case armed(Armed)
+        case composing(FrameTiming, RedrawReasons)
+        case waiting(Credit)
+        case submitted(Flight)
+    }
+
+    private var work: Work = .idle
+
+    package var armed: Armed? {
+        if case .armed(let frame) = work { return frame }
+        return nil
+    }
+
+    package var composing: FrameTiming? {
+        if case .composing(let timing, _) = work { return timing }
+        return nil
+    }
+
+    package var composingClientUpdate: Bool {
+        guard case .composing(_, let reasons) = work else { return false }
+        return reasons.contains(.surfaceDamage)
+            && reasons.subtracting([.surfaceDamage, .frameCallback]).isEmpty
+    }
+
+    package var awaiting: Credit? {
+        if case .waiting(let credit) = work { return credit }
+        return nil
+    }
+
+    package var flight: Flight? {
+        if case .submitted(let flight) = work { return flight }
+        return nil
+    }
+
     private var consecutiveFailures = 0
     private var retryAfterNs: UInt64?
     /// The scene revision a submission or a proven unchanged image last
@@ -173,8 +206,6 @@ package struct PresentationClock: Sendable {
     package private(set) var acknowledgedRevision: UInt64?
     /// The last frame that completed since the mode was set.
     package private(set) var lastCompleted: FrameTiming?
-    /// The commit awaiting its flip.
-    package private(set) var flight: Flight?
     /// Whether the output is withheld from presentation, as across a VT
     /// switch.
     package private(set) var suspended = false
@@ -247,10 +278,10 @@ package struct PresentationClock: Sendable {
         return schedule(composingNoEarlierThan: notBefore).tickNs
     }
 
-    /// Whether the output has nothing to compose, compose, or present.
+    /// Whether the output has no work pending or in progress.
     package var isIdle: Bool {
-        demand.isEmpty && timerNs == nil && armed == nil && composing == nil
-            && flight == nil
+        guard case .idle = work else { return false }
+        return demand.isEmpty && timerNs == nil
     }
 
     /// Whether a frame is wanted, armed, or being composed.
@@ -288,7 +319,7 @@ package struct PresentationClock: Sendable {
     package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
         guard !reasons.isEmpty else { return }
         if !reasons.intersection([.outputChange, .recovery]).isEmpty {
-            awaiting = nil
+            if case .waiting = work { work = .idle }
             resetRetry()
         } else if consecutiveFailures > 2,
             !reasons.intersection([.surfaceDamage, .lockTransition, .shellOverlay, .cursor]).isEmpty
@@ -300,7 +331,7 @@ package struct PresentationClock: Sendable {
         demand.formUnion(reasons)
         // A frame armed for a capture alone now has something to show, and
         // composes at the deadline that latches it.
-        if onlyCopied, !copiesOnly { armed = nil }
+        if onlyCopied, !copiesOnly, case .armed = work { work = .idle }
         arm(nowNs: nowNs)
     }
 
@@ -320,13 +351,12 @@ package struct PresentationClock: Sendable {
     /// Returns the presentation it aims at.
     package mutating func tick(nowNs: UInt64, as request: FrameRequestID) -> UInt64? {
         guard let frame = armed, nowNs >= frame.tickNs else { return nil }
-        armed = nil
-        composing = FrameTiming(
+        var timing = FrameTiming(
             request: request, requestedNs: requestedNs, armedNs: frame.armedNs,
             earliestNs: frame.earliestNs, refreshedNs: frame.refreshedNs,
             targetNs: frame.targetNs, scheduledNs: frame.tickNs, latchNs: nowNs)
-        if !timeline.isVariable, frame.refreshedNs != nil { composing?.fixedGrid = grid }
-        composingDemand = demand.isEmpty ? .timer : demand
+        if !timeline.isVariable, frame.refreshedNs != nil { timing.fixedGrid = grid }
+        work = .composing(timing, demand.isEmpty ? .timer : demand)
         demand = []
         requestedNs = nil
         if let timer = timerNs, timer <= nowNs { timerNs = nil }
@@ -335,7 +365,9 @@ package struct PresentationClock: Sendable {
 
     /// The frame being composed latched and published its scene.
     package mutating func sceneLatched(nowNs: UInt64) {
-        composing?.sceneNs = nowNs
+        guard case .composing(var timing, let reasons) = work else { return }
+        timing.sceneNs = nowNs
+        work = .composing(timing, reasons)
     }
 
     // MARK: Replies
@@ -364,10 +396,9 @@ package struct PresentationClock: Sendable {
         timing.commitNs = acceptedNs
         timing.compiledPipelines = compiledPipelines
         resetRetry()
-        composing = nil
         acknowledgedRevision = revision
         submittedSerial &+= 1
-        flight = Flight(id: id, timing: timing)
+        work = .submitted(Flight(id: id, timing: timing))
         return true
     }
 
@@ -379,7 +410,7 @@ package struct PresentationClock: Sendable {
     ) -> Bool {
         guard let unchanged = composing, unchanged.request == request else { return false }
         resetRetry()
-        composing = nil
+        work = .idle
         acknowledgedRevision = revision
         lastUnchangedNs = unchanged.latchNs
         lastUnchangedTargetNs = unchanged.targetNs
@@ -394,7 +425,7 @@ package struct PresentationClock: Sendable {
     package mutating func blocked(_ request: FrameRequestID) -> Bool {
         guard composing?.request == request else { return false }
         restoreDemand()
-        awaiting = .binding(request)
+        work = .waiting(.binding(request))
         return true
     }
 
@@ -403,13 +434,13 @@ package struct PresentationClock: Sendable {
     package mutating func publicationDenied(_ request: FrameRequestID) {
         guard composing?.request == request else { return }
         restoreDemand()
-        awaiting = .publication
+        work = .waiting(.publication)
     }
 
     /// `credit` came back. Credit for another request releases nothing.
     package mutating func credited(_ credit: Credit, nowNs: UInt64) {
         guard awaiting == credit else { return }
-        awaiting = nil
+        work = .idle
         arm(nowNs: nowNs)
     }
 
@@ -433,18 +464,16 @@ package struct PresentationClock: Sendable {
     /// completion dates its timeline, and its own frames say what a frame costs.
     package mutating func rebound(nowNs: UInt64) {
         restoreDemand()
-        awaiting = nil
-        flight = nil
+        work = .idle
         acknowledgedRevision = nil
         setRefresh(refreshNs, nowNs: nowNs)
     }
 
     private mutating func restoreDemand() {
-        guard let composing else { return }
-        demand.formUnion(composingDemand)
-        composingDemand = []
-        requestedNs = composing.requestedNs ?? requestedNs
-        self.composing = nil
+        guard case .composing(let timing, let reasons) = work else { return }
+        demand.formUnion(reasons)
+        requestedNs = timing.requestedNs ?? requestedNs
+        work = .idle
     }
 
     private mutating func resetRetry() {
@@ -471,7 +500,7 @@ package struct PresentationClock: Sendable {
         var timing = flying.timing
         timing.readyNs = readyNs
         timing.completedNs = nowNs
-        flight = nil
+        work = .idle
         presentedSerial = submittedSerial
         // The first frame of a mode also pays for bringing the output up. A
         // cost counts from the deadline, not the latch: a timer that wakes late
@@ -523,7 +552,7 @@ package struct PresentationClock: Sendable {
     /// the grid and compose its content again.
     package mutating func discarded(_ id: DisplaySubmissionID, nowNs: UInt64) {
         guard flight?.id == id else { return }
-        flight = nil
+        work = .idle
         acknowledgedRevision = nil
         self.request(.surfaceDamage, nowNs: nowNs)
     }
@@ -535,9 +564,9 @@ package struct PresentationClock: Sendable {
     package mutating func suspend() {
         suspended = true
         begin(timeline.restarted(isVariable: timeline.isVariable))
-        armed = nil
         restoreDemand()
-        flight = nil
+        if case .waiting = work { return }
+        work = .idle
     }
 
     /// Present again: a frame repaints the output, and its completion dates
@@ -550,7 +579,7 @@ package struct PresentationClock: Sendable {
     // MARK: Arming
 
     private mutating func rearm(nowNs: UInt64) {
-        armed = nil
+        if case .armed = work { work = .idle }
         arm(nowNs: nowNs)
     }
 
@@ -558,9 +587,11 @@ package struct PresentationClock: Sendable {
     /// deadline, a timer at its own. An armed frame only moves earlier: a
     /// frame armed for a timer gives way to demand that arrives before it.
     private mutating func arm(nowNs: UInt64) {
-        guard !suspended, composing == nil, flight == nil,
-            awaiting == nil, consecutiveFailures <= 2
-        else { return }
+        guard !suspended, consecutiveFailures <= 2 else { return }
+        switch work {
+        case .idle, .armed: break
+        case .composing, .waiting, .submitted: return
+        }
         let notBefore: UInt64
         if !demand.isEmpty {
             notBefore = max(nowNs, retryAfterNs ?? nowNs)
@@ -571,10 +602,8 @@ package struct PresentationClock: Sendable {
         }
         var next = schedule(composingNoEarlierThan: notBefore)
         // An animation shows what its presentation time gives. One that changed
-        // nothing for a presentation has nothing more before the next, also
-        // where a capture copies the output meanwhile. Another output's
-        // animation asks here too, for as long as it runs, where nothing may be
-        // left to predict a refresh.
+        // nothing for a presentation has nothing more before the next,
+        // even when another output continues to animate.
         if demand.contains(.animation), demand.isSubset(of: [.animation, .screencopy]),
             let settled = lastUnchangedTargetNs,
             next.targetNs < settled &+ refreshNs
@@ -590,9 +619,9 @@ package struct PresentationClock: Sendable {
         }
         if let armed, armed.tickNs <= next.tickNs { return }
         let isPredicted = timeline.predicts(from: notBefore &+ expectedNs)
-        armed = (
-            next.targetNs, next.tickNs, nowNs, notBefore,
-            isPredicted ? timeline.refreshedNs : nil
-        )
+        work = .armed(
+            Armed(
+                targetNs: next.targetNs, tickNs: next.tickNs, armedNs: nowNs, earliestNs: notBefore,
+                refreshedNs: isPredicted ? timeline.refreshedNs : nil))
     }
 }

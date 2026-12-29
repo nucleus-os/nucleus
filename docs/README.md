@@ -189,9 +189,9 @@ verification below.
     - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
       is complete. One identity connects acceptance, completion and feedback.
     - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
-      is under way. Simplify the work states while preserving scheduling policy.
+      is complete. Each output clock advances one operation at a time.
     - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
-      qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+      is under way. Qualify [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
       on macOS and Linux.
     - [Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
       qualifies driver capabilities, recovery,
