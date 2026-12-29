@@ -239,6 +239,10 @@ final class RootView: View {
   Use `View(flow: .column)` for vertical stacks and `View(grid:)` with
   `LayoutGrid` for tracks. Set `layoutStyle` on each member for grow,
   shrink, basis, size limits and positioning. Views default to shrink 1.
+  In a row, lower `layoutStyle.horizontalPriorities.compressionResistance`
+  to shrink a label before its neighbors. Among growing children, lower
+  `hugging` takes surplus first. Use `verticalPriorities` in columns.
+  Equal priorities share by weight. Zero weights stay fixed.
   Call `invalidateIntrinsicContentSize()` when custom leaf metrics change.
   Read fractional frames and `layoutResult` after `layoutIfNeeded()`.
   Grid positions are zero-based. Percentages use fractions. Hidden views

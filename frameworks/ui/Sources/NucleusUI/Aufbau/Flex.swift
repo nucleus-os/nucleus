@@ -19,6 +19,7 @@ struct FlexItem {
     var readsCross = false
     var visibility = LayoutVisibility.visible
     var align = LayoutAlignment.start
+    var priorities = LayoutPriorities()
     var grow = 0.0
     var shrink = 0.0
     var margin = Extent()
@@ -48,6 +49,10 @@ struct FlexItem {
     var origin = Extent()
 
     init(node: Int32) { self.node = node }
+
+    func priority(growing: Bool) -> UInt16 {
+        growing ? priorities.hugging : priorities.compressionResistance
+    }
 
     @inline(always) mutating func make(_ next: Offer) {
         if !next.asks(offer) { unplaced = true }
@@ -418,6 +423,8 @@ extension LayoutTree {
         item.lower = 0
         item.upper = .greatestFiniteMagnitude
         if extra >= 0 {
+            item.priorities =
+                row ? rare[extra].horizontalPriorities : rare[extra].verticalPriorities
             let margin = rare[extra].margin
             let lower = row ? rare[extra].minWidth : rare[extra].minHeight
             let upper = row ? rare[extra].maxWidth : rare[extra].maxHeight
@@ -431,6 +438,7 @@ extension LayoutTree {
             if lower.isPercent || upper.isPercent { item.readsMain = true }
             if lowerCross.isPercent || upperCross.isPercent { item.readsCross = true }
         } else {
+            item.priorities = LayoutPriorities()
             item.margin = Extent()
             item.marginStart = Extent()
             item.hasOffsets = false
@@ -720,7 +728,6 @@ extension LayoutTree {
     ) {
         var target = available
         var preferred = 0.0
-        var takesPart = false
         for i in range {
             target = coordinate(target - items[i].margin[row])
             preferred = sum(preferred, items[i].preferred)
@@ -728,9 +735,47 @@ extension LayoutTree {
         }
         let growing = preferred < target
         if growing, !grows { return }
-        for i in range where (growing ? items[i].grow : items[i].shrink) > 0 { takesPart = true }
-        if !takesPart { return }
+        var priority: UInt16?
+        for i in range where (growing ? items[i].grow : items[i].shrink) > 0 {
+            let next = items[i].priority(growing: growing)
+            if let priority, priority != next {
+                shareByPriority(&items, range, target - preferred, growing: growing)
+                return
+            }
+            priority = next
+        }
+        if priority != nil { distribute(&items, range, target, growing: growing) }
+    }
 
+    /// Only mixed priorities need an ordering. Keep the native order within
+    /// each group and reserve every other item's preferred length.
+    private mutating func shareByPriority(
+        _ items: inout UniqueArray<FlexItem>, _ range: Range<Int>, _ space: Double,
+        growing: Bool
+    ) {
+        let ordered = range.filter { (growing ? items[$0].grow : items[$0].shrink) > 0 }
+            .sorted { items[$0].priority(growing: growing) < items[$1].priority(growing: growing) }
+        var remaining = space
+        var start = 0
+        while start < ordered.count, growing ? remaining > 0 : remaining < 0 {
+            let priority = items[ordered[start]].priority(growing: growing)
+            var end = start
+            var preferred = 0.0
+            while end < ordered.count, items[ordered[end]].priority(growing: growing) == priority {
+                preferred = sum(preferred, items[ordered[end]].preferred)
+                end += 1
+            }
+            let group = ordered[start..<end]
+            distribute(&items, group, coordinate(preferred + remaining), growing: growing)
+            for i in group { remaining -= items[i].target - items[i].preferred }
+            start = end
+        }
+    }
+
+    private mutating func distribute(
+        _ items: inout UniqueArray<FlexItem>, _ range: some Collection<Int>, _ target: Double,
+        growing: Bool
+    ) {
         shares.removeAll()
         // What the items that keep their length leave to the others.
         var available = target

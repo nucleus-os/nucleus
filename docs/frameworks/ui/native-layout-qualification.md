@@ -14,17 +14,34 @@ passed with SDK 0.0.5 and CLI v0.0.4. The 792 × 566 capture showed the
 controls, track and nine row titles. This checks initial presentation.
 Interaction, resize, scaled text and native Apple comparisons remain open.
 
-Two cases from that exercise belong in the in-tree layout tests. Keep
-those fixtures independent of the samples checkout.
+The [application cases](../../../frameworks/ui/Tests/UITests/LayoutTests.swift)
+reproduce two observations without the samples checkout.
 
 1. Set only the flow and gap on an existing view. With start alignment
    the list disappeared and the track fit only the ball. Explicit stretch
-   gave both children the available width. Compare with `View(flow:)` and
-   record the intended defaults for each construction path.
+   gave both children the available width. The test compares the plain
+   view with the stretching default of `View(flow:)`.
 2. Offer a short button 744 points across a column. With `alignSelf` set
    to start the button still measured 744 points wide in the trial.
-   Compare intrinsic, measured and placed widths before changing either
-   measurement or alignment. The sample caps its button at 160 points.
+   Both native tests reproduced a natural width of 64 and an offered
+   width of 744. Measuring the title in the whole offered width gave
+   that width back. Use the inherited intrinsic measurement for a
+   truncating title. Check narrow constraints and explicit stretch too.
+
+The [Mac stack comparison](../../../platforms/macos/Tests/MacHostTests/MacStackLayoutTests.swift)
+uses required container dimensions and two intrinsic leaves with
+different priorities. Frames matched `NSStackView` on both axes at
+84, 104, 64 and 84 points, including the four-point gap. The initial
+unconstrained AppKit root expanded during compression, so the test now
+checks the actual offered size before comparing children.
+
+On Linux CPU 6, the deployed live runs `priorities-base-a` and
+`priorities-base-b` preceded the priority change. In `priorities-a` and
+`priorities-b` the median change in paired mean p50 across 42 ranked
+rows was −0.2%. All four runs met 34 of 38 budgets. Cold first edit and
+removal and the feed and 341-node removals still miss. These runs cover
+the default priority path before the button change. Keep the difference
+from the earlier [static comparison](#static-programs) open for diagnosis.
 
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare

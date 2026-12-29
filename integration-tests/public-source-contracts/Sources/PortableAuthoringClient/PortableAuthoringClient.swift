@@ -6,7 +6,11 @@ public func makePortableViewHierarchy() -> View {
     return scene.uiContext.construct {
         let root = View(flow: .row, gap: 4)
         root.setArrangedBody {
-            View().layoutStyle { $0.width = .points(12) }
+            View().layoutStyle {
+                $0.width = .points(12)
+                $0.grow = 1
+                $0.horizontalPriorities = LayoutPriorities(hugging: 500)
+            }
             View().grow(1)
         }
         root.arrange(in: Rect(x: 0, y: 0, width: 64, height: 32))

@@ -87,24 +87,14 @@ open class Button: Control, ~Sendable {
         _ = handleEvent(Event(type: .action))
     }
 
+    /// Measure the unwrapped title. The inherited measurement clamps its
+    /// natural size and drawing truncates it to the actual button width.
     public override var intrinsicContentSize: Size {
         let layout = titleTextLayout(containerWidth: nil)
         return Size(
             width: max(64, layout.intrinsicSize.width + Button.titleInsetWidth),
             height: max(28, layout.intrinsicSize.height + Button.titleInsetHeight)
         )
-    }
-
-    /// Measures its title within the proposed width less the title inset, so a
-    /// button in a narrow column grows taller rather than clipping its label.
-    public override func measure(_ constraints: LayoutConstraints) -> Size {
-        let available = constraints.proposedWidth.map { max(0, $0 - Button.titleInsetWidth) }
-        let layout = titleTextLayout(containerWidth: available)
-        return constraints.constrain(
-            Size(
-                width: max(64, layout.intrinsicSize.width + Button.titleInsetWidth),
-                height: max(28, layout.intrinsicSize.height + Button.titleInsetHeight)
-            ))
     }
 
     private static let titleInsetWidth: Double = 24

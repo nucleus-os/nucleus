@@ -21,6 +21,7 @@ struct AuthoredStyle {
     static let initial = AuthoredStyle(.viewDefault)
 
     fileprivate final class Uncommon: Sendable {
+        let horizontalPriorities, verticalPriorities: LayoutPriorities
         let minWidth, maxWidth, minHeight, maxHeight: LayoutDistance
         let aspectRatio: Double?
         let margin, border, padding: LayoutInsets
@@ -29,6 +30,8 @@ struct AuthoredStyle {
         let gridColumn, gridRow: LayoutPlacement
 
         init(_ style: borrowing LayoutStyle) {
+            horizontalPriorities = style.horizontalPriorities
+            verticalPriorities = style.verticalPriorities
             minWidth = style.minWidth
             maxWidth = style.maxWidth
             minHeight = style.minHeight
@@ -67,7 +70,9 @@ struct AuthoredStyle {
         visibility = style.visibility
         overflow = style.overflow
         let plain =
-            style.minWidth == .auto && style.maxWidth == .auto && style.minHeight == .auto
+            style.horizontalPriorities == LayoutPriorities()
+            && style.verticalPriorities == LayoutPriorities()
+            && style.minWidth == .auto && style.maxWidth == .auto && style.minHeight == .auto
             && style.maxHeight == .auto && style.aspectRatio == nil
             && style.margin == LayoutInsets() && style.border == LayoutInsets()
             && style.padding == LayoutInsets() && style.offsets == LayoutOffsets()
@@ -100,6 +105,8 @@ struct AuthoredStyle {
         value.visibility = visibility
         value.overflow = overflow
         guard let uncommon else { return value }
+        value.horizontalPriorities = uncommon.horizontalPriorities
+        value.verticalPriorities = uncommon.verticalPriorities
         value.minWidth = uncommon.minWidth
         value.maxWidth = uncommon.maxWidth
         value.minHeight = uncommon.minHeight
@@ -163,6 +170,7 @@ struct BoxStyle {
 
 /// The fields few nodes set, pooled for those that do.
 struct RareStyle {
+    let horizontalPriorities, verticalPriorities: LayoutPriorities
     let minWidth, maxWidth, minHeight, maxHeight: LayoutDistance
     let aspectRatio: Double
     let margin, border, edges: LayoutInsets
@@ -172,6 +180,8 @@ struct RareStyle {
 
     init?(_ authored: borrowing AuthoredStyle) {
         guard let style = authored.uncommon else { return nil }
+        horizontalPriorities = style.horizontalPriorities
+        verticalPriorities = style.verticalPriorities
         minWidth = style.minWidth
         maxWidth = style.maxWidth
         minHeight = style.minHeight

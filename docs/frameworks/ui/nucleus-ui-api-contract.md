@@ -343,12 +343,17 @@ keeps it as an ordinary subview. AppKit also has a distinct
 [hidden-view detachment policy](https://developer.apple.com/documentation/appkit/nsstackview/detacheshiddenviews).
 Call `removeFromSuperview()` for an intentional hierarchy removal.
 
-There is no global constraint solver. An arrangement that relates views
-across containers names the ancestor that resolves it.
-The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
-adds priorities, custom containers, anchored placement and alignment
-guides. None of them is available yet: space is shared by `grow` and
-`shrink`, and a view that needs another arrangement overrides `layout()`.
+Use `layoutStyle.horizontalPriorities` in rows and `verticalPriorities`
+in columns. Within each flexible line the lowest hugging priority
+(default 250) grows first. The lowest compression resistance (default
+750) shrinks first. A tie uses the ordinary growth or basis-scaled
+shrink weights. Zero weights stay fixed. Reserve the other items'
+preferred sizes and pass unused space or remaining compression on to
+the next priority. Equal and proportional sizing keep their own rules.
+
+There is no global constraint solver. The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
+covers custom containers, anchored placement and alignment guides.
+For now a view that needs another arrangement overrides `layout()`.
 
 ## Responder, focus, pointer, and keyboard behavior
 

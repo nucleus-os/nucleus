@@ -2,7 +2,7 @@
 
 Status: active. Phases 0–12 are complete on Linux. The
 [application layout comparison](native-layout-qualification.md#application-layout-comparison)
-establishes the SDK baseline for Phase 13. Priority implementation is next.
+records the Phase 13 priority checks. Native stack defaults are next.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -206,11 +206,9 @@ Phase 13 adds them with their public contract.
 Build the [layout model](nucleus-ui-api-contract.md#layout-model) on the
 core in this order:
 
-1. Compression and hugging priorities on each axis. They order the
-   existing sharing: the lowest compression priority shrinks first and
-   the lowest hugging priority grows first, and equal priorities share by
-   `shrink` and `grow`. NitroUI drives the same views with flex styles,
-   so a tree that sets no priority keeps its geometry.
+1. **Implemented.** [Per-axis priorities](nucleus-ui-api-contract.md#layout-model)
+   order existing flex sharing. The fixed-size comparisons with AppKit
+   pass on both axes. Check the remaining control cases in step 2.
 2. Native defaults for stacks built in Swift, with filling as the
    default distribution. Compare each shared arrangement with
    `NSStackView` on macOS. Run the [application cases](native-layout-qualification.md#application-layout-comparison)

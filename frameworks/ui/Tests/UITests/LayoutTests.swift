@@ -450,6 +450,45 @@ import Testing
         #expect(abs((label.frame.origin.y + label.firstBaselineOffsetFromTop) - 30) < 0.001)
     }
 
+    @Test func columnConstructionAndExplicitAlignmentControlTheOfferedWidth() {
+        for (column, stretches) in [(View(), false), (View(flow: .column), true)] {
+            column.layoutStyle.flow = .column
+            column.layoutStyle.gap = 8
+            let track = View()
+            let ball = View()
+            ball.layoutStyle = LayoutStyle(width: .points(16), height: .points(16))
+            track.addArrangedSubview(ball)
+            let list = View().grow(1)
+            column.setArrangedBody {
+                track
+                list
+            }
+            column.arrange(in: Rect(width: 744, height: 240))
+            #expect(track.frame.size.width == (stretches ? 744 : 16))
+            #expect(list.frame.size.width == (stretches ? 744 : 0))
+            column.layoutStyle.alignItems = .stretch
+            column.layoutIfNeeded()
+            #expect(track.frame.size.width == 744)
+            #expect(list.frame.size.width == 744)
+        }
+    }
+
+    @Test func startAlignedButtonKeepsItsNaturalWidthInAWideColumn() {
+        let column = View(flow: .column)
+        let button = Button(title: "OK")
+        button.layoutStyle.alignSelf = .start
+        column.addArrangedSubview(button)
+        let natural = button.intrinsicContentSize
+        let offered = button.measure(LayoutConstraints(maxWidth: 744))
+        column.arrange(in: Rect(width: 744, height: 240))
+        #expect(offered == natural)
+        #expect(button.frame.size == offered)
+        #expect(button.measure(LayoutConstraints(maxWidth: 30)).width == 30)
+        button.layoutStyle.alignSelf = .stretch
+        column.layoutIfNeeded()
+        #expect(button.frame.size.width == 744)
+    }
+
     @Test func intrinsicInvalidationMarksParentLayoutDirty() throws {
         let stack = View(flow: .column)
         let button = Button(title: "OK")

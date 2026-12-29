@@ -38,6 +38,61 @@ import UITestSupport
         return child
     }
 
+    @Test func prioritiesFollowTheAxisAndReassignOnlyTheRemainingSpace() {
+        let root = add(nil, LayoutStyle(flow: .row))
+        var style = fixed(40, 40)
+        style.grow = 1
+        style.shrink = 1
+        let a = add(root, style)
+        let b = add(root, style)
+        let c = add(root, style)
+        a.layoutStyle.horizontalPriorities = .init(hugging: 100, compressionResistance: 900)
+        a.layoutStyle.maxWidth = .points(50)
+        b.layoutStyle.horizontalPriorities.compressionResistance = 100
+        b.layoutStyle.minWidth = .points(25)
+        c.layoutStyle.verticalPriorities = .init(hugging: 100, compressionResistance: 100)
+        func sizes(_ length: Double) -> [Double] {
+            let row = root.layoutStyle.flow == .row
+            LayoutSolver.layout(
+                root,
+                proposal: LayoutProposal(
+                    width: LayoutAxis(definite: row ? length : 40),
+                    height: LayoutAxis(definite: row ? 40 : length)))
+            return [a, b, c].map {
+                let size = $0.layoutResult!.frame.size
+                return row ? size.width : size.height
+            }
+        }
+        #expect(sizes(150) == [50, 50, 50])
+        #expect(sizes(90) == [40, 25, 25])
+        #expect(sizes(50) == [25, 25, 0])
+        b.layoutStyle.horizontalPriorities.compressionResistance = 950
+        #expect(sizes(50) == [10, 40, 0])
+        root.layoutStyle.flow = .column
+        #expect(sizes(90) == [40, 40, 10])
+        #expect(sizes(150) == [40, 40, 70])
+        c.layoutStyle.verticalPriorities = .init()
+        #expect(sizes(150) == [50, 50, 50])
+    }
+
+    @Test func priorityTiesUseFlexWeightsWithinEachLine() {
+        var container = LayoutStyle(flow: .row, width: .points(100))
+        container.wrap = .wrap
+        let root = add(nil, container)
+        var style = fixed(30, 12)
+        style.grow = 1
+        let views = (0..<5).map { _ in add(root, style) }
+        views[1].layoutStyle.grow = 3
+        views[2].layoutStyle.horizontalPriorities.hugging = 500
+        views[3].layoutStyle.horizontalPriorities.hugging = 500
+        views[4].layoutStyle.grow = 0
+        LayoutSolver.layout(root)
+        #expect(views.map { $0.layoutResult!.frame.size.width } == [32.5, 37.5, 30, 70, 30])
+        views[1].layoutStyle.horizontalPriorities.hugging = 500
+        LayoutSolver.layout(root)
+        #expect(views.map { $0.layoutResult!.frame.size.width } == [40, 30, 30, 70, 30])
+    }
+
     @Test func insetsOverflowAndBaselinesCanChangeIndependentlyOfFrames() {
         let style = LayoutStyle(flow: .row, width: .points(30), height: .points(20))
         let root = add(nil, style)

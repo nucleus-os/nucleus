@@ -155,6 +155,22 @@ public enum LayoutFlow: Sendable {
     case column
 }
 
+/// Relative resistance to resizing an item along one axis of a flex line.
+/// Lower values yield first. Equal priorities share by the flex weights.
+/// A zero weight or a size limit still prevents growth or compression.
+public struct LayoutPriorities: Equatable, Sendable {
+    /// Resistance to growing beyond the preferred size.
+    public var hugging: UInt16
+    /// Resistance to shrinking below the preferred size.
+    public var compressionResistance: UInt16
+
+    /// Creates the priorities for one axis. Only their relative order matters.
+    public init(hugging: UInt16 = 250, compressionResistance: UInt16 = 750) {
+        self.hugging = hugging
+        self.compressionResistance = compressionResistance
+    }
+}
+
 /// Box dimensions and the placement of immediate children.
 public struct LayoutStyle: Equatable, Sendable {
     /// Main axis for child placement.
@@ -191,6 +207,10 @@ public struct LayoutStyle: Equatable, Sendable {
     public var grow: Double = 0
     /// Weight for shrinking, scaled by the item's basis.
     public var shrink: Double = 0
+    /// Orders growth and compression when the parent shares space in a row.
+    public var horizontalPriorities = LayoutPriorities()
+    /// Orders growth and compression when the parent shares space in a column.
+    public var verticalPriorities = LayoutPriorities()
     /// Reverse the main axis without changing sibling identities.
     public var reverse = false
     /// Flex line breaking and stacking direction.
