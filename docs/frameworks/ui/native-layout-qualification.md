@@ -678,12 +678,10 @@ an 8.33 ms interval after the deadline. Large text edits reached
 submission in 4.83 ms and showed in 15.63 ms at the median. Earlier
 submission alone cannot move that target.
 
-**Next measurements.** Account for the remaining work from publication
-through command encoding in the foreground application. Investigate
-where the host places late drawables. Measure final surface traffic
-and material passes with GPU counters. Extend the control to a first
-interaction after idle and sustained scrolling with edits. Track CPU,
-memory, energy and the return to idle. Use 40% median window use and
+**Measurement criteria.** Measure from [publication to submission](#publication-to-submission)
+and separate the [first visible update](#resuming-after-idle) from
+sustained scrolling with edits. Track CPU, memory, energy and the return
+to idle. Use 40% median window use and
 p99 callback-to-submit times of 1 / 2 / 3 ms for move / text / wrap
 as investigative targets. Qualify a modest 60 Hz machine with integrated
 graphics before generalizing. Neither current workstation covers it.
@@ -854,6 +852,201 @@ edits and all 250 frames of the timing check.
 | Rows | Wrap | 3.70 | 4.84 | 15.65 |
 | Plain | Text | 2.80 | 3.61 | 15.68 |
 | Motion | Move | 1.98 | 2.84 | 15.60 |
+
+### Mac core placement
+
+**December 29, 2026 UTC. Judge Mac CPU cost by instructions and
+callback-to-submit time.** Process CPU time and performance-core share
+both depend on the clocks the system picks for the load. Neither
+measures the work on its own. Keep the thread layout and scheduling policy.
+
+An external sampler read the kernel's instructions, cycles and time per
+thread and core type (`PROC_PIDTHREADCOUNTS`, private and for diagnosis
+only). The fixture ran unchanged on the M2 Ultra under the conditions
+above. The scroll row is the last of three similar launches in
+`20261229T230028.243Z-304602005`. The others ran in
+`20261229T232138.044Z-975586890`. The main thread, render thread and
+workers had similar performance-core shares over the sampled windows.
+Clocks below are averages from cycles divided by CPU time on each type.
+
+| Scene | Million instructions/edit | CPU ms/edit | Efficiency GHz | Performance GHz | Performance-core instructions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Motion | 2.96 | 3.78 | 1.19 | none | 0% |
+| Plain | 4.03 | 4.41 | 1.57 | none | 0% |
+| Small | 5.36 | 4.65 | 1.89 | 1.53 | 2.6% |
+| Rows | 5.89 | 4.63 | 1.92 | 1.14 | 1.4% |
+| Scroll | 10.77 | 3.86 | 2.28 | 1.18 | 53.5% |
+
+**Native control.** A plain AppKit window with a `CAMetalDisplayLink`
+did a set amount of synthetic work per frame, a quarter on the main
+thread and the rest on a render thread. It shares no Nucleus code. Each
+row covers 360 frames after a one-second ramp. A second sweep in
+descending order repeated five of the sizes with the same steps.
+
+| Million instructions/frame | CPU ms/frame | Efficiency GHz | Performance GHz | Performance-core instructions |
+| ---: | ---: | ---: | ---: | ---: |
+| 3.15 | 2.52 | 0.97 | 1.22 | 1.2% |
+| 4.65 | 3.09 | 1.07 | 1.28 | 1.7% |
+| 6.17 | 3.00 | 1.38 | 1.24 | 2.8% |
+| 8.82 | 3.35 | 1.77 | 1.33 | 28.3% |
+| 11.27 | 3.49 | 0.90 | 1.56 | 100% |
+| 18.80 | 3.79 | 0.87 | 2.38 | 100% |
+
+In this sweep the efficiency clock rose with load, performance cores
+began taking most work at low clocks, then their clock rose too.
+Near the crossover, repeats of one configuration ran 22% to 99% of
+their instructions on performance cores. At about 8.6 million instructions
+the handoff and all work on the render thread each landed on both sides.
+All work on the main thread ran on performance cores in both of its runs.
+CPU time stayed between 3.1 and 3.5 ms throughout, so these runs show no
+gain from any layout. This fits a controller that holds busy time steady. Apple [describes](https://github.com/apple-oss-distributions/xnu/blob/main/doc/scheduler/sched_clutch_edge.md)
+a performance controller that recommends a cluster per thread group
+and does not document its inputs. The earlier 1.27 ms Rows run had
+97.6% on performance cores and has not been reproduced.
+
+**Effect on frames.** Group ordinary scroll frames by the process's
+performance-core instruction share over sampling windows of about 50 ms.
+Median submission was about 2.3 ms above half and 2.9 ms otherwise.
+In each run, 80 or 81 of 720 edits planned for more than 1 ms, and
+they were 33 to 35 of the slowest 36 in each run. The largest plans
+lowered all 119 operations. In twelve complete scroll cycles the same
+twenty steps per cycle took over 1 ms every time (median 1.77 ms).
+Only two of the remaining 1,920 steps did (median 0.48 ms). The two
+edges of the 226-point viewport cross a 16-point row pitch two steps
+apart. See [incremental planning](../../graphics/native-render-qualification.md#incremental-frame-planning).
+
+**First frame after idle.** After two idle seconds the first two or three
+drawables reached submission 0.6 to 7.3 ms before their deadlines and
+were discarded. The first shown frame came 41 to 48 ms after the signal.
+Median submission in the first 100 ms matched the rest of the run, so
+investigate drawable delivery before CPU speed.
+
+### Resuming after idle
+
+Run `ApplicationSceneTests/scrollAfterIdle` on the same physical lanes.
+After warmup the app stops requesting frames for at least two seconds.
+Each of 720 steps moves a 24-row list one point. Every thirtieth step
+edits text under glass and the others move an accent. Measure from the
+signal handler to the first edit's own presentation and separately to
+the first frame shown. Neither includes physical input delivery. Exclude
+callbacks predating resume from active callback-to-submit percentiles,
+retaining them in the observations. After the clean turn allow 500 ms
+for settlement, then measure one second of process CPU at rest.
+
+**Mac control.** On the same foreground Mac display lane run
+`ApplicationSceneTests/metalResume` and `ApplicationSceneTests/editAfterIdle`.
+The [AppKit control](../../../integration-tests/mac-host/Fixtures/MacHostFixtureApp/DisplayControl.swift)
+uses a Metal 4 clear, a main-thread display link and no scene processing.
+After each pause it submits either twelve frames or one, without retries.
+Read callback, submission, deadline, target, presentation and time of
+feedback in host seconds. A reported zero is a discard. Missing feedback
+fails the control. In `20261229T233010.043Z-2778898382` the first three
+drawables were discarded and the fourth showed 53.28 ms after resume.
+The isolated drawable was discarded too. Keeping callbacks active
+without drawing still lost three (`20261229T233103.994Z-983474246`).
+The drop also occurred in a window (`20261229T233348.432Z-771120592`).
+Keep the link paused at rest. These results do not identify when the
+panel changed or why the host discarded a particular drawable.
+
+**One Nucleus edit.** In `20261229T233656.692Z-3605704760` a clean UI turn
+published the same revision a second time. That cleared the edit probe
+and reset the retry budget. Submission 112 showed the edit without
+attribution. A clean turn now checks renderer invalidations, preserves
+an outstanding retry and leaves the original edit attached. In
+`20261229T233833.743Z-717103134` two discarded attempts and the successful
+third all identified revision 21. The first edit showed at 41.18 ms.
+The delivery delay remains open. Keep it separate from steady-state
+throughput.
+
+### Scrolling through a clip
+
+**December 29, 2026 UTC.** Repeat the [list](#swift-list-under-glass)
+and [idle](#resuming-after-idle) tests at fixed 120 Hz with automatic
+clocks, ordinary desktop load and no profiler. The M2 Ultra drove
+5120 × 2880 backing and the RTX 4090 drove HDMI-A-2 at 3840 × 2160.
+Compare the original scroll with the [retained plan](../../graphics/native-render-qualification.md#incremental-frame-planning)
+that keeps the position of a painting even when the clip hides it.
+
+| Host | Original scroll | Repeat including the list |
+| --- | --- | --- |
+| Mac | `20261229T225428.770Z-1568457959` | `20261229T235148.287Z-2205783474` |
+| Linux | `20261229T224431.762Z-2227706251` | `20261229T234616.395Z-2695577714` |
+
+Take the first submission per edit for planning across 720 steps.
+For the 696 moves include active retries when measuring from callback
+to submission. Times are in ms. Each pair is original / repeat.
+
+| Host | Plan median | Plan p99 | Move callback to submit p99 | Most operations lowered per move | Most copied per move |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac | 0.485 / 0.504 | 1.920 / 0.666 | 4.93 / 3.84 | 119 / 16 | 357 / 18 |
+| Linux | 0.135 / 0.136 | 0.561 / 0.258 | 1.54 / 1.33 | 118 / 15 | 354 / 17 |
+
+On Mac the same 80 viewport crossings went from 1.752 ms median
+to 0.508 ms, with a new maximum of 0.651 ms. Only the initial text
+edit exceeded 1 ms in the repeat. Process instructions fell from
+10.90 to 10.10 million per step. Reported energy was 0.912 and
+0.910 J. These runs establish the change in work at the edges.
+They do not establish a power saving or a gain on ordinary steps.
+
+| Repeat | Scroll edits shown | First frame after signal, ms | Process CPU for scroll, ms | Peak RSS, MiB | Rest CPU, ms in one second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac drawable | 718 / 720 | 61.63 | 2,843 | 116.6 | 1.38 |
+| Linux Wayland estimate | 720 / 720 | 4.60 | 957 | 266.0 | 0.40 |
+
+On Mac the first three of 721 submissions were discarded before a
+newer edit showed. The isolated Nucleus edit survived two discards
+and showed at 39.28 ms. The Metal control reported three discards
+then presentation at 52.61 ms. It reported the isolated update as
+discarded. The Linux compositor recorded 720 presentations, one unchanged
+wake and no missed deadline during scroll.
+
+**Standard list.** Both hosts reported all 1,800 edits. Mac had one
+16.67 ms interval each in Small and Motion. Linux had one 25 ms
+interval and a missed compositor deadline in Large. On Mac the
+separate 250-frame timing control showed every frame.
+
+| Callback to submit p99, ms | Motion move | Large text | Rows wrap |
+| --- | ---: | ---: | ---: |
+| Investigative target | 1 | 2 | 3 |
+| Mac | 2.99 | 4.17 | 4.95 |
+| Linux | 0.93 | 1.30 | 1.42 |
+
+Mac median window use was 28%, 46% and 50% respectively. The Mac
+still exceeds all three tail targets. Linux met these three in this
+run, though scrolling and some mixed moves exceeded 1 ms. Keep the
+native baseline open.
+
+**Where to look next.** In the Mac repeat, the [composer](../../../backends/metal/Sources/PaintingMetal/MetalFrameComposer.swift)
+took 1.58 ms median on Large text, against 3.42 ms median from callback
+to submission. Motion took 0.68 of 2.07 ms. The final CPU interval
+(field 24) includes encoding, submission, drawable presentation and
+retirement of completed paints. It took 542 µs for Large text and
+423 µs for Motion. Time these pieces separately and account for
+painter submission, which precedes that interval. During scrolling
+the damage and repair walk alone took 721 µs median per move on Mac
+and 192 µs on Linux. Check that work across both backends.
+
+### Final surface traffic
+
+In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
+Motion frames covered 14,745,600 logical target pixels.
+On Linux 359 covered 576 pixels and one covered the whole output.
+The Mac median final composition took 124 µs for Motion and 124 µs
+for Plain text with two passes. Small text under glass took 441 µs
+with eleven passes. The full target was common to all three. Separate
+the cost of the filter from the cost of supplying the drawable.
+
+For a diagnostic capture on the same Mac, record Metal System Trace
+with Metal GPU Counters during `mutationToPresentation` and correlate
+the fixture processes with GPU intervals. In the earlier run
+`20261229T223613.051Z-1526413337` the Small and Plain text composition
+medians were 590 and 123 µs. Across five active windows the Instruments
+`gpu-counter-value` export returned zero for all 342,396 samples each
+of GPU Read Bandwidth and GPU Write Bandwidth (IDs 25 and 26).
+**Bandwidth is unmeasured.** Require a positive control and isolate
+device traffic from other clients before attributing bytes to the app.
+Keep [coverage](#reusing-window-surfaces) and GPU duration separate
+from external memory traffic.
 
 ### Publication to submission
 

@@ -436,12 +436,14 @@ consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
 **Next.** Improve [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
-Use the [Mac foreground measurements](frameworks/ui/native-layout-qualification.md#mac-launch-context)
-to account for work from publication to submission. Measure GPU bandwidth
-and extend the Swift controls to sustained interaction and return from idle.
-Keep modest hardware outside performance claims until measured. Use
-the same controls when binding the provider in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
-as part of NitroUI platform Phase 2.
+The [physical repeat](frameworks/ui/native-layout-qualification.md#scrolling-through-a-clip)
+still exceeds the three Mac submission targets. Reduce work from
+[publication to submission](frameworks/ui/native-layout-qualification.md#publication-to-submission).
+Investigate [delivery after idle](frameworks/ui/native-layout-qualification.md#resuming-after-idle)
+separately. Keep [memory bandwidth](frameworks/ui/native-layout-qualification.md#final-surface-traffic)
+and modest hardware outside claims until measured. Review the native
+results before starting NitroUI platform Phase 2. Reuse these controls
+in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views).
 
 ### Native application foundations
 
