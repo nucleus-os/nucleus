@@ -20,6 +20,12 @@ extension SessionTests {
             try await markers(.checksums)
         }
 
+        /// Alternate a fresh, untimed reference with a commit timed on
+        /// either side of a predicted refresh. Hold the latter for readback.
+        @Test func timedMarkersRespectTheirLowerBounds() async throws {
+            try await markers(.timed)
+        }
+
         /// Observe idle without a checksum update or an RM counter request.
         @Test func stationaryDisplayWithoutQueries() async throws {
             try await markers(.stationary)
@@ -30,16 +36,16 @@ extension SessionTests {
         }
 
         private enum MarkerRun: Equatable {
-            case checksums, stationary, cursor
+            case checksums, timed, stationary, cursor
         }
 
         private func markers(_ run: MarkerRun) async throws {
-            // Use the static shell for idle and cursor checks. A panel redraw
+            // Use the static shell for timing and cursor checks. A panel redraw
             // can replace the last presentation and change the output checksum.
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let config: String?
-            if run == .cursor {
+            if run == .cursor || run == .timed {
                 let outputs = Self.connectedConnectors().map {
                     #"{"name":"\#($0)","adaptive_sync":false}"#
                 }
@@ -55,7 +61,8 @@ extension SessionTests {
                 try await session.awaitMilestone("shellReady")
                 let gray: UInt32 = 0xff_34_34_34
                 let client = try DeliveryClient(
-                    session, width: 480, height: 300, verifyPixels: false, fill: gray)
+                    session, width: 480, height: 300, verifyPixels: false,
+                    control: run == .timed ? .timing : nil, fill: gray)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }
@@ -129,9 +136,30 @@ extension SessionTests {
                     #expect(held.latest == after.latest)
                     return
                 }
-                for marker in [0, 1, 2, 0, 2, 1, 2, 1, 0] {
-                    _ = try client.present(chart: chart(marker))
+                let markers = [0, 1, 2, 0, 2, 1, 2, 1, 0]
+                for (index, marker) in markers.enumerated() {
+                    var earliest: UInt64?
+                    if run == .timed {
+                        let output = try frames()
+                        let period = output.refreshNanoseconds
+                        try #require(!output.variableRefresh && period > 0)
+                        let previous = index == 0 ? nil : markers[index - 1]
+                        let anchor = try #require((0..<3).first { $0 != previous && $0 != marker })
+                        _ = try client.present(chart: chart(anchor))
+                        let reference = client.lastPresentation
+                        let quarters: UInt64 = index.isMultiple(of: 2) ? 15 : 17
+                        let bound = reference + period * quarters / 4
+                        earliest = bound
+                        TestSession.report(
+                            "Timed marker=\(marker) reference=\(reference) period=\(period) bound=\(bound)"
+                        )
+                    }
+                    _ = try client.present(chart: chart(marker), earliestNs: earliest)
                     let feedback = client.lastPresentation
+                    if let earliest {
+                        #expect(client.lastCommitStart < earliest)
+                        #expect(feedback >= earliest)
+                    }
                     try await session.awaitQuiet(id, quiet: 0.15)
                     let held = try frames()
                     try #require(held.latest?.presentationNanoseconds == feedback)

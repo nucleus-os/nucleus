@@ -34,6 +34,13 @@ func monotonicNS() -> UInt64 {
 /// the session's normal frame counters.
 @MainActor
 final class DeliveryClient {
+    /// Both managers create their per-surface control at object 15.
+    enum SurfaceControl: String {
+        case alpha = "wp_alpha_modifier_v1"
+        case timing = "wp_commit_timing_manager_v1"
+    }
+
+    private let control: SurfaceControl?
     private let peer: WaylandSocketPeer
     private var inbox: [WireMessage] = []
     private var image: OwnedTestFD?
@@ -66,13 +73,16 @@ final class DeliveryClient {
     static let title = "Wayland delivery"
 
     init(
-        _ session: TestSession, width: Int, height: Int, verifyPixels: Bool, alpha: Bool = false,
+        _ session: TestSession, width: Int, height: Int, verifyPixels: Bool,
+        control: SurfaceControl? = nil,
         fill: UInt32? = nil, gpu: Bool = false, freshImages: Bool = false
     )
         throws
     {
-        try #require(!(alpha && gpu) && (gpu || !freshImages))
-        imageId = alpha ? 17 : gpu ? 16 : 15
+        try #require(control == nil || !gpu)
+        try #require(gpu || !freshImages)
+        self.control = control
+        imageId = control != nil ? 17 : gpu ? 16 : 15
         self.freshImages = freshImages
         self.verifyPixels = verifyPixels && TestSession.tier == .kms
         self.width = width
@@ -106,8 +116,8 @@ final class DeliveryClient {
         setup.message(object: 11, opcode: 1) { $0.newId(12) }
         setup.message(object: 12, opcode: 2) { $0.string(Self.title) }
         setup.message(object: 7, opcode: 1) { $0.newId(13) }
-        if alpha {
-            let manager = try #require(globals.first { $0.interface == "wp_alpha_modifier_v1" })
+        if let control {
+            let manager = try #require(globals.first { $0.interface == control.rawValue })
             setup.message(object: 2, opcode: 0) {
                 $0.uint(manager.name)
                 $0.string(manager.interface)
@@ -314,7 +324,7 @@ final class DeliveryClient {
     /// more than was repainted.
     func present(
         rows: Range<Int>? = nil, progress: (step: Int, total: Int)? = nil, fill: UInt32? = nil,
-        chart: [[UInt32]]? = nil
+        chart: [[UInt32]]? = nil, earliestNs: UInt64? = nil
     ) throws -> UInt64 {
         frameNumber += 1
         let color = fill ?? (isEven(frameNumber) ? Self.evenColor : Self.oddColor)
@@ -347,6 +357,15 @@ final class DeliveryClient {
         if rows == nil { wholeFrameNumber = frameNumber }
         band = rows
         var commit = WireBuilder()
+        if let earliestNs {
+            try #require(control == .timing)
+            commit.message(object: 15, opcode: 0) {
+                let seconds = earliestNs / 1_000_000_000
+                $0.uint(UInt32(truncatingIfNeeded: seconds >> 32))
+                $0.uint(UInt32(truncatingIfNeeded: seconds))
+                $0.uint(UInt32(earliestNs % 1_000_000_000))
+            }
+        }
         commit.message(object: 10, opcode: 1) {
             $0.object(buffer)
             $0.int(0)
@@ -549,6 +568,7 @@ final class DeliveryClient {
     func opacityFrame(_ frame: ControlRect, fresh: Bool, captureFrame: Bool, high: Bool)
         async throws -> UInt32?
     {
+        try #require(control == .alpha)
         let layout = captureFrame ? try prepareCapture(frame, fullOutput: true) : nil
         var batch = WireBuilder()
         let low: UInt32 = TestSession.tier == .kms ? 0xb0000000 : 0xef000000
@@ -1072,7 +1092,7 @@ extension SessionTests {
                 let mode = try #require(try session.outputs().first?.mode)
                 try #require(mode.width == 3840 && mode.height == 2160)
                 let client = try DeliveryClient(
-                    session, width: 3840, height: 2160, verifyPixels: false, alpha: true)
+                    session, width: 3840, height: 2160, verifyPixels: false, control: .alpha)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }

@@ -454,6 +454,18 @@ before submission. After releasing the draw fence, require another cursor
 flip, then suspend. The waiting frame must receive one rejection without
 a primary flip. This passed on December 26 2026.
 
+Run `SeatTests/timedMarkersRespectTheirLowerBounds` with `--trace`.
+On the fixed output an untimed patch supplies a fresh presentation
+reference for each timed patch. Alternate deadlines a quarter period
+before and after the fourth predicted refresh. Match the nine held
+checksums to the three positions. Join each logged bound to one
+`display.commit` in `nucleus_events` by `bound_ns`, then use its
+submission identity. Compare projected first active and uncertainty
+with the bound and check the client's feedback. Record the first eligible
+refresh separately from the lower bound. Only a commit with
+`earliest_ptimer` exercises hardware enforcement. Check deferred requests
+and the subsequent untimed submission separately.
+
 On the [physical marker run](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention),
 alternate explicit Wayland deadlines and untimed controls. Replace one
 timed update before submission and require discard of its feedback.

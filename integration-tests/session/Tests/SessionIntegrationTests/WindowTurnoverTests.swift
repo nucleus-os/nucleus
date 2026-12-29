@@ -263,7 +263,7 @@ extension SessionTests {
                     session, color: 0x40_0a_0a_0a, size: (3600, 1960), layer: .bottom)
                 for (width, height) in [(480, 300), (1600, 1000)] {
                     let client = try DeliveryClient(
-                        session, width: width, height: height, verifyPixels: false, alpha: true,
+                        session, width: width, height: height, verifyPixels: false, control: .alpha,
                         fill: 0xff_34_34_34)
                     let window = try await session.awaitWindow {
                         $0.title == DeliveryClient.title && $0.focused && !$0.animating
@@ -291,7 +291,7 @@ extension SessionTests {
                 var top: ControlWindow?
                 for (width, height) in [(2600, 1500), (2400, 1400), (1600, 1000)] {
                     let client = try DeliveryClient(
-                        session, width: width, height: height, verifyPixels: false, alpha: true,
+                        session, width: width, height: height, verifyPixels: false, control: .alpha,
                         fill: 0xff_34_34_34)
                     let window = try await session.awaitWindow {
                         $0.title == DeliveryClient.title && $0.focused && !$0.animating
