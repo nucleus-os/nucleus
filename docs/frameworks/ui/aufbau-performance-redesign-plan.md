@@ -217,9 +217,10 @@ core in this order:
    use `View(axis:spacing:alignment:distribution:)` and default to fill.
    The existing line solver and hierarchy handle all four distributions.
    The [AppKit comparison](native-layout-qualification.md#application-layout-comparison)
-   checks both axes, a real row of controls, a wrapping column and
-   first and last baselines on multiline text. Continue application
-   and accessibility checks as the container model expands.
+   checks both axes and directions, hit targets, a real row of controls,
+   a wrapping column across text scales and both multiline baselines.
+   Membership changes preserve focus, marked text and accessibility
+   identity. Continue the [application checks](native-layout-qualification.md#remaining-application-checks).
 3. **Implemented.** [Custom containers](nucleus-ui-api-contract.md#layout-model)
    borrow children for one calculation. The tree owns the answer cache
    and shares final placement with grid. Only custom containers build a

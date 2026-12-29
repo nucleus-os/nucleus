@@ -170,6 +170,49 @@ import Testing
         #expect(tree.publish().updated.isEmpty)
     }
 
+    @Test func stackMembershipChangesPreserveAnActiveComposition() throws {
+        let stack = View(axis: .horizontal, distribution: .fillEqually)
+        stack.isAccessibilityElement = true
+        let field = TextField()
+        let cancel = Button(title: "Cancel")
+        let help = Button(title: "Help")
+        let apply = Button(title: "Apply")
+        stack.replaceArrangedSubviews(with: [field, cancel, help, apply])
+        let (scene, window) = makeScene(root: stack, frame: Rect(width: 400, height: 80))
+        scene.makeKey(window)
+        try #require(window.makeFirstResponder(field))
+        field.setMarkedText("かな", selectedRange: 1..<1)
+        stack.layoutIfNeeded()
+        let tree = scene.accessibilityTree
+        tree.publish()
+        let original = field.accessibilityID
+        #expect(
+            tree.snapshot.nodes[stack.accessibilityID]?.childIDs == [
+                original, cancel.accessibilityID, help.accessibilityID, apply.accessibilityID,
+            ])
+
+        stack.removeArrangedSubview(cancel)
+        help.isHidden = true
+        stack.replaceArrangedSubviews(with: [apply, help, field])
+        stack.layoutStyle.flow = .column
+        stack.layoutIfNeeded()
+        let changes = tree.publish()
+        #expect(cancel.superview == nil)
+        #expect(stack.subviews.map(\.id) == [apply.id, help.id, field.id])
+        #expect(stack.arrangedSubviews.map(\.id) == stack.subviews.map(\.id))
+        #expect(changes.removed.contains(cancel.accessibilityID))
+        #expect(changes.removed.contains(help.accessibilityID))
+        #expect(!changes.removed.contains(original))
+        let visible = tree.snapshot.nodes[stack.accessibilityID]?.childIDs
+        #expect(visible == [apply.accessibilityID, original])
+        #expect(apply.frame == Rect(width: 400, height: 40))
+        #expect(field.frame == Rect(x: 0, y: 40, width: 400, height: 40))
+        #expect(tree.snapshot.nodes[original]?.frameInScene == field.frame)
+        #expect(field.isFocused && window.textInputContext.activeClient === field)
+        #expect(field.markedRange == 0..<2 && field.selectedRange == 1..<1)
+        #expect(field.stringValue == "かな")
+    }
+
     @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {
         let root = View()
         let button = Button(title: "Install")

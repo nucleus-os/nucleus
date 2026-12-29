@@ -116,14 +116,16 @@ import UITestSupport
 
         let column = View(axis: .vertical, spacing: 6)
         let label = Label(text)
+        label.font = .systemFont(ofSize: 12)
         label.lineBreakMode = .byWordWrapping
         label.numberOfLines = 8
         let content = View()
         content.layoutStyle.verticalPriorities.hugging = 100
         column.replaceArrangedSubviews(with: [label, content])
-        for size: Float in [12, 18] {
-            label.font = .systemFont(ofSize: size)
-            title.font = .systemFont(ofSize: CGFloat(size))
+        var narrow: [(Double, Double)] = []
+        for scale in [1.0, 1.5, 1.0] {
+            column.uiContext.updateEnvironment(.init(textScale: scale))
+            title.font = .systemFont(ofSize: 12 * scale)
             var heights: [(Double, Double)] = []
             for offer in [240.0, 104.0, 240.0] {
                 width.constant = offer
@@ -137,12 +139,17 @@ import UITestSupport
                 #expect(label.frame.height == measured.height)
                 #expect(content.frame.y == label.frame.height + 6)
                 #expect(content.frame.height == 474 - label.frame.height)
+                let corner = NSPoint(x: offer - 1, y: reference.isFlipped ? 479 : 1)
+                #expect(host.hitTest(host.convert(corner, from: reference)) === body)
                 #expect(column.hitTest(Point(x: offer - 1, y: 479)) === content)
                 heights.append((title.frame.height, label.frame.height))
             }
             #expect(heights[1].0 > heights[0].0 && heights[1].1 > heights[0].1)
             #expect(heights[0].0 == heights[2].0 && heights[0].1 == heights[2].1)
+            narrow.append(heights[1])
         }
+        #expect(narrow[1].0 > narrow[0].0 && narrow[1].1 > narrow[0].1)
+        #expect(narrow[0].0 == narrow[2].0 && narrow[0].1 == narrow[2].1)
     }
 
     @Test(arguments: [false, true]) func multilineTextAlignsTheRequestedBaseline(last: Bool) {
@@ -201,7 +208,8 @@ import UITestSupport
         #expect(abs(actual[0] - actual[1]) < 0.001)
     }
 
-    @Test(arguments: [2, 3]) func sharedDistributionsOnBothAxes(count: Int) {
+    @Test(arguments: [2, 3], [false, true])
+    func sharedDistributionsOnBothAxes(count: Int, rightToLeft: Bool) {
         let distributions: [(StackDistribution, NSStackView.Distribution)] = [
             (.fill, .fill), (.fillEqually, .fillEqually),
             (.fillProportionally, .fillProportionally),
@@ -212,6 +220,8 @@ import UITestSupport
                 let axis: NSLayoutConstraint.Orientation = row ? .horizontal : .vertical
                 let host = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
                 let reference = NSStackView()
+                host.userInterfaceLayoutDirection = rightToLeft ? .rightToLeft : .leftToRight
+                reference.userInterfaceLayoutDirection = host.userInterfaceLayoutDirection
                 reference.translatesAutoresizingMaskIntoConstraints = false
                 host.addSubview(reference)
                 let widthConstraint = reference.widthAnchor.constraint(equalToConstant: 40)
@@ -228,6 +238,7 @@ import UITestSupport
                 let stack = View(
                     axis: row ? .horizontal : .vertical, spacing: 4, alignment: .center,
                     distribution: distribution)
+                stack.layoutDirection = rightToLeft ? .rightToLeft : .leftToRight
                 for index in 0..<count {
                     let priorities = LayoutPriorities(
                         hugging: index == 0 && (distribution == .fill || count == 3) ? 249 : 250,
@@ -272,6 +283,10 @@ import UITestSupport
                         #expect(
                             expected == native.frame,
                             "\(distribution), row \(row), length \(length)")
+                        let center = NSPoint(x: frame.midX, y: frame.midY)
+                        #expect(host.hitTest(host.convert(center, from: reference)) === apple)
+                        let point = Point(x: frame.midX, y: expected.y + expected.height / 2)
+                        #expect(stack.hitTest(point) === native)
                     }
                 }
             }

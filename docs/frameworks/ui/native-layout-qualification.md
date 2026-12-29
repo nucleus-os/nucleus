@@ -37,7 +37,9 @@ Compare two or three intrinsic leaves on both axes, centered across
 or, for proportional filling, lengths of 24, 56 and optionally 40.
 Offer 84, 104, 64 and 84 points for a pair and 128, 158, 98 and
 128 for three. All four [stack distributions](nucleus-ui-api-contract.md#layout-model)
-matched `NSStackView` in these cases. The last leaf has lower
+matched `NSStackView` in these cases. Run both left to right and right
+to left. At each size a hit at the center of each AppKit frame reached
+the corresponding child in both hierarchies. The last leaf has lower
 compression resistance. The first has lower hugging in the filling
 pair and all three-child cases. AppKit grew that leaf before expanding
 gaps and compressed the weaker leaf before enforcing equal shares.
@@ -51,18 +53,27 @@ preferred width at the same hugging and compression priorities.
 Both rows now put the entire change into the field and return to their
 original widths. This checks allocation, not typographic equivalence.
 
-At 12 and 18 points, wrap a title above a flexible body with six points
-of spacing in a 480-point column. At widths 240, 104 and 240, AppKit
+Wrap a 12-point title above a flexible body with six points of spacing
+in a 480-point column. Change the live text scale from 1× to 1.5× and
+back, setting AppKit's font to the corresponding size. At each scale
+offer widths of 240, 104 and 240 points. AppKit
 and Nucleus each gave the title its measured height and the remaining
 height to the body. Both titles grew at the smaller width and returned
-to their original height. A hit at the bottom trailing corner reached
-the native body. In a separate row of two equal-width labels, align
+to their original height. At 104 points both grew with the scale and
+shrank back to the original height. A hit at the bottom trailing corner
+reached the body in both systems. In a row of two equal-width labels, align
 two 12-point lines next to one 18-point line. Both systems aligned
 the requested first and last baselines within 0.001 points. Keep
 the font metrics and absolute baseline heights local to each system.
 
-The UI suites exercise tie breaking, direction reversal, hit testing,
-hidden membership and a wrapped label at 12 and 18 points. Replay
+The [membership test](../../../frameworks/ui/Tests/UITests/AccessibilityTests.swift)
+starts a Japanese composition in a field beside three buttons. Remove
+one button, hide another, move the last before the field and switch
+from a row to a column. Check the surviving hierarchy, visible frames
+and accessibility order. The field keeps its identity, focus, input
+client, marked text and selection.
+
+The UI suites also exercise tie breaking and direction reversal. Replay
 all 409 generated histories both with explicit flex and with filling as
 the default. Compare every edit with a fresh solve.
 
@@ -139,17 +150,13 @@ For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
 Use fixed intrinsic test leaves to isolate allocation from font metrics.
-Extend the control comparison to direction reversal and hit regions
-in both systems, including a live change of the text scale.
 For ambiguous ties state the Nucleus rule explicitly.
 
-Remove one arranged child, hide another and reorder the rest. Check
-hierarchy, frames, focus, accessibility order and surviving identity
-against the [membership contract](nucleus-ui-api-contract.md#layout-model).
 Exercise list updates in Field Notes and a switch between stacked and
-side-by-side content in Cape Solis. Preserve selection, scroll position
-and marked text across the switch. Keep timing evidence in the existing
-physical qualification lanes.
+side-by-side content in Cape Solis. Check the
+[membership contract](nucleus-ui-api-contract.md#layout-model) and
+preserve selection, scroll position and marked text across the switch.
+Keep timing evidence in the existing physical qualification lanes.
 
 ### Shell layout trials
 
