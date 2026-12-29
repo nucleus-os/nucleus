@@ -354,7 +354,7 @@ and the [retained engine baseline](#retained-engine-baseline) through
 [final qualification](aufbau-performance-redesign-plan.md#phase-16--final-qualification).
 Use the same fixture inputs, engine pins, timing boundaries, CPU affinity
 and paired decision rule. Record any changed build policy or adapter
-and repeat its baseline before attributing a difference to Aufbau.
+and repeat its baseline before attributing a difference to NucleusUI.
 
 | Linux measure | Original integration | Retained engine | Final target |
 | --- | ---: | ---: | ---: |
@@ -365,7 +365,7 @@ and repeat its baseline before attributing a difference to Aufbau.
 | Original live budgets | 28/38 | 37/38 | 38/38 |
 
 Keep the results of the current pair, the retained engine, the two
-[fixed controls](#aufbau-redesign-results-on-linux) and open
+[fixed controls](#earlier-layout-results-on-linux) and open
 investigations here as tables and findings, and replace the current
 tables at each accepted phase. The reports a run exports stay out of the
 repository: the [controls](#run-the-controls) repeat a run at its
@@ -528,7 +528,7 @@ the only budget missed in either run.
 The solver is now level with the fastest reference at the median:
 1.013× / 1.004×, previously 1.424× / 1.423×. These gaps remain.
 
-| Solver gap | Aufbau µs | Fastest µs |
+| Solver gap | NucleusUI µs | Fastest µs |
 | --- | ---: | ---: |
 | Limits grow | 1.01 | 0.55 |
 | Percentage resize | 1.16 | 0.73 |
@@ -544,7 +544,7 @@ remaining layout rules, and has not been attributed further.
 
 Outside the solver, three quarters of cold mount constructs and attaches
 views, and half of a small edit follows placement. Live rows charge
-Aufbau for real views where references write retained frames. On the same
+NucleusUI for real views where references write retained frames. On the same
 views the median common ratio is 0.561× / 0.564×. Removing the 341-view
 tree is the only such row with layout work that loses twice. Cold
 removal and the 341 mount stay unresolved, and the feed mount and
@@ -594,13 +594,13 @@ These diagnostic runs compare implementations and never enter the
 scorecard. Each engine replayed one trace on CPU 6 with an i9-13900KF,
 Swift 6.4.4 and Taffy 0.17.0, beside ordinary desktop activity. Values are
 medians of pooled edits over three processes, without paired intervals.
-The ablations matched Aufbau's frames and the ports matched Taffy's on
+The ablations matched NucleusUI's frames and the ports matched Taffy's on
 every trace below.
 Build flags and temporary edits produced the ablations, so repeating one
-means reapplying it. The Aufbau columns describe the solver that the
+means reapplying it. The NucleusUI columns describe the solver that the
 [solver core](#solver-core) replaced.
 
-| Edit and layout, µs | Aufbau | No side tables | Unchecked access | Both | Taffy | Starlight | Swift port |
+| Edit and layout, µs | NucleusUI | No side tables | Unchecked access | Both | Taffy | Starlight | Swift port |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Limits grow | 1.45 | 1.32 | 0.98 | 0.81 | 0.54 | 0.84 | 0.27 |
 | Percentage resize | 2.09 | 1.79 | 1.55 | 1.26 | 0.73 | 1.13 | 0.36 |
@@ -625,11 +625,11 @@ figures include Views as objects, overridable measurement and changed
 frame detection. Moving its nodes behind a class store reached through
 each View raised limits from 0.27 to 0.49 µs and full feed from 36.1 to
 65.4. Unchecked access returned them to 0.29 and 43.5. The access path
-therefore costs the same order of time outside Aufbau.
+therefore has a similar cost in the port.
 
 Work counts for one full feed edit show why skipping is not the gap:
 
-| Per edit | Aufbau, both | Taffy | Starlight |
+| Per edit | NucleusUI, both | Taffy | Starlight |
 | --- | ---: | ---: | ---: |
 | Container evaluations | 65 | 129 | 65 |
 | Instructions in the solver | 706,591 | 1,077,721 | 851,182 |
@@ -641,19 +641,19 @@ instructions still copy values through witnesses and `memcpy`.
 Cold mount with both ablations runs 23.3 million solver instructions
 against 26.0 million for Taffy, yet takes longer. Repeating the mount in
 one process takes 1,505 against 1,136 µs. First use therefore adds
-505 µs to Aufbau and 68 to Taffy, over half of the remaining gap.
-Aufbau's whole run takes 3,840 page faults against 1,929.
+505 µs to NucleusUI and 68 to Taffy, over half of the remaining gap.
+The whole run incurred 3,840 page faults for NucleusUI and 1,929 for Taffy.
 
 The baseline column predates [View links](#view-links-without-side-tables).
 
 #### Solver core
 
-The comparison led to a candidate that took on Aufbau's rules one at a
+The comparison led to a candidate that took on the layout rules one at a
 time beside the same trees of real views. It kept its lead and replaced
-the previous solver. One noncopyable [tree](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutTree.swift)
+the previous solver. One noncopyable [tree](../../../frameworks/ui/Sources/NucleusUI/Layout/LayoutTree.swift)
 passes down by `inout`. It moves back to its store around every
 measurement callback, so a callback can query or edit while no access is
-open, and edits wait for the end of the pass. Each [line](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift)
+open, and edits wait for the end of the pass. Each [line](../../../frameworks/ui/Sources/NucleusUI/Layout/Flex.swift)
 keeps its items and running totals.
 
 Over 72,000 generated layouts the geometry matched the previous solver
@@ -697,9 +697,9 @@ cannot reverse its two callbacks. If the symbol or its behavior changes,
 store `weak` in `ViewLink`.
 Reconsider it when Swift offers a weak reference without a side table.
 
-### Aufbau redesign results on Linux
+### Earlier layout results on Linux
 
-In [redesign Phase 25](#dependencies-across-edits-on-linux) Aufbau
+In the [earlier dependency comparison](#dependencies-across-edits-on-linux) NucleusUI
 led 18/36 common operations on identical views, 11/33 in the solver
 and 3/36 against retained frames. It met 33/38 live budgets twice.
 
@@ -868,7 +868,7 @@ the full [callback replay](#replay-and-attribution).
 ### Reference engines on the same views
 
 In validation executables only, run the same NucleusUI hierarchy with
-one engine at a time. Skip Aufbau work when a reference owns layout.
+one engine at a time. Skip the NucleusUI solver when a reference owns layout.
 Keep view classes, style inputs, measurement callbacks, scheduling,
 frame application and teardown identical. Charge each reference for
 building and synchronizing its engine tree, crossing the language
@@ -1319,7 +1319,7 @@ solver work from frame delivery. Instrumented times are for attribution only.
 Count isolated slots, sibling ranges, frame writes, ancestor visits,
 dirty child insertions, frame requests and actual host notifications.
 Count scheduler visits separately from solver visits and hook calls.
-Check the [delivery buffer](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+Check the [delivery buffer](../../../frameworks/ui/Sources/NucleusUI/Layout/Delivery.swift)
 before and after a callback. During arrangement the pass owns the buffer
 and the root has no borrowed pages. After delivery, the root may retain
 empty capacity up to its placement limit. Check recycling after a large
@@ -1541,7 +1541,7 @@ medians. The ranked fixtures insert one child at a time.
 
 ### Geometry transactions on Linux
 
-Each [delivery](../../../frameworks/ui/Sources/NucleusUI/Aufbau/Delivery.swift)
+Each [delivery](../../../frameworks/ui/Sources/NucleusUI/Layout/Delivery.swift)
 validates the attachment and membership revision before using native
 child indices. Commit frames in callback order. Only an actual frame
 write contributes damage. Keep clipping, action policy, custom
@@ -1692,9 +1692,9 @@ and delivery checks in [UI tests](../../../frameworks/ui/Tests/UITests/RetainedL
 Run [Collider's invalidation matrix](../../collider/collider-build-qualification.md#invalidation-matrix)
 before and after a module change. Compare target paths, plans,
 resolved keys and run records for a warm repeat, each edit and restoration.
-Record build time and executable size. Before integration NucleusUI reached
-AufbauCore directly and had no path to the owned tree. Both modules
-are now absent from the graph.
+Record build time and executable size. Before integration NucleusUI
+depended on the standalone solver and had no path to the owned tree.
+Both modules are now absent from the graph.
 
 | Edit after the move | Expected effect |
 | --- | --- |

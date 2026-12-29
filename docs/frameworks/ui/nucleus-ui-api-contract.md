@@ -206,7 +206,7 @@ the model nor the view alive.
 ## Layout, scrolling, and collection identity
 
 Layout runs on the main actor. Use `import Nucleus` for the layout values
-defined by NucleusUI. [Aufbau](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+defined by NucleusUI. The [solver](../../../frameworks/ui/Sources/NucleusUI/Layout/LayoutSolver.swift)
 is internal. `measure(_:)` returns a size without changing geometry.
 `arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
 minimums, maximums and invalid proposals. Each view stores its own
@@ -415,7 +415,7 @@ shrink weights. Zero weights stay fixed. Reserve the other items'
 preferred sizes and pass unused space or remaining compression on to
 the next priority.
 
-For other arrangements, assign a [LayoutContainer](../../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutContainer.swift)
+For other arrangements, assign a [LayoutContainer](../../../frameworks/ui/Sources/NucleusUI/Layout/LayoutContainer.swift)
 to `view.layoutContainer`. Setting it to `nil` restores the view's stack
 or grid. Reassign the container when its configuration changes. Use
 `invalidateIntrinsicContentSize()` when a child's intrinsic metrics change.

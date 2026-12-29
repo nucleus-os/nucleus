@@ -1,4 +1,4 @@
-# Aufbau native Swift layout plan
+# Native Swift layout plan
 
 Status: active. Phases 1 through 3 are complete at NitroUI 0.6.1.
 Phase 4 passed the native behavior checks with the original two modules.
@@ -19,7 +19,7 @@ and publication path. Swift applications use it without Nitro, Hermes
 or Lynx. Keep Taffy, Starlight and Yoga in validation executables.
 Starlight supplies reference behavior for shared NitroUI properties.
 
-Phase 4 brought Aufbau inside NucleusUI and retired the standalone
+Phase 4 brought the solver inside NucleusUI and retired the standalone
 products verified in Phases 2 and 3. Keep the numerical algorithms
 testable independently of views. Expose the view-facing contract through
 `Nucleus`. Judge performance through delivery to live views.
@@ -82,7 +82,7 @@ code before trying Swift SIMD on contiguous, independent dimensions or
 bounds. Include packing, partial vectors and small groups in the comparison.
 Preserve logical precision, ordering, line breaks and changed sets.
 
-Keep Aufbau independent of [Highway](https://github.com/google/highway).
+Keep the solver independent of [Highway](https://github.com/google/highway).
 Reopen that choice only for a measured bottleneck that remains after the
 Swift experiment. Compare one batched C++ call with the same Swift kernel
 on both native hosts. Require a repeatable gain through frame delivery
@@ -99,7 +99,7 @@ the CPU path before proposing an integration.
 
 The original [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
 passed [native integration Phase 1](../nitro-ui/nitro-ui-native-integration-plan.md)
-with `AufbauCore` and per-view state. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+with the standalone solver and per-view state. The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
 keeps identity, style and observable geometry on the view. Manual children,
 scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.

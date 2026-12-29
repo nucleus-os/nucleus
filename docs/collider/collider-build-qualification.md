@@ -572,7 +572,7 @@ resolved compile arguments, consumed slots and run records. Sum file
 sizes in the linked trees and binary module archives separately. Exclude
 separate debug symbols. The programs include `LayoutBenchmarks`,
 `LayoutWorkloads` and the library `NucleusApp`. The historical matrix
-also included the retired `AufbauCoreBenchmarks` driver.
+also included the retired standalone solver benchmark.
 Linux also includes `HeadlessBenchmarks` and `LinuxBenchmarks`. Exclude
 Wayland from this comparison so that all six columns have the same
 products. The two machines have different selections.

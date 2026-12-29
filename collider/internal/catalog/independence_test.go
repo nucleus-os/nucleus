@@ -23,10 +23,10 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
-		{"frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift",
+		{"frameworks/ui/Sources/NucleusUI/Layout/LayoutSolver.swift",
 			[]string{android, "android.project", "framework.NucleusUI.release" + linux, "test.UITests" + linux, "test.UITests" + mac, "wasm.app", "sdk.slice.linux"},
 			[]string{"framework.NucleusGeometry.release" + linux, "framework.Nucleus.release" + linux, "sdk.surface" + linux, "android.bindings"}, false},
-		{"frameworks/ui/Sources/NucleusUI/Aufbau/LayoutValues.swift",
+		{"frameworks/ui/Sources/NucleusUI/Layout/LayoutValues.swift",
 			[]string{android, "android.project", "framework.Nucleus.release" + linux, "test.UITests" + linux, "test.UITests" + mac, "wasm.app", "sdk.slice.linux", "sdk.slice.macos", "sdk.docs", "sdk.surface" + linux, "sdk.surface" + mac},
 			[]string{"framework.NucleusGeometry.release" + linux, "android.bindings"}, true},
 		// A compile keys on its plan and the code that executes one, so the

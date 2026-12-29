@@ -97,7 +97,7 @@ hosts. The Web host has separate delivery checks.
   and momentum scrolling run on the render executor
   under the [presentation rules](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** The [internal Aufbau engine](../ui/native-layout-qualification.md#retained-engine-baseline)
+- **NucleusUI owns the view hierarchy.** Its [layout solver](../ui/nucleus-ui-api-contract.md#layout-model)
   uses native child order, control measurements and baselines.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
@@ -121,7 +121,7 @@ JavaScript engine. Generate the browser class registry and calls into
 Swift/Wasm from the shared Nitro specs and layout declarations. Resolve
 the renderer's existing class lookups in each application. Supply the
 browser bootstrap before importing the renderer. Report missing bindings
-before mounting. Keep control behavior, Aufbau layout and drawing on the
+before mounting. Keep control behavior, layout and drawing on the
 same Swift path as a Swift-authored root.
 
 Start with direct synchronous calls. Preserve identity, property resets,
@@ -187,8 +187,8 @@ execution path. Compare alternatives under the same host constraints.
 The [upstream compatibility selection](nitro-ui-upstream-compatibility-plan.md)
 and [native layout Phase 1](../ui/native-layout-plan.md) established
 the source pin, generated bindings and layout controls. Native layout
-Phase 2 verified `AufbauCore` and `Aufbau` as independent products of
-one package. Native layout Phase 3 implemented flex, grid and positioning
+Phase 2 verified the solver and the owned tree as independent products
+of one package. Native layout Phase 3 implemented flex, grid and positioning
 and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.

@@ -353,7 +353,7 @@ per executable. macOS `20261217T010750.215Z-1357177576` loaded one core
 framework per client. Only the combined selection included the tree.
 
 The [integrated layout engine](../frameworks/ui/native-layout-qualification.md#module-and-consumer-checks)
-removes the standalone products `Aufbau` and `AufbauCore`. Both
+removes the standalone tree and solver products. Both
 reports on each host move the same 20 public value types to NucleusUI. Only the
 corresponding type references on `View` changed among existing declarations.
 The host, tree, handles, solver and state have left the public surface.

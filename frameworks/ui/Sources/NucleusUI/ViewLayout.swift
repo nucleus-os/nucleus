@@ -284,8 +284,8 @@ extension View {
 
 extension UIContext {
     #if LAYOUT_SUBSTITUTION
-    // The validation driver uses ordinary child slots to avoid attaching
-    // Aufbau. Keep frame setters, batching and deferred edits active while
+    // The validation driver uses ordinary child slots to bypass the native
+    // solver. Keep frame setters, batching and deferred edits active while
     // the reference engine supplies its ordered change list.
     package func deliverReferenceFrames(_ changes: [(View, Rect)], root: View) {
         deferringLayoutChanges = true

@@ -86,10 +86,10 @@ that applications, engine users, and third-party developers build against.
     applications resolve their own [SDK dependencies](../distribution/swift-sdk-distribution.md#runtime-compatibility).
   - GPU consumers build against `NucleusGPU`.
     Engine-specific code stays outside the platform SDK.
-  - [Aufbau](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutSolver.swift)
+  - The [layout solver](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutSolver.swift)
     is internal to NucleusUI. Each view owns its style. Each connected
-    root owns a [store](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutStore.swift)
-    with one noncopyable [tree](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutTree.swift)
+    root owns a [store](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutStore.swift)
+    with one noncopyable [tree](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutTree.swift)
     of everything layout derives: compiled styles, answers, containers
     and published geometry, in parallel arrays indexed by a node's slot.
     Keep native order authoritative. Leave manual children and scroll
@@ -101,11 +101,11 @@ that applications, engine users, and third-party developers build against.
     from a whole tree, and a
     callback sees the results of the last pass until this one ends.
     Construction records only links and views. The first
-    [pass](../../frameworks/ui/Sources/NucleusUI/Aufbau/LayoutPass.swift)
+    [pass](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutPass.swift)
     compiles every style, container and cache at once with the storage
     they need. Later edits update one node. Compact, keeping order and
     generations, once three quarters of the slots are vacant.
-    The parent makes an [offer](../../frameworks/ui/Sources/NucleusUI/Aufbau/Offer.swift)
+    The parent makes an [offer](../../frameworks/ui/Sources/NucleusUI/Layout/Offer.swift)
     and the child answers with a size and baselines. Resolve percentages
     and limits before the offer reaches the child. A node keeps the
     answer it was placed with, its latest answer and the last answer to
@@ -118,7 +118,7 @@ that applications, engine users, and third-party developers build against.
     Recursion is bounded. A deeper question unwinds without storing
     anything, is answered from the bottom of the stack and is then found
     in the cache.
-    [Flex](../../frameworks/ui/Sources/NucleusUI/Aufbau/Flex.swift) lines
+    [Flex](../../frameworks/ui/Sources/NucleusUI/Layout/Flex.swift) lines
     keep their items, running totals and runs between passes. Resume at
     the first changed item when no item shares space. Otherwise share
     again without asking unaffected children. Break wrapped runs from
@@ -126,7 +126,7 @@ that applications, engine users, and third-party developers build against.
     place only runs that moved. Offer a definite cross size to stretched
     children from the start. Share the space left over by freezing only
     the violations in the direction of the net correction.
-    [Grid](../../frameworks/ui/Sources/NucleusUI/Aufbau/Grid.swift)
+    [Grid](../../frameworks/ui/Sources/NucleusUI/Layout/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
     tracks. Skip a contribution only if no spanned track can grow from
     it. Implicit tracks of one fixed length take no storage. Track mixed

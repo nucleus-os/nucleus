@@ -109,11 +109,10 @@ Products:
 - `NucleusDesktop` exposes the Linux desktop host and window contracts.
 - `NucleusSessionProtocol` provides the Linux desktop session channels.
 
-For layout clients migrating from the standalone products, remove the
-`Aufbau` and `AufbauCore` dependencies and rebuild with `import Nucleus`.
-Use unqualified names such as `LayoutStyle` and `LayoutGrid` in place of
-`AufbauCore.LayoutStyle` and `AufbauCore.LayoutGrid`. These values now
-belong to NucleusUI. Move placement to arranged views and implement
+For layout clients migrating from the standalone products, remove both
+layout dependencies and rebuild with `import Nucleus`. Drop the old
+module prefix from types such as `LayoutStyle` and `LayoutGrid`. These
+values now belong to NucleusUI. Move placement to arranged views and implement
 `measure(_:)` on custom leaves. The standalone tree, host protocol and
 solver entry points have been removed. This change breaks source and binary
 compatibility.

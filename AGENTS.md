@@ -47,7 +47,7 @@ implementation and qualification records.
   accessibility and dmabuf import adapters.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
-- `frameworks/ui/Sources/NucleusUI/Aufbau/` owns automatic view layout.
+- `frameworks/ui/Sources/NucleusUI/Layout/` owns automatic view layout.
   Keep the solver internal to NucleusUI.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
