@@ -307,6 +307,8 @@ package struct FrameComposition: Sendable {
     /// earlier one left them.
     package let paintings: [FramePaintRequest]
     package let passes: [Pass]
+    /// Operations tested against the pixels this composition needs.
+    package private(set) var candidates = 0
     /// The materials of the plan, by operation, and what each can use of the
     /// filtered half size when its turn comes: what the frame finds of its own
     /// there, less what the materials before it write.
@@ -432,6 +434,7 @@ package struct FrameComposition: Sendable {
         /// All that the backdrops reached sample of the scene, with what the
         /// clear blurs among them draw.
         private(set) var sampled = Region()
+        private(set) var candidates = 0
 
         init(showing needed: Region, within started: Region) {
             self.started = started
@@ -449,13 +452,25 @@ package struct FrameComposition: Sendable {
             among backdrops: [Int: KnownBackdrop],
             paints: [PaintContentHandle: PaintContentStore.Content]
         ) {
-            for index in operations.reversed() {
+            let partial = started != Region(output)
+            var end = operations.upperBound
+            while end > operations.lowerBound {
+                if partial {
+                    let next = plan.ops.skipping(from: end, outside: needed, pending: pending)
+                    if next < end {
+                        end = next
+                        continue
+                    }
+                }
+                end -= 1
+                let index = end
                 pending.removeAll {
                     guard index < $0.source else { return false }
                     needed.formUnion($0.reads)
                     return true
                 }
                 if needed.isEmpty, pending.isEmpty { break }
+                candidates += 1
                 let op = plan.ops[index]
                 let filter = backdrops[index]?.filter
                 guard op.reaches(needed) else {
@@ -668,6 +683,7 @@ package struct FrameComposition: Sendable {
             output: output, repair: repair, imports: imports, paintings: paintings, passes: passes,
             images: images, imagesInPlace: imagesInPlace, clientOperations: clientOperations,
             usable: found, filtered: filtered, coveredPixelCount: covered)
+        candidates = walk.candidates
     }
 
     /// Whether any pass draws a material, which takes the filtered half size.

@@ -13,6 +13,13 @@ extension RenderFrameTelemetry {
         var work = WindowFrameProbe.Work()
         work.compiled = compiled
         work.planned = operationCount
+        work.visited = UInt64(planning.visited)
+        work.lowered = UInt64(planning.lowered)
+        work.copied = UInt64(planning.copied)
+        work.coverage = UInt64(planning.coverageChecks)
+        work.lookups = UInt64(resourceLookups)
+        work.compared = UInt64(damageComparisons)
+        work.candidates = UInt64(repairCandidates)
         work.drawn = drawnOperationCount
         work.painted = paintRepaintCount
         work.damagePixels = damagePixelCount
@@ -235,6 +242,10 @@ extension RenderCore {
         telemetry.outputID = prepared.outputID
         telemetry.frameSerial = serial
         telemetry.operationCount = UInt64(prepared.plan.ops.count)
+        telemetry.planning = prepared.plan.work
+        telemetry.resourceLookups = prepared.content.resourceLookups
+        telemetry.damageComparisons = prepared.damage.compared
+        telemetry.repairCandidates = prepared.composition.candidates
         telemetry.referencedSurfaceCount = UInt64(drawn.clients.sampled.count)
         let prefix = drawn.scene.group?.materialize
         telemetry.drawnOperationCount = UInt64(

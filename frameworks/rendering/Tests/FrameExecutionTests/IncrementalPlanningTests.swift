@@ -1,0 +1,264 @@
+import NucleusGraphics
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+@testable import FramePlanning
+
+@MainActor
+@Suite struct IncrementalPlanningTests {
+    private let target = RenderTargetAssembly.make(
+        .init(
+            outputId: 1, logicalRect: .init(width: 512, height: 512),
+            pixelSize: .init(width: 512, height: 512), fractionalScale: 1))
+
+    private func make(_ count: Int, painted: Bool = false) throws -> RetainedTreeStore {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var batch = Transaction(contextId: compositorContextId)
+        // One moving piece between two large groups at the same depth.
+        for index in 0...count {
+            let id = UInt64(index + 1)
+            let x = index == count / 2 ? 4 : 128 + index % 128
+            var layer = LayerCreated(
+                nodeId: id, kind: .container,
+                position: .init(x: Float(x), y: Float(index / 128)),
+                anchorPoint: .init(), bounds: .init(w: 1, h: 1))
+            if painted {
+                let handle = store.resourceHost.paintContents.register(
+                    [PaintCommand(kind: .rect, x: 0, y: 0, w: 1, h: 1)], width: 1, height: 1)
+                layer.initialContent = .paint(handle)
+            } else {
+                layer.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 0.75))
+            }
+            batch.created.append(layer)
+            batch.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
+        }
+        try store.ingest(batch).get()
+        return store
+    }
+
+    private func draft(
+        _ snapshot: RenderSnapshot, store: RetainedTreeStore, compiler: CompiledScene,
+        history: CompositionHistory
+    ) -> FrameDraft {
+        compiler.update(snapshot, paints: store.resourceHost.paintContents)
+        return FrameDraft(
+            .init(
+                snapshot: snapshot, damage: snapshot.damage, target: target,
+                frame: .init(outputId: 1, width: 512, height: 512), history: history),
+            scene: compiler.view, content: store.resourceHost)
+    }
+
+    @Test(arguments: [128, 4096], [false, true])
+    func moveAmongStationarySiblings(_ count: Int, painted: Bool) throws {
+        let store = try make(count, painted: painted)
+        let compiler = CompiledScene()
+        var history = CompositionHistory()
+        let initial = try #require(store.publish())
+        let base = draft(initial, store: store, compiler: compiler, history: history)
+        history.drawing = .init(base.plan)
+        history.isIntact = true
+        history.format = .init(width: 512, height: 512, range: .standard)
+        let id = UInt64(count / 2 + 1)
+        var edit = Transaction(contextId: compositorContextId)
+        var move = LayerPropertyUpdate(nodeId: id)
+        move.position = .init(x: 10, y: 10)
+        edit.propertyUpdates = [move]
+        try store.ingest(edit).get()
+        let snapshot = try #require(store.publish())
+        let next = draft(snapshot, store: store, compiler: compiler, history: history)
+        let plan = next.plan
+        #expect(plan.reused)
+        #expect(plan.work.visited == 1 && plan.work.lowered == 1)
+        #expect(plan.work.copied <= 16 && plan.work.coverageChecks == 1)
+        #expect(next.repair.damage.compared == 2)
+        #expect(next.repair.composition.candidates <= 16)
+        print(
+            "siblings=\(count) painted=\(painted) \(plan.work) lookups=\(next.content.resourceLookups) "
+                + "compare=\(next.repair.damage.compared) candidates=\(next.repair.composition.candidates)"
+        )
+        #expect(next.repair.composition.drawnOperationCount == 1)
+        #expect(next.repair.damage.repair.pixelCount == 2)
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage,
+            target: target, frame: plan.frame)
+        #expect(plan.drawn == fresh.drawn)
+        #expect(plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
+        #expect(base.plan.drawn != fresh.drawn)
+    }
+
+    /// Each patch uses the last accepted order and a current scene.
+    /// Keep the first plan live while a sequence edits different pages.
+    @Test func editsAcrossPagesMatchFreshPlansAndRepairs() throws {
+        let store = try make(256)
+        let compiler = CompiledScene()
+        var history = CompositionHistory()
+        let first = draft(
+            try #require(store.publish()), store: store, compiler: compiler,
+            history: history
+        ).plan
+        let baseline = first.drawn
+        history.drawing = .init(first)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+        for step in 1...50 {
+            var change = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: UInt64(1 + (step * 17) % 257))
+            update.position = .init(x: Float(step % 12 + 18), y: Float(step % 6))
+            change.propertyUpdates = [update]
+            try store.ingest(change).get()
+            let sample = try #require(store.publish())
+            let next = draft(sample, store: store, compiler: compiler, history: history)
+            #expect(next.plan.reused)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: sample.tree, damage: sample.damage,
+                target: target, frame: next.plan.frame)
+            #expect(next.plan.drawn == fresh.drawn)
+            let expected = fresh.damage(since: history.layers, preservesContents: true)
+            #expect(next.repair.damage.repair == expected.repair)
+            let reference = FrameComposition(fresh, output: fresh.bounds, repair: expected.repair)
+            #expect(next.repair.composition.passes == reference.passes)
+            history.drawing = .init(next.plan)
+        }
+        #expect(first.drawn == baseline)
+    }
+
+    @Test func targetRootAndLockChangesReplaceHistory() throws {
+        #expect(RetainedPlan.fits(appearances: 10_100, operations: 10_100))
+        #expect(!RetainedPlan.fits(appearances: .max, operations: 1))
+        #expect(!RetainedPlan.fits(appearances: 1, operations: .max))
+        let store = try make(32)
+        let compiler = CompiledScene()
+        let snapshot = try #require(store.publish())
+        let first = draft(snapshot, store: store, compiler: compiler, history: .init()).plan
+        func redraw(
+            _ target: RenderTarget, roots: [UInt64]? = nil,
+            lock: Set<ContextID>? = nil, retain: Bool = true
+        ) -> FramePlan {
+            compiler.view.plan(
+                for: snapshot, previous: first, damage: [:], target: target,
+                frame: FrameInfo(outputId: target.outputId), rootContexts: [compositorContextId],
+                rootLayerIDs: roots, lockContexts: lock, retain: retain, sampleTime: nil)
+        }
+        let idle = redraw(target)
+        #expect(idle.reused && idle.work.visited == 0)
+        #expect(idle.frame.width == 512 && idle.frame.height == 512)
+        #expect(idle.drawn.values.allSatisfy { $0.content == .none })
+        let locked = redraw(target, lock: [])
+        #expect(!locked.reusable && locked.ops.isEmpty && locked.drawn.isEmpty)
+        let subset = redraw(target, roots: [2])
+        #expect(!subset.reused && subset.ops.count == 1)
+        #expect(!redraw(target, retain: false).reusable)
+        for output in [UInt64(1), 2] {
+            let size: UInt32 = output == 1 ? 1024 : 512
+            let other = RenderTargetAssembly.make(
+                .init(
+                    outputId: output, logicalRect: .init(width: 512, height: 512),
+                    pixelSize: .init(width: size, height: size), fractionalScale: Double(size) / 512
+                ))
+            let changed = redraw(other)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, target: other,
+                frame: changed.frame)
+            #expect(!changed.reused && changed.drawn == fresh.drawn)
+        }
+    }
+
+    @Test func scrollingRecomputesDescendantsAndOcclusionForcesFullWalk() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        let compiler = CompiledScene()
+        var batch = Transaction(contextId: compositorContextId)
+        for id in UInt64(1)...3 {
+            batch.created.append(
+                LayerCreated(
+                    nodeId: id, kind: .container,
+                    position: .init(x: id == 1 ? 0 : 15, y: 5), anchorPoint: .init(),
+                    bounds: .init(w: 48, h: 48),
+                    visualStyle: VisualStyle(backgroundColor: Color(1, 0, 0, 0.5))))
+            batch.inserted.append(LayerInserted(nodeId: id, parentId: id == 1 ? 0 : 1, index: .max))
+        }
+        var history = CompositionHistory()
+        func apply(_ batch: Transaction) throws -> FramePlan {
+            try store.ingest(batch).get()
+            let snapshot = try #require(store.publish())
+            let plan = draft(snapshot, store: store, compiler: compiler, history: history).plan
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage,
+                target: target, frame: plan.frame)
+            #expect(plan.drawn == fresh.drawn)
+            #expect(plan.ops.count == fresh.ops.count)
+            history.drawing = .init(plan)
+            return plan
+        }
+        let first = try apply(batch)
+        var scroll = LayerPropertyUpdate(nodeId: 1)
+        scroll.scrollOffset = .init(x: 4, y: 2)
+        var edit = Transaction(contextId: compositorContextId)
+        edit.propertyUpdates = [scroll]
+        let moved = try apply(edit)
+        #expect(moved.reused && moved.work.visited == 3)
+        #expect(moved.drawn != first.drawn)
+        var top = LayerPropertyUpdate(nodeId: 3)
+        top.visualStyle = .set(VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
+        edit.propertyUpdates = [top]
+        let covered = try apply(edit)
+        #expect(!covered.reusable && covered.ops.count == 2)
+        top.position = .init(x: 80, y: 5)
+        edit.propertyUpdates = [top]
+        let exposed = try apply(edit)
+        #expect(!exposed.reused && exposed.ops.count == 3)
+        var reorder = Transaction(contextId: compositorContextId)
+        reorder.detached = [LayerDetached(nodeId: 2)]
+        reorder.inserted = [LayerInserted(nodeId: 2, parentId: 1, index: .max)]
+        let reordered = try apply(reorder)
+        #expect(!reordered.reused && reordered.drawn != exposed.drawn)
+    }
+
+    @Test func rejectedOrSkippedChangesAndNewBindingsNeverBorrowWrongOrder() throws {
+        let store = try make(32)
+        let compiler = CompiledScene()
+        let accepted = draft(
+            try #require(store.publish()), store: store, compiler: compiler,
+            history: .init()
+        ).plan
+        let bench = try FrameBench()
+        let output = bench.content.compositions
+        output.submitted(.init(accepted), filtered: .init(), to: 1)
+        output.accept(1)
+        func edited(_ x: Float) throws -> FrameDraft {
+            var batch = Transaction(contextId: compositorContextId)
+            var move = LayerPropertyUpdate(nodeId: 17)
+            move.position = .init(x: x, y: 5)
+            batch.propertyUpdates = [move]
+            try store.ingest(batch).get()
+            return draft(
+                try #require(store.publish()), store: store, compiler: compiler,
+                history: output.history(of: 1))
+        }
+        let rejected = try edited(7)
+        #expect(rejected.plan.reused)
+        output.submitted(.init(rejected.plan), filtered: .init(), to: 1)
+        output.refuse(1)
+        #expect(output.history(of: 1).layers == accepted.drawn)
+        let next = try edited(9)
+        #expect(!next.plan.reused && next.repair.damage.full)
+        #expect(next.plan.drawn != rejected.plan.drawn)
+        output.submitted(.init(next.plan), filtered: .init(), to: 1)
+        output.accept(1)
+        let history = output.history(of: 1)
+        var removal = Transaction(contextId: compositorContextId)
+        removal.removed = [LayerRemoved(nodeId: 17)]
+        try store.ingest(removal).get()
+        let removed = draft(
+            try #require(store.publish()), store: store, compiler: compiler,
+            history: history)
+        #expect(!removed.plan.reused && removed.plan.ops.count == 32)
+        let replacement = try make(32)
+        let other = draft(
+            try #require(replacement.publish()), store: replacement,
+            compiler: compiler, history: history)
+        #expect(!other.plan.reused && other.plan.drawn == accepted.drawn)
+        output.forget(1)
+        #expect(output.history(of: 1).previous == nil)
+    }
+}

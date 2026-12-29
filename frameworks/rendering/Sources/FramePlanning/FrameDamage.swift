@@ -17,6 +17,8 @@ package struct FrameCopyRegion: Sendable, Equatable {
 
 /// What a target lacks to show a frame, as disjoint rectangles of whole pixels.
 package struct FrameDamage: Sendable {
+    /// Appearances on both sides of the comparison, including removals.
+    package private(set) var compared = 0
     /// What its composition must draw again. All that a backdrop has to sample
     /// is in here, because the composition holds the finished frame there and
     /// not the prefix the backdrop reads.
@@ -63,8 +65,9 @@ package struct FrameDamage: Sendable {
         func region(of rects: [RegionRect]) -> Region {
             Region(rectangles: rects.compactMap { $0.intersection(bounds) })
         }
-        let whole = FrameDamage(repair: target, presented: target, full: true)
+        var whole = FrameDamage(repair: target, presented: target, full: true)
         guard !forceFull, let previous else { return whole }
+        whole.compared = drawn.count + previous.count
 
         var changes: [PlacedChange] = []
         func change(_ area: RegionRect, order: Int, isContent: Bool = false) {
@@ -121,9 +124,11 @@ package struct FrameDamage: Sendable {
                 of: cursorDamage.map {
                     RegionRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
                 }))
-        return FrameDamage(
+        var damage = FrameDamage(
             repair: repair, presented: presented.bounded(to: maximumRectangles), full: false,
             usable: filtered.usable)
+        damage.compared = whole.compared
+        return damage
     }
 
     /// Where drawing order changed: the coverage of the fewest appearances

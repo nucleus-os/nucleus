@@ -88,8 +88,28 @@ package struct CompositionHistory: Sendable {
     /// Whether that image stays for frames that could do without it, because
     /// a recent one could not.
     package var isHeld = false
-    /// The layers of the frame accepted last; nil before the first.
-    package var layers: [LayerAppearance: DrawnAppearance]?
+    /// Only accepted drawings become predecessors. Keep ordinary damage
+    /// history when the plan cannot be reused.
+    enum Drawing: Sendable {
+        case layers([LayerAppearance: DrawnAppearance])
+        indirect case retained(FramePlan)
+
+        init(_ plan: FramePlan) {
+            self = plan.reusable ? .retained(plan) : .layers(plan.drawn)
+        }
+    }
+    var drawing: Drawing?
+    var previous: FramePlan? {
+        guard case .retained(let plan) = drawing else { return nil }
+        return plan
+    }
+    package var layers: [LayerAppearance: DrawnAppearance]? {
+        get {
+            if case .layers(let values) = drawing { return values }
+            return previous?.drawn
+        }
+        set { drawing = newValue.map(Drawing.layers) }
+    }
     /// What that frame left filtered for its materials.
     package var filtered = FilteredSources()
 
@@ -146,6 +166,7 @@ package struct FramePlanRequest: Sendable {
 /// The scene content a plan's operations name, taken from the scene so that
 /// drawing them asks nothing of it again.
 package struct FrameContent: Sendable {
+    package private(set) var resourceLookups = 0
     package var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
     package var effects: [UInt64: RuntimeEffectSource] = [:]
 
@@ -178,12 +199,14 @@ extension FrameContent {
         self.init()
         for request in summary.paintRequests {
             let handle = PaintContentHandle(raw: request.reference.handle.raw)
+            resourceLookups += 1
             guard paints[handle] == nil, let content = source.paintContent(for: handle) else {
                 continue
             }
             paints[handle] = content.keepingTexture(for: apart)
             for command in content.commands
             where command.effectHandle != 0 && effects[command.effectHandle] == nil {
+                resourceLookups += 1
                 effects[command.effectHandle] = source.runtimeEffect(for: command.effectHandle)
             }
         }
@@ -299,15 +322,7 @@ package struct PreparedFrame: Sendable {
     /// masked textures and shadows, preserves that alpha. A replacement
     /// blend or backdrop can invalidate it. The final pass writes alpha one.
     package var isOpaque: Bool {
-        convertsThroughFinalPass
-            || plan.ops.allSatisfy { op in
-                switch op {
-                case .textureQuad(let quad): quad.blendMode == .srcOver
-                case .fillQuad(let quad): quad.blendMode == .srcOver || quad.color.3 == 1
-                case .visualStyle, .shadowQuad: true
-                case .backdrop: false
-                }
-            }
+        convertsThroughFinalPass || plan.ops.preservesOpacity
     }
 }
 
@@ -331,9 +346,15 @@ package struct FrameDraft: Sendable {
             preservesContents: Bool
         ) {
             let size = request.target.pixelSize
-            damage = plan.damage(
-                since: request.history.layers, preservesContents: preservesContents,
-                kept: request.history.filtered, cursorDamage: request.cursor.damage)
+            if let previous = request.history.previous {
+                damage = plan.damage(
+                    from: previous, preservesContents: preservesContents,
+                    kept: request.history.filtered, cursorDamage: request.cursor.damage)
+            } else {
+                damage = plan.damage(
+                    since: request.history.layers, preservesContents: preservesContents,
+                    kept: request.history.filtered, cursorDamage: request.cursor.damage)
+            }
             composition = FrameComposition(
                 plan,
                 output: RegionRect(
@@ -341,9 +362,13 @@ package struct FrameDraft: Sendable {
                     height: Int32(clamping: size.height)),
                 repair: damage.full ? nil : damage.repair, usable: damage.usable,
                 paints: content.paints)
-            prefix =
-                damage.full
-                ? nil : request.history.layers.flatMap { plan.stationaryPrefix(since: $0) }
+            if damage.full {
+                prefix = nil
+            } else if let previous = request.history.previous {
+                prefix = plan.stationaryPrefix(from: previous, candidates: composition.candidates)
+            } else {
+                prefix = request.history.layers.flatMap { plan.stationaryPrefix(since: $0) }
+            }
         }
     }
 
@@ -368,7 +393,8 @@ package struct FrameDraft: Sendable {
         let clock = ContinuousClock()
         let started = clock.now
         let output = request.target.outputId
-        let plan = scene.buildFramePlan(
+        let plan = scene.plan(
+            for: request.snapshot, previous: request.history.previous,
             damage: request.damage,
             target: request.target,
             frame: request.frame,
@@ -377,6 +403,7 @@ package struct FrameDraft: Sendable {
             rootLayerIDs: request.roots?.layers ?? request.snapshot.rootLayers[output],
             lockContexts: request.roots == nil
                 ? request.snapshot.allowedContexts(on: output) : nil,
+            retain: request.roots == nil,
             sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
         self.init(
@@ -433,9 +460,7 @@ package struct FrameDraft: Sendable {
         // the display's image cannot give them.
         let needsComposition =
             facts.colorPipeline != nil || !facts.copies.isEmpty || !facts.targetHoldsComposition
-            || plan.ops.contains {
-                if case .backdrop(let spec) = $0 { spec.enabled } else { false }
-            }
+            || plan.ops.hasBackdrop
         let isDirect = !needsComposition && !request.history.isHeld
         // Colors the composition's range does not hold, or no longer needs,
         // have it drawn whole, and so has an image that did not get the

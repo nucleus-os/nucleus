@@ -1,3 +1,4 @@
+package import FramePlanning
 import TimeConversion
 
 package struct RenderFrameTimings: Sendable, Equatable {
@@ -117,6 +118,10 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var frameSerial: UInt64 = 0
     /// The operations of the whole plan, and those the frame drew.
     package var operationCount: UInt64 = 0
+    package var planning = FramePlan.Work()
+    package var resourceLookups = 0
+    package var damageComparisons = 0
+    package var repairCandidates = 0
     package var drawnOperationCount: UInt64 = 0
     package var clearPixels: UInt64 = 0
     package var drawPixels: UInt64 = 0

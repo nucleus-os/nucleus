@@ -47,7 +47,7 @@ package struct LayerOrder: Sendable, Equatable, ExpressibleByArrayLiteral, Colle
         preconditionFailure("Child index out of bounds")
     }
 
-    mutating func insert(_ id: UInt64, at index: Int) {
+    package mutating func insert(_ id: UInt64, at index: Int) {
         precondition(index >= 0 && index <= count)
         if let right = appendOrSplit(id, at: index) {
             pages = [self, right]

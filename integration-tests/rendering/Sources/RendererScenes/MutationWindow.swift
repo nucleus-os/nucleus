@@ -152,6 +152,8 @@ package final class MutationWindow: View {
             let attempts = group.flatMap { byEdit[$0.start] ?? [] }
             let work = attempts.compactMap(\.work)
             var latency: [UInt64] = []
+            var toCallback: [UInt64] = []
+            var toSubmit: [UInt64] = []
             var receipt: [UInt64] = []
             for edit in group {
                 let attempts = byEdit[edit.start] ?? []
@@ -166,6 +168,10 @@ package final class MutationWindow: View {
                     }
                 }
                 for sample in attempts {
+                    if let callback = sample.target?.callbackNanoseconds, callback >= edit.start {
+                        toCallback.append(callback - edit.start)
+                    }
+                    if let end = sample.end, end >= edit.start { toSubmit.append(end - edit.start) }
                     lines.append(Self.record(sample, edit: edit))
                 }
                 valid = valid && edit.publication.commits == 1
@@ -192,6 +198,8 @@ package final class MutationWindow: View {
             line += " latency_ns=\(Self.times(latency)) receipt_ns=\(Self.times(receipt))"
             line += " cpu_ns=\(Self.times(attempts.compactMap(\.duration)))"
             line += " plan_ns=\(Self.times(work.map(\.planNs)))"
+            line += " to_callback_ns=\(Self.times(toCallback)) callback_count=\(toCallback.count)"
+            line += " to_submit_ns=\(Self.times(toSubmit))"
             line += " measures=\(group.map(\.layout.measured).max() ?? 0)"
             line += " arranged=\(group.map(\.layout.arranged).max() ?? 0)"
             line += " frames=\(group.map(\.layout.changed).max() ?? 0)"
@@ -206,6 +214,13 @@ package final class MutationWindow: View {
             line +=
                 " damage=\(Self.pair(work.map(\.damagePixels))) blur=\(Self.pair(work.map(\.backdropRegions)))"
             line += " reads=\(Self.pair(work.map(\.materialReadPixels)))"
+            line +=
+                " visited=\(Self.pair(work.map(\.visited))) lowered=\(Self.pair(work.map(\.lowered)))"
+            line +=
+                " copied=\(Self.pair(work.map(\.copied))) coverage=\(Self.pair(work.map(\.coverage)))"
+            line +=
+                " lookups=\(Self.pair(work.map(\.lookups))) compared=\(Self.pair(work.map(\.compared)))"
+            line += " candidates=\(Self.pair(work.map(\.candidates)))"
             lines.append(line)
         }
         let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))

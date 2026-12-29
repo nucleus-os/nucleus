@@ -49,7 +49,7 @@ package final class CompositionStore<Image> {
 
     /// What a frame leaves behind.
     private struct Drawn {
-        var layers: [LayerAppearance: DrawnAppearance]
+        var drawing: CompositionHistory.Drawing
         var filtered: FilteredSources
     }
 
@@ -89,7 +89,7 @@ package final class CompositionStore<Image> {
     package func history(of output: UInt64) -> CompositionHistory {
         guard let known = outputs[output] else { return CompositionHistory() }
         var history = CompositionHistory(generation: known.generation)
-        history.layers = known.accepted?.layers
+        history.drawing = known.accepted?.drawing
         history.filtered = known.accepted?.filtered ?? FilteredSources()
         history.isKept = known.image != nil
         history.isHeld = known.isHeld && !storage.isShort
@@ -228,7 +228,13 @@ package final class CompositionStore<Image> {
         _ layers: [LayerAppearance: DrawnAppearance], filtered: FilteredSources = .init(),
         to output: UInt64
     ) {
-        outputs[output, default: Output()].submitted = drawn(layers, filtered, of: output)
+        submitted(.layers(layers), filtered: filtered, to: output)
+    }
+
+    func submitted(
+        _ drawing: CompositionHistory.Drawing, filtered: FilteredSources, to output: UInt64
+    ) {
+        outputs[output, default: Output()].submitted = drawn(drawing, filtered, of: output)
         if filtered.held.isEmpty {
             outputs[output]?.filtered?.unneededFrames += 1
             if outputs[output]?.filtered?.unneededFrames == CompositionRetention.heldFrames {
@@ -243,10 +249,10 @@ package final class CompositionStore<Image> {
     /// What a frame leaves behind. An image can give way while the rest of a
     /// frame that does not draw into it is recorded.
     private func drawn(
-        _ layers: [LayerAppearance: DrawnAppearance], _ filtered: FilteredSources, of output: UInt64
+        _ drawing: CompositionHistory.Drawing, _ filtered: FilteredSources, of output: UInt64
     ) -> Drawn {
         Drawn(
-            layers: layers,
+            drawing: drawing,
             filtered: outputs[output]?.filtered == nil ? FilteredSources() : filtered)
     }
 
@@ -269,7 +275,7 @@ package final class CompositionStore<Image> {
     /// `frame` draws nothing new, so the output shows it already.
     package func adoptUnchanged(_ frame: PreparedFrame) {
         outputs[frame.outputID, default: Output()].accepted = drawn(
-            frame.plan.drawn, frame.composition.filtered, of: frame.outputID)
+            .init(frame.plan), frame.composition.filtered, of: frame.outputID)
         noteChange(frame.outputID)
     }
 

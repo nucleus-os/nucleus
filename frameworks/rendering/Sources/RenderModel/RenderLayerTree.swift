@@ -222,6 +222,9 @@ package enum LayerTreeError: Error, Equatable, Sendable {
 /// The retained layer tree: an id→node map plus the ordered root child list.
 /// Mirrors `RenderLayer.LayerTree`.
 package struct LayerTree: Sendable {
+    /// Any change of parentage or sibling order invalidates positional
+    /// indices into a previously lowered scene.
+    package private(set) var topology: UInt64 = 0
     package var layers = LayerTable()
     /// Ordered root layers per producer context. Remote-host expansion resolves
     /// the target context here, while the compositor frame starts from
@@ -272,6 +275,7 @@ package struct LayerTree: Sendable {
         let parentID = child.parent
         let rootContext = child.rootContext
         guard parentID != nil || rootContext != nil else { return }
+        topology &+= 1
         if let parentID {
             dictionaryProbes &+= 1
             if let parentIndex = layers.index(forKey: parentID) {
@@ -310,6 +314,7 @@ package struct LayerTree: Sendable {
         onRemove: (AnimationRecord) -> Void
     ) {
         guard !ids.isEmpty else { return }
+        topology &+= 1
         var parents: Set<UInt64> = []
         var contexts: Set<ContextID> = []
         var pending: [UInt64] = []
@@ -388,6 +393,7 @@ package struct LayerTree: Sendable {
             at: childIndex,
             dictionaryProbes: &dictionaryProbes)
         dictionaryProbes &+= 1
+        topology &+= 1
         if let rootIndex = contextRoots.index(forKey: contextId) {
             let insertionIndex = min(
                 max(0, index),
@@ -478,6 +484,7 @@ package struct LayerTree: Sendable {
             childId,
             at: childIndex,
             dictionaryProbes: &dictionaryProbes)
+        topology &+= 1
         layers.update(childIndex) { child in
             child.parent = parentId
             child.rootContext = nil

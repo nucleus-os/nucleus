@@ -63,9 +63,8 @@ package enum MutationPixels {
             var publication = RenderPublication()
             var tree = store.snapshot()
             let compiler = CompiledScene()
-            compiler.update(
-                publication.publish(&tree, revision: store.revision),
-                paints: resources.paintContents)
+            let initial = publication.publish(&tree, revision: store.revision)
+            compiler.update(initial, paints: resources.paintContents)
             var before = try renderer.capture()
             store.markPresented()
             #expect(before.bytes.count == pixelSide * pixelSide * 4)
@@ -79,9 +78,15 @@ package enum MutationPixels {
                     logicalRect: .init(width: MutationList.extent, height: MutationList.extent),
                     pixelSize: .init(width: size, height: size), fractionalScale: 2))
             let frame = FrameInfo(outputId: 1, width: size, height: size)
+            func prepare(_ snapshot: RenderSnapshot, over previous: FramePlan?) -> FramePlan {
+                compiler.view.plan(
+                    for: snapshot, previous: previous, damage: snapshot.damage,
+                    target: target, frame: frame, rootContexts: [compositorContextId],
+                    rootLayerIDs: nil, lockContexts: nil, retain: true, sampleTime: nil)
+            }
+            var previous = prepare(initial, over: nil)
             for change in incremental ? changes : [] {
                 let held = compiler.view
-                let previous = held.buildFramePlan(target: target, frame: frame)
                 let revision = store.revision
                 let old = store.snapshot()
                 root.apply(change)
@@ -100,14 +105,25 @@ package enum MutationPixels {
                 #expect(store.revision == revision + 1)
                 tree = store.snapshot()
                 let copies = try #require(tree.layers.detachedStorage(from: old.layers))
-                let compiled = compiler.update(
-                    publication.publish(&tree, revision: store.revision),
-                    paints: resources.paintContents)
-                let plan = compiler.view.buildFramePlan(target: target, frame: frame)
+                let snapshot = publication.publish(&tree, revision: store.revision)
+                let compiled = compiler.update(snapshot, paints: resources.paintContents)
+                let plan = prepare(snapshot, over: previous)
                 let fresh = PresentationWalk.buildFramePlan(
-                    tree: tree, target: target, frame: frame)
+                    tree: tree, damage: snapshot.damage, target: target, frame: frame)
+                print(
+                    "step=\(change) previous=\(previous.reusable) reused=\(plan.reused) \(plan.work)"
+                )
+                #expect(plan.reused)
+                #expect(plan.work.lowered <= rows + 1)
+                let repair = plan.damage(
+                    from: previous, preservesContents: true,
+                    kept: .init(), cursorDamage: [])
+                let reference = fresh.damage(since: previous.drawn, preservesContents: true)
+                #expect(
+                    repair.repair == reference.repair && repair.presented == reference.presented)
                 #expect(plan.drawn == fresh.drawn)
                 #expect(held.buildFramePlan(target: target, frame: frame).drawn == previous.drawn)
+                previous = plan
                 let filter = try #require(plan.resourceSummary.backdrops.first)
                 #expect(filter.reads.x + filter.reads.width <= Int32(2 * MutationList.gridX))
                 print(

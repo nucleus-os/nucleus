@@ -77,7 +77,7 @@ package final class FrameStores<Surface, Sampled> {
                 ? compositions.filteredImage(of: frame.outputID) : nil,
             retained: group?.image,
             scene: group.map { .retained($0.work) } ?? .replayed(replay), written: written,
-            replay: replay, target: target, outputID: frame.outputID, layers: frame.plan.drawn)
+            replay: replay, target: target, outputID: frame.outputID, history: .init(frame.plan))
     }
 
     /// Something the stationary stack samples is missing. Draw the frame
@@ -113,7 +113,7 @@ package final class FrameStores<Surface, Sampled> {
         if isSubmitted, let drawing {
             drawing.target?.submitted()
             compositions.submitted(
-                drawing.layers, filtered: drawing.scene.composition.filtered, to: drawing.outputID)
+                drawing.history, filtered: drawing.scene.composition.filtered, to: drawing.outputID)
         }
     }
 
@@ -212,7 +212,7 @@ package struct FrameDrawing<Surface> {
     fileprivate let replay: FrameComposition
     fileprivate let target: FinalPassHistory.Target?
     fileprivate let outputID: UInt64
-    fileprivate let layers: [LayerAppearance: DrawnAppearance]
+    fileprivate let history: CompositionHistory.Drawing
 
     /// Every pass that draws `frame`, which this was begun for, into the
     /// display's image, whose pixels are `target`, and serves `copies`.

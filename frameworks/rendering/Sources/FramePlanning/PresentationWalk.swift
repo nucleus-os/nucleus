@@ -89,6 +89,46 @@ package enum PresentationWalk {
         return plan
     }
 
+    /// Recompute affected branches through their actual parents. Reading
+    /// ancestors again keeps resizing, scrolling, clips and alignment on the
+    /// same path as a full walk. Siblings outside the paths stay untouched.
+    static func lowerChanges(
+        _ changed: Set<UInt64>, scene: CompiledView, target: RenderTarget,
+        frame: FrameInfo, entries: Set<UInt64>?, damage: [UInt64: DamageState]?
+    ) -> FramePlan? {
+        var paths: [UInt64: LayerOrder] = [:]
+        var roots: [UInt64] = []
+        var seen: Set<UInt64> = []
+        for id in changed {
+            var current = id
+            while seen.insert(current).inserted {
+                guard let layer = scene.tree.get(current) else { return nil }
+                guard entries?.contains(current) != true, let parent = layer.parent else {
+                    if let entries, !entries.contains(current) { return nil }
+                    roots.append(current)
+                    break
+                }
+                paths[parent, default: []].insert(current, at: 0)
+                current = parent
+            }
+        }
+        for id in changed { paths.removeValue(forKey: id) }
+        var frame = frame
+        frame.width = target.pixelSize.width
+        frame.height = target.pixelSize.height
+        var plan = FramePlan(frame)
+        var contexts: [ContextID] = []
+        for id in roots {
+            walk(
+                scene.tree, scene, id, .identity, 1, .none, nil, [], target,
+                &plan, &contexts, nil, damage, atRest: true, paths: paths)
+        }
+        guard plan.work.visited == plan.appearances.count + plan.ancestors else { return nil }
+        plan.work.lowered = plan.ops.count
+        plan.recordAppearances()
+        return plan
+    }
+
     private static func walk(
         _ tree: LayerTree, _ compiled: CompiledView?,
         _ layerId: UInt64,
@@ -103,8 +143,9 @@ package enum PresentationWalk {
         _ lockContexts: Set<ContextID>?,
         _ damage: [UInt64: DamageState]?,
         origin parentOrigin: AlignedOrigin? = nil,
-        atRest parentAtRest: Bool
+        atRest parentAtRest: Bool, paths: [UInt64: LayerOrder]? = nil
     ) {
+        plan.work.visited += 1
         guard var layer = tree.get(layerId) else { return }
         let record = compiled?.records[layerId]
         if let damage { layer.damage = damage[layerId] ?? DamageState() }
@@ -141,8 +182,11 @@ package enum PresentationWalk {
         // authored directly into the root or a non-lock context is suppressed while
         // locked. Content inside an allowed lock context (entered through its host in
         // `expandRemoteHost`) still emits.
+        let selected = paths?[layerId]
+        if selected != nil { plan.ancestors += 1 }
         let emitting =
-            lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) } ?? true
+            selected == nil
+            && (lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) } ?? true)
 
         if emitting {
             plan.beginAppearance(of: layerId, content: contentChange(input, target))
@@ -178,12 +222,12 @@ package enum PresentationWalk {
         let childMatrix = layerContentMatrix(input.worldMatrix, layer, compiled: record)
         let childOrigin = input.origin?.scrolled(
             by: record?.scroll ?? layer.effectiveScrollOffset(), on: grid)
-        for childId in layer.children {
+        for childId in selected ?? layer.children {
             walk(
                 tree, compiled, childId, childMatrix, input.combinedOpacity, input.clip, frame,
                 childStack,
                 target, &plan, &contextStack, lockContexts, damage, origin: childOrigin,
-                atRest: atRest)
+                atRest: atRest, paths: selected == nil ? nil : paths)
         }
     }
 

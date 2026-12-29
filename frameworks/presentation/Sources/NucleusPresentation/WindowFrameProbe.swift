@@ -51,6 +51,13 @@ package struct WindowFrameProbe: Sendable {
     package struct Work: Sendable {
         package var compiled: UInt64 = 0
         package var planned: UInt64 = 0
+        package var visited: UInt64 = 0
+        package var lowered: UInt64 = 0
+        package var copied: UInt64 = 0
+        package var coverage: UInt64 = 0
+        package var lookups: UInt64 = 0
+        package var compared: UInt64 = 0
+        package var candidates: UInt64 = 0
         package var drawn: UInt64 = 0
         package var painted: UInt64 = 0
         package var damagePixels: UInt64 = 0
