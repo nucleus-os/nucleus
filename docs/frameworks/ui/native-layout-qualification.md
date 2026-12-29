@@ -184,7 +184,7 @@ unresolved against Starlight.
 Keep the cost of first property updates on subclasses in the construction
 review. Each still establishes one registration even without model reads.
 
-### Remaining application checks
+### Application interactions
 
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
@@ -192,11 +192,27 @@ the same inputs with [NSStackView](https://developer.apple.com/documentation/app
 Use fixed intrinsic test leaves to isolate allocation from font metrics.
 For ambiguous ties state the Nucleus rule explicitly.
 
-Exercise list updates in Field Notes and a switch between stacked and
-side-by-side content in Cape Solis. Check the
-[membership contract](nucleus-ui-api-contract.md#layout-model) and
-preserve selection, scroll position and marked text across the switch.
-Keep timing evidence in the existing physical qualification lanes.
+The [interaction tests](../../../frameworks/ui/Tests/UITests/AccessibilityTests.swift)
+exercise two arrangements from the [samples](https://github.com/nucleus-os/samples/tree/5e9777f)
+on Linux and macOS. They run against the current framework in memory.
+The external applications keep their published SDK pins.
+
+- **Field Notes.** Fill a 320 × 240 column with an editor and a list
+  of 40 newest-first notes. Each row is 60 points high. Prepend two
+  notes while scrolled 13 points into row 10. Selected note 28 moves
+  from index 11 to 13. Its label, view, accessibility identity and
+  scene frame survive. An explicit scroll to the top shows note 41.
+  Revealing the selection brings note 28 back into view.
+- **Cape Solis.** Switch from a 360 × 640 column with a 320-point
+  image to a 720 × 480 row with a 346-point image and back. In the
+  remaining space, leave 162 points above the scroll view for the
+  header, editor and heading. Stretch across both axes with no gaps
+  or insets. The seven-row document keeps its 97-point offset. The
+  editor's accessibility frame and hit target follow its new bounds.
+
+Both cases preserve focus, marked text and the insertion point.
+The [AppKit comparisons](#application-layout-comparison) check shared
+stack rules. Keep presentation timing in the physical qualification lanes.
 
 ### Shell layout trials
 

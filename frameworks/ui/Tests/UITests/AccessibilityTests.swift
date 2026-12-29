@@ -213,6 +213,115 @@ import Testing
         #expect(field.stringValue == "かな")
     }
 
+    @Test func prependingNotesPreservesTheVisibleItemUntilTheAppRevealsTheNewest() throws {
+        let column = View(axis: .vertical)
+        let field = TextField()
+        let list = ListView()
+        list.layoutStyle.verticalPriorities.hugging = 100
+        list.rowHeight = 60
+        let notes = Dictionary(
+            uniqueKeysWithValues: (0..<42).map { (CollectionItemID($0), "Note \($0)") })
+        list.makeRow = {
+            let label = Label()
+            label.isAccessibilityElement = false
+            return label
+        }
+        list.configureRow = { row, item, _ in (row as? Label)?.text = notes[item.id]! }
+        list.accessibilityItemProperties = { item, _ in
+            AccessibilityProperties(isElement: true, label: notes[item.id], role: .listItem)
+        }
+        column.replaceArrangedSubviews(with: [field, list])
+        let (scene, window) = makeScene(root: column, frame: Rect(width: 320, height: 240))
+        scene.makeKey(window)
+        try #require(window.makeFirstResponder(field))
+        field.setMarkedText("かな", selectedRange: 1..<1)
+        try list.applySnapshot(CollectionSnapshot(ids: Array((0..<40).reversed())))
+        column.layoutIfNeeded()
+        let selected = CollectionItemID(28)
+        list.selectItem(id: selected)
+        list.contentOffset.y = 10 * 60 + 13
+        column.layoutIfNeeded()
+        let row = try #require(list.rowView(forItemID: selected) as? Label)
+        let tree = scene.accessibilityTree
+        tree.publish()
+        let item = try #require(tree.itemID(at: 11, of: list.accessibilityID))
+        let frame = try #require(tree.node(for: item)?.frameInScene)
+
+        try list.applySnapshot(CollectionSnapshot(ids: Array((0..<42).reversed())))
+        column.layoutIfNeeded()
+        tree.publish()
+        #expect(list.contentOffset.y == 12 * 60 + 13)
+        #expect(list.rowIndex(at: .zero) == 12)
+        #expect(list.selectedItemIDs == [selected])
+        #expect(list.rowView(at: 13) === row)
+        #expect(row.text == "Note 28")
+        #expect(tree.itemID(at: 13, of: list.accessibilityID) == item)
+        #expect(tree.node(for: item)?.label == row.text)
+        #expect(tree.node(for: item)?.frameInScene == frame)
+        #expect(tree.selectedItemIDs(of: list.accessibilityID) == [item])
+
+        list.contentOffset = .zero
+        column.layoutIfNeeded()
+        #expect((list.rowView(at: 0) as? Label)?.text == "Note 41")
+        list.scrollSelectionToVisible()
+        column.layoutIfNeeded()
+        #expect(list.visibleRowRange().contains(13))
+        #expect(field.isFocused && field.markedRange == 0..<2 && field.selectedRange == 1..<1)
+    }
+
+    @Test func stackedAndSideBySideContentKeepTheEditorAndScrollPosition() throws {
+        let root = View(flow: .column)
+        let image = View()
+        let details = View(flow: .column)
+        details.layoutStyle.grow = 1
+        let header = View()
+        header.layoutStyle.height = .points(68)
+        let field = TextField()
+        field.layoutStyle.height = .points(46)
+        let heading = View()
+        heading.layoutStyle.height = .points(48)
+        let scroll = ScrollView()
+        scroll.layoutStyle.grow = 1
+        let document = View()
+        document.frame = Rect(width: 320, height: 7 * 72)
+        scroll.documentView = document
+        details.replaceArrangedSubviews(with: [header, field, heading, scroll])
+        root.replaceArrangedSubviews(with: [image, details])
+        let portrait = Rect(width: 360, height: 640)
+        let landscape = Rect(width: 720, height: 480)
+        let (scene, window) = makeScene(root: root, frame: portrait)
+        scene.makeKey(window)
+        try #require(window.makeFirstResponder(field))
+        field.setMarkedText("かな", selectedRange: 1..<1)
+        let tree = scene.accessibilityTree
+        let editor = field.accessibilityID
+        for (step, frame) in [portrait, landscape, portrait].enumerated() {
+            let wide = frame.width > frame.height
+            window.setFrame(frame)
+            root.layoutStyle.flow = wide ? .row : .column
+            image.layoutStyle.width = wide ? .points(346) : .auto
+            image.layoutStyle.height = wide ? .auto : .points(320)
+            root.layoutIfNeeded()
+            if step == 0 { scroll.contentOffset.y = 97 }
+            root.layoutIfNeeded()
+            let changes = tree.publish()
+            let panel =
+                wide
+                ? Rect(x: 346, y: 0, width: 374, height: 480)
+                : Rect(x: 0, y: 320, width: 360, height: 320)
+            #expect(details.frame == panel)
+            #expect(
+                scroll.frame == Rect(x: 0, y: 162, width: panel.width, height: panel.height - 162))
+            #expect(scroll.contentOffset.y == 97)
+            #expect(!changes.removed.contains(editor))
+            let expected = Rect(x: panel.x, y: panel.y + 68, width: panel.width, height: 46)
+            #expect(tree.snapshot.nodes[editor]?.frameInScene == expected)
+            #expect(root.hitTest(Point(x: expected.x + 10, y: expected.y + 10)) === field)
+            #expect(field.isFocused && window.textInputContext.activeClient === field)
+            #expect(field.markedRange == 0..<2 && field.selectedRange == 1..<1)
+        }
+    }
+
     @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {
         let root = View()
         let button = Button(title: "Install")

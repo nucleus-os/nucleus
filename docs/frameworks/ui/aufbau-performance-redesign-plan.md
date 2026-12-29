@@ -1,12 +1,8 @@
 # Aufbau and NucleusUI performance redesign
 
-Status: active. Phases 0–12 are complete on Linux. The
-[application layout comparison](native-layout-qualification.md#application-layout-comparison)
-records the Phase 13 checks for priorities, Swift stacks and custom
-containers, plus the shell trials of anchors and guides. Wider
-application comparisons and the cost gate remain open. Moving model reads
-to [property updates](native-layout-qualification.md#observation-cost)
-restored all 38 Linux budgets twice. Six mounts and removals still lose.
+Status: active. Phases 0–13 are complete on Linux. Phase 14 is measuring
+view construction, first property updates and retirement. Six mounts
+and removals still lose in the [live comparison](native-layout-qualification.md#linux-scorecard).
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -207,8 +203,8 @@ Phase 13 adds them with their public contract.
 
 ## Phase 13 — Complete the layout model
 
-Build the [layout model](nucleus-ui-api-contract.md#layout-model) on the
-core in this order:
+**Complete.** The [layout model](nucleus-ui-api-contract.md#layout-model)
+uses the same tree and delivery path for each container.
 
 1. **Implemented.** [Per-axis priorities](nucleus-ui-api-contract.md#layout-model)
    order existing flex sharing. The fixed-size comparisons with AppKit
@@ -220,7 +216,8 @@ core in this order:
    checks both axes and directions, hit targets, a real row of controls,
    a wrapping column across text scales and both multiline baselines.
    Membership changes preserve focus, marked text and accessibility
-   identity. Continue the [application checks](native-layout-qualification.md#remaining-application-checks).
+   identity. The [application interactions](native-layout-qualification.md#application-interactions)
+   preserve a scrolled selection and active composition on Linux and macOS.
 3. **Implemented.** [Custom containers](nucleus-ui-api-contract.md#layout-model)
    borrow children for one calculation. The tree owns the answer cache
    and shares final placement with grid. Only custom containers build a
@@ -234,9 +231,11 @@ core in this order:
    [shell trials](native-layout-qualification.md#shell-layout-trials)
    check that edits stay within the owning subtree.
 
-**Gate.** Arrangements shared with AppKit match it. A tree without
-priorities keeps its geometry, measurement counts and cost. A custom
-container skips unaffected children.
+The shared arrangements matched AppKit. On Linux the
+[property update runs](native-layout-qualification.md#observation-cost)
+met all 38 budgets twice and kept measurement counts across 6,675 steps.
+Default layouts matched fresh geometry. Nested custom containers skipped
+unchanged branches.
 
 ## Phase 14 — Reduce View construction, styling and delivery costs
 

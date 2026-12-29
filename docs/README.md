@@ -431,8 +431,9 @@ comparison.
    Phases 4–10 reduced scheduling, dirty path, line and attachment costs.
    Phases 11 and 12 found the causes of the solver gaps and
    [replaced the solver core](frameworks/ui/native-layout-qualification.md#solver-core).
-   Continue with the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
-   in Phase 13 and View construction, styling and delivery in Phase 14.
+   Phase 13 qualified the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
+   and [application interactions](frameworks/ui/native-layout-qualification.md#application-interactions).
+   Continue with View construction, styling and delivery in Phase 14.
    Recheck the structural threshold before tuning in Phase 15 and
    [final qualification](frameworks/ui/aufbau-performance-redesign-plan.md#phase-16--final-qualification) in Phase 16.
    Establish Linux leadership before macOS confirmation.
