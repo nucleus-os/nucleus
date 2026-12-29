@@ -6,6 +6,21 @@ internal import struct NucleusGeometry.Rect
 internal import struct NucleusGeometry.Size
 
 extension ViewLayerPublisher {
+    func geometryUpdate(
+        frame: GeometryRect,
+        clipped: Bool,
+        policy: ActionPolicy
+    ) -> LayerPropertyUpdate {
+        var update = LayerPropertyUpdate(actionPolicy: policy)
+        update.position = GeometryPoint(x: frame.x, y: frame.y)
+        update.bounds = GeometrySize(width: frame.width, height: frame.height)
+        if clipped {
+            update.clip = .set(
+                ClipOp(rectX: 0, rectY: 0, rectW: Float(frame.width), rectH: Float(frame.height)))
+        }
+        return update
+    }
+
     struct AuthoredPropertyUpdate {
         var generation: UInt64
         var sequence: Int
@@ -34,23 +49,9 @@ extension ViewLayerPublisher {
 
         let frame = snapshot.frame
         if state.frame != frame {
-            var update = LayerPropertyUpdate(
-                actionPolicy: policy(for: .geometry, snapshot: snapshot)
-            )
-            update.position = GeometryPoint(x: frame.x, y: frame.y)
-            update.bounds = GeometrySize(
-                width: frame.width,
-                height: frame.height
-            )
-            if snapshot.clipsToBounds {
-                update.clip = .set(
-                    ClipOp(
-                        rectX: 0,
-                        rectY: 0,
-                        rectW: Float(snapshot.frame.width),
-                        rectH: Float(snapshot.frame.height)
-                    ))
-            }
+            let update = geometryUpdate(
+                frame: frame, clipped: snapshot.clipsToBounds,
+                policy: policy(for: .geometry, snapshot: snapshot))
             state.frame = frame
             append(update, domain: .geometry)
         }

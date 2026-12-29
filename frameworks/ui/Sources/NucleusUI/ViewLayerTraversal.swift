@@ -40,10 +40,42 @@ extension ViewLayerPublisher {
     }
 
     struct TraversalUpdate {
+        // Keep native order without making each translation as large as a snapshot.
+        enum Change {
+            case descendants
+            case snapshot(Int)
+            case translation(
+                layer: LayerID, frame: GeometryRect, clipped: Bool, policy: ActionPolicy)
+        }
+
         var view: View
         var dirty: ViewDirtyGenerations
         var subtree: ViewDirtyGenerations
         var children: [ViewID]?
+        var change: Change = .descendants
+    }
+
+    private func translation(of view: View, from state: borrowing VisualLayerCache)
+        -> TraversalUpdate.Change?
+    {
+        var previous = state.dirtyGenerations
+        previous.geometry = view.dirtyGenerations.geometry
+        guard previous == view.dirtyGenerations,
+            state.external == nil, view.externalLayerFrame == nil,
+            view.semanticLayerKind != .backdrop,
+            view.animations?.requests.isEmpty != false,
+            view.propertyLinks.isEmpty
+        else { return nil }
+        // An arrangement override can hold or replace a proposed frame.
+        // Resizes still need the paint and backing-size checks.
+        let frame = view.frame.canonicalized
+        guard frame.size == state.frame.size else { return nil }
+        guard frame != state.frame else { return .descendants }
+        let override = view.layerPresentation.actionPolicy
+        return .translation(
+            layer: state.layer.id, frame: frame, clipped: state.clipsToBounds,
+            policy: override == .none
+                ? view.storedMutationActionPolicies[.geometry] ?? .none : override)
     }
 
     struct SiblingReorder {
@@ -68,7 +100,7 @@ extension ViewLayerPublisher {
         work: inout [TraversalWorkItem],
         siblingReorders: inout [SiblingReorder],
         snapshots: inout [ViewLayerSnapshot],
-        traversalUpdates: inout [ViewID: TraversalUpdate],
+        traversalUpdates: inout [TraversalUpdate],
         removalCandidates: inout Set<ViewID>,
         structurallyPresent: inout Set<ViewID>,
         metrics: inout ViewPublicationMetrics
@@ -112,7 +144,7 @@ extension ViewLayerPublisher {
                 childIDs = nil
             }
 
-            traversalUpdates[view.id] = TraversalUpdate(
+            var update = TraversalUpdate(
                 view: view,
                 dirty: view.dirtyGenerations,
                 subtree: view.subtreeDirtyGenerations,
@@ -122,10 +154,16 @@ extension ViewLayerPublisher {
                 current: view.dirtyGenerations,
                 metrics: &metrics)
 
-            if hierarchyChanged || ownChanged {
+            if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
+                let state, let change = translation(of: view, from: state)
+            {
+                update.change = change
+                if case .translation = change { metrics.translationsAuthored &+= 1 }
+            } else if hierarchyChanged || ownChanged {
                 #if PUBLICATION_PHASES
                 PublicationPhases.end(.traversal)
                 #endif
+                update.change = .snapshot(snapshots.count)
                 snapshots.append(
                     makeSnapshot(
                         view,
@@ -137,6 +175,8 @@ extension ViewLayerPublisher {
                 PublicationPhases.end(.snapshot)
                 #endif
             }
+
+            traversalUpdates.append(update)
 
             if let childIDs {
                 // A pure permutation updates every index in the commit delta.
@@ -268,6 +308,7 @@ extension ViewLayerPublisher {
     func removedCachedSubtrees(
         rootedAt roots: Set<ViewID>
     ) -> [ViewID] {
+        guard !roots.isEmpty else { return [] }
         var removed = Set<ViewID>()
         var pending = Array(roots)
         while let viewID = pending.popLast(),

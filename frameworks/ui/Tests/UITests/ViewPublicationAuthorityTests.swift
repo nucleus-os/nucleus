@@ -13,6 +13,7 @@ private final class ApplyingCommitSink: CommitSink {
     let runtimeHost = LayerRuntimeHost.inMemory()
     private(set) var transactions: [LayerTransactionBatch] = []
     private(set) var tree = LayerTree()
+    var onAccept: (() -> Void)?
     var rejectsCommits = false
     private(set) var rejectedCommitCount = 0
 
@@ -25,6 +26,7 @@ private final class ApplyingCommitSink: CommitSink {
         switch TransactionApplier.apply(lowered, to: &tree) {
         case .success:
             transactions.append(transaction)
+            onAccept?()
         case .failure(let error):
             throw .backendFailure(detail: "render-model rejection: \(error)")
         }
@@ -365,13 +367,23 @@ private final class DamagePaintView: View {
         root.replaceArrangedSubviews(with: items)
         _ = try publisher.publish(roots: [root])
         #expect(publisher.lastMetrics.snapshotsAuthored == 257)
+        let layers = items.map { publisher.visualLayer(for: $0) }
         items[0].layoutStyle.width = .points(13.5)
         root.layoutIfNeeded()
         let committed = items.map(\.frame)
         _ = try publisher.publish(roots: [root])
-        #expect(publisher.lastMetrics.snapshotsAuthored == 256)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        #expect(publisher.lastMetrics.translationsAuthored == 255)
+        #expect(publisher.lastMetrics.registrationsCreated == 0)
+        #expect(publisher.lastMetrics.layersReparented == 0)
+        let transaction = try #require(sink.transactions.last)
+        #expect(transaction.propertyUpdates.map(\.layer) == layers.compactMap { $0?.id })
         for (index, view) in items.enumerated() {
             let layer = try #require(publisher.visualLayer(for: view))
+            #expect(layer === layers[index])
+            let properties = try #require(sink.tree.get(layer.id.rawValue)?.model.properties)
+            #expect(properties.position.x == Float(committed[index].x))
+            #expect(properties.bounds.w == Float(committed[index].width))
             #expect(layer.frame == committed[index])
             #expect(layer.frame.x == (index == 0 ? 0 : Double(index) * 12 + 1.5))
         }
@@ -379,6 +391,128 @@ private final class DamagePaintView: View {
         _ = try publisher.publish(roots: [root])
         #expect(publisher.lastMetrics.snapshotsAuthored == 0)
         #expect(sink.transactions.count == count)
+    }
+
+    @Test func publicationInsideArrangementSeesOnlyDeliveredFrames() throws {
+        final class Observer: View {
+            var received: (() throws -> Void)?
+            override func arrange(in rect: Rect) {
+                super.arrange(in: rect)
+                do { try received?() } catch { Issue.record(error) }
+            }
+        }
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_121, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View(flow: .row, alignment: .start)
+        let observer = Observer()
+        let last = DamagePaintView()
+        let items: [View] = [View(), View(), observer, last]
+        for child in items {
+            child.layoutStyle.width = .points(10)
+            child.layoutStyle.height = .points(12)
+        }
+        root.replaceArrangedSubviews(with: items)
+        root.arrange(in: Rect(width: 120, height: 20))
+        _ = try publisher.publish(roots: [root])
+        let count = sink.transactions.count
+        observer.received = {
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.translationsAuthored == 2)
+            #expect(items.map { publisher.visualLayer(for: $0)?.frame.x } == [0, 11.5, 21.5, 30])
+        }
+        items[0].layoutStyle.width = .points(11.5)
+        root.layoutIfNeeded()
+        observer.received = nil
+        #expect(sink.transactions.count == count + 1)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.translationsAuthored == 1)
+        #expect(publisher.visualLayer(for: last)?.frame.x == 31.5)
+        #expect(publisher.lastMetrics.registrationsCreated == 0)
+        last.color = Palette.standard(for: .dark).primary
+        last.setNeedsDisplay()
+        last.frame.x += 1
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        #expect(publisher.lastMetrics.translationsAuthored == 0)
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+    }
+
+    @Test func translationsPreservePoliciesClipAndMixedPropertyOrder() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_119, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let clipped = View()
+        let scrolling = View()
+        let hidden = View()
+        for child in [clipped, scrolling, hidden] {
+            child.frame = Rect(width: 16, height: 12)
+            root.addSubview(child)
+        }
+        clipped.clipsToBounds = true
+        clipped.layerPresentation = ViewLayerPresentation(actionPolicy: .explicit)
+        hidden.isHidden = true
+        _ = try publisher.publish(roots: [root])
+        clipped.frame.origin.x = 1.25
+        scrolling.frame.origin.x = 2.5
+        scrolling.boundsOrigin.y = 8
+        try Transaction.run(in: hidden, configuration: .animated) {
+            hidden.frame.origin.x = 3.75
+        }
+        _ = try publisher.publish(roots: [root])
+        let updates = try #require(sink.transactions.last?.propertyUpdates)
+        let order = [clipped, scrolling, scrolling, hidden].compactMap {
+            publisher.visualLayer(for: $0)?.id
+        }
+        #expect(updates.map(\.layer) == order)
+        #expect(publisher.lastMetrics.translationsAuthored == 2)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        guard updates.count == 4 else { return }
+        #expect(updates[0].properties.clip != nil)
+        #expect(updates[0].properties.actionPolicy == .explicit)
+        #expect(updates[1].properties.position?.x == 2.5)
+        #expect(updates[2].properties.scrollOffset?.y == 8)
+        #expect(updates[3].properties.actionPolicy == .default)
+        #expect(sink.tree.get(updates[3].layer.rawValue)?.model.properties.opacity == 0)
+
+        clipped.frame.size.width = 20
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        #expect(sink.transactions.last?.propertyUpdates.first?.properties.clip != nil)
+    }
+
+    @Test func acceptanceLeavesNewerSiblingAndTranslatedFramePending() throws {
+        let sink = ApplyingCommitSink()
+        let context = try makeContext(id: 8_120, sink: sink)
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let a = View()
+        let b = View()
+        root.addSubview(a)
+        root.addSubview(b)
+        _ = try publisher.publish(roots: [root])
+        let layer = try #require(publisher.visualLayer(for: a))
+        a.frame.origin.x = 5
+        sink.rejectsCommits = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(layer.frame.x == 0)
+        a.frame.origin.x = 6
+        sink.rejectsCommits = false
+        sink.onAccept = {
+            a.frame.origin.x = 7
+            b.frame.origin.x = 8
+        }
+        _ = try publisher.publish(roots: [root])
+        sink.onAccept = nil
+        #expect(layer.frame.x == 6)
+        #expect(publisher.visualLayer(for: b)?.frame.x == 0)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.translationsAuthored == 2)
+        #expect(layer.frame.x == 7)
+        #expect(publisher.visualLayer(for: b)?.frame.x == 8)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.commits == 0)
     }
 
     @Test func deliveredRangesMergeWithSparseDamageAndSurviveRejectedPublication() throws {
@@ -414,7 +548,8 @@ private final class DamagePaintView: View {
         sink.rejectsCommits = false
         _ = try publisher.publish(roots: [root])
         #expect(publisher.lastMetrics.nodesVisited == 8)
-        #expect(publisher.lastMetrics.snapshotsAuthored == 7)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 3)
+        #expect(publisher.lastMetrics.translationsAuthored == 4)
         #expect(last.frame == GeometryRect(x: 120, y: 0, width: 16, height: 12))
         #expect(items[4].frame.origin.x == 64)
         #expect(manual.frame == .zero)

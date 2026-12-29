@@ -118,7 +118,7 @@ package final class ViewLayerPublisher: ~Sendable {
         }
 
         var snapshots: [ViewLayerSnapshot] = []
-        var traversalUpdates: [ViewID: TraversalUpdate] = [:]
+        var traversalUpdates: [TraversalUpdate] = []
         let currentRootViewIDs = Set(roots.map(\.view.id))
         var removalCandidates = Set(
             publishedRootViewIDs.filter {
@@ -323,14 +323,13 @@ package final class ViewLayerPublisher: ~Sendable {
         siblingReorders: [SiblingReorder],
         placements: [PlacementSnapshot],
         removedViewIDs: [ViewID],
-        traversalUpdates: [ViewID: TraversalUpdate],
+        traversalUpdates: [TraversalUpdate],
         rootParent: Layer?,
         rootSiblingIndex: UInt32,
         metrics: inout ViewPublicationMetrics
     ) throws(UIError) {
         var transaction = LayerTransaction(context: context)
         var cacheDelta = PublicationCacheDelta()
-        cacheDelta.traversalUpdates = traversalUpdates
         cacheDelta.visualUpserts.reserveCapacity(snapshots.count)
         if visualLayers.isEmpty {
             // Each new visual needs both a creation and an insertion.
@@ -541,7 +540,22 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.topology)
             #endif
-            for snapshot in snapshots {
+            for entry in traversalUpdates {
+                let snapshot: ViewLayerSnapshot
+                switch entry.change {
+                case .descendants: continue
+                case .translation(let layer, let frame, let clipped, let policy):
+                    let update = geometryUpdate(frame: frame, clipped: clipped, policy: policy)
+                    transaction.mutations.append(.properties(layer: layer, update))
+                    didMutate = true
+                    metrics.propertyUpdates &+= 1
+                    #if PUBLICATION_PHASES
+                    PublicationPhases.end(.properties)
+                    #endif
+                    continue
+                case .snapshot(let index):
+                    snapshot = snapshots[index]
+                }
                 guard
                     var state = cacheDelta.visual(
                         snapshot.viewID,
@@ -645,8 +659,8 @@ package final class ViewLayerPublisher: ~Sendable {
 
             metrics.cacheUpserts = UInt64(
                 cacheDelta.visualUpserts.count + cacheDelta.placementUpserts.count
-                    + cacheDelta.traversalUpdates.keys.count {
-                        cacheDelta.visualUpserts.index(forKey: $0) == nil
+                    + traversalUpdates.count {
+                        cacheDelta.visualUpserts.index(forKey: $0.view.id) == nil
                     })
             metrics.cacheRemovals = UInt64(
                 cacheDelta.visualRemovals.count
@@ -660,7 +674,7 @@ package final class ViewLayerPublisher: ~Sendable {
 
             guard didMutate else {
                 transaction.abort()
-                apply(cacheDelta: &cacheDelta)
+                apply(cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates)
                 linkedViews = links
                 for handle in transactionCompletionHandles {
                     handle.resolve(.completed)
@@ -688,7 +702,7 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.accepted)
             #endif
-            apply(cacheDelta: &cacheDelta)
+            apply(cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates)
             #if PUBLICATION_PHASES
             PublicationPhases.end(.cache)
             #endif

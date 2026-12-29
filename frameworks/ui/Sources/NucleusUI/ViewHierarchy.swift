@@ -217,6 +217,7 @@ extension View {
     /// old positions is found again by looking at every child.
     func reindexChildren(startingAt start: Int, through last: Int? = nil) {
         pendingLayout.childrenMoved()
+        pendingDisplay.childrenMoved()
         discardDirtyChildren()
         let end = last.map { $0 + 1 } ?? childViews.endIndex
         guard start < end else { return }

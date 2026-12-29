@@ -1550,9 +1550,10 @@ The `publication/arranged-first-256` row uses an in-memory sink.
 Rows ending in `-apply` lower, validate and apply the same transactions
 to a live render tree. Measure layout, first reads, changed publication
 and layer consumption separately. Require stable layer identity, the
-exact expected and committed frames, one property update per affected
-view, a clean pass without snapshots or commits and empty layer storage
-after teardown.
+exact expected and committed frames, one full snapshot for the resize,
+one translation per following sibling and one property update per
+affected view. The clean pass must produce no snapshots, translations
+or commits. Teardown must empty layer storage.
 
 Run both lanes twice on an idle host. Choose a fresh run label per
 observation. Only the measure action reads `NUCLEUS_BENCHMARK_RUN`.
@@ -1642,6 +1643,33 @@ improvements for dense changes. Investigate sparse and initial
 publication above the slower baseline by 5% at p50 or 15% at p99.
 Repeat any isolated tail miss. Hold retained capacity flat and require
 lower staged bytes and allocation counts for translations.
+
+#### Direct translation results
+
+Repeat the same 101-sample Linux checks after staging translations in
+the ordered traversal and removing the unrelated display and removal
+walks. Release keys `26e10a78c944` and `b23c108c66cf`, diagnostic keys
+`7f181a202080` and `f04573019a23`. Values are p50/p99 in µs.
+
+| Changed / children | Memory A | Memory B | Apply A | Apply B |
+|---|---:|---:|---:|---:|
+| 1 / 256 | 9.7/16.4 | 10.1/17.0 | 16.0/27.2 | 16.4/30.1 |
+| 32 / 256 | 49.3/56.2 | 51.4/59.0 | 99.9/117.4 | 100.2/114.1 |
+| 256 / 256 | 333.5/353.0 | 335.1/344.2 | 666.8/680.0 | 674.5/698.0 |
+| 1 / 1,024 | 12.0/16.7 | 12.9/17.5 | 20.0/27.2 | 24.0/41.9 |
+| 32 / 1,024 | 51.1/67.2 | 55.2/63.3 | 101.8/124.1 | 109.5/118.7 |
+| 256 / 1,024 | 336.7/355.6 | 343.0/357.9 | 677.1/694.0 | 687.3/727.1 |
+
+First of 256 now stages one snapshot and 255 translations, three
+pending-cache lookups and 231,056 bytes. Median allocation requests
+fell to 56 in memory and 577 through application. The accepted cache
+kept the same capacity at both sizes. Property work fell to 87–93 µs,
+cache acceptance to 15–17 µs. Dirty traversal including translation
+capture now takes 122–129 µs. An isolated edit still visits two views
+and takes 24 allocations at either size. Its records grew by 96 bytes.
+Initial publication stayed within the limits on every row. These
+results include both changes to sparse scheduling. They cover CPU
+acceptance only.
 
 ### Held revision publication
 

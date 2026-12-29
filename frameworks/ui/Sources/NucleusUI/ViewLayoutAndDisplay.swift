@@ -58,28 +58,39 @@ private struct LayoutWork: ~Copyable {
     }
 }
 
-/// The children of a view with layout work at or below them. They are known
+/// The children of a view with pending work at or below them. They are known
 /// by position, the first here and any more in the view. After an edit moves
 /// them, every child is asked instead, as when much of a wide parent has work.
 @MainActor
-struct PendingLayout {
+struct PendingChildren {
+    static let all = PendingChildren(first: .max)
     var first: Int32 = -1
-    var dense = false
+    var dense: Bool { first == .max }
     var isEmpty: Bool { first < 0 }
 
-    mutating func childrenMoved() { if !isEmpty { dense = true } }
+    mutating func childrenMoved() { if !isEmpty { self = .all } }
+
+    // Return true only for an additional sparse index. The common case
+    // uses one word and never asks the view for overflow storage.
+    mutating func needsOverflow(
+        _ index: Int32, among count: Int, others: @autoclosure () -> Int
+    ) -> Bool {
+        if isEmpty {
+            first = index
+        } else if !dense, first != index {
+            if count > 16 && (others() + 2) * 8 < count { return true }
+            self = .all
+        }
+        return false
+    }
 }
 
 extension View {
     fileprivate func addPendingLayout(_ index: Int32) {
-        if pendingLayout.first < 0 {
-            pendingLayout.first = index
-        } else if !pendingLayout.dense, pendingLayout.first != index {
-            if childViews.count <= 16 || (otherPendingLayout.count + 2) * 8 >= childViews.count {
-                pendingLayout.dense = true
-            } else {
-                otherPendingLayout.append(index)
-            }
+        if pendingLayout.needsOverflow(
+            index, among: childViews.count, others: otherPendingLayout.count)
+        {
+            otherPendingLayout.append(index)
         }
     }
 
@@ -95,12 +106,12 @@ extension View {
     fileprivate func takePendingLayout(into work: inout LayoutWork) -> View? {
         if pendingLayout.isEmpty { return nil }
         if let only = onlyPendingLayout {
-            pendingLayout = PendingLayout()
+            pendingLayout = PendingChildren()
             var child = childViews[only]
             // No callback can run between these links. Stop before a hook or
             // fork so reentrant work still observes the normal drain order.
             while !child.layoutNeedsUpdate, let next = child.onlyPendingLayout {
-                child.pendingLayout = PendingLayout()
+                child.pendingLayout = PendingChildren()
                 #if LAYOUT_DIAGNOSTICS
                 ViewLayoutDiagnostics.current.forwardedLinks += 1
                 #endif
@@ -118,7 +129,7 @@ extension View {
                 chosen.sort()
             }
         }
-        pendingLayout = PendingLayout()
+        pendingLayout = PendingChildren()
         work.append(
             LayoutWork.Level(parent: ObjectIdentifier(self), children: childViews, chosen: chosen))
         return nil
@@ -147,13 +158,26 @@ extension View {
         }
     }
 
-    package func markSubtreeNeedsDisplay() {
-        if subtreeDisplayNeedsUpdate { return }
-        subtreeDisplayNeedsUpdate = true
+    // Structural edits invalidate positions here. Above this view only
+    // the path back to the root is affected.
+    func markSubtreeNeedsDisplay() {
+        let queued = subtreeDisplayNeedsUpdate
+        pendingDisplay = .all
+        if !queued { scheduleDisplay() }
+    }
+
+    private func scheduleDisplay() {
+        var index = siblingIndex
         var link = parentLink
         while let next = link.borrow({ current -> ViewLink? in
-            if current.subtreeDisplayNeedsUpdate { return nil }
-            current.subtreeDisplayNeedsUpdate = true
+            let queued = current.subtreeDisplayNeedsUpdate
+            if current.pendingDisplay.needsOverflow(
+                index, among: current.childViews.count, others: current.otherPendingDisplay.count)
+            {
+                current.otherPendingDisplay.append(index)
+            }
+            if queued { return nil }
+            index = current.siblingIndex
             return current.parentLink
         }), let next {
             link = next
@@ -166,9 +190,10 @@ extension View {
         case .full: invalidateAllPaint()
         case .partial(let damage): invalidatePartialPaint(damage)
         }
+        let queued = displayNeedsUpdate
         displayNeedsUpdate = true
+        if !queued { scheduleDisplay() }
         if !uiContext.frameRequestPending { uiContext.requestFrame() }
-        parentLink.borrow { $0.markSubtreeNeedsDisplay() }
     }
 
     /// Resolves the connected layout once before invoking manual layout hooks.
@@ -235,7 +260,8 @@ extension View {
     }
 
     public func displayIfNeeded() {
-        guard !uiContext.deferringLayoutChanges else { return }
+        guard !uiContext.deferringLayoutChanges, displayNeedsUpdate || subtreeDisplayNeedsUpdate
+        else { return }
         var work: [View] = [self]
         while let view = work.popLast() {
             guard view.displayNeedsUpdate || view.subtreeDisplayNeedsUpdate else {
@@ -261,8 +287,21 @@ extension View {
                 view.drawFocusRing(in: context)
                 view.finishPaint(context.recording, damage: requestedDamage)
             }
-            view.subtreeDisplayNeedsUpdate = false
-            work.append(contentsOf: view.childViews.reversed())
+            guard view.subtreeDisplayNeedsUpdate else { continue }
+            let pending = view.pendingDisplay
+            view.pendingDisplay = PendingChildren()
+            if pending.dense {
+                work.append(contentsOf: view.childViews.reversed())
+            } else if view.otherPendingDisplay.isEmpty {
+                work.append(view.childViews[Int(pending.first)])
+            } else {
+                view.otherPendingDisplay.append(pending.first)
+                view.otherPendingDisplay.sort()
+                for index in view.otherPendingDisplay.reversed() {
+                    work.append(view.childViews[Int(index)])
+                }
+            }
+            if !view.otherPendingDisplay.isEmpty { view.otherPendingDisplay = [] }
         }
     }
 }

@@ -226,8 +226,15 @@ member keeps its animated frame. Inside an arrangement callback,
 still holds its previous value until that sibling is arranged. An override
 can decline the write or assign multiple frames. The view owns the last
 accepted frame across detachment and root retirement. Layer publication
-snapshots that frame. A rejected transaction preserves the last accepted
-layer state and leaves the pending damage available for retry.
+captures that frame. A translation with stable identity, attachment,
+order and other property generations can carry just the new frame,
+clip rule and action policy alongside its dirty generations. Keep full
+snapshots for resizes, external images, backdrops, property links, pending
+animation requests and mixed edits. Preserve native order across both
+representations and use the same geometry update for both. A rejected
+transaction preserves the last accepted layer state and leaves the
+pending damage available for retry. Acceptance acknowledges only the
+captured generations. Edits made inside the commit sink stay pending.
 Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.
 
@@ -244,6 +251,11 @@ views moving by different amounts can share a damage interval. Finish
 the interval before calling an override or exposing damage to an observer.
 Flush pending propagation before switching parents and release the cursor
 before draining deferred edits. No frame read depends on the cursor.
+
+Layout and display track their pending child positions independently.
+Each pass follows a single branch directly, orders sparse work by child
+index and visits every child after an edit invalidates those positions.
+The publisher orders removals only when a cached subtree may have left.
 
 Layout requests follow the current hierarchy. `layoutIfNeeded()` checks
 the connected root even when the calling member is clean. A manual

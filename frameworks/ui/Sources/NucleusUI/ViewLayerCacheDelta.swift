@@ -45,7 +45,6 @@ extension ViewLayerPublisher {
         var placementUpserts: [WindowID: PlacementLayerCache] = [:]
         var placementRemovals: Set<WindowID> = []
         var hiddenLayerCountDelta = 0
-        var traversalUpdates: [ViewID: TraversalUpdate] = [:]
         var paintInsertions: [PaintCacheKey: [PaintCacheEntry]] = [:]
         var paintReferenceChanges: [PaintReferenceChange] = []
 
@@ -105,7 +104,7 @@ extension ViewLayerPublisher {
         }
     }
 
-    func apply(cacheDelta: inout PublicationCacheDelta) {
+    func apply(cacheDelta: inout PublicationCacheDelta, traversalUpdates: [TraversalUpdate]) {
         for viewID in cacheDelta.visualRemovals {
             visualLayers[viewID] = nil
         }
@@ -123,14 +122,20 @@ extension ViewLayerPublisher {
             placementLayers[placementID] = state
         }
 
-        for (viewID, update) in cacheDelta.traversalUpdates {
-            guard let index = visualLayers.index(forKey: viewID) else { continue }
+        for update in traversalUpdates {
+            guard let index = visualLayers.index(forKey: update.view.id) else { continue }
+            if case .translation(_, let frame, _, _) = update.change {
+                visualLayers.values[index].frame = frame
+            }
             visualLayers.values[index].dirtyGenerations = update.dirty
             visualLayers.values[index].subtreeDirtyGenerations = update.subtree
             if let children = update.children {
                 visualLayers.values[index].childViewIDs = children
             }
-            update.view.clearDirtyChildren()
+            // The sink can trigger edits while accepting this transaction.
+            if update.view.subtreeDirtyGenerations == update.subtree {
+                update.view.clearDirtyChildren()
+            }
         }
 
         hiddenVisualLayerCount += cacheDelta.hiddenLayerCountDelta

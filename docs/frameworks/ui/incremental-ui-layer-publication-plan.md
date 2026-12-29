@@ -1,7 +1,7 @@
 # Incremental UI layer publication
 
-Status: active. [Linux attribution](../../graphics/render-benchmarking.md#arranged-publication-baseline)
-is complete. Phase 2 is next.
+Status: active. [Direct translations](../../graphics/render-benchmarking.md#direct-translation-results)
+are complete on Linux. Phase 3 is next.
 
 ## Invariant
 
@@ -65,6 +65,11 @@ per-change work and any whole-tree cost. Set regression limits from
 repeat runs and identify the largest removable cost before Phase 2.
 
 ## Phase 2 — Publish geometry-only changes directly
+
+**Complete on Linux.** [Paired results](../../graphics/render-benchmarking.md#direct-translation-results)
+show one full snapshot, 255 direct translations and a 54% reduction
+in median in-memory publication time. Resizes still check the backing
+and paint. Both representations share the ordered traversal and commit.
 
 Use dirty generations and accepted identity to recognize an existing
 layer with stable parent, sibling order, content and presentation.

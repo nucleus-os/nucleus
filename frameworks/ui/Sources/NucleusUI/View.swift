@@ -51,6 +51,7 @@ open class View: Responder, Accessible, ~Sendable {
         var semanticBackdropMaterial = BackdropMaterial.none
         var dirtyOthers: [Int32] = []
         var otherPendingLayout: [Int32] = []
+        var otherPendingDisplay: [Int32] = []
         var partialDamage: PartialDamage?
         var paletteOverride: Override<Palette>?
         var transformOverride: Override<Transform>?
@@ -131,7 +132,7 @@ open class View: Responder, Accessible, ~Sendable {
     final var layoutObservation: ViewObservation?
     final var displayObservation: ViewObservation?
     final var layoutNeedsUpdate = false
-    final var pendingLayout = PendingLayout()
+    final var pendingLayout = PendingChildren()
     final var otherPendingLayout: [Int32] {
         get { extras?.otherPendingLayout ?? [] }
         _modify { yield &activeExtras.otherPendingLayout }
@@ -141,7 +142,12 @@ open class View: Responder, Accessible, ~Sendable {
     /// it `layoutIfNeeded` has to walk every view on every pass to find out.
     final var subtreeLayoutNeedsUpdate: Bool { !pendingLayout.isEmpty }
     final var hasLayoutWork: Bool { layoutNeedsUpdate || subtreeLayoutNeedsUpdate }
-    final var subtreeDisplayNeedsUpdate: Bool
+    final var pendingDisplay = PendingChildren.all
+    final var subtreeDisplayNeedsUpdate: Bool { !pendingDisplay.isEmpty }
+    final var otherPendingDisplay: [Int32] {
+        get { extras?.otherPendingDisplay ?? [] }
+        _modify { yield &activeExtras.otherPendingDisplay }
+    }
     package var cachedRecording: PaintRecording
     // Full invalidations (including every initial resize) need no rectangles.
     // A pending partial repaint and the last recording's damage can coexist.
@@ -440,7 +446,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
         self.dirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = .zero
@@ -470,7 +475,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.subtreeDisplayNeedsUpdate = true
         self.cachedRecording = PaintRecording()
         self.dirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = layerDescriptor.frame

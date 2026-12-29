@@ -40,6 +40,43 @@ import struct Layers.LayerTransaction
         }
     }
 
+    @Test func sparseDisplayKeepsNativeOrderAndSurvivesReindexing() {
+        final class Probe: View {
+            var onDraw: (() -> Void)?
+            override func draw(in context: GraphicsContext) { onDraw?() }
+        }
+
+        let root = View()
+        let row = View()
+        root.addSubview(row)
+        var draws: [Int] = []
+        let items = (0..<128).map { index in
+            let child = Probe()
+            child.frame = Rect(width: 8, height: 8)
+            child.onDraw = { draws.append(index) }
+            row.addSubview(child)
+            return child
+        }
+        root.displayIfNeeded()
+        draws.removeAll()
+        for index in [100, 87, 1, 87] { items[index].setNeedsDisplay() }
+        #expect(!row.pendingDisplay.dense)
+        #expect(row.otherPendingDisplay.count == 2)
+        root.displayIfNeeded()
+        #expect(draws == [1, 87, 100])
+        #expect(!root.subtreeDisplayNeedsUpdate)
+
+        draws.removeAll()
+        items[100].setNeedsDisplay()
+        items[87].setNeedsDisplay()
+        row.insertSubview(items[100], at: 0)
+        #expect(row.pendingDisplay.dense)
+        root.displayIfNeeded()
+        #expect(draws == [100, 87])
+        #expect(row.otherPendingDisplay.isEmpty)
+        #expect(!root.subtreeDisplayNeedsUpdate)
+    }
+
     @Test func windowDeinitReleasesRoot() throws {
         weak var weakRoot: View?
         do {
