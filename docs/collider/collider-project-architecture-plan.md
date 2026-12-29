@@ -1,7 +1,6 @@
 # Collider project isolation
 
-Status: deferred. Review after [rendering Phase 13](../graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
-has qualified the hosts. Start Phase 1 when an independent SDK consumer
+Status: deferred. Start Phase 1 when an independent SDK consumer
 can exercise the same machine resources and demonstrate a concrete
 orchestration need. Keep the current execution order until then.
 

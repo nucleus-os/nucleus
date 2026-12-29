@@ -73,18 +73,17 @@ Follow this order across plans. Within each plan, run its phases in order.
 The sections below describe the work of each owner. Their position in the
 index adds no dependency.
 
-1. Finish [shared rendering and presentation](#compositor-responsiveness-and-display-correctness).
-   Phase 12 qualified window timing. Phase 13 closes rendering across the
-   supported [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
-   Bring forward the host work needed to exercise those paths. Require
-   repair, lifetime and recovery evidence for each one. This gate is
-   independent of desktop feature parity, SDK packaging and NitroUI.
-2. Qualify [native UI](#native-ui) from a Swift view change through
+Shared rendering and presentation are complete within the
+[host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
+Preserve the [display qualifications](desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths)
+and repeat the affected repair, lifetime and recovery checks as owners change.
+
+1. Qualify [native UI](#native-ui) from a Swift view change through
    presentation. Layout and publication can progress independently.
    Require the combined result before moving on.
-3. Complete the [native application foundations](#native-application-foundations)
+2. Complete the [native application foundations](#native-application-foundations)
    and prove them in an independent Swift SDK consumer.
-4. Integrate [React through NitroUI](#nitroui-sdk) on that foundation.
+3. Integrate [React through NitroUI](#nitroui-sdk) on that foundation.
    After the native SDK sample, [Web delivery](#nitroui-on-the-web) and
    [shell evaluation](#first-party-shell-qualification) each have their
    own prerequisites and can proceed independently of native extensions.
@@ -166,40 +165,18 @@ verification below.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
     [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
-    arbitrates through are complete. Preserve their rules. Follow
-    [shared rendering and presentation](graphics/rendering-plan.md)
-    in order across applications and the desktop.
-    - **Phase 1** is complete: applications and the desktop share preparation
-      and [frame identity](graphics/render-benchmarking.md#frame-attribution).
-    - **Phase 2** is complete: execution and retirement are separate from Skia.
-    - **Phase 3** is complete: Vulkan and Metal own composition and output
-      conversion. Preserve [what Graphite saved](graphics/graphite-composition-audit.md)
-      with ready images and changing application paint.
-    - **Phase 4** is complete: every renderer draws a [shadow](graphics/rendering-architecture.md#shadows)
-      from its coverage, with no image.
-    - **Phase 5** is complete: every renderer draws [Dual Kawase materials](graphics/rendering-architecture.md#backdrop-materials).
-    - **Phase 6** is complete: frames reuse filtered content, and every host
-      and the browser compose natively.
-    - [Phase 7](graphics/rendering-plan.md#phase-7--schedule-from-one-timeline)
-      is complete. The cursor and desktop schedule from one display timeline.
-    - [Phase 8](graphics/rendering-plan.md#phase-8--compile-animation-samples-incrementally)
-      is complete. Animation samples update changed records and their dependents.
-    - [Phase 9](graphics/rendering-plan.md#phase-9--derive-demand-per-output)
-      is complete. The desktop scopes changes and motion to affected outputs.
-    - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
-      is complete. One identity connects acceptance, completion and feedback.
-    - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
-      is complete. Each output clock advances one operation at a time.
-    - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
-      is complete. [Window frame timing](graphics/application-render-qualification.md#window-timing-checks)
-      passed on macOS and Linux with refresh coverage recorded separately.
-    - [Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
-      is under way. Qualify driver capabilities, recovery,
-      [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
-      and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
+    arbitrates through are complete. Applications and the desktop share
+    [rendering and presentation](graphics/rendering-architecture.md).
+    - Preserve the [Graphite comparison](graphics/graphite-composition-audit.md)
+      for native composition, shadows, materials and filtered reuse.
+    - Repeat the [incremental scene and display checks](graphics/native-render-qualification.md#incremental-scene-and-display-checks)
+      for animation dependencies, output demand, submission identity
+      and the clock shared by the cursor and desktop.
+    - Check [window timing](graphics/application-render-qualification.md#window-timing-checks)
+      separately from refresh coverage and [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility).
       Physical NVIDIA scanout requires the
-      [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission)
-      throughout. The driver owns observations and Nucleus owns policy.
+      [patched driver](desktop/compositor/compositor-hardware-qualification.md#display-driver-admission).
+      The driver owns observations and Nucleus owns policy.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
@@ -455,7 +432,7 @@ comparison.
 2. Run [incremental UI layer publication](frameworks/ui/incremental-ui-layer-publication-plan.md)
    independently. Use the [translation results](frameworks/ui/native-layout-qualification.md#sibling-translations-on-linux)
    in publication Phase 4.
-3. After layout Phase 4, publication Phase 6 and rendering Phase 13,
+3. After layout Phase 4 and publication Phase 6,
    verify [incremental work from mutation to presentation](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
    with Swift alone. This completes the performance evidence for
    [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
@@ -616,8 +593,8 @@ and the following work independent of each other.
 ## Deferred infrastructure plans
 
 - Revisit [Collider project isolation](collider/collider-project-architecture-plan.md)
-  after [rendering Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts).
-  Start with an independent SDK consumer and the current build and reuse
+  when an independent SDK consumer needs coordinated machine access.
+  Start with that consumer and the current build and reuse
   baselines. No active platform phase depends on this work.
 - Resume [product-store collection](collider/product-store-collection-plan.md)
   only once retention roots have expired and the

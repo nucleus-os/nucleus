@@ -58,8 +58,8 @@ of WebGPU drawing.
 
 ## Shared rendering changes
 
-At each [rendering phase](../../graphics/rendering-plan.md)
-that changes shared rendering, verify the full Swift baseline in Chromium
+For changes to the [shared renderer](../../graphics/rendering-architecture.md),
+verify the full Swift baseline in Chromium
 without Wasm workers or shared memory. Keep this path working when native
 owners move to separate executors. Select additional checks by the changed
 contract.

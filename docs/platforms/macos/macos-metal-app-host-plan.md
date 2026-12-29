@@ -169,9 +169,8 @@ presentation contract checks on offscreen Metal targets.
 The [Metal backend](../../../backends/metal/Sources/RendererMetal/MetalRenderGPU.swift)
 owns the device and queue. The host retains the drawable. Order display
 after all writers to its texture and return the slot once even when the
-window moves or closes. Keep these guarantees as the
-[shared renderer](../../graphics/rendering-plan.md#phase-3--own-submission-and-native-output)
-takes responsibility for both paint and composition submissions.
+window moves or closes. Keep these guarantees across
+[paint and composition submissions](../../graphics/rendering-architecture.md#submission-and-retirement).
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 

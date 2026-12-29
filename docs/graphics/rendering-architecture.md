@@ -7,9 +7,8 @@ needed to show its effect, including what it reveals and what samples it.
 Each output shows the newest eligible result it can finish. An unchanged
 desktop sleeps.
 
-This is the target for the [rendering plan](rendering-plan.md).
 The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-describes what runs today. The [desktop vision](../strategy/nucleus-desktop-vision.md)
+describes the implementation. The [desktop vision](../strategy/nucleus-desktop-vision.md)
 defines the experience, including motion while application code stalls,
 the first input after idle, accessibility, capture and recovery.
 

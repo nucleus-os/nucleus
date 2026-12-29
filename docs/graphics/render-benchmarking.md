@@ -75,7 +75,7 @@ Each workload judges the change its row names. The first three rows gated the [o
 They ran on `ac1bd41a1`, the last build whose renderer shares the
 desktop's thread. It draws, commits and answers through the same requests
 as the builds after it, so only the thread differs. For the
-[shared renderer](rendering-plan.md), compare a change with its control
+[shared renderer](rendering-architecture.md), compare a change with its control
 when a decision depends on the result. Use the same inputs,
 rendering commands, clock policy and presentation path on both sides.
 
@@ -230,6 +230,24 @@ images, four and four for changed rows, and 11 and 11 for GPU images.
 These single trials have different boot and load histories. They cannot
 isolate the driver's effect.
 
+The December 29 UTC repeat of the Linux card and click trials used
+`c56dbd621` and the [verified .29 pair](../desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths).
+Same output, fixed 120 Hz, automatic clocks and ordinary desktop load.
+Both paths timed, showed and retired all 250 steps within the p99
+budget, with no loss or discards.
+
+| Application path and run | Median / p99 / max (ms) | Renderer p99 (ms) | Fixed gaps known |
+| --- | ---: | ---: | ---: |
+| Linux session `20261229T053914.394Z-4088573925` | 1.29 / 1.97 / 2.25 | 0.30 | 0 / 249 |
+| Niri `20261229T053915.112Z-3058913863` | 1.38 / 1.65 / 2.24 | 0.24 | 249 / 249 |
+
+Niri reported zero missed slots. The Linux session reported estimates.
+Each shell showed the expected pixels for all 23 clicks. Median input
+to the first reported effect was 8.42 ms with the fixture and 7.56 ms
+with the installed shell across 22 ordinary events each. The deliberately
+delayed second clicks took 506.07 and 511.59 ms respectively. These
+results carry the same limitations as the earlier trials.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)
@@ -352,7 +370,7 @@ times. Report per frame:
 Name the first late stage of every missed frame. A stall in row building
 or layout belongs to the [layout qualification](../frameworks/ui/native-layout-qualification.md).
 One in publication belongs to [layer publication](../frameworks/ui/incremental-ui-layer-publication-plan.md).
-The [rendering plan](rendering-plan.md) owns the rest. For
+Trace the remaining stages through [frame execution](rendering-architecture.md#scene-and-execution-graph). For
 other clients report only what the compositor observes.
 
 `ListScrollingTests` drives the list through a virtual touchpad, so every
@@ -402,7 +420,7 @@ tool events from the owner that knows the fact. Keep a bounded summary
 for untraced decisions. Enable detailed records only for a stated question.
 Verify trace loss, CPU overhead and changed command streams against that
 control. Reconstruct causal edges from identities instead of timestamp
-proximity. Test these joins as part of [shared preparation](rendering-plan.md#phase-1--share-frame-preparation-and-identity).
+proximity. Test these joins with the [frame attribution controls](native-render-qualification.md#frame-attribution-controls).
 
 | Edge | Evidence |
 | --- | --- |
@@ -3345,7 +3363,7 @@ reference, which ran without event recording.
 ## Desktop responsiveness
 
 Use this procedure for changes to the desktop's [owners and handoffs](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
-and the [shared renderer](rendering-plan.md).
+and the [shared renderer](rendering-architecture.md).
 It defines qualification work. The existing Wayland measurements above
 remain the protocol and session references. Their key-to-client interval
 ends at event receipt. A separately submitted image cannot establish how

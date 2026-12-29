@@ -16,7 +16,7 @@ output before attributing a change to rendering or scheduling.
 ## Incremental scene and display checks
 
 Run these controls in order as each owner changes. Keep the earlier
-controls passing. Use [both scenes](rendering-plan.md#invariant) and
+controls passing. Use [both scenes](application-render-qualification.md#shared-renderer-matrix) and
 stepped time. Count work at the boundary where it should disappear.
 Compare CPU cost, latency and idle power only on
 [matched hardware](render-benchmarking.md#acceptance-and-reporting).
@@ -1036,7 +1036,7 @@ FROM samples GROUP BY 1;
 
 #### Physical refresh comparison
 
-The [refresh prediction work](rendering-plan.md#phase-7--schedule-from-one-timeline)
+The [display timeline](rendering-architecture.md#one-display-timeline)
 needs separate measurements of the timing source and the scheduler.
 The [December observation](#physical-resize-after-sharing-the-backdrop-prefix)
 identifies a wake-up case. Both runs below cover fixed-rate composition.
@@ -1196,7 +1196,7 @@ WHERE f.receipt_only = 1 GROUP BY 1, 2;
 ##### NVIDIA display baseline
 
 Research Candidates 1–21 establish which observations can support
-[hardware observation](rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts).
+[hardware observation](../desktop/compositor/compositor-hardware-qualification.md#image-observation-contract).
 The [full research record](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/docs/graphics/native-render-qualification.md#first-patched-clock-run)
 preserves individual runs, rejected approaches, SQL replays, background
 load and trace health. The findings below come from separate builds.
@@ -4634,7 +4634,7 @@ completed serial advances only from Graphite's callbacks. Native
 submissions need serials and completion in that ledger before leases
 and frame resources can retire outside the page flip. The device now
 requires dynamic rendering, and the [composer](#composition-encoders)
-builds its shaders and counts its own completions. The [submission gate](rendering-plan.md#phase-3--own-submission-and-native-output)
+builds its shaders and counts its own completions. The [submission contract](rendering-architecture.md#submission-and-retirement)
 checks these requirements on the complete path.
 
 This check covers one opaque window. It omits blending, clips, rounded
@@ -5890,5 +5890,5 @@ path.
   submission. Account for paint production separately from composition.
 
 The single-window probe leaves overlap and integrated GPUs unqualified.
-Compare the [complete path](rendering-plan.md#phase-6--reuse-filtered-content-and-adopt-native-composition)
+Compare the [complete path](rendering-architecture.md#painting-and-composition)
 with equivalent producers, effects, output history and color conversion.

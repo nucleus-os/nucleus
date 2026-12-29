@@ -78,17 +78,28 @@ no general inference about arbitrary application input.
 
 ## Shared renderer matrix
 
-Use the [two application and desktop workloads](rendering-plan.md#invariant)
-with each supported integration. Check the common rules during shared
+Use the same workloads across integrations. On the desktop move, resize
+and close a rounded window over wallpaper and a translucent panel.
+Include an independent Wayland client. In an application scroll behind
+glass while moving and fading a sidebar and changing text. Vary scene
+size independently of the change. Check the common rules during shared
 changes, then repeat them together for host qualification.
 
-| Host | Required boundary checks |
-| --- | --- |
-| Linux application and shell | Wayland configure, acquire, commit, presentation, release and output migration, including another compositor |
-| Android | Choreographer, window lease replacement, background and resume, swapchain retirement and mobile memory pressure |
-| macOS | Metal drawable availability, presented time, display migration and external texture ordering |
-| Windows | Win32 surface qualification, a device without a required capability, resize and recovery from device loss |
-| Browser | Full Swift without workers, fresh canvas, callback return, device replacement and missing presentation feedback under the [Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes) |
+The [rendering architecture](rendering-architecture.md) has one implementation
+per operation and selected backend. Keep independent pixel and event
+oracles in tests. The following matrix records the December 29, 2026
+qualification boundary. Use the [host records](#host-checks-on-december-29-2026)
+for artifact and run identities. A host check covers the named integration.
+It establishes neither SDK delivery nor a general latency guarantee.
+
+| Integration and owner | Correctness, lifetime and recovery evidence | Outside this result |
+| --- | --- | --- |
+| Linux application and shell · WindowClientRender | [Wayland](#shared-rendering-and-linux) configure, acquire, commit, presentation and release through holds, replacement and disconnect. Physical card and click checks in the desktop, card under Niri | Migration between physical outputs, input to light |
+| Linux desktop · CompositorRendererLinux | [Display matrix](../desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths) for direct, covered and composed frames. Virtual topology changes and injected loss, physical VT and compositor replacement | Other display pairs and modes, physical device loss and the listed recovery gaps |
+| macOS · MacHost and Metal presenter | [Drawable and display-link checks](#platform-adapters) for retained animation, unavailable drawables, layer replacement, external texture ordering and retirement. [Live window timing](render-benchmarking.md#window-timing-after-driver-replacement) | Display migration, live resize and fixed cadence on a variable display |
+| Windows · Win32 host and Vulkan presenter | [Proton](#platform-adapters) surface, DPI, retained frames, swapchain retirement, resize and close under holds | Native Windows, modal resize, live DPI changes, missing capabilities and driver loss on hardware |
+| Android · AndroidFrameLoop and Vulkan presenter | [Guest and scheduler](#platform-adapters) tests for a window lease, injected submission rejection, recreation, background, resume and retirement | Physical device cadence, mobile memory pressure and real device loss |
+| Browser · Swift host and CompositionWebGPU | [WebGPU](native-render-qualification.md#webgpu-composition-in-the-browser) fresh canvas, repair, resize, no work when unchanged and redraw on a replacement device. [Web checks](../platforms/web/web-platform-qualification.md#shared-rendering-changes) keep completion separate from presentation | Display time without feedback, suspended-page scheduling under pressure and recovery from a real GPU reset |
 
 1. Compare a repaired image with a full draw. Rotate reused images,
    replace a destination and lose its contents. Fresh targets need
@@ -266,6 +277,13 @@ on device. Package verification alone cannot establish device behavior.
 
 ### Host checks on December 29 2026
 
+The non-Linux host checks began at platform revision `18e338902`.
+The later Metal run used the same host and rendering sources. The
+subsequent Linux changes covered display admission, shell delivery,
+window image residency and Vulkan DMA-BUF import. See the
+[display record](../desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths)
+for the production Linux pair and the separation of virtual and physical checks.
+
 | Integration | Checked path | Evidence |
 | --- | --- | --- |
 | macOS | Offscreen Metal drawable replacement, retained animation and retirement | `20261229T041704.512Z-4105419359` ran `MacPresentationTests` and reused passing `MacHostTests`. `20261229T051240.949Z-1793240986` ran the Metal GPU, composition, renderer and viewport suites |
@@ -296,8 +314,11 @@ render suite. On the RTX 4090 with .29, optimized virtual KMS run
 `20261229T050453.456Z-4086757588` passed the wide-gamut conversion,
 hotkey and [locked device loss](../desktop/desktop-handoff-qualification.md)
 checks. Full optimized run `20261229T050526.657Z-2936056346` passed
-on all four seats, each reporting 175 tests in 36 suites. The virtual
-runs establish content and order.
+175 tests in 36 suites across four virtual seats. On the final Linux
+sources, `20261229T054639.286Z-1578300452` repeated seven checks across
+the four seats, including color, hotkey, lock across device loss,
+display removal and process replacement. These runs establish content
+and order.
 
 Run `collider test --changed` on each owning host. Review omitted lanes
 for runtime, GPU, thread sanitizer and Android coverage. Include client

@@ -4,9 +4,10 @@ On 2026-12-27 we traced the [pinned sources](../../third-party/inventory.json)
 from Nucleus at `b601e57da` through
 [Skia](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/)
 and [Vulkan Memory Allocator](https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/+/eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7/include/vk_mem_alloc.h).
-This is a source review for [Phase 3](rendering-plan.md#phase-3--own-submission-and-native-output).
-The capture results below come from earlier fixtures. The cost of the
-complete native path remains open.
+This source review records the requirements for [native submission](rendering-architecture.md#submission-and-retirement).
+The capture results below come from earlier fixtures. Use the
+[native controls](native-render-qualification.md#execution-and-effect-checks)
+for the complete path.
 
 **Decision.** Keep Graphite's painting machinery. Give the device a small
 encoder for ordered composition, including conversion. Preserve work that

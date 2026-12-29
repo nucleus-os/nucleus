@@ -18,10 +18,10 @@ node, virtual KMS and applications running under another compositor
 do not own that display. Other physical drivers must meet the same
 behavioral contract. Qualify each independently.
 
-The [hardware observation gate](../../graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts) defines
-the remaining gates. Admission is enforced. The [research baseline](../../graphics/native-render-qualification.md#nvidia-display-baseline)
-qualifies specific paths on one mode. Keep the pre-enforcement build
-for comparison. There is no runtime override.
+The [qualified paths](#qualified-display-paths) apply to the recorded
+devices and modes. Preserve the [historical controls](../../graphics/native-render-qualification.md#nvidia-display-baseline)
+for comparison. There is no runtime override. Driver construction, signing,
+installation and recovery stay outside application and renderer builds.
 
 ### Clock and boot verification
 
@@ -682,6 +682,60 @@ and [Intel firmware flip queues](https://github.com/torvalds/linux/blob/v7.3/dri
 as implementation references. Require the same physical evidence before
 claiming support on another driver.
 
+## Qualified display paths
+
+On December 29 UTC the production code in `c56dbd621` ran on the
+[verified .29 pair](#clock-and-boot-verification), kernel 7.3.0-15-generic,
+RTX 4090 and Dell S2725QC over HDMI-A-2 at 3840 × 2160, 120 Hz.
+Automatic clocks, desktop applications open, no load worker. The desktop
+returned to fixed refresh after the trials. Run
+`20261229T053828.600Z-3047206802` passed 16 physical session checks.
+See the [host matrix](../../graphics/application-render-qualification.md#shared-renderer-matrix)
+for application paths and the [scenario inventory](#coverage-by-scenario)
+for checks that use virtual devices or earlier binaries.
+
+| Owner and scope | Evidence | Boundary |
+| --- | --- | --- |
+| DRMDisplayDevice and the display clock | CRTC ABI 1 advertised and qualified on the fixed binding. [Two-sided thresholds and intermediate cursor checksums](#timed-primary-and-cursor-on-29) separate motion from the pending primary. Six isolated positions reproduced three checksums. Ten stationary seconds added no display work | Destination-only motion with an unchanged cursor and equivalent composed primary. Preserve the software wait on other paths. No demonstrated scheduling gain |
+| ScanoutRenderer and DrmOutput | Modifier negotiation, direct kitty at scales 1 and 1.75 and under night light. The native client presented 364 frames across the sampling intervals with two checksums. Nine held direct markers repeated three distinct checksums | The [plane rules](direct-scanout.md#plane-eligibility) apply at every transition. No claim for other GPUs or physical capture under a delayed reader |
+| Primary and overlay planes | The fullscreen client stayed direct under the panel. 306 bare and 308 covered presentations during the sampling intervals. Six valid bare and five valid covered reads each identified two pictures. The two sets were disjoint | One static cover. No precise image timestamp for the covered frames or evidence for overlay contention |
+| Vulkan import and DRM plane color | [Linear video](#video-on-the-primary-plane) matched RGB for all 12 controls. No new overlapping mapping failures or driver assertions | SDR, the measured layouts and flat colors. HDR appearance and decoder layouts remain open |
+| DrmOutput variable refresh | The slow fullscreen client passed the off-grid cadence check. The trace marked 1,525 completions across the run as variable refresh | Completion cadence only. No calibrated first-active time on this path |
+| Session supervisor, shell and seat | The hotkey changed the visible overlay. Login attached to the delegated session. VT return kept the key window and separately preserved lock. After compositor death the supervisor replaced it, then ended the test session on repeated death. The following desktop inherited no stale color state | Session recovery on one display. [Injected loss and revocation](../desktop-handoff-qualification.md#combined-lifecycle) cover policy and retirement |
+
+Load the seat trace with [the frame inspector](../../../tools/frame-inspector.sql).
+Group by process, output, binding generation and submission. All 3,083
+primary submissions had one commit, acceptance, completion, feedback
+offer and desktop flip. No orphan observation, duplicate, discard or
+trace loss was recorded. Of 1,483 matched first-active times, 1,227 were
+composed and 256 direct. Every image was ready by that time and feedback
+used the matched timestamp. The smallest interval from the upper error
+bound to dispatch was 16.344 µs. All 1,596 unsupported observations and
+four absent records yielded receipt estimates, including all 471 covered
+frames. The nine timed and nine direct markers each matched a ready
+image and repeated one checksum per marker on their path.
+
+A controller checksum establishes content only. Thirteen one-shot
+CRC queries logged errors. Count valid samples and require a reading on
+each side of a comparison. With that requirement enforced in `71b42eb0a`,
+`20261229T054253.294Z-1531732347` passed all seven checksum tests. Seven
+bare and six covered readings again distinguished two pictures each.
+The 12 video comparisons passed again with no new mapping errors.
+
+The optimized renderer and GPU/DRM run
+`20261229T053900.537Z-3037538764` passed 399 tests, including import
+refusal and cleanup, video readback, plane decoding, device replacement
+and Linux client delivery. A virtual device proves ordering and pixels.
+Use the [physical trials](../../graphics/render-benchmarking.md#window-timing-after-driver-replacement)
+for window timing.
+
+Requalify each new production pair. Leave physical unplug and reconnect,
+sleep and wake, recovery or rollback boots, disabled vblank startup,
+HDR switching, actual GPU loss, other timings and independent physical
+outputs unmeasured on this pair. Retain [earlier attended results](#seat-lane-on-2026-12-24)
+under their original configurations. A recovery entry selected on disk
+and a temporary-root installation rehearsal do not establish a recovery boot.
+
 ## Procedure
 
 Run the applicable Collider fixture and GPU suites, then
@@ -1246,6 +1300,26 @@ number of codes. The seat lane then compared video with R'G'B' in a session,
 where both went to the display directly and gave one checksum in all 12
 combinations.
 
+On the [December 29 pair](#qualified-display-paths), direct checksums
+alone missed a failure. In `20261229T052305.360Z-3798445103` the driver
+reported 12 overlapping DMA mappings and assertions despite matching RGB.
+Two composed controls reproduced the errors. Separate allocations avoided
+them. Querying the explicit linear image before binding in
+`20261229T053653.780Z-1234796202` showed why. At 3840 × 2160 the NV12
+and P010 luma pixels ended at 8,294,400 and 16,588,800 bytes. Vulkan
+mapped 8,323,072 and 16,646,144 respectively. Chroma at the end of the
+pixels overlapped those mappings.
+
+The [importer](../../../backends/vulkan/Sources/RendererVulkan/NucleusVulkanDmaBuf.swift)
+checks both mapped ranges before binding a shared linear video image.
+The [seat client](../../../integration-tests/session/Tests/SessionIntegrationTests/VideoWindow.swift)
+places chroma after the last 64 KiB luma page on this control. Require
+NV12 and P010, BT.601, BT.709 and BT.2020 at full and limited range to
+match their RGB equivalents and differ from the neighboring color. Inspect
+the kernel log too. The negative contiguous-memory test at device open
+can report a refused scattered allocation. Check separately for mapping
+overlap, assertions, Xid and flip timeouts.
+
 The link's checksum changes every frame while the driver dithers, even over
 a still picture. Compare the blended planes' checksum there, or turn
 dithering off.
@@ -1610,7 +1684,8 @@ The fixtures run in the headless, GPU, virtual KMS and seat lanes and judge
 order, counts and pixels. The physical column names what one RTX 4090 with one
 4K 120 Hz HDMI display has shown. Repeat a row before a claim about a release
 with other binaries. The [seat lane](#seat-lane-on-2026-12-24) ran whole on
-December 24.
+December 24. Use the [December 29 matrix](#qualified-display-paths) for
+the paths repeated on the replacement pair.
 
 | Scenario | Fixtures | Physical display | Unobserved, and what is missing |
 | --- | --- | --- | --- |

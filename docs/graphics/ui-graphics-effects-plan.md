@@ -3,7 +3,7 @@
 Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 The [browser comparison](../platforms/web/browser-graphite-qualification.md#normal-browser-acceptance)
 is the comparison point. This plan owns external delivery of procedural
-paint and explicit Gaussian blur. The [shared renderer](rendering-plan.md)
+paint and explicit Gaussian blur. The [shared renderer](rendering-architecture.md#backdrop-materials)
 owns material diffusion and composition independently of sample delivery.
 
 ## Invariant
