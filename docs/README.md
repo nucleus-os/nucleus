@@ -45,6 +45,7 @@ pending work.
 - [NucleusUI API contract](frameworks/ui/nucleus-ui-api-contract.md)
 - [NucleusUI graphics contract](frameworks/ui/nucleus-ui-graphics-contract.md)
 - [Native layout qualification](frameworks/ui/native-layout-qualification.md)
+- [Native NitroUI qualification](frameworks/nitro-ui/nitro-ui-native-qualification.md)
 - [Application framework architecture](frameworks/application-framework-architecture.md)
 - [Native framework architecture](frameworks/native-framework-architecture.md)
 - [Swift SDK distribution](distribution/swift-sdk-distribution.md)
@@ -81,10 +82,15 @@ and repeat the affected repair, lifetime and recovery checks as owners change.
 1. Qualify [native UI](#native-ui) from a Swift view change through
    presentation. Layout and publication can progress independently.
    Require the combined result before moving on.
-2. Complete the [native application foundations](#native-application-foundations)
-   and prove them in an independent Swift SDK consumer.
-3. Integrate [React through NitroUI](#nitroui-sdk) on that foundation.
-   After the native SDK sample, [Web delivery](#nitroui-on-the-web) and
+2. Start [Hermes and Nitro](#nitroui-sdk) and establish the
+   [Swift interaction reference](#native-application-foundations).
+   Compare the same editable list in Swift and React on macOS and Linux.
+   Prove native ownership, failure handling and release performance, then
+   verify an independent application on the core SDK through SDK Phase 3.
+3. Extend the [native application frameworks](#native-application-foundations)
+   and [NitroUI](#nitroui-sdk) as their consumers require. Prove the Swift
+   document model in an external editor and full NitroUI embedding in SDK
+   Phase 4. After that sample, [Web delivery](#nitroui-on-the-web) and
    [shell evaluation](#first-party-shell-qualification) each have their
    own prerequisites and can proceed independently of native extensions.
 
@@ -440,36 +446,43 @@ comparison.
 
 ### Native application foundations
 
+**Swift interaction reference.** Work alongside NitroUI platform Phase 2.
+Swift applications remain usable without JavaScript or a particular shell.
+
 1. Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
    establishes commands and the keymap for applications, macOS menus
    and shell bindings. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
    in Phase 2 are complete.
-2. Run the two prerequisites for desktop foundations Phase 4 independently.
-   Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   from the [qualified window samples](graphics/application-render-qualification.md#window-timing-checks)
-   on the macOS Phase 4 and Linux Phase 2 hosts. After the keymap, complete
-   [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
-   for text input, pasteboard, accessibility and menus.
-3. Complete desktop foundations Phases 4 and 5 for window lifecycle,
-   single-instance launch, fullscreen, split views, tabs and outlines.
-   Complete [Swift navigation](#application-navigation) and the
-   [application model](frameworks/application-model-plan.md) for undo,
-   preferences, restoration and documents.
-4. Verify [native interaction](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#shared-native-behavior)
-   and [text interaction](#text-interaction). Require the
-   [external editor](frameworks/application-model-plan.md#phase-5--prove-it-outside)
-   to pass on the published SDK. Record its SDK version and results as
-   the Swift reference. Swift applications remain usable without
-   a JavaScript runtime or a particular desktop shell.
+2. After the keymap, complete [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
+   Use the [Linux Phase 2 host](platforms/linux/linux-app-host-plan.md#phase-2--input-text-input-clipboard-and-cursor).
+   Verify [native interaction](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#shared-native-behavior)
+   with the [Swift list](frameworks/nitro-ui/nitro-ui-native-qualification.md#one-application)
+   before NitroUI platform Phase 3.
+3. Independently build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+   from the [qualified window samples](graphics/application-render-qualification.md#window-timing-checks).
+   Use it for the platform Phase 4 release comparison and SDK consumers.
+
+**Wider Swift applications.** Continue each plan as its inputs arrive.
+
+- Desktop foundations Phases 4 and 5 add dynamic windows, single-instance
+  launch, fullscreen, splits, tabs and outlines. These and
+  [Swift navigation](#application-navigation) Phase 5 supply the desktop
+  adapters in NitroUI platform Phase 5.
+- The [application model](frameworks/application-model-plan.md) starts
+  undo after commands, then adds preferences, restoration and documents.
+  Verify [text interaction](#text-interaction) and the
+  [external editor](frameworks/application-model-plan.md#phase-5--prove-it-outside)
+  on the published SDK. Record the editor's SDK version and results for
+  those contracts. Neither the editor nor its document model gates React.
 
 ### NitroUI SDK
 
-Use the qualified [native application foundations](#native-application-foundations)
-as the reference for React. [Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
+[Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
 selected NitroUI 0.6.1 and reproduced its layout bindings on both
-hosts. It reaches its remaining gates in platform
-Phases 3 and 9 and SDK Phase 4. [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
-lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
+hosts. Verify renderer behavior in platform Phase 3, rehearse upgrades
+in Phases 4 and 9 and verify distribution in SDK Phase 4.
+[Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
+lands in platform Phases 1 through 4 and SDK Phase 4. Run the native
 ownership cases before comparing renderer behavior and the staged
 consumer before verifying published packages.
 
@@ -480,20 +493,20 @@ consumer before verifying published packages.
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.
-2. In NitroUI platform Phase 3, mount NitroUI views over NucleusUI with
-   React on the main actor through the `nucleus-os/nitro-ui` fork.
-   Complete native layout Phase 6 on mixed Swift and React roots.
-   Then complete platform Phase 4 for gesture recognizers and animators.
-3. Complete platform Phases 5 through 9 for the desktop's pointer,
-   keys, focus, menus, windows, navigation and accessibility. Add `fetch`
-   and WebSocket through `nitro-networking` on macOS and Linux. Follow
-   with the dev server, developer menu and an inspector for each runtime,
-   then Worklets runtimes and release builds compiled with Static Hermes.
-4. Complete Phases 1 through 4 of the [NitroUI SDK plan](frameworks/nitro-ui/nitro-ui-sdk-plan.md)
-   on macOS and Linux. Verify `NucleusNitroUI` and `NitroModules` in the SDK,
-   the SwiftPM bundling plugin and lockstep npm publication of the
-   `@nucleus-os` and fork packages. Prove external use with a sample in
-   `nucleus-os/samples` that supplies its own Nitro module and view.
+2. In platform Phase 3 mount React on the application's main actor through
+   the `nucleus-os/nitro-ui` fork. Complete native layout Phase 6 on mixed
+   roots. In platform Phase 4 qualify interaction, gestures, animations,
+   [independent application lifetimes and release costs](frameworks/nitro-ui/nitro-ui-native-qualification.md)
+   against Swift on both hosts.
+3. Complete [NitroUI SDK](frameworks/nitro-ui/nitro-ui-sdk-plan.md)
+   Phases 1 through 3 for that application. Export `NucleusNitroUI`,
+   `NitroModules`, the compilers and SwiftPM bundling plugin. Verify the
+   matching published Swift and npm packages from a clean consumer.
+4. Extend the same platform and SDK through platform Phases 5 through 9.
+   Add desktop services and navigation, networking, developer tools
+   and Worklets. Repeat release and upgrade checks across the expanded
+   package set. Complete SDK Phase 4 with a custom module, view and
+   embedded root in `nucleus-os/samples`.
 5. SDK Phase 5 supplies WebGPU on one Dawn device per
    application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
 6. SDK Phase 6 supplies Web Audio through `nitro-audio-api` on

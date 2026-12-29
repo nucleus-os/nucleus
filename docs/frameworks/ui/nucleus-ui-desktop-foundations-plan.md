@@ -10,8 +10,10 @@ follows the completed Phase 2 of the
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
 Phase 3 can use the [qualified window samples](../../graphics/application-render-qualification.md#window-timing-checks)
-on the macOS Phase 4 and Linux Phase 2 hosts.
+on the macOS Phase 4 and Linux Phase 2 hosts. Its report supplies the
+[native NitroUI comparison](../nitro-ui/nitro-ui-native-qualification.md#measurement-and-acceptance).
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
+Both supply NitroUI platform Phase 5.
 The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant
@@ -60,7 +62,10 @@ reuse. Include a focused row that moves during a snapshot and a popup
 whose anchor disappears. Require stable identity, one event delivery and
 predictable focus restoration. Reuse these cases with Swift inside React
 and React inside Swift in [native integration](../nitro-ui/nitro-ui-native-integration-plan.md)
-Phase 4. Earlier native phases have no dependency on a React host.
+Phase 4. Run the [Swift list](../nitro-ui/nitro-ui-native-qualification.md#one-application)
+after the keymap and native text adapters. Use ordinary declared scenes
+for the reference and the two-window report. Opening additional windows
+on demand comes in Phase 4. Swift fixtures have no React dependency.
 
 ## Phase 1 — Dispatch commands and bind keys
 

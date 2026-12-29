@@ -1,22 +1,14 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 uses the [native UI checks](../../README.md#native-ui).
-Start the runtime in Phase 2 after the
-[native application foundations](../../README.md#native-application-foundations)
-pass on the Swift SDK. Follow the [SDK sequence](../../README.md#nitroui-sdk).
-Phase 3 follows Phase 7 of the [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md)
-and Phase 2 of the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md),
-which supply text input. Phase 4 follows Phase 2 of the
-[NucleusUI desktop foundations plan](../ui/nucleus-ui-desktop-foundations-plan.md),
-and Phase 5 follows its Phases 4 and 5. Its navigation adapter also follows
-[Swift application navigation](../application-navigation-plan.md#phase-5--compose-and-restore-navigation).
-Phase 10 is complete: React Native left
-the repository ahead of the other phases, with the
-[native framework](../native-framework-architecture.md) cutover.
-
-This plan superseded the React Native platform and its plans, which were
-deleted with its code. The [NitroUI SDK plan](nitro-ui-sdk-plan.md) publishes
-what it builds.
+Start Phase 2 when those pass. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+alongside it. Phases 3 and 4 prove an installed application. Complete
+[SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before extending that
+application in Phases 5 through 9. Follow the [cross-plan order](../../README.md#nitroui-sdk).
+The [native framework](../native-framework-architecture.md) cutover
+already retired React Native and its runtime dependencies. The
+[Android port](../../platforms/android/android-render-stack-plan.md#deferred-nitroui-integration)
+remains deferred.
 
 The [desktop shell evaluation](../../desktop/shell/nitroui-shell-plan.md) consumes these
 capabilities after release compilation and SDK bundling qualify. Keep
@@ -47,7 +39,9 @@ hosts. The Web host has separate delivery checks.
   commit creates, updates, and reorders NucleusUI views in the same turn,
   and a gesture recognizer calls its JavaScript callback synchronously. An
   application's main runtime is one Hermes runtime whose event loop is the
-  main actor's.
+  main actor's. Roots sharing that actor share its stalls. Give applications
+  that require independent failure recovery separate processes. A runtime
+  registry alone cannot isolate them.
 - **One native hierarchy per connected root.** The root owns retained
   state for its views. A hybrid host instance borrows a checked identity
   for its view. An embedded Swift or React subtree joins the same
@@ -214,8 +208,8 @@ no bearing on this gate.
 
 - **Hermes.** Hermes `static_h` at NitroUI's pin comes from the
   [Hermes runtime plan](hermes-runtime-plan.md): one Collider product per
-  role and flavor, release and development with the debugger, each with its
-  two compilers, `hermesc` and `shermes`, from the same build.
+  role and flavor. Only development includes the debugger. Verify both
+  against the same release-built `hermesc` and `shermes`.
 - **Nitro.** `nucleus-os/nitro` makes Nitro's Swift and C++ core build on
   Linux: `Darwin` imports become platform conditionals, SimdUTF builds for
   Linux x86_64, and the flags that reach `unsafeFlags` become declarations
@@ -230,13 +224,15 @@ no bearing on this gate.
   load time: generated registration returns its classes as a table, and
   installing Nitro takes the runtime's registry beside its dispatcher.
   `NitroModulesProxy` reads only that registry, so a runtime creates by name
-  only the classes its host gave it, while an object passed in from
-  elsewhere works there.
+  only the classes its host gave it. Require an explicit transfer contract
+  for objects received from another runtime.
 - **Runtime.** `JavaScriptRuntime` owns one Hermes runtime and its thread's
   event loop: tasks run in order, microtasks drain after each task, timers
   fire, and animation-frame callbacks run from NucleusUI's frame callbacks.
   It installs Nitro with the runtime's dispatcher and registry. The main
-  runtime's loop is the main actor's.
+  runtime's loop is the main actor's. Bind queued work to its runtime
+  lifetime. Stop admission, cancel pending work and invalidate external
+  callbacks before disposal. Exercise replacement with pending tasks.
 - **Core specs.** `nitro-ui-core`'s timers, animation frames, logger,
   performance, platform, and URL specs gain `@Nucleus` implementations; URL
   uses NitroUI's shared C++ over Ada. `Platform.OS` reports `macos` or
@@ -251,6 +247,14 @@ explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
 ## Phase 3 — Render NitroUI views with NucleusUI
+
+Use the [Swift reference](../../README.md#native-application-foundations)
+after macOS host Phase 7 and Linux host Phase 2. Start with one native
+window and the first edit, save and reopen in the
+[editable list](nitro-ui-native-qualification.md#one-application).
+Use the actual mutation renderer, generated bindings and a typed Swift
+module. Verify errors, cancellation and disposal in this first application.
+Extend it as the following controls land.
 
 - **Fork.** NitroUI's renderer specs gain `@Nucleus`. Its bundler gains the
   `nucleus` platform, which libraries reach through the `nitro-ui` export
@@ -282,7 +286,21 @@ update, and unmount; a
 edits through an input method; a prop update reaches the first eligible scene revision after its
 commit, with no partial frame.
 
-## Phase 4 — Recognize gestures and animate views
+## Phase 4 — Qualify an interactive native application
+
+Complete [native integration Phase 4](nitro-ui-native-integration-plan.md#phase-4--prove-interaction-and-collection-parity)
+using [desktop foundations](../ui/nucleus-ui-desktop-foundations-plan.md)
+Phases 1 through 3. Keep hardware-dependent input discoverable.
+
+- **Pointer.** Support mouse buttons, hover, wheel and trackpad scroll
+  phases. Use the native hit target and scroll owner.
+- **Keys and focus.** Bind focusable views, tab order, focus and blur.
+  Deliver unbound keys with key, physical code and modifiers after native
+  composition and keymap handling. Invoke commands through the responder
+  chain from shortcuts and native Edit menu items.
+- **Accessibility.** Map labels, roles, values, states, actions and hidden
+  content to the NucleusUI accessibility tree. Keep common semantics in
+  the shared spec. Check host projection and actions during row reuse.
 
 - **Recognizers.** NitroUI's tap, pan, and long-press recognizers are
   NucleusUI gesture recognizers, resolved by NucleusUI's rules.
@@ -312,24 +330,34 @@ no per-frame React commit. A new recognizer decision waits for its owner.
 Reverse motion and replace the target during delivery. Require one terminal
 result and no mutation of a recycled view.
 
-Gate: on macOS and Linux x86_64, each recognizer recognizes its gesture from
-a mouse, a trackpad, and touch; a `gestureRecognizerShouldBegin` that returns
-false lets an enclosing scroll view take the drag; a single tap that requires
-a double tap to fail waits for it; a spring animator settles a view's scale
-and reports completion; stopping an animator leaves the view where it was.
+### Release execution
+
+Use NitroUI's `--static-framework-output` with the pinned `shermes` to
+compile React, the reconciler, renderer and imported framework packages
+to C. Compile that C for the destination. Load the application's separate
+`hermesc` bytecode. Keep source maps and native symbols for diagnostics.
+Verify compatible generated FFI and package inputs before execution.
+Check that a release error maps to its TypeScript line and the executable
+contains no inspector. The SDK plugin consumes this same recipe.
+
+**Gate.** On macOS and Linux x86_64, exercise mouse, trackpad and touch
+recognition. A veto lets an enclosing scroll view take the drag. A single
+tap waits for a required double tap to fail. A spring settles and reports
+completion. Stopping leaves the view where it was. Record physical device
+coverage separately from injected input.
+
+Pass the [native comparison](nitro-ui-native-qualification.md), including
+the independent process failure and release budgets. Run the
+[upgrade checks](nitro-ui-upstream-compatibility-plan.md#phase-3--qualify-upgrades-before-adoption)
+for the packages in use. Then qualify [core SDK delivery](nitro-ui-sdk-plan.md#phase-1--export-the-nitroui-platform).
 
 ## Phase 5 — Complete the desktop
 
-Apply native Phase 4 to mixed interaction and virtualized collections.
-Use optional capability contracts for hardware-dependent features.
+After core SDK delivery and desktop foundations Phases 4 and 5, extend
+the same controls and packages. Use [Swift navigation Phase 5](../application-navigation-plan.md#phase-5--compose-and-restore-navigation)
+for the navigation adapter.
 
-- **Pointer.** The fork adds hover enter and leave, mouse buttons, scroll
-  wheels and trackpad scrolling with their phases, and cursor shape to
-  NitroUI's `View`.
-- **Keys and focus.** The fork adds focusable views, tab order, focus and
-  blur, and key down and up with the key, the physical code, and modifier
-  flags. A view receives the keys the NucleusUI keymap does not bind, and
-  focus follows NucleusUI's focus chain.
+- **Pointer.** Add cursor shape to NitroUI's `View`.
 - **Commands and menus.** `@nucleus-os/menus` presents application menus and
   context menus through the commands of Phase 1 of the desktop foundations
   plan. An application menu item registers a command under a stable ID in
@@ -345,9 +373,6 @@ Use optional capability contracts for hardware-dependent features.
   Keep a single committed path across Swift and JavaScript.
 - **Platform services.** Appearance, clipboard, and opening URLs reach their
   NucleusUI services.
-- **Accessibility.** The fork adds accessibility props (label, role, value,
-  state, actions, and hidden) to the common view contract where semantics agree, and
-  Nucleus projects them into the NucleusUI accessibility tree.
 
 Gate: on macOS and Linux x86_64, a test application hovers, right-clicks for
 a context menu whose choice resolves its promise, scrolls with a wheel and a
@@ -439,32 +464,15 @@ value to native code synchronously; a callback whose runtime was destroyed
 fails with an error, not a crash; `js-debug` stops at a breakpoint in a
 worklet.
 
-## Phase 9 — Compile release builds with Static Hermes
+## Phase 9 — Qualify the full release build
 
-Complete the upstream upgrade rehearsal, including release FFI generation
-and comparison against development behavior.
+Repeat [release execution](#release-execution) and the
+[native comparison](nitro-ui-native-qualification.md) with the expanded
+package set. Complete the upstream upgrade rehearsal, including release
+FFI generation and comparison against development behavior. Confirm that
+applications using only the core packages retain their dependency graph.
 
-Release builds compile React, its reconciler, NitroUI's renderer, and the
-NitroUI packages an application imports to C with `shermes`, as NitroUI's
-`--static-framework-output` does, and the application target compiles that C.
-The application's own code ships as Hermes bytecode with its source map, and
-the build keeps its native symbols beside it.
-
-Gate: on macOS and Linux x86_64, the release list application launches, its
-time from launch to first frame is recorded in the render benchmarks beside
-the bytecode-only build's, an exception thrown in release maps through the
-source map to its TypeScript line, and the release binary contains no
-inspector.
-
-## Phase 10 — Retire React Native
-
-Achieved with the frameworks cutover, before the NitroUI runtime landed:
-`NucleusReactRuntime`, its C++ bridges, tests, benchmarks, and sanitizer
-harness, the `react-native/` workspace and test apps, the React Native,
-Hermes, folly, glog, fmt, double-conversion, and fast_float submodules, and
-SwiftNIO, NIO-SSL, and AsyncHTTPClient, which only React Native used, left
-the repository; Bun left hygiene and CI. The architecture documents and the
-agent guide no longer describe React Native, and the superseded React Native
-plans were deleted. NitroUI can later use the
-[native Swift Android host](../../platforms/android/android-render-stack-plan.md#deferred-nitroui-integration). Hermes returns
-as a Collider product under the [Hermes runtime plan](hermes-runtime-plan.md).
+**Gate.** On macOS and Linux x86_64 record launch to first frame for
+the release list beside a bytecode-only benchmark control. Recheck
+source maps, inspector exclusion and the core application's budgets
+before [full external embedding](nitro-ui-sdk-plan.md#phase-4--the-external-sample).

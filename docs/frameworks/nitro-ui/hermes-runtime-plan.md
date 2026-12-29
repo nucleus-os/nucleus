@@ -2,8 +2,8 @@
 
 Status: active. Phases 1 through 5 land in
 [NitroUI platform Phase 2](nitro-ui-platform-plan.md) after the
-[native application foundations](../../README.md#native-application-foundations).
-Phase 5 verifies the runtime integration.
+[native UI checks](../../README.md#native-ui). The Swift interaction
+reference can proceed alongside them. Phase 5 verifies runtime integration.
 Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
 
@@ -19,11 +19,11 @@ the browser's JavaScript engine and has no Hermes target.
   fork carries only what Nucleus needs and upstream does not yet have, each
   change offered upstream. Moving NitroUI's pin moves this one in the same
   change.
-- **One native build per role and flavor.** A `hermes.<flavor>.<role>` task builds
-  the VM, its JSI implementation, and the host compilers `hermesc` and
-  `shermes` in one upstream CMake build, so bytecode, Static Hermes units,
-  and the runtime that loads them cannot disagree on their version, their
-  bytecode format, or their build options. Cross-compilation reuses
+- **One native build per role and flavor.** A `hermes.<flavor>.<role>` task
+  builds the VM and JSI with upstream CMake. The release build also produces
+  the host compilers `hermesc` and `shermes` for both flavors. Verify both
+  runtimes accept the same bytecode and Static Hermes units and reject
+  incompatible inputs before loading. Cross-compilation reuses
   these host executables and builds the VM and JSI for the destination.
   Nothing else compiles Hermes.
 - **Two flavors.** The release flavor carries no debugger. The development
@@ -213,9 +213,10 @@ archive contains no debugger symbols.
 The NitroUI platform's runtime links each role's Hermes product, the release
 flavor in release builds and the development flavor in development builds,
 as Phase 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md)
-describes, and the [NitroUI SDK plan](nitro-ui-sdk-plan.md) ships each as a
-binary target of its platform's SDK slice, with `hermesc` and `shermes` as
-executable artifact bundles from the same build.
+describes. Record the source, compiler and runtime identities together for
+the [installed release comparison](nitro-ui-native-qualification.md).
+[SDK Phase 1](nitro-ui-sdk-plan.md#phase-1--export-the-nitroui-platform)
+exports the verified pair of flavors and their shared tools.
 
 Gate: NitroUI platform Phase 2's gate passes against these products, and
 `nm` finds no second copy of any Hermes symbol in a NitroUI application on

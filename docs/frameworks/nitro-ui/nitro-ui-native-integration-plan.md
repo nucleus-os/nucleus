@@ -1,10 +1,9 @@
 # NitroUI native integration plan
 
 Status: active. Phase 1 passed the Swift ownership checks. Phase 2
-uses the [qualified Swift application](../../README.md#native-application-foundations)
-as its reference.
+starts after the [native UI checks](../../README.md#native-ui).
 Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
-Phases 1 through 3 respectively. Phase 4 lands with platform Phase 5.
+Phases 1 through 3 respectively. Phase 4 lands with platform Phase 4.
 Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
 
 ## Invariant
@@ -30,6 +29,13 @@ reentry, abandoned render, unmount during measurement and late results after
 runtime shutdown. Exercise prompt and delayed garbage collection. Require
 deterministic native cleanup, and wait for final GPU use independently of
 collector timing. Repeat on generator and runtime upgrades.
+
+Keep synchronous calls within the owning application. Multiple roots on
+one main actor share its stalls. A registry limits construction in one
+runtime. It grants no authority over another process. Keep view identities,
+closures, raw pointers and GPU ownership local. Test
+[root, runtime and process failure](nitro-ui-native-qualification.md#independent-lifetimes)
+separately.
 
 ## Phase 1 — Establish native ownership
 
@@ -142,6 +148,8 @@ Gate on a 10,000-item collection with bounded visible and prefetched cells,
 rapid filtering, reordering, deleted focused rows, late image completion
 and close during a pending snapshot. Compare with the Swift-only fixture.
 Record mount counts, memory, scroll position and callback outcomes.
+Repeat the [editable list and lifetime cases](nitro-ui-native-qualification.md)
+in release mode before exporting the integration.
 
 ## Phase 5 — Qualify external embedding
 

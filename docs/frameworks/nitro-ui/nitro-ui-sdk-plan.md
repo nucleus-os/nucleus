@@ -1,16 +1,11 @@
 # NitroUI SDK plan
 
-Status: active. Phase 1 follows Phase 9 of the
-[NitroUI platform plan](nitro-ui-platform-plan.md) and the
-[Linux SDK](../../distribution/swift-sdk-distribution.md#linux-sdk) delivered in 0.8.0.
-Phases 2 through 4 follow it in order and publish the platform with a sample.
-Phase 5, WebGPU, Phase 6, Web Audio through `nitro-audio-api`, Phase 7,
-three.js and React Three Fiber, and Phase 8, `nitro-mmkv`, follow Phase 4 in
-order. All eight phases qualify native delivery. [Optional Web delivery](#optional-web-delivery)
+Status: active. Phases 1 through 3 deliver the core native SDK after
+[platform Phase 4](nitro-ui-platform-plan.md#phase-4--qualify-an-interactive-native-application).
+Phase 4 verifies the expanded SDK after platform Phase 9. Phases 5 through
+8 add native libraries in order. [Optional Web delivery](#optional-web-delivery)
 is deferred until Phase 4 and [Web Phase 6](../../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 pass. It proceeds independently of native Phases 5 through 8.
-
-This plan superseded the React Native SDK plan.
 
 ## Invariant
 
@@ -27,28 +22,27 @@ Swift package is its `nucleus/` project.
   that launches a NitroUI application, a NucleusUI view that hosts a NitroUI
   root inside a scene composed in Swift, the bundle source either loads, and
   the registration of the Nitro classes an application links.
-- Hermes, Nitro and Worklets ship as binary targets beside Skia. Each uses
-  an XCFramework on macOS and a static-library artifact bundle on Linux,
-  with one GitHub Release per checksum. The SDK carries
+- Hermes and Nitro ship as binary targets using the
+  [native SDK distribution contract](../../distribution/swift-sdk-distribution.md).
+  Add the Worklets package with platform Phase 8. The SDK carries
   `hermesc` and `shermes` built from the same Hermes source as the runtime,
   so bytecode, compiled framework, and runtime cannot disagree.
 - An application extends Nucleus natively through Nitro. It declares modules
   and views as Nitro specs implemented in its own Swift or C++, and installs
   libraries whose specs carry `@Nucleus` implementations, in development and
   shipped builds alike.
-- The `@nucleus-os` npm packages publish from the same protected-main
-  revision as the SDK, at the SDK's version: Nucleus's own packages and the
-  forks' Nitro, NitroUI, and Worklets packages. The SDK carries a manifest of
-  the exact JavaScript versions its native code was built against, and its
-  bundling plugin fails a build whose installed version of any of them
-  differs.
+- Publish the supported `@nucleus-os` npm packages, including forks,
+  from the SDK revision at its version. Record each upstream version and
+  revision separately. One manifest identifies the compatible native
+  artifacts, JavaScript packages, generators and compiler inputs.
+  Check the exact dependencies selected by the application. Reject
+  missing, mismatched or unsupported inputs before running its code.
 
 ## Decisions
 
 - **The JavaScript packages publish to npm.** NitroUI resolves modules from
   `node_modules`, and an application already installs `react` and NitroUI
-  from npm. The forks publish their packages under `@nucleus-os` at the
-  upstream version they carry, and an application aliases each upstream name
+  from npm. An application aliases each upstream name
   to its fork (`nitro-ui-renderer`, `nitro-core`, `react-native-worklets`,
   and the rest), so libraries that import upstream names resolve the forks.
   The aliases go away for each package whose Nucleus platform upstream
@@ -64,12 +58,12 @@ Swift package is its `nucleus/` project.
   and pinned dependencies. Installed releases use the SDK's `hermesc` for
   the application and `shermes` for the framework. [Web builds](#optional-web-delivery)
   emit browser JavaScript and generated bindings to Swift/Wasm.
-- **Versions match exactly.** The SDK's packages declare `react`, the NitroUI
-  packages, Nitro, and Worklets as exact peer dependencies, the versions the
-  native build compiles. Ranges would admit combinations the SDK never built.
-- **Test applications are applications.** A test that runs TypeScript runs a
-  NitroUI application under `nitro-ui/test-apps`, bundled or served exactly
-  as a consumer's is.
+- **Versions match exactly.** Pin each required peer, including React,
+  to the version exercised with the native build. Adding a library must
+  leave applications that omit it free of its tools and runtime.
+- **Test the consumer path.** Bundle independent synthetic fixtures with
+  the same tools and registration path as applications. Keep external
+  samples and their checks in their own repository.
 - **Implementations live in local packages.** An application's own modules
   and views live in a SwiftPM package inside its `nucleus/` project, whose
   targets Nitrogen generates with the C++ interoperability Nitro's Swift
@@ -80,10 +74,10 @@ Swift package is its `nucleus/` project.
   `tsc`, the bundler, and SwiftPM read it without a generation step. The
   plugin regenerates it in its work directory and fails the build, naming
   the file, when the checked-in output differs from its spec.
-- **Registration follows the target graph.** The plugin collects the Nitro
-  registration tables of the application target's recursive dependencies,
-  and the host builds the main runtime's registry from them. An application
-  never lists its modules by hand.
+- **Registration follows the target graph.** The plugin collects linked
+  registration tables. The embedding host selects the entries allowed
+  in each runtime before loading a bundle. Test a linked class excluded
+  from one runtime. JavaScript cannot add native implementations.
 - **Libraries reach Nucleus through Nitro.** A library supports Nucleus by
   declaring `@Nucleus` implementations in its specs and, where its
   JavaScript differs, a `nitro-ui` export. Its npm package carries the
@@ -92,6 +86,12 @@ Swift package is its `nucleus/` project.
   Nucleus implementation do not run on Nucleus.
 
 ## Phase 1 — Export the NitroUI platform
+
+Start with the packages used by the [native application](nitro-ui-native-qualification.md).
+Include the core renderer, controls, input and a consumer-defined Swift
+module. Keep networking, developer services and Worklets out of this
+dependency graph. Apply the [public API review](../../architecture/system-architecture-qualification.md#baseline-review)
+to each addition.
 
 Expose the [native integration](nitro-ui-native-integration-plan.md)
 contract for custom Swift views and embedded React roots. Document
@@ -102,8 +102,8 @@ capability discovery and unsupported operations. Include matching layout
 bindings and generator inputs in the [compatibility set](nitro-ui-upstream-compatibility-plan.md).
 
 `NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
-public products in `AGENTS.md`. The export carries Hermes, Nitro and
-Worklets as binary targets, their public headers in the header tree, and
+public products in `AGENTS.md`. The export carries Hermes and Nitro
+as binary targets, their public headers in the header tree, and
 `hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
 Linux x86_64. Every public declaration carries a doc comment, and the
 application type's shows a NitroUI application launched from `@main`.
@@ -119,9 +119,9 @@ Exclude the reference provider from the Nucleus link and SDK payload.
 ## Phase 2 — Bundle in the consumer's build
 
 `NitroUIBundlePlugin` bundles the application in every build. Debug builds
-embed bytecode and load from a dev server URL when one is given. Release
-builds embed bytecode for the application's code and compile the framework C
-of Phase 9 of the platform plan into the application target. The plugin runs
+embed bytecode. Platform Phase 7 adds loading from a development server.
+Release builds use the [platform recipe](nitro-ui-platform-plan.md#release-execution)
+to compile framework C and embed application bytecode. The plugin runs
 Nitrogen over every spec in the target's dependency graph, fails on stale
 output, collects the registration tables, and checks the version manifest.
 
@@ -136,20 +136,28 @@ JavaScript tools or Hermes.
 
 ## Phase 3 — Publish the platform with the SDK
 
-The `publish-sdk` job publishes `@nucleus-os` packages beside the SDK at its
-version: `@nucleus-os/window`, `@nucleus-os/menus`, and `@nucleus-os/input`,
-and the forks' Nitro, NitroUI, and Worklets packages. The `nucleus-sdk` skill
-teaches creating a NitroUI application's `nucleus/` project, declaring Nitro
-modules and views for Nucleus, and shipping a library's Nucleus
-implementation.
+Verify the staged Swift and npm packages together with the consumer
+fixture. Include the Nitro and NitroUI forks and input bindings. Document
+the supported set, unsupported imports and the exact build inputs in the
+SDK and its skill. Test a mismatched compiler, stale binding and wrong
+bundle before exercising the matching artifacts.
 
-Gate: after a publication, a clean machine creates the `nucleus/` project for
-a NitroUI starter application from the published packages and SDK alone, and
-builds and runs it on macOS and on Linux x86_64.
+**Gate.** On clean macOS and Linux x86_64 hosts build the editable list
+in `nucleus-os/samples` from published packages alone. Implement its store
+as an application Nitro module. Repeat [native qualification](nitro-ui-native-qualification.md)
+in release mode, including teardown with a pending save. Record versions
+and results separately for staged and published packages. Keep the
+external sample independent of platform CI and publication.
 
 ## Phase 4 — The external sample
 
-The example in `nucleus-os/samples` is a NitroUI application with
+Extend the same SDK as platform Phases 5 through 9 qualify menus,
+windows, navigation, networking, development tools and Worklets.
+Add each supported package to the manifest and repeat the affected
+consumer checks. Verify the core consumer still builds independently.
+Teach custom views and library distribution in the SDK skill.
+
+After platform Phase 9, expand the example in `nucleus-os/samples` with
 `ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
 declares a Nitro module and a Nitro view in its own Swift, and it installs a
 packed library that ships a Swift and a C++ hybrid object for Nucleus.
@@ -298,8 +306,9 @@ Phase 6 supplies the loader, browser host and versioned SDK inputs.
    bindings, Wasm exports and JS assets together before startup. Verify
    the Web build and download have no dependency on the Hermes runtime,
    its compilers, JSI or application bytecode.
-2. Qualify the [Web host](nitro-ui-platform-plan.md#web-host) with an
-   independent editable list. Mount a React root beside a Swift control.
+2. Qualify the [Web host](nitro-ui-platform-plan.md#web-host) with the
+   [same editable list](nitro-ui-native-qualification.md#one-application).
+   Mount a React root beside a Swift control.
    Replay the same TypeScript on installed Hermes and the browser engine.
    Change Unicode labels, reorder rows and edit text during composition.
    Compare layout, event order, focus, accessibility and synchronous

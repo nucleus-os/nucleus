@@ -2,8 +2,9 @@
 
 Status: active. Phase 1 selected the upstream sources and reproduced
 layout generation on both roles for [platform Phase 1](nitro-ui-platform-plan.md).
-Phase 2 lands with platform Phase 3. Phase 3 completes with platform
-Phase 9. Phase 4 lands with [SDK Phase 4](nitro-ui-sdk-plan.md).
+Phase 2 lands with platform Phase 3. Phase 3 covers the core packages
+in platform Phase 4 and completes with the full set in platform Phase 9.
+Phase 4 lands with [SDK Phase 4](nitro-ui-sdk-plan.md).
 
 ## Invariant
 
@@ -81,6 +82,11 @@ An existing upstream limitation cannot waive a Nucleus safety requirement.
 
 ## Phase 3 — Qualify upgrades before adoption
 
+Before [core SDK delivery](nitro-ui-sdk-plan.md#phase-3--publish-the-platform-with-the-sdk),
+exercise the upgrade and rejection cases below for the renderer, layout
+bindings, Nitro, Hermes and bundler. Include the [native release workload](nitro-ui-native-qualification.md).
+Keep each unsupported package out of the consumer's dependency graph.
+
 Extend the suite as platform features land. Cover focus, gesture relations,
 accessibility, collection reuse, networking, debugger pause, Fast Refresh,
 worker isolation and Static Hermes release execution. Run old and candidate
@@ -101,7 +107,8 @@ set. Check that a generator or ABI input change invalidates its consumers.
 
 ## Phase 4 — Verify distribution and retain the checks
 
-Build the third-party sample with the staged Swift and npm payloads.
+Repeat the core consumer checks with the expanded Swift and npm payloads.
+Build the third-party sample independently.
 Verify a single compatible runtime and renderer, aliases, spec generation,
 native embedding and release bundling. Recheck the published artifacts.
 Record the upstream distance, outstanding authored changes, affected
