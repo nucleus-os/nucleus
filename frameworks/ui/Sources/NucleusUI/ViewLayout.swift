@@ -66,6 +66,25 @@ enum LayoutChange {
 }
 
 extension View {
+    /// Creates a stack of arranged subviews. By default the stack fills
+    /// its axis in priority order and stretches automatic cross sizes.
+    /// Use `init(flow:gap:alignment:wrap:sizing:)` for explicit flex weights.
+    public convenience init(
+        axis: StackAxis, spacing: Double = 0, alignment: LayoutAlignment = .stretch,
+        distribution: StackDistribution = .fill
+    ) {
+        let sizing: LayoutFlexSizing =
+            switch distribution {
+            case .fill, .equalSpacing: .fill
+            case .fillEqually: .equal
+            case .fillProportionally: .proportional
+            }
+        self.init(
+            flow: axis == .horizontal ? .row : .column,
+            gap: spacing, alignment: alignment, sizing: sizing)
+        if distribution == .equalSpacing { layoutStyle.justifyContent = .spaceBetween }
+    }
+
     /// Creates a flex container. Only arranged members participate in automatic layout.
     public convenience init(
         flow: LayoutFlow, gap: Double = 0, alignment: LayoutAlignment = .stretch,

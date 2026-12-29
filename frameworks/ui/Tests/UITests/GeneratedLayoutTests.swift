@@ -13,8 +13,9 @@ import UITestSupport
     nonisolated static let seeds =
         Array(1...400) + [764, 1195, 1400, 2764, 3912, 4527, 5487, 5589, 6350]
 
-    @Test(arguments: seeds) func editedTreesMatchFreshTrees(seed: Int) {
-        var random = Random(seed: seed)
+    @Test(arguments: seeds, [LayoutFlexSizing.flexible, .fill])
+    func editedTreesMatchFreshTrees(seed: Int, sizing: LayoutFlexSizing) {
+        var random = Random(seed: seed, sizing: sizing)
         let tree = Tree(&random)
         for step in 0..<12 {
             if step > 0 {
@@ -176,8 +177,10 @@ private final class Tree {
 
 private struct Random {
     private var state: UInt64
+    private let sizing: LayoutFlexSizing
 
-    init(seed: Int) {
+    init(seed: Int, sizing: LayoutFlexSizing) {
+        self.sizing = sizing
         state = UInt64(seed) &* 0x9E37_79B9_7F4A_7C15
         for _ in 0..<5 { _ = next(2) }
     }
@@ -265,6 +268,8 @@ private struct Random {
         if next(4) == 0 { style.wrap = next(3) == 0 ? .wrapReverse : .wrap }
         if next(6) == 0 {
             style.flexSizing = [.flexible, .equal, .proportional, .equalSpacing][next(4)]
+        } else {
+            style.flexSizing = sizing
         }
         if next(6) == 0 { style.reverse = true }
         if next(8) == 0 { style.aspectRatio = Double(1 + next(4)) / 2 }

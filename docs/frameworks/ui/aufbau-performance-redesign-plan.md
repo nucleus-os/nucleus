@@ -2,7 +2,8 @@
 
 Status: active. Phases 0–12 are complete on Linux. The
 [application layout comparison](native-layout-qualification.md#application-layout-comparison)
-records the Phase 13 priority checks. Native stack defaults are next.
+records the Phase 13 priority and Swift stack checks. Custom containers
+are next. Wider application qualification remains open.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -208,14 +209,13 @@ core in this order:
 
 1. **Implemented.** [Per-axis priorities](nucleus-ui-api-contract.md#layout-model)
    order existing flex sharing. The fixed-size comparisons with AppKit
-   pass on both axes. Check the remaining control cases in step 2.
-2. Native defaults for stacks built in Swift, with filling as the
-   default distribution. Compare each shared arrangement with
-   `NSStackView` on macOS. Run the [application cases](native-layout-qualification.md#application-layout-comparison)
-   before choosing a Swift stack interface. Use UIKit axis, spacing,
-   alignment and distribution terminology for matching semantics. Add a
-   distinct stack type only if it owns behavior the styled view cannot
-   express cleanly. Keep one solver and one ordered child hierarchy.
+   pass on both axes.
+2. **Implemented.** [Swift stacks](nucleus-ui-api-contract.md#layout-model)
+   use `View(axis:spacing:alignment:distribution:)` and default to fill.
+   The existing line solver and hierarchy handle all four distributions.
+   The [AppKit comparison](native-layout-qualification.md#application-layout-comparison)
+   checks both axes and a real row of controls. Continue application
+   and accessibility checks as the container model expands.
 3. A public container protocol with the same caching and skipped work as
    the built-in containers. Only a custom container pays for a callback.
 4. Anchored placement, then alignment guides resolved by a named

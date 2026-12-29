@@ -29,11 +29,31 @@ reproduce two observations without the samples checkout.
    truncating title. Check narrow constraints and explicit stretch too.
 
 The [Mac stack comparison](../../../platforms/macos/Tests/MacHostTests/MacStackLayoutTests.swift)
-uses required container dimensions and two intrinsic leaves with
-different priorities. Frames matched `NSStackView` on both axes at
-84, 104, 64 and 84 points, including the four-point gap. The initial
-unconstrained AppKit root expanded during compression, so the test now
-checks the actual offered size before comparing children.
+uses required container dimensions. An unconstrained AppKit root
+expanded during compression, so check the actual offered size first.
+Compare two or three intrinsic leaves on both axes, centered across
+40 points, with four-point gaps and zero insets. Use 40-point leaves
+or, for proportional filling, lengths of 24, 56 and optionally 40.
+Offer 84, 104, 64 and 84 points for a pair and 128, 158, 98 and
+128 for three. All four [stack distributions](nucleus-ui-api-contract.md#layout-model)
+matched `NSStackView` in these cases. The last leaf has lower
+compression resistance. The first has lower hugging in the filling
+pair and all three-child cases. AppKit grew that leaf before expanding
+gaps and compressed the weaker leaf before enforcing equal shares.
+
+Also compare how a label, editable field and button with six-point
+gaps adjust to 28 extra points and eight missing points in a row.
+Each system keeps its own text and bezel metrics. With no intrinsic
+width on `NSTextField`, summing its sentinel value as a width collapsed
+the field and compressed the label. Give that field the Nucleus field's
+preferred width at the same hugging and compression priorities.
+Both rows now put the entire change into the field and return to their
+original widths. This checks allocation, not typographic equivalence.
+
+The UI suites exercise tie breaking, direction reversal, hit testing,
+hidden membership and a wrapped label at 12 and 18 points. Replay
+all 409 generated histories both with explicit flex and with filling as
+the default. Compare every edit with a fresh solve.
 
 On Linux CPU 6, the deployed live runs `priorities-base-a` and
 `priorities-base-b` preceded the priority change. In `priorities-a` and
@@ -47,10 +67,9 @@ For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
 Use fixed intrinsic test leaves to isolate allocation from font metrics.
-Then repeat with real labels, a button and a field at natural size, in
-surplus and under compression. Check baseline, wrapping and hit regions.
-Test both axes, equal and unequal priorities, direction reversal and
-increased text scale. For ambiguous ties state the Nucleus rule explicitly.
+Extend the control comparison to columns, first and last baselines,
+wrapping, hit regions, direction reversal and increased text scale.
+For ambiguous ties state the Nucleus rule explicitly.
 
 Remove one arranged child, hide another and reorder the rest. Check
 hierarchy, frames, focus, accessibility order and surviving identity

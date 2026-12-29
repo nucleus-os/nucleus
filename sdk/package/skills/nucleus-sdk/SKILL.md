@@ -234,19 +234,26 @@ final class RootView: View {
 - Views are main-actor classes. For manual placement use `addSubview` or
   `setBody` and override `layout()` to assign frames. Colours come from
   `effectivePalette`, which follows the system appearance.
-- For automatic layout, use `import Nucleus`. Create `let row = View(flow: .row, gap: 8, alignment: .center)`
-  and call `row.setArrangedBody { title; View().grow(1); button }`.
-  Use `View(flow: .column)` for vertical stacks and `View(grid:)` with
-  `LayoutGrid` for tracks. Set `layoutStyle` on each member for grow,
-  shrink, basis, size limits and positioning. Views default to shrink 1.
+- For automatic layout, use `import Nucleus`. Create a stack with
+  `View(axis: .horizontal, spacing: 8, alignment: .center)` or
+  `View(axis: .vertical)`. Add members with `setArrangedBody` or
+  `addArrangedSubview`. Stacks fill by default and stretch automatic
+  cross sizes. Other distributions are `.fillEqually`,
+  `.fillProportionally` and `.equalSpacing`. Stack spacing is a minimum.
+  For explicit weights use `View(flow: .row, gap: 8)` and put
+  `View().grow(1)` between a title and a button to absorb surplus.
+  Use `View(grid:)` with `LayoutGrid` for tracks. Set `layoutStyle`
+  on each member for basis, size limits and positioning.
   In a row, lower `layoutStyle.horizontalPriorities.compressionResistance`
   to shrink a label before its neighbors. Among growing children, lower
   `hugging` takes surplus first. Use `verticalPriorities` in columns.
-  Equal priorities share by weight. Zero weights stay fixed.
+  Equal priorities share by weight. A filling stack supplies unit
+  weights. Explicit flexible lines respect zero weights.
   Call `invalidateIntrinsicContentSize()` when custom leaf metrics change.
   Read fractional frames and `layoutResult` after `layoutIfNeeded()`.
-  Grid positions are zero-based. Percentages use fractions. Hidden views
-  reserve space and excluded views have zero frames. The nearest positioned
+  Grid positions are zero-based. Percentages use fractions. `isHidden`
+  collapses a member. `layoutStyle.visibility = .hidden` reserves its
+  space and `.excluded` gives a zero frame. The nearest positioned
   ancestor or root supplies an absolute box's reference edges.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.

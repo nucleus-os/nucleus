@@ -290,7 +290,9 @@ extension LayoutTree {
         let edges = edges(node)
         let gap = row ? arrangement.columnGap : arrangement.rowGap
         let wraps = arrangement.wrap != .noWrap
-        let sharing = arrangement.sharing
+        // A filling stack supplies unit factors as we read each member.
+        // From there on it is the same priority-aware flexible line.
+        let sharing = arrangement.sharing == .fill ? LayoutFlexSizing.flexible : arrangement.sharing
         let inner = offer.inset(edges.total)
 
         // Hold the line outside the tree: a nested query of this container
@@ -308,7 +310,7 @@ extension LayoutTree {
         LayoutDiagnostics.current.lines += 1
         #endif
         for i in stale where line.items[i].stale {
-            read(&line.items[i], inner, row, arrangement.alignItems, wraps: wraps, sharing, pass)
+            read(&line.items[i], inner, arrangement, pass)
             if line.items[i].align.isBaseline { line.alignsBaselines = true }
             if line.items[i].isStatic { line.hasStatic = true }
             if line.items[i].hasOffsets { line.hasOffsets = true }
@@ -400,9 +402,11 @@ extension LayoutTree {
 
     /// Read one child's style and, unless sharing will decide it, its size.
     private mutating func read(
-        _ item: inout FlexItem, _ inner: Offer, _ row: Bool, _ align: LayoutAlignment, wraps: Bool,
-        _ sharing: LayoutFlexSizing, _ pass: LayoutPass
+        _ item: inout FlexItem, _ inner: Offer, _ arrangement: Arrangement, _ pass: LayoutPass
     ) {
+        let row = arrangement.row
+        let sharing = arrangement.sharing
+        let wraps = arrangement.wrap != .noWrap
         let i = Int(item.node)
         let base = inner[row].definite
         let extra = styles[i].rare
@@ -411,13 +415,11 @@ extension LayoutTree {
         let preferred = styles[i].basis
         item.stale = false
         item.isLeaf = links[i].kind == .leaf
-        item.align = styles[i].alignSelf ?? align
+        item.align = styles[i].alignSelf ?? arrangement.alignItems
         item.stretches = item.align == .stretch && across.isAuto
         item.isStatic = styles[i].position == .static
         item.propagates = styles[i].propagatesOverflow
         item.visibility = styles[i].visibility
-        item.grow = styles[i].grow
-        item.shrink = styles[i].shrink
         item.readsMain = dimension.isPercent || preferred.isPercent
         item.readsCross = across.isAuto || across.isPercent
         item.lower = 0
@@ -442,6 +444,16 @@ extension LayoutTree {
             item.margin = Extent()
             item.marginStart = Extent()
             item.hasOffsets = false
+        }
+        if sharing == .fill {
+            let expandGaps =
+                arrangement.justifyContent == .spaceBetween
+                && item.priorities.hugging >= LayoutPriorities().hugging
+            item.grow = expandGaps ? 0 : 1
+            item.shrink = 1
+        } else {
+            item.grow = styles[i].grow
+            item.shrink = styles[i].shrink
         }
         let intrinsic = preferred.intrinsic != nil
         // An unresolved fraction falls back to the preferred size.
@@ -710,6 +722,17 @@ extension LayoutTree {
         for i in range {
             target = coordinate(target - items[i].margin[row])
             total = sum(total, items[i].preferred)
+        }
+        // Under compression a weaker resistance yields before the
+        // distribution. Ties retain the equal or proportional rule.
+        if target < total,
+            range.contains(where: {
+                items[$0].priorities.compressionResistance
+                    != items[run.start].priorities.compressionResistance
+            })
+        {
+            share(&items, range, mainSize - gaps, row)
+            return
         }
         for i in range {
             let part =

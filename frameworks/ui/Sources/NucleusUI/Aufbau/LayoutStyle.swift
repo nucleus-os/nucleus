@@ -61,10 +61,36 @@ public struct LayoutOffsets: Equatable, Sendable {
     }
 }
 
+/// The direction in which a stack places its arranged subviews.
+public enum StackAxis: Sendable {
+    /// From the leading edge toward the trailing edge.
+    case horizontal
+    /// From top to bottom.
+    case vertical
+}
+
+/// How a Swift stack uses the space along its axis.
+public enum StackDistribution: Sendable {
+    /// Let priorities decide which children grow and shrink first.
+    case fill
+    /// Give each child the same share, subject to limits and compression resistance.
+    case fillEqually
+    /// Share in proportion to preferred sizes, subject to limits and compression resistance.
+    case fillProportionally
+    /// Keep the specified gap as a minimum. Children with below-default
+    /// hugging expand first, then the gaps share any remaining surplus.
+    case equalSpacing
+}
+
 /// How each flex line apportions the available main-axis extent.
 public enum LayoutFlexSizing: Sendable {
     /// Distribute surplus and deficit using the individual flex factors.
     case flexible
+    /// Fill the line in priority order. Give every member unit growth
+    /// and shrink factors, respecting its minimum and maximum sizes.
+    /// With `.spaceBetween`, gaps grow before members at or above
+    /// the default hugging priority.
+    case fill
     /// Assign equal shares before applying item limits.
     case equal
     /// Allocate space in proportion to the preferred sizes.

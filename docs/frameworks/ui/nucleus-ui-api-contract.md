@@ -343,10 +343,27 @@ container and an AppKit stack view express the same arrangement, AppKit
 is the reference for the result. Nucleus promises neither source
 compatibility with AppKit nor CSS conformance.
 
-The same axis can have different cross-axis defaults. `View(flow:)`
-defaults to stretch. Setting only `layoutStyle.flow` on a plain view
-keeps the style's start alignment. Choose alignment explicitly when a
-child needs the offered width. `isHidden` collapses an arranged child,
+Create a Swift stack with `View(axis: .horizontal, spacing: 8)` or
+`View(axis: .vertical)`. It uses the existing arranged children and
+layout style. Both this initializer and `View(flow:)` stretch automatic
+cross sizes by default. Setting only `layoutStyle.flow` on a plain view
+keeps the style's start alignment. Set `alignSelf` to `.start` to keep
+a button at its natural width in a stretching column.
+
+| Stack distribution | Allocation along the axis |
+|---|---|
+| `.fill` (default) | Use unit growth and shrink factors in priority order. Equal priorities share surplus equally and compression in proportion to basis. |
+| `.fillEqually` | Assign equal shares subject to size limits. |
+| `.fillProportionally` | Share by preferred size subject to size limits. |
+| `.equalSpacing` | Maintain at least the specified spacing. Children below default hugging grow first. Distribute remaining surplus evenly between children. |
+
+If preferred sizes and gaps exceed the offer and compression resistance
+differs, lower resistance yields first, including in equal and proportional
+stacks. The rule for ties is deterministic in Nucleus. Use `View(flow:)`
+for explicit growth and shrink weights or wrapping. The flex sizing
+option `.equalSpacing` can contract gaps before compressing children.
+
+`isHidden` collapses an arranged child,
 whereas `layoutStyle.visibility = .hidden` reserves its space.
 `removeArrangedSubview` currently detaches a matching
 child from the hierarchy. UIKit's
@@ -361,7 +378,7 @@ in columns. Within each flexible line the lowest hugging priority
 750) shrinks first. A tie uses the ordinary growth or basis-scaled
 shrink weights. Zero weights stay fixed. Reserve the other items'
 preferred sizes and pass unused space or remaining compression on to
-the next priority. Equal and proportional sizing keep their own rules.
+the next priority.
 
 There is no global constraint solver. The [redesign plan](aufbau-performance-redesign-plan.md#phase-13--complete-the-layout-model)
 covers custom containers, anchored placement and alignment guides.

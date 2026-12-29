@@ -473,6 +473,99 @@ import Testing
         }
     }
 
+    @Test func fillingStacksUsePrioritiesWithoutWritingChildWeights() {
+        let stack = View(axis: .horizontal, spacing: 4)
+        let a = View()
+        let b = View()
+        a.layoutStyle.width = .points(20)
+        b.layoutStyle.width = .points(40)
+        stack.setArrangedBody {
+            a
+            b
+        }
+        stack.arrange(in: Rect(width: 84, height: 32))
+        #expect(a.frame == Rect(width: 30, height: 32))
+        #expect(b.frame == Rect(x: 34, width: 50, height: 32))
+        #expect(a.layoutStyle.grow == 0 && b.layoutStyle.grow == 0)
+        stack.arrange(in: Rect(width: 34, height: 32))
+        #expect([a.frame.width, b.frame.width] == [10, 20])
+        a.layoutStyle.horizontalPriorities.hugging = 200
+        stack.arrange(in: Rect(width: 84, height: 32))
+        #expect([a.frame.width, b.frame.width] == [40, 40])
+        stack.layoutDirection = .rightToLeft
+        stack.layoutIfNeeded()
+        #expect(a.frame.x == 44 && b.frame.x == 0)
+        #expect(stack.hitTest(Point(x: 48, y: 8)) === a)
+        b.isHidden = true
+        stack.layoutIfNeeded()
+        #expect(a.frame.width == 84)
+        b.isHidden = false
+        stack.layoutStyle.flexSizing = .flexible
+        stack.layoutIfNeeded()
+        #expect([a.frame.width, b.frame.width] == [20, 40])
+        stack.layoutStyle.flexSizing = .fill
+        stack.layoutIfNeeded()
+        #expect([a.frame.width, b.frame.width] == [40, 40])
+    }
+
+    @Test func stackDistributionsKeepSpacingAndHonorResistance() {
+        for distribution in [
+            StackDistribution.fill, .fillEqually, .fillProportionally, .equalSpacing,
+        ] {
+            let stack = View(axis: .vertical, spacing: 4, distribution: distribution)
+            let items = (0..<3).map { index in
+                let item = View()
+                item.layoutStyle.height = .points(40)
+                if index == 2 {
+                    item.layoutStyle.verticalPriorities.compressionResistance = 500
+                }
+                return item
+            }
+            stack.replaceArrangedSubviews(with: items)
+            stack.arrange(in: Rect(width: 80, height: 98))
+            #expect(items.map { $0.frame.height } == [40, 40, 10])
+            #expect(items.map { $0.frame.y } == [0, 44, 88])
+            stack.arrange(in: Rect(width: 80, height: 158))
+            if distribution == .equalSpacing {
+                #expect(items.map { $0.frame.height } == [40, 40, 40])
+                #expect(items.map { $0.frame.y } == [0, 59, 118])
+                items[0].layoutStyle.verticalPriorities.hugging = 249
+                stack.layoutIfNeeded()
+                #expect(items.map { $0.frame.height } == [70, 40, 40])
+                items[0].layoutStyle.maxHeight = .points(50)
+                stack.layoutIfNeeded()
+                #expect(items.map { $0.frame.y } == [0, 64, 118])
+            } else {
+                #expect(items.map { $0.frame.height } == [50, 50, 50])
+                #expect(items.map { $0.frame.y } == [0, 54, 108])
+            }
+        }
+    }
+
+    @Test func fillingColumnTracksTheHeightOfWrappedText() {
+        let stack = View(axis: .vertical, spacing: 6)
+        let label = Label("A paragraph across several lines of text.")
+        label.lineBreakMode = .byWordWrapping
+        label.numberOfLines = 8
+        let body = View()
+        body.layoutStyle.verticalPriorities.hugging = 100
+        stack.setArrangedBody {
+            label
+            body
+        }
+        for size: Float in [12, 18] {
+            label.font = .systemFont(ofSize: size)
+            for width in [240.0, 104.0, 240.0] {
+                stack.arrange(in: Rect(width: width, height: 480))
+                let measured = label.measure(LayoutConstraints(maxWidth: width))
+                #expect(label.frame.height == measured.height)
+                #expect(body.frame.y == label.frame.height + 6)
+                #expect(body.frame.width == width)
+                #expect(body.frame.y + body.frame.height == 480)
+            }
+        }
+    }
+
     @Test func startAlignedButtonKeepsItsNaturalWidthInAWideColumn() {
         let column = View(flow: .column)
         let button = Button(title: "OK")

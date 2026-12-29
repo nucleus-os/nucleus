@@ -157,7 +157,8 @@ public enum LayoutFlow: Sendable {
 
 /// Relative resistance to resizing an item along one axis of a flex line.
 /// Lower values yield first. Equal priorities share by the flex weights.
-/// A zero weight or a size limit still prevents growth or compression.
+/// In a flexible line, a zero weight prevents growth or compression.
+/// A filling stack assigns unit weights. Both respect size limits.
 public struct LayoutPriorities: Equatable, Sendable {
     /// Resistance to growing beyond the preferred size.
     public var hugging: UInt16
