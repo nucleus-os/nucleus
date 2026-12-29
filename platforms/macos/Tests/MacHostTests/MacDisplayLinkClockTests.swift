@@ -52,6 +52,19 @@ import Testing
         #expect(simultaneous && demand.needsDraw)
     }
 
+    @Test func aCleanTurnChecksResourcesWithoutErasingARetry() {
+        var demand = MacFrameDemand()
+        demand.adopt(unchanged: true)
+        #expect(demand.needsDraw && !demand.requiresPresentation)
+        demand.adopt(unchanged: false)
+        #expect(demand.requiresPresentation)
+        demand.adopt(unchanged: true)
+        #expect(demand.requiresPresentation)
+        demand.drawing = .reply
+        demand.adopt(unchanged: true)
+        #expect(demand.drawing == .reply)
+    }
+
     @Test func aTickCanNameAPresentationWithoutAnIntervalOrDeadline() {
         let target = FrameTarget(presentation: 100, deadline: 0, previous: nil)
         #expect(target.hostSupplied)

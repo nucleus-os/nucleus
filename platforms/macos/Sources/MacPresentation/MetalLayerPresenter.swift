@@ -87,7 +87,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// must eventually sleep even if every drawable is discarded.
     func discarded(_ generation: UInt64, serial: UInt64) {
         guard let attachment, attachment.generation == generation,
-            attachment.output.gate.usage.submitted == serial, !demand.needsDraw, !sampling,
+            attachment.output.gate.usage.submitted == serial, !demand.requiresPresentation,
+            !sampling,
             discardRetries < 3
         else { return }
         discardRetries += 1
@@ -108,15 +109,27 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// attachment draws it anyway.
     func redraw(_ generation: UInt64) {
         guard attachment?.generation == generation else { return }
-        if !demand.needsDraw { demand.drawing = .redraw }
+        demand.adopt(unchanged: false)
         link?.isPaused = false
     }
 
     func adopt(_ scene: ScenePublication, probe: WindowFrameProbe?) {
+        let next = scene.scene
+        let unchanged =
+            publication.map {
+                let old = $0.scene
+                return old.source === next.source && old.revision == next.revision
+                    && old.lockGeneration == next.lockGeneration
+                    && old.rootContexts[outputID] == next.rootContexts[outputID]
+                    && old.rootLayers[outputID] == next.rootLayers[outputID]
+                    && !old.isAnimating && !next.isAnimating
+            } ?? false
         publication = scene
-        self.probe = probe
-        discardRetries = 0
-        if !demand.needsDraw { demand.drawing = .redraw }
+        // A clean UI turn can race the discard of the last drawable.
+        // Keep that edit's observation and its remaining retry budget.
+        if !unchanged { discardRetries = 0 }
+        if !unchanged || probe != nil { self.probe = probe }
+        demand.adopt(unchanged: unchanged)
         link?.isPaused = false
     }
 
@@ -165,7 +178,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func renderReply(to target: FrameTarget) {
-        demand.drawing = .reply
+        if demand.requiresPresentation { demand.drawing = .reply }
         guard let attachment, let current = offered?.target,
             attachment.output.gate.accepts(attachment.generation),
             current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
@@ -226,7 +239,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func presentableOutputIDs() -> [UInt64] { [outputID] }
-    func wantsPresent(_ outputID: UInt64) -> Bool { demand.needsDraw || sampling }
+    func wantsPresent(_ outputID: UInt64) -> Bool { demand.requiresPresentation || sampling }
     func isReadyToPresent(_ outputID: UInt64) -> Bool {
         outputID == self.outputID && offered != nil && acquired == nil && !changingRange
     }

@@ -36,6 +36,21 @@ struct ApplicationSceneTests {
         try await measure(["mutation-scroll"])
     }
 
+    @Test func editAfterIdle() async throws {
+        try await measure(["mutation-single"])
+    }
+
+    @Test func metalResume() async throws {
+        let app = try await SceneApplication(part: "metal-resume")
+        defer { app.stop() }
+        let end = try await app.measurement("control end")
+        print(app.log)
+        #expect(end == "control end complete=true")
+        #expect(app.frontmost && Self.fillsTheDisplay(app.processID))
+        app.stop()
+        try await app.awaitEnd()
+    }
+
     private func measure(_ variants: [String]) async throws {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
@@ -45,14 +60,16 @@ struct ApplicationSceneTests {
             defer { app.stop() }
             _ = try await app.measurement("list ready")
             let scrolling = variant == "mutation-scroll"
-            if scrolling { try await Task.sleep(for: .seconds(2)) }
+            let single = variant == "mutation-single"
+            if scrolling || single { try await Task.sleep(for: .seconds(2)) }
             try #require(Self.fillsTheDisplay(app.processID))
             try #require(app.frontmost)
             app.resume()
             let start = try await app.event("moves", after: -1)
             let end = try await app.event("rests")
             let spent = end.usage - start.usage
-            try #require(end.step - start.step == (scrolling ? 720 : 360) && spent.nanoseconds > 0)
+            let expected = single ? 1 : (scrolling ? 720 : 360)
+            try #require(end.step - start.step == expected && spent.nanoseconds > 0)
             print(
                 "usage \(variant) launch=workspace pid=\(app.processID) steps=\(end.step - start.step)"
                     + " start=\(start.time) end=\(end.time) render_ns=\(spent.rendererNanoseconds)"
@@ -67,6 +84,7 @@ struct ApplicationSceneTests {
             }
             print(result)
             #expect(result.hasSuffix("valid=true"))
+            if single { #expect(!result.contains("first_edit_ns=unknown")) }
             #expect(app.frontmost)
             #expect(Self.fillsTheDisplay(app.processID))
             app.stop()

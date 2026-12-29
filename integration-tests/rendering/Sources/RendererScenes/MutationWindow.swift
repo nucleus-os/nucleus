@@ -14,9 +14,16 @@ package final class MutationWindow: View {
         case plain = "mutation-plain"
         case motion = "mutation-motion"
         case scroll = "mutation-scroll"
+        case single = "mutation-single"
 
         var count: Int { self == .scroll ? 24 : (self == .rows ? 10 : 4) }
-        var steps: Int { self == .scroll ? 720 : 360 }
+        var steps: Int {
+            switch self {
+            case .scroll: 720
+            case .single: 1
+            default: 360
+            }
+        }
     }
 
     private typealias Change = MutationList.Change
@@ -52,6 +59,7 @@ package final class MutationWindow: View {
         self.variant = variant
         switch variant {
         case .motion: changes = [.move]
+        case .single: changes = [.text]
         case .scroll: changes = [.text, .move]
         default: changes = Self.mixed
         }
@@ -155,7 +163,7 @@ package final class MutationWindow: View {
             let clean = scene.lastPublicationMetrics.commits == 0 && list.work == .init()
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
-                if variant == .scroll, let start = processTime() {
+                if variant == .scroll || variant == .single, let start = processTime() {
                     try? await Task.sleep(for: .seconds(1))
                     if let end = processTime(), end >= start { idleCPU = end - start }
                 }
@@ -322,7 +330,7 @@ package final class MutationWindow: View {
         let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))
         var result = "mutation \(variant.rawValue) clean=\(clean) submissions=\(submittedCount)"
         result += " process_cpu_ns=\(cpuSpent.map(String.init) ?? "unknown")"
-        if variant == .scroll {
+        if variant == .scroll || variant == .single {
             let peak = peakResidentBytes()
             valid = valid && stayedVisible && peak != nil && idleCPU != nil && resumed != nil
             func delay(_ time: UInt64?) -> String {

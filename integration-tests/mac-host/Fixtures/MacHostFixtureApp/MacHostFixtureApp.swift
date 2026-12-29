@@ -8,11 +8,9 @@ import Nucleus
 import RendererScenes
 
 @main
-struct MacHostFixtureApp: App {
-    /// The part of the scene that moves.
-    private let part: String
-
-    init() {
+@MainActor
+enum MacHostFixtureApp {
+    static func main() {
         // Launch Services starts the app without the test's standard streams.
         if let path = ProcessInfo.processInfo.environment["NUCLEUS_SCENE_REPORT"] {
             guard let log = FileHandle(forWritingAtPath: path),
@@ -20,6 +18,18 @@ struct MacHostFixtureApp: App {
                 dup2(log.fileDescriptor, STDERR_FILENO) >= 0
             else { exit(3) }
         }
+        if CommandLine.arguments.contains("metal-resume") {
+            DisplayControl.run()
+        } else {
+            SceneFixture.main()
+        }
+    }
+}
+
+private struct SceneFixture: App {
+    private let part: String
+
+    init() {
         let arguments = CommandLine.arguments
         guard let name = arguments.firstIndex(of: "--scene"),
             let value = arguments.dropFirst(name + 1).first,
