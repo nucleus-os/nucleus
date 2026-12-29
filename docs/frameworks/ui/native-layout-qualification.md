@@ -171,9 +171,10 @@ checks the cost including the initial property pass and drawing.
 
 The [split clock](#solver-comparison-inside-nucleusui) isolates work
 after delivery. On grid intrinsic sizing its p50 fell from 103.99 µs
-to 1.50 µs (`a893e352c8` / `707e06f5d9`). The separate
+(`a893e352c8`) to 1.50 µs twice (`716a91fc68` / `8893933556`). The
 [same-view control](#reference-engines-on-the-same-views) measured
-117.82 and 10.90 µs end to end (`8f1861a972` / `9a2ebb0d72`).
+117.82 µs end to end (`8f1861a972`), then 11.09 / 11.15 µs
+(`d273375ab2` / `790df499b7`). Each pair reused its driver binary.
 
 The six live losses in both runs were mounts and removals. Four clean
 operations, three limits edits and percentage resize remained unresolved.
@@ -270,10 +271,8 @@ the [gap review](#competitive-gap-review) to qualify a change.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The live rows
-use the [property update pair](#observation-cost). Same-view and solver
-rows retain the earlier [edits and delivery pair](#edits-and-frame-delivery)
-until each has a new matched pair.
+**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. All comparisons
+use the [property update runs](#observation-cost).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
@@ -281,10 +280,15 @@ controls. A repeated win requires the same operation to win twice.
 | --- | ---: | ---: | ---: |
 | Live common | 22 / 6 / 8 | 22 / 6 / 8 | 22/36 |
 | Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
-| Same views common | 28 / 0 / 8 | 28 / 1 / 7 | 28/36 |
+| Same views common | 27 / 1 / 8 | 25 / 1 / 10 | 24/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
-| Solver common | 25 / 2 / 6 | 24 / 2 / 7 | 24/33 |
+| Solver common | 27 / 2 / 4 | 23 / 3 / 7 | 23/33 |
 | Solver grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
+
+On the [same views](#same-view-breakdown), all three mounts won twice.
+In the solver alone, cold mount and the clean bar lost twice. Cold
+mount took 1.64 / 1.62 ms against 1.17 ms both times for unrounded
+Taffy. The clean wrap lost once at 50 ns against 38 ns for Starlight.
 
 The median live p50 ratio to the fastest reference on each common
 operation is 0.552× / 0.549×. Live common wins
@@ -446,10 +450,10 @@ The gains came from work outside the solver. Record these rules:
 Removal releases each View's storage one object at a time, while the
 reference engines free flat arrays. The Swift runtime also checks the
 executor for every isolated `deinit`, and allocates 8 bytes when the
-caller holds a task-local value. Only building and releasing a subtree
-as a whole can close the rest.
+caller holds a task-local value. Measure these costs separately before
+changing how a subtree owns storage.
 
-### Latest accepted results
+### Solver core comparison
 
 These runs accepted the solver core over shared release libraries. Linux
 x86_64, Swift 6.4.4, CPU 6. Compare the previous solver
@@ -862,10 +866,18 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 29 | 31 leads |
+| Common edits, mount and removal | 31 | 24 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
+
+Only removal of the 341-view tree lost twice, at 55.67 / 55.58 µs
+against 52.47 / 52.44 µs for the faster Taffy mode in each run. Cold
+and feed removals remained unresolved. Three limits edits and percentage
+resize each won once. For example, growing limits fell from 5,141 ns
+to 609 / 613 ns. On the repeat, the paired 95% interval against
+unrounded Taffy showed a saving of 277–426 ns. Its lower bound fell
+short of the 279 ns threshold. Keep the result unresolved.
 
 Clean bar, tree, wrap, words, shaped text, tracks and spans bypass
 both engines. Verify zero solver entries in the diagnostic replay.

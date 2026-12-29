@@ -73,7 +73,7 @@ Keep cold first-edit tails and sparse edits as controls in Phase 4.
 
 ## Phase 4 — Reduce clean entry and scheduling costs
 
-**Complete on Linux.** [Grouped scheduling](native-layout-qualification.md#latest-accepted-results)
+**Complete on Linux.** Grouped scheduling
 removed indirect checks and reduced the ranked clean flush from
 49–53 ns to 34–35 ns. All seven whole calls improved twice without
 allocations, solver work or scheduling visits. Dirty siblings, deferred
@@ -81,10 +81,10 @@ assignments, nested flushes and display requests passed the UI suite.
 
 ## Phase 5 — Reassess competitive gaps
 
-**Complete on Linux.** The [structural review](native-layout-qualification.md#structural-review)
+**Complete on Linux.** The Phase 5 review
 found 5/36 repeated common live leads, 2/6 grid and 12/33 common solver
-leads. The [same-view breakdown](native-layout-qualification.md#same-view-breakdown)
-shows 18/36 common and 4/6 grid. The 30/36 checkpoint remains open.
+leads. The same-view comparison at this phase won 18/36 common
+and 4/6 grid. The 30/36 checkpoint remains open.
 Phases 6–10 address the structural gaps before dedicated kernel tuning.
 
 ## Phase 6 — Shorten the first dirty path
@@ -151,7 +151,7 @@ Transfer, partial detach, weak release and surviving branch checks passed.
 
 ## Phase 10 — Recheck delivery and structural gaps
 
-**Complete on Linux.** The [competitive review](native-layout-qualification.md#structural-review)
+**Complete on Linux.** The Phase 10 review
 found 19/36 repeated common same-view leads and 4/6 grid. The live
 comparison held 5/36 and 2/6. Only cold first edit missed budget.
 Work after placement alone exceeded the fastest full live reference
@@ -160,9 +160,9 @@ and testing existing damage first failed to improve wide changes
 consistently. Removed the trial and kept callback coverage. Measure
 [publication separately](native-layout-qualification.md#sibling-translations-on-linux).
 
-The 30/36 checkpoint remains open. Phases 11–13 explain and close the
-12 remaining active common same-view gaps and the cost of delivering
-to actual Views. Keep all seven clean comparisons in the totals.
+The 30/36 checkpoint remains open. Keep all seven clean comparisons
+in the totals. The [current scorecard](native-layout-qualification.md#linux-scorecard)
+tracks the remaining gaps.
 
 ## Phase 11 — Compare implementations before optimizing
 
@@ -197,7 +197,7 @@ every call into view code, which keeps measurement reentrant without
 relaxing exclusivity enforcement.
 
 Flex grow, percentage resize, full feed and cold mount improved through
-delivery in both runs of the [latest pair](native-layout-qualification.md#latest-accepted-results).
+delivery in both runs of the [solver core comparison](native-layout-qualification.md#solver-core-comparison).
 Reentrant measurement, transfer, partial detach, off-actor release and
 teardown pass the UI suite on Linux and macOS. Edited trees match fresh
 ones over [generated histories](native-layout-qualification.md#separate-measurement-and-placement-on-linux).
@@ -242,15 +242,18 @@ container skips unaffected children.
 
 The [Phase 13 comparison](native-layout-qualification.md#observation-cost)
 won 22/36 common and 6/6 grid rows twice. This phase owns the six
-mounts and removals that lost. Measure the first property update on
+mounts and removals that lost. All three mounts won on the
+[same views](native-layout-qualification.md#same-view-breakdown).
+Isolate the cost of constructing views and the extra work of removing
+the 341-view tree. Measure the first property update on
 ordinary subclasses alongside the [view lifetime controls](../../graphics/render-benchmarking.md#view-lifetime).
 Moving rarely used state to storage allocated on demand reduced a View
 from 960 to 624 bytes in the earlier delivery trials. Measure the current
 stride before testing construction and release of a known subtree as a unit.
 
-The solver does not own these costs. Attribute View construction, the
-work after mount and removal by the same ablation method. Keep the state a dirty line reads contiguous, and
-reserve a known subtree once so mount touches each page once. Release
+Compare construction, attachment and teardown separately. Keep the
+state a dirty line reads contiguous. Test reserving a known subtree
+once and count the pages touched during mount. Release
 of a deep tree stays iterative. Keep one
 hierarchy and synchronous teardown.
 
