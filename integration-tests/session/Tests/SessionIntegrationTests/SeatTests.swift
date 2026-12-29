@@ -662,12 +662,10 @@ extension SessionTests {
             #expect(left.isEmpty, "the next desktop inherits \(left)")
         }
 
-        /// Whether a plane or the GPU decodes the video, the display gets
-        /// for one sample what it gets for the same color in
-        /// R'G'B', whatever matrix, range and depth the client declares, and
-        /// something else for the color a step away. Every picture is one
-        /// color, all of them about as dark, and each decodes to whole 10-bit
-        /// codes, so nothing rounds differently.
+        /// Compare flat, equally dark video samples with their RGB equivalents
+        /// and a nearby reference. The plane samples decode to whole 10-bit
+        /// codes. A GPU conversion can round and dither, so also read back
+        /// the decoded sRGB pixel before display conversion.
         @Test func videoReachesTheScreenInItsColors() async throws {
             let configuration =
                 #"{"outputs": ["#
@@ -702,10 +700,12 @@ extension SessionTests {
                 }
                 // The picture it came to rest with was composed on the way.
                 try window.show(SIMD3(200, 210, 230))
-                try #require(
-                    try await Self.directScanout(session, output.id),
-                    "\(output.name) composed RGB: \(Self.scanoutLines(session.log))")
                 let expectDirect = try !Self.completionOnly(session, output.id)
+                if expectDirect {
+                    try #require(
+                        try await Self.directScanout(session, output.id),
+                        "\(output.name) composed RGB: \(Self.scanoutLines(session.log))")
+                }
                 var wrong: [String] = []
                 for (index, encoding) in VideoEncoding.all.enumerated() {
                     let muted = [SIMD3(180, 220, 260), SIMD3(250, 205, 190)][index % 2]
@@ -717,12 +717,22 @@ extension SessionTests {
                     let direct = try #require(
                         try session.frames().first { $0.output == output.id }
                     ).directScanout
+                    if !expectDirect {
+                        let frame = try session.capture(output.id, source: .composited)
+                        let pixel = frame.color(x: frame.width / 2, y: frame.height / 2)
+                        func channel(_ code: Int) -> UInt8 { UInt8((code * 255 + 511) / 1023) }
+                        let rgb = TestColor(
+                            red: channel(color.x), green: channel(color.y), blue: channel(color.z))
+                        #expect(pixel.isNear(rgb, tolerance: 1), "\(encoding) \(pixel) vs \(rgb)")
+                    }
                     try window.show(color &+ SIMD3(0, 4, 0))
                     let apart = try await picture()
                     TestSession.report(
                         "\(encoding) \(sample) as \(color): direct \(direct), "
                             + "shown \(shown), R'G'B' \(expected), a step away \(apart)")
-                    if direct != expectDirect || shown != expected || apart == expected {
+                    if direct != expectDirect || (expectDirect && shown != expected)
+                        || apart == expected || apart == shown
+                    {
                         wrong.append("\(encoding)")
                     }
                 }
