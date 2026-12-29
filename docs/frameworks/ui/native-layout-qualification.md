@@ -789,26 +789,26 @@ iOS and lower-power devices remain unmeasured.
 
 ### Mac launch context
 
-**December 29, 2026 UTC.** Measure a foreground app through
-`NSWorkspace`. Keep the direct child as a control. A frontmost fullscreen
-window alone did not identify the scheduling context. The earlier Mac
-list and IOSurface timings used direct children.
+**December 29, 2026 UTC.** Measure the app launched by `NSWorkspace`.
+A frontmost fullscreen window alone did not identify the scheduling
+context. Keep the earlier Mac list and IOSurface timings separate because
+those processes inherited the remote test runner's scheduling context.
 
 Run the [Mac display lane](#swift-list-under-glass) with
-`--filter 'ApplicationSceneTests/(mutationToPresentation|mutationAsChild|windowFrameTiming)'`.
+`--filter 'ApplicationSceneTests/(mutationToPresentation|windowFrameTiming)'`.
 The [harness](../../../integration-tests/mac-host/Tests/MacHostIntegrationTests/SceneApplication.swift)
 links the same optimized executable into a temporary launcher so the
-libraries, scene and display path stay the same. This tests launch context
-only. [Application packaging](../../platforms/macos/macos-metal-app-host-plan.md#phase-8--assemble-application-bundles)
-has its own checks. Compare the two Rows reports by `launch`. Check the
-frontmost PID and window coverage at both ends. Read instructions on
+libraries, scene and display path stay the same.
+[Application packaging](../../platforms/macos/macos-metal-app-host-plan.md#phase-8--assemble-application-bundles)
+has its own checks. Check `launch=workspace`, the frontmost PID and
+window coverage at both ends of the edit sequence. Read instructions on
 performance cores as a fraction of process instructions. This fraction
 does not identify individual thread placement.
 
-On the M2 Ultra at 5120 × 2880 and fixed 120 Hz, test three launches
-in order and then reverse the order (`20261229T215756.124Z-1720562453`).
-For this diagnostic, copy the fixture into an app bundle and link the
-same libraries. Launch the copy both directly and through the workspace.
+**Launch decision.** On the M2 Ultra at 5120 × 2880 and fixed 120 Hz,
+`20261229T215756.124Z-1720562453` compared three launches in order and
+then in reverse. The two bundled launches used the same copy of the
+fixture and the same libraries.
 All six windows were active and frontmost. Thermal state was nominal,
 low power mode was off and the desktop remained in ordinary use. Each run
 made 360 edits at 6.03–6.09 million instructions per edit.
@@ -842,13 +842,11 @@ Only warmup logged pipeline compilation. The
 are created at initialization. Neither experiment established a repeatable
 presentation gain. Leave activity and compiler policy alone.
 
-**Foreground reference.** The three selectors passed in
-`20261229T220907.720Z-1361633158`. The workspace launch confirmed all
-1,800 edits and all 250 frames of the timing check. Motion had one
-16.67 ms interval. The child confirmed 359 Rows edits and discarded one.
-Rows took 4.67 / 6.31 ms of process CPU per edit for workspace / child.
-The energy counter read 257 / 121 mJ for the respective runs. These
-results describe the same renderer under two launch conditions.
+**Foreground reference.** The workspace runs in
+`20261229T220907.720Z-1361633158` supplied the table below. Motion had
+one 16.67 ms interval. After removing the child launch, both tests passed
+in `20261229T221329.232Z-3383414960`. The display confirmed all 1,800
+edits and all 250 frames of the timing check.
 
 | Workspace scene | Edit | Edit to submit median ms | Callback to submit p99 ms | Edit to presentation median ms |
 | --- | --- | ---: | ---: | ---: |

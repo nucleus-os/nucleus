@@ -162,7 +162,8 @@ key and commit workloads were not measured.
 
 ## Window frame timing
 
-Use the physical display lanes with the filter
+Use the [graphical application launch for each host](application-render-qualification.md#window-timing-checks)
+and the physical display lanes with the filter
 `ApplicationSceneTests/windowFrameTiming`. Run
 `ResponseTests/nativeFrameResponse` on Linux for the click and pixel
 checks. The Mac test sends a local AppKit click to its own window at
@@ -172,6 +173,17 @@ of callback to submit. Require every step and compare p99 with one
 period on a fixed display. Use an explicit 8.333333 ms budget on a
 variable display. Keep discarded, untimed and missing samples visible.
 
+**Graphical launches, December 29 UTC.** With automatic clocks and
+ordinary desktop activity, both fixed 120 Hz displays showed and retired
+all 250 steps. On the M2 Ultra at 5120 × 2880, the workspace launch
+(`20261229T221329.232Z-3383414960`) took 3.46 ms p99 from callback to
+submit. The drawable left all 249 refresh gaps unknown. On the RTX 4090
+driving HDMI-A-2 at 3840 × 2160 under Niri, the graphical application
+unit (`20261229T222137.587Z-3624942656`) took 1.36 ms p99 and missed
+zero refreshes. Keep these samples separate from the earlier Mac and
+Niri trials below, where the test runner launched the executable directly.
+
+**Earlier driver trials.**
 These runs used automatic clocks, ordinary desktop background activity
 and no load worker. The RTX 4090 drove HDMI-A-2 at 3840 × 2160 with
 Candidate 5 on 7.3.0-15-generic. The M2 Ultra drove the main display

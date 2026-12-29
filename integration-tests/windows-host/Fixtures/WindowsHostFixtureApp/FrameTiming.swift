@@ -7,11 +7,11 @@ import WindowsPresentation
 /// What the application's frames cost, measured on the display the GPU
 /// drives. No lane runs it.
 ///
-/// `--frame-timing` launches the application twice in one prefix: with no
-/// compiled pipelines, then with the first run's. The window shows rows of
-/// dim text that scroll a pixel a frame, so nothing flashes.
+/// Measure this launch. For cold and warm results, launch twice in the
+/// same initially empty test profile. The window shows rows of dim text
+/// that scroll a pixel a frame, so nothing flashes.
 enum FrameTiming {
-    static let measures = CommandLine.arguments.contains("--frame-timing-run")
+    static let measures = CommandLine.arguments.contains("--frame-timing")
 
     /// Frames before the measured ones, while the window reaches its size.
     private static let settling = 120
@@ -19,27 +19,6 @@ enum FrameTiming {
     private static let size: (width: Int32, height: Int32) = (2560, 1440)
     private static let rows = 100
     private static let rowHeight = 36.0
-
-    // MARK: The launches
-
-    static func launchEach() -> Never {
-        // A prefix may be older than this run; its first launch is cold.
-        if let local = ProcessInfo.processInfo.environment["LOCALAPPDATA"] {
-            try? FileManager.default.removeItem(atPath: local + "/nucleus/pipelines")
-        }
-        for cache in ["cold", "warm"] {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-            process.arguments = ["--frame-timing-run", cache]
-            do { try process.run() } catch {
-                report("cannot launch \(cache): \(error)")
-                exit(1)
-            }
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { exit(1) }
-        }
-        exit(0)
-    }
 
     // MARK: The interface
 
@@ -147,8 +126,7 @@ enum FrameTiming {
     }
 
     @MainActor private static func finish() {
-        let label =
-            CommandLine.arguments.drop { $0 != "--frame-timing-run" }.dropFirst().first ?? ""
+        let label = "pid=\(ProcessInfo.processInfo.processIdentifier)"
         let state = state.withLock { $0 }
         func rounded(_ value: Double) -> String { String(format: "%.1f", value) }
         func line(_ name: String, _ values: [Double]) {

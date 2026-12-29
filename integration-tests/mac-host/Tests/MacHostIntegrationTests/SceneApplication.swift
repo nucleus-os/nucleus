@@ -6,8 +6,6 @@ import NucleusSynchronization
 /// `MacHostFixtureApp` while it shows a scene, and what it says it does.
 @MainActor
 final class SceneApplication {
-    enum Launch: String { case workspace, child }
-
     struct Failure: Error, CustomStringConvertible {
         let description: String
     }
@@ -107,28 +105,17 @@ final class SceneApplication {
         var events: [Event] = []
     }
 
-    private enum Owner {
-        case child(Process)
-        case workspace(NSRunningApplication)
-    }
-
-    private let owner: Owner
+    private let app: NSRunningApplication
     private let root: URL
     private let updates: any DispatchSourceFileSystemObject
     private let state = Lock(State())
 
     let processID: Int32
-    private var running: Bool {
-        switch owner {
-        case .child(let process): process.isRunning
-        case .workspace(let app): !app.isTerminated
-        }
-    }
     var frontmost: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == processID }
     var log: String { state.withLock { $0.log } }
 
     /// Launch the fixture beside this test to show `part`.
-    init(part: String, timing: Bool = false, launch: Launch) async throws {
+    init(part: String, timing: Bool = false) async throws {
         let executable = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("MacHostFixtureApp")
         let arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
@@ -140,23 +127,8 @@ final class SceneApplication {
             let report = root.appendingPathComponent("report")
             try Data().write(to: report)
             let reader = try FileHandle(forReadingFrom: report)
-            switch launch {
-            case .child:
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments
-                let output = try FileHandle(forWritingTo: report)
-                process.standardOutput = output
-                process.standardError = output
-                try process.run()
-                owner = .child(process)
-                processID = process.processIdentifier
-            case .workspace:
-                let app = try await Self.open(
-                    executable, in: root, arguments: arguments, report: report)
-                owner = .workspace(app)
-                processID = app.processIdentifier
-            }
+            app = try await Self.open(executable, in: root, arguments: arguments, report: report)
+            processID = app.processIdentifier
             guard processID > 1 else { throw Failure(description: "No fixture process") }
             // Sample when the fixture writes a marker, independently of
             // the test's polling interval. Drain earlier writes on registration.
@@ -178,8 +150,8 @@ final class SceneApplication {
         }
     }
 
-    // The launcher leaves the fixture and its loader-relative libraries
-    // in Collider's tree. Only the launch context changes.
+    // Launch Services assigns the foreground task role. Leave the executable
+    // beside its loader-relative libraries in Collider's tree.
     private static func open(_ executable: URL, in root: URL, arguments: [String], report: URL)
         async throws -> NSRunningApplication
     {
@@ -220,18 +192,14 @@ final class SceneApplication {
     }
 
     /// Have the scene go on from where it rests.
-    func resume() { if running { kill(processID, SIGUSR1) } }
+    func resume() { if !app.isTerminated { kill(processID, SIGUSR1) } }
 
     func stop() {
-        guard running else { return }
-        switch owner {
-        case .child(let process): process.terminate()
-        case .workspace(let app): app.terminate()
-        }
+        if !app.isTerminated { app.terminate() }
     }
 
     func awaitEnd() async throws {
-        try await wait("it does not end") { self.running ? nil : () }
+        try await wait("it does not end") { self.app.isTerminated ? () : nil }
     }
 
     /// The first event of that name past `step`.
@@ -249,7 +217,7 @@ final class SceneApplication {
         let deadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < deadline {
             if let result = try ready() { return result }
-            if !running { throw Failure(description: "the application ended: \(log)") }
+            if app.isTerminated { throw Failure(description: "the application ended: \(log)") }
             try await Task.sleep(for: .milliseconds(20))
         }
         throw Failure(description: "\(failure): \(log)")

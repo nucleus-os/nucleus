@@ -55,6 +55,22 @@ each result. An unmeasured budget cannot pass a gate.
 
 ### Window timing checks
 
+Measure the application in its normal graphical launch context. A test
+runner can pass its scheduling policy to a child even when the window
+fills the display. Record the launch method with the result.
+
+- On macOS use [the workspace launch](../frameworks/ui/native-layout-qualification.md#mac-launch-context)
+  and verify that the measured app is frontmost.
+- On Linux use the session's application launcher. On an
+  [existing Wayland display](../collider/ci-architecture.md#session-testing)
+  the user manager starts the same kind of graphical application unit.
+- On Windows launch [the fixture](../../integration-tests/windows-host/Fixtures/WindowsHostFixtureApp/FrameTiming.swift)
+  with `--frame-timing` once per sample. For cold and warm pipeline
+  caches use two successive launches in the same initially empty test
+  profile. Label each report with the cache state and retain its PID.
+  Leave the user's cache intact. Only a physical Windows run qualifies
+  display timing.
+
 Run [WindowFrameTimingTests](../../integration-tests/rendering/Tests/WindowFrameTimingTests/WindowFrameTimingTests.swift)
 and the [shared histories](../../frameworks/rendering/Tests/FramePlanningTests/WindowFrameHistoryTests.swift)
 on Linux and macOS. The same stepped callbacks go through the Wayland

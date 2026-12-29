@@ -1,17 +1,16 @@
 import Foundation
 import Glibc
+import LinuxDBus
 import LinuxSessionC
 internal import ControlProtocol
 
-/// An application a test launched through its session, such as kitty. The
-/// session runs it as a unit of the user's systemd manager and ends it with
-/// the session.
+/// An application running as a unit of the user's systemd manager.
 @MainActor
 package final class TestClient {
     private let logFile: URL
     /// The executable, for reports.
     package let executable: String
-    /// The unit the session runs the client in.
+    /// The unit the user manager runs the client in.
     package let unit: String
     /// Zero if the application ended before the launcher read its PID.
     package let processID: pid_t
@@ -21,6 +20,58 @@ package final class TestClient {
         unit = launched.unit
         processID = launched.processId
         logFile = log
+    }
+
+    /// Another compositor has no Nucleus launch connection. Give the
+    /// application the same graphical slice and tie it to the test unit.
+    package static func onExistingDisplay(
+        _ socket: String, executable: String, arguments: [String],
+        run: (TestClient) async throws -> Void
+    ) async throws {
+        let manager = try SystemdUserManager()
+        let runner = nucleus_session_pidfd_open(getpid())
+        guard runner >= 0 else { throw TestSessionFailure("opening test pidfd: errno \(errno)") }
+        defer { _ = close(runner) }
+        let owner = try manager.unit(ofProcess: runner)
+        let name = "app-nucleus-display-test@\(UUID().uuidString).service"
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".log")
+        try Data().write(to: log, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: log) }
+        var environment = ProcessInfo.processInfo.environment
+        environment["WAYLAND_DISPLAY"] = socket
+        _ = try manager.start(
+            .init(
+                name: name, description: "Nucleus window timing",
+                role: .application(partOf: owner.name),
+                slice: "app-graphical.slice", executable: executable,
+                arguments: [executable] + arguments,
+                environment: environment.map { "\($0.key)=\($0.value)" }.sorted(),
+                workingDirectory: FileManager.default.currentDirectoryPath,
+                output: .appending(path: log.path)))
+        let app: TestClient
+        do {
+            defer { try? manager.stop(name) }
+            let unit = try manager.unit(named: name)
+            let deadline = ContinuousClock.now + .seconds(30)
+            while try manager.hasPendingJob(unit) {
+                guard ContinuousClock.now < deadline else {
+                    throw TestSessionFailure("starting \(name) timed out")
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let launched = try ControlLaunched(
+                unit: name, processId: manager.mainProcessID(of: unit))
+            app = TestClient(executable: executable, launched: launched, log: log)
+            try await run(app)
+        }
+        // StopUnit queues a job. Leave the display clear for the next test.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while app.isRunning {
+            guard ContinuousClock.now < deadline else {
+                throw TestSessionFailure("stopping \(name) timed out\n\(app.report)")
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     /// Whether the client's main process still runs.

@@ -910,11 +910,12 @@ The desktop's tests fall in the three tiers of the
 
 For the [external window test](../../integration-tests/session/Tests/SessionIntegrationTests/ExistingDisplayTests.swift),
 set `NUCLEUS_TEST_WAYLAND_DISPLAY` to an absolute socket path. Only the
-own-seat lane takes this input and keys on it. Only this fixture sets
-its child's default display to that socket. The test launches no session.
+own-seat lane takes this input and keys on it. The user manager launches
+the fixture in `app-graphical.slice` with that socket as its display.
+The application unit ends with the test unit. The test launches no session.
 
-On a Mac, `mac-display` is what `session-seat` is on Linux. Its suites launch
-applications that fill the display of whoever is logged in, so it runs only
+On a Mac, `mac-display` is what `session-seat` is on Linux. Its suites use
+`NSWorkspace` to launch apps that fill the logged-in user's display, so it runs only
 when named and confirmed with `--interrupt-desktop`, and alone.
 
 A defect that escapes to a session gets a test in the lowest tier that

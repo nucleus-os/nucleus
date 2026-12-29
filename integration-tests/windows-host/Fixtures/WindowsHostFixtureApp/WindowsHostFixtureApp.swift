@@ -22,7 +22,6 @@ let windowTitle = "Nucleus on Windows"
 @main
 enum FixtureEntry {
     @MainActor static func main() {
-        if CommandLine.arguments.contains("--frame-timing") { FrameTiming.launchEach() }
         let retained = CommandLine.arguments.contains("--retained-check")
         let recovering =
             CommandLine.arguments.contains("--recovery-check") || GPUViewCheck.isRequested

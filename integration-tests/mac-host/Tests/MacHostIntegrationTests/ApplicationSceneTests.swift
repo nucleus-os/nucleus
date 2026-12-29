@@ -26,25 +26,14 @@ struct ApplicationSceneTests {
     @Test func windowFrameTiming() async throws { try await show(.card, timing: true) }
 
     @Test func mutationToPresentation() async throws {
-        try await mutations(
-            [
-                "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
-                "mutation-motion",
-            ], launch: .workspace)
-    }
-
-    /// The same visible window can inherit a different scheduling context
-    /// from a test runner started over SSH.
-    @Test func mutationAsChild() async throws {
-        try await mutations(["mutation-rows"], launch: .child)
-    }
-
-    private func mutations(_ variants: [String], launch: SceneApplication.Launch) async throws {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        for variant in variants {
-            let app = try await SceneApplication(part: variant, launch: launch)
+        for variant in [
+            "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
+            "mutation-motion",
+        ] {
+            let app = try await SceneApplication(part: variant)
             defer { app.stop() }
             _ = try await app.measurement("list ready")
             try #require(Self.fillsTheDisplay(app.processID))
@@ -55,7 +44,7 @@ struct ApplicationSceneTests {
             let spent = end.usage - start.usage
             try #require(end.step - start.step == 360 && spent.nanoseconds > 0)
             print(
-                "usage \(variant) launch=\(launch.rawValue) pid=\(app.processID) steps=\(end.step - start.step)"
+                "usage \(variant) launch=workspace pid=\(app.processID) steps=\(end.step - start.step)"
                     + " start=\(start.time) end=\(end.time) render_ns=\(spent.rendererNanoseconds)"
                     + " cpu_ns=\(spent.nanoseconds) instructions=\(spent.instructions)"
                     + " cycles=\(spent.cycles) pcycles=\(spent.performanceCycles)"
@@ -80,8 +69,7 @@ struct ApplicationSceneTests {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a scene")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        let app = try await SceneApplication(
-            part: part.rawValue, timing: timing, launch: .workspace)
+        let app = try await SceneApplication(part: part.rawValue, timing: timing)
         defer { app.stop() }
         let halt = try await app.event("rests")
         try #require(app.frontmost)
