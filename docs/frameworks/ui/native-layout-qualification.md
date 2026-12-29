@@ -90,6 +90,21 @@ stays at 13 and the last moves from 27 to 15. These cases check skipped
 callbacks and delivery. A changed custom parent still builds a placement
 list for its children.
 
+The deployed Linux CPU 6 runs `8b343a39` and `b889ce33` after adding
+custom containers exercise the existing layouts. Against the Swift stack
+pair above, the median change in paired mean p50 across 42 ranked rows
+was −0.97%. The intervening publication and button changes are included.
+All 6,675 steps in each retained memory trace kept their measurement
+counts. The first mount in 15 fixtures added two or three allocation
+requests and three removal steps added two each. Other steps matched.
+
+The two runs met 31 and 34 of 38 budgets. Cold first edit and removal
+and the feed and 341-node removals missed twice. Three p99 misses in
+the first run passed on the second. Grid intrinsic sizing measured
+195,107 / 130,890 ns against 159,520 ns, grid resize 134,654 / 90,152 ns
+against 118,105 ns and the 341-node leaf edit 8,287 / 6,404 ns against
+7,031 ns. Keep the cost gate open.
+
 For each shared arrangement record the axis, distribution, alignment,
 spacing, insets, child measurements and available size. On macOS compare
 the same inputs with [NSStackView](https://developer.apple.com/documentation/appkit/nsstackview).
