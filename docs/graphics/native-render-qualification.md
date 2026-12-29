@@ -110,15 +110,19 @@ Linux `20261229T192700.956Z-3291730227` and macOS
 `20261229T192705.365Z-197332273` passed the frame and host tests.
 On virtual KMS, `20261229T193007.735Z-98510397` saw zero presentations
 and zero unchanged frames on the neighbor during twelve local edits.
-This checks frame attempts. Reactor wakes and physical power need
-separate evidence.
+The same held with retained frame plans in `20261229T201045.402Z-2277290410`.
+This checks frame attempts. To finish the application check, count
+output-specific scheduling wakes before an unchanged attempt can be
+elided. Observe the quiet target over the same twelve edits. Separate
+independent work and shared reactor activity from a request for that
+output. Physical power needs separate evidence.
 
 ### Incremental frame planning
 
-The [Swift list](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass)
-fails between incremental compilation and drawing. Keep one scene
-compiler and the [existing ownership boundaries](rendering-architecture.md#scene-and-execution-graph).
-Qualify the following work in order.
+Use the [Swift list](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass)
+to check the [per-output plan](rendering-architecture.md#per-output-frame-plans)
+between incremental compilation and drawing. Compare the following with
+the full walk on each backend.
 
 1. Count appearances visited, operations lowered and copied, coverage
    checks, resource lookups, damage comparisons and repair candidates.
@@ -139,6 +143,36 @@ Qualify the following work in order.
    scale changes and multiple outputs. Check the counts at fixed impact
    through execution. Repeat physical timing on each host before closing
    the Swift gate.
+
+**December 29, 2026 UTC.** The [sibling control](../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
+moves one visible layer between two groups outside the repair. In the
+initial Linux run `20261229T194502.624Z-947160596`, 4,096 siblings cost
+4,097 operations lowered, 8,194 appearances compared and 4,097 repair
+candidates. With retained ordering, both 128 and 4,096 siblings cost
+one visit, one operation lowered, one coverage check, two appearances
+compared and 16 candidates. The copy counter charges a whole leaf per
+replacement even when several edits write one leaf. It excludes branch
+metadata, allocations and reference counts. Candidates count operations
+tested against the repair, excluding internal bounds tests.
+
+Giving every sibling an independent painting exposed 129 and 4,097
+frame-time registry lookups on macOS in `20261229T200053.445Z-300843846`.
+Sharing immutable descriptions from the compiled scene took both to
+zero in `20261229T200447.328Z-3314131899`. Creating a painting still
+resolves it during compilation. Check a replacement across held readers,
+joining and splitting a shared handle, a different registry and a subset
+of the scene. Compare order, damage and composition passes across 50
+edits. Include scroll, exposure, reordering, removal, refusal, skipped
+revisions, lock filtering, changed scale, two targets and moving glass.
+Linux `20261229T200714.165Z-1671177055` passed these cases.
+
+These bounds apply to stable, fully visible application layers. The
+full walk still handles structural edits, changed filters and uncertain
+coverage. A large overlapping page can intersect a small repair. A
+partial resource set or many dynamic images and effects can still cost
+work proportional to those dependencies. Exercise those cases separately
+before extending the [display results](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
+to other workloads.
 
 ### Display submissions
 

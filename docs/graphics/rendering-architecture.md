@@ -124,6 +124,41 @@ can retire change records once all current bindings have caught up.
 Acknowledgment alone cannot establish scanout, permit storage reuse
 or settle client presentation feedback.
 
+### Per-output frame plans
+
+[Composition history](../../frameworks/rendering/Sources/FrameExecution/CompositionStore.swift)
+keeps the last accepted drawing for each output. A submission becomes
+history on acceptance. A frame proved unchanged can advance it in place.
+Refusal never promotes the proposed version. Losing image contents
+forces full repair even when the drawing order can be reused.
+
+For a fully visible application tree with one placement per layer,
+[the planner](../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+indexes operation ranges in that order. Match publisher, revision or
+direct predecessor, topology, output transform, entry roots and lock
+generation. Recompute affected branches through their actual ancestors,
+including both animation samples and the output's pending damage. Keep
+original order numbers when propagating damage through material reads.
+The same walk rebuilds the plan for an uncertain match, a change to
+occlusion or a filter, remote content, capture roots or session lock.
+
+[Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
+bound writes in contiguous drawing order. A partial repair can skip a
+page only when it contains no filter and misses both the needed pixels
+and pending reads. An older frame keeps its pages. A version token
+identifies the immediate predecessor without retaining earlier versions.
+The optional index admits up to 32 MiB of estimated record payload per
+plan, including allowances for damage histories. This excludes allocation
+overhead and spare capacity. Larger plans keep ordinary damage history.
+
+The [compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+indexes immutable paint descriptions by handle for the lifetime of the
+scene. Frames from the same registry that use the full set can share
+those pages. A subset resolves its own references. Image residency,
+effect sources and extended colors still require frame-time decisions.
+The output history holds handle identities, never a scene lease, paint
+commands or a device resource.
+
 ## Painting and composition
 
 Graphite paints text, paths, complex graphics and application shaders.

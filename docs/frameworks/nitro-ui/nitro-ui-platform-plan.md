@@ -194,9 +194,11 @@ Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.
 [Native integration Phase 1](nitro-ui-native-integration-plan.md)
 passed its Swift ownership checks. Keep the [layout measurements](../ui/native-layout-qualification.md#layout-performance)
-as the control for the provider. The combined Swift check found a full
-frame plan for a local edit on both hosts. Phase 1 remains open until
-the shared planner meets the structural contract and the display checks pass.
+as the control for the provider. The [Swift display repeat](../ui/native-layout-qualification.md#retained-frame-results)
+bounded preparation and drawing as the unrelated grid grew on both
+hosts. Phase 1 remains open for per-output scheduling wakes. The
+[two-output check](../../graphics/native-render-qualification.md#output-demand)
+already covers attempts and presentations.
 
 **Gate.** Pass the native layout and ownership checks and the
 [mutation to presentation check](../ui/native-layout-qualification.md#mutation-to-presentation)

@@ -250,7 +250,8 @@ on Linux and macOS. Keep the layout scorecard, the
 and the [renderer controls](../../graphics/native-render-qualification.md#incremental-scene-and-display-checks)
 as separate evidence. The [publication pixels](../../graphics/render-benchmarking.md#publication-pixels)
 match fresh scenes on Vulkan and Metal. The [combined run](#swift-list-under-glass)
-failed the scaling gate in frame planning on both hosts.
+exposed a full walk. The [repeat](#retained-frame-results) bounds planning
+work for the three edits on both hosts.
 
 1. Warm a list under glass. Edit one visible label without changing its
    size. Repeat with a wrapping edit that moves later rows. Translate a
@@ -289,7 +290,7 @@ the control.
 
 ### Swift list under glass
 
-**December 29, 2026 UTC. The structural gate failed on both hosts.**
+**December 29, 2026 UTC. Initial failure on both hosts.**
 For a text edit the [window](../../../integration-tests/rendering/Sources/RendererScenes/MutationWindow.swift)
 measured one row, visited five views during publication, recompiled one
 layer and drew eight operations in each four-row case. Growing a static
@@ -409,14 +410,83 @@ application eligibility. The first Linux callback timestamp predates
 the pause for the start signal. Its duration includes idle time. The
 mutation intervals start after that pause.
 
-**Next.** The [draft](../../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
-times the [complete walk](../../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift),
-occlusion, resource summary and content lookup together. Damage and
-composition follow. The large case exceeds 8.33 ms in planning alone.
-The Mac's large text edit also took 96.61 ms from mutation to submission
-at the median. Check the wait before its rendering callback separately.
-Follow the [planner checks](../../graphics/native-render-qualification.md#incremental-frame-planning)
-before repeating this gate.
+### Retained frame results
+
+**December 29, 2026 UTC.** The same list now passes the structural
+scaling check on both hosts. The [draft](../../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
+still describes 108, 10,008 and 114 operations. It replaces only the
+affected ranges in the [accepted plan](../../graphics/rendering-architecture.md#per-output-frame-plans).
+The [planner controls](../../graphics/native-render-qualification.md#incremental-frame-planning)
+also grow the number of distinct paintings independently of geometry.
+
+Each row gives the counts on both hosts. Visits include ancestors.
+Coverage checks equal operations lowered. Copies charge full command
+leaves. Comparisons count both old and new appearances. The repair
+tests candidate operations against the pixels needed, including filter
+reads. All cases made zero further paint or effect registry lookups in
+the draft. Text and wrap still register one new painting.
+
+The [frame controls](../../graphics/native-render-qualification.md#incremental-frame-planning)
+and UI suites passed on Linux in `20261229T200922.409Z-3444281870` and
+macOS in `20261229T200826.265Z-619714755`. Vulkan
+`20261229T200937.882Z-164498910` and Metal
+`20261229T200948.861Z-1956227339` checked reuse, damage and fresh pixels.
+Linux `20261229T201118.152Z-826419458` passed the native and browser
+frame comparison and reused passing shell and browser application results.
+The remaining [output check](../../graphics/native-render-qualification.md#output-demand)
+concerns wakes before a frame attempt.
+
+| Case | Edit | Visits | Lowered | Copies | Comparisons | Candidates | Drawn |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | Text | 6 | 1 | 16 | 2 | 28 | 8 |
+| Large | Text | 6 | 1 | 16 | 2 | 24 | 8 |
+| Rows | Text | 6 | 1 | 16 | 2 | 18 | 14 |
+| Small | Wrap | 12 | 4 | 64 | 8 | 28 | 8 |
+| Large | Wrap | 12 | 4 | 64 | 8 | 24 | 8 |
+| Rows | Wrap | 24 | 10 | 160 | 20 | 18 | 14 |
+| Small | Move | 4 | 1 | 12 | 2 | 27 | 2 |
+| Large | Move | 4 | 1 | 8 | 2 | 23 | 2 |
+| Rows | Move | 4 | 1 | 2 | 2 | 17 | 2 |
+
+**Physical repeat.** Linux `20261229T200731.390Z-1511819313` and macOS
+`20261229T200736.227Z-2855306684` used the same selectors, hardware and
+120 Hz settings as above. All 120 edits per row reached submission,
+retirement and an attributed presentation with no lost, discarded,
+cancelled or pending records. Times are milliseconds. Plan includes
+lowering, coverage, resource summary and content resolution. Submission
+and presentation intervals start at the Swift mutation. Linux supplied
+Wayland estimates and the Mac supplied drawable presented times.
+
+| Host | Case | Edit | Plan p50 | Submit p50 | Presentation p50 / p95 / p99 / max |
+| --- | --- | --- | ---: | ---: | --- |
+| Linux | Small | Text | 0.03 | 0.68 | 9.24 / 9.44 / 9.61 / 11.23 |
+| Linux | Small | Wrap | 0.05 | 0.74 | 9.23 / 9.44 / 9.58 / 9.58 |
+| Linux | Small | Move | 0.03 | 0.41 | 9.23 / 9.40 / 9.62 / 9.63 |
+| Linux | Large | Text | 0.03 | 0.67 | 9.24 / 9.85 / 10.15 / 10.22 |
+| Linux | Large | Wrap | 0.05 | 0.74 | 9.21 / 9.75 / 10.14 / 10.29 |
+| Linux | Large | Move | 0.03 | 0.42 | 9.24 / 9.87 / 10.05 / 10.20 |
+| Linux | Rows | Text | 0.03 | 0.65 | 9.24 / 9.74 / 9.80 / 9.81 |
+| Linux | Rows | Wrap | 0.08 | 0.79 | 9.21 / 9.70 / 9.81 / 9.84 |
+| Linux | Rows | Move | 0.03 | 0.39 | 9.25 / 9.74 / 9.86 / 9.90 |
+| Mac | Small | Text | 0.24 | 11.96 | 23.91 / 24.45 / 32.24 / 32.27 |
+| Mac | Small | Wrap | 0.37 | 12.32 | 23.96 / 24.47 / 32.32 / 40.68 |
+| Mac | Small | Move | 0.19 | 10.27 | 23.92 / 24.43 / 32.26 / 40.73 |
+| Mac | Large | Text | 0.26 | 12.22 | 23.89 / 24.01 / 24.76 / 32.13 |
+| Mac | Large | Wrap | 0.41 | 12.47 | 23.92 / 23.99 / 24.83 / 32.22 |
+| Mac | Large | Move | 0.20 | 10.33 | 23.88 / 24.00 / 24.87 / 31.31 |
+| Mac | Rows | Text | 0.24 | 12.17 | 23.90 / 24.17 / 24.83 / 32.17 |
+| Mac | Rows | Wrap | 0.63 | 12.81 | 23.94 / 24.17 / 24.84 / 32.28 |
+| Mac | Rows | Move | 0.19 | 10.25 | 23.92 / 24.22 / 24.84 / 32.27 |
+
+The Mac's large text case waited 8.19 ms at the median for its next
+render callback. Its median mutation to submission fell from 96.61 ms
+to 12.22 ms. Linux started the edits inside callbacks, so none had a
+later callback to time. The compositor saw 360 presentations, one
+unchanged attempt and zero missed compositor deadlines per Linux case.
+Eligible application misses remain unknown on both hosts. No adjacent
+pair supplied enough evidence. These diagnostic trials establish the
+work counts for the fixture. They cannot set a migration allowance,
+measure reactor wakes or establish p99.9.
 
 ## Layout performance
 

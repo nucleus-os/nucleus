@@ -429,10 +429,13 @@ as regression controls. The [Linux comparison](graphics/render-benchmarking.md#b
 covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
 compare offscreen output with a fresh scene.
 
-**Next.** Make frame planning incremental. The [Swift display checks](frameworks/ui/native-layout-qualification.md#mutation-to-presentation)
-found that even a translation with two draws plans every unrelated tile
-on Linux and macOS. Repeat the checks after fixing preparation to complete
-[NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
+The [Swift display checks](frameworks/ui/native-layout-qualification.md#retained-frame-results)
+now bound work for text, wrapping and movement through presentation on
+Linux and macOS. The neighbor made no frame attempts in the two-output test.
+
+**Next.** Count per-output scheduling wakes during the same edits to
+complete the [output check](graphics/native-render-qualification.md#output-demand)
+in [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 Then bind the provider in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
 as part of NitroUI platform Phase 2.
 
