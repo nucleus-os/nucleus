@@ -36,7 +36,7 @@ package struct WindowFrameHistory: Sendable {
         }
 
         package var targetError: Int64? {
-            guard let shown, shown.refresh == .variable, let target,
+            guard let shown, shown.refresh == .variable, let target, target.hostSupplied,
                 let time = Int64(exactly: shown.time),
                 let aimed = Int64(exactly: target.presentationNanoseconds)
             else { return nil }

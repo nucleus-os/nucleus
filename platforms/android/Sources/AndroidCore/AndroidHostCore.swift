@@ -513,7 +513,7 @@ package final class AndroidHostCore {
             presentationNanoseconds: UInt64(clamping: presentationNanos),
             deadlineNanoseconds: UInt64(clamping: deadlineNanos),
             refreshIntervalNanoseconds: refreshIntervalNanos > 0
-                ? UInt64(refreshIntervalNanos) : nil)
+                ? UInt64(refreshIntervalNanos) : nil, hostSupplied: presentationNanos > 0)
         let drainedEvents = events.drainStats()
         if !runtime.host.frame(target, drainedEvents) {
             last_error = .render_not_started

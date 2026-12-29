@@ -20,11 +20,17 @@ import Testing
         #expect(target.presentationNanoseconds == 100_008_333_333)
         #expect(target.refreshIntervalNanoseconds == 8_333_333)
         #expect(target.deadlineNanoseconds == 100_004_000_000)
+        #expect(target.hostSupplied)
+        #expect(!target.reachable(at: 100_010_000_000).hostSupplied)
     }
 
-    @Test func aTickWithoutAnIntervalPresentsWhenReady() {
+    @Test func aTickCanNameAPresentationWithoutAnIntervalOrDeadline() {
         let target = FrameTarget(presentation: 100, deadline: 0, previous: nil)
-        #expect(target == .immediate(100_000_000_000))
+        #expect(target.hostSupplied)
+        #expect(target.presentationNanoseconds == 100_000_000_000)
+        #expect(target.deadlineNanoseconds == nil)
+        #expect(target.refreshIntervalNanoseconds == nil)
+        #expect(target.reachable(at: 101_000_000_000) == .immediate(101_000_000_000))
     }
 
     /// A screen's link raises an exception, which ends the program, for a

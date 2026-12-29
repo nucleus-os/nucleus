@@ -10,7 +10,10 @@ package struct FrameTarget: Equatable, Sendable {
     package var callbackNanoseconds: UInt64?
 
     /// When the frame is expected to reach the display.
-    package var presentationNanoseconds: UInt64
+    package private(set) var presentationNanoseconds: UInt64
+    /// Only a time named by the host can measure error against its target.
+    /// A locally predicted slot or earliest possible refresh cannot.
+    package private(set) var hostSupplied: Bool
     /// The platform's submission deadline, or `nil` when the host supplies only a target.
     package var deadlineNanoseconds: UInt64?
     /// The host's expected frame interval, or `nil` when unknown or variable.
@@ -20,9 +23,11 @@ package struct FrameTarget: Equatable, Sendable {
     package init(
         presentationNanoseconds: UInt64,
         deadlineNanoseconds: UInt64?,
-        refreshIntervalNanoseconds: UInt64?
+        refreshIntervalNanoseconds: UInt64?,
+        hostSupplied: Bool = false
     ) {
         self.presentationNanoseconds = presentationNanoseconds
+        self.hostSupplied = hostSupplied
         self.deadlineNanoseconds = deadlineNanoseconds
         self.refreshIntervalNanoseconds = refreshIntervalNanoseconds
     }
@@ -48,6 +53,7 @@ package struct FrameTarget: Equatable, Sendable {
         let missed = (now - presentationNanoseconds) / refresh + 1
         var target = self
         target.presentationNanoseconds += missed * refresh
+        target.hostSupplied = false
         target.deadlineNanoseconds = nil
         return target
     }

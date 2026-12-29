@@ -320,7 +320,8 @@ package final class AndroidRenderOwner {
         let target = FrameTarget(
             presentationNanoseconds: UInt64(clamping: presentation),
             deadlineNanoseconds: UInt64(clamping: deadline),
-            refreshIntervalNanoseconds: interval > 0 ? UInt64(interval) : nil)
+            refreshIntervalNanoseconds: interval > 0 ? UInt64(interval) : nil,
+            hostSupplied: presentation > 0)
         guard let request = channel.request(generation, target: target) else { return false }
         _ = wake.consume()
         if request.stall == .recording {

@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 through 11 are complete.
-[Phase 12](#phase-12--qualify-window-frame-timing) is under way.
+Status: active. Phases 1 through 12 are complete.
+[Phase 13](#phase-13--qualify-hardware-display-paths-and-hosts) is under way.
 The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
 for resize, display changes and moving glass do not block this sequence.
 The physical timing checks still apply.
@@ -617,25 +617,20 @@ Visibility reports can still follow a subsequent request.
 
 ## Phase 12 — Qualify window frame timing
 
-Follow input through the stable request and submission identities to
-the first presentation containing its effect. Run the
-[window timing gate](application-render-qualification.md#window-frame-timing)
-on the macOS Phase 4 and Linux Phase 2 application hosts. Check drawable
-presented times and public Wayland `wp_presentation` feedback. Include
-an independent Wayland client, a third-party compositor and a GPU
-producer alongside native clients.
+Complete. The [host replays](application-render-qualification.md#window-timing-checks)
+separate callback cost, missed eligible slots and the first presentation
+containing an input's effect. The [physical runs](render-benchmarking.md#window-timing-after-driver-replacement)
+passed the 120 Hz p99 budget on macOS and Linux, including Niri.
+Only Niri established every refresh count. An independent Wayland
+client exercised both shared memory and GPU images.
 
-Replay coalescing, replacement, discard, unrelated publications, output
-migration and changes of refresh policy. Keep frame cost, missed eligible
-refreshes and input latency separate. Preserve the source and uncertainty
-of every timestamp. Receipt alone measures completion.
-
-**Exit.** Both hosts pass the stepped histories and physical frame-budget
-checks. Deliver the qualified samples and coverage to
-[desktop foundations Phase 3](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
-That plan owns the public report and can proceed before Phase 13.
+[Desktop foundations Phase 3](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+can now consume the qualified samples and their coverage for the public report.
 
 ## Phase 13 — Qualify hardware, display paths and hosts
+
+Under way. The [replacement modules](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+booted and passed initial display checks. Timed motion remains gated.
 
 The driver's remaining observations, its recovery and the use of more planes
 need the same displays, modes and restarts, so qualify them together. Keep

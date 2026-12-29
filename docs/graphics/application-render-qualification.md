@@ -55,12 +55,21 @@ each result. An unmeasured budget cannot pass a gate.
 
 ### Window timing checks
 
-The [shared histories](../../frameworks/rendering/Tests/FramePlanningTests/WindowFrameHistoryTests.swift)
-passed on Linux and macOS. They separate callback cost from two missed
-slots, follow two effects past discard and an unrelated publication of
-the same revision, and break coverage across output and policy changes.
-Use the [physical runs](render-benchmarking.md#window-frame-timing)
-to check actual presentation and budgets. The
+Run [WindowFrameTimingTests](../../integration-tests/rendering/Tests/WindowFrameTimingTests/WindowFrameTimingTests.swift)
+and the [shared histories](../../frameworks/rendering/Tests/FramePlanningTests/WindowFrameHistoryTests.swift)
+on Linux and macOS. The same stepped callbacks go through the Wayland
+grid and feedback conversion or the Metal display link and drawable
+conversion. A late callback costs two known slots with unchanged
+submission cost. A synthetic clock supplies an exact time in a separate
+replay. Without it only the Wayland sequence establishes those misses.
+Neither a completion alone nor an unrelated frame of the same revision
+settles the two effects on a replacement. Moving between displays or
+changing refresh policy breaks coverage. Only a host-supplied target
+supports variable-rate error.
+
+Both hosts passed the [physical frame budgets](render-benchmarking.md#window-timing-after-driver-replacement).
+Preserve the separate counts of timed, retired, shown and discarded
+frames and unknown gaps in the downstream report. The
 [fixture](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
 admits a response only when its handler changed the marker and the
 publication carries the event. Keep that marker on replacement while

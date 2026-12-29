@@ -199,6 +199,37 @@ producer presented 1,000 updates with four compositor deadline misses,
 and 1,000 with three when each followed a key. Each trial deliberately
 varies the delay before commit. These counts describe compositor targets.
 
+### Window timing after driver replacement
+
+Repeat on the same two displays, modes and hosts at `71cbfb2dc`. The
+RTX 4090 now ran [the replacement pair](../desktop/compositor/compositor-hardware-qualification.md#clock-and-boot-verification)
+on the same kernel. It drove HDMI-A-2 and rendered on PCI 01:00.0.
+Automatic clocks, desktop applications open, no load worker. Each run
+timed all 250 distinct steps and observed 250 successful GPU retirements.
+Each passed the 8.33 ms p99 budget. No history overflowed.
+
+| Application path and run | Shown / discarded | Median / p99 / max (ms) | Renderer p99 (ms) | Fixed gaps known |
+| --- | ---: | ---: | ---: | ---: |
+| Linux session `20261229T034511.634Z-33143027` | 250 / 0 | 1.19 / 1.70 / 9.42 | 0.29 | 0 / 249 |
+| Niri `20261229T034603.387Z-3326446440` | 250 / 0 | 1.33 / 1.71 / 2.00 | 0.27 | 249 / 249 |
+| Mac `20261229T034518.651Z-1422315413` | 249 / 1 | 4.94 / 6.94 / 8.77 | 1.33 | 0 / 249 |
+
+Niri reported no missed slots. Linux session feedback was estimated.
+Both shells showed all 23 click effects. Excluding the deliberate
+500 ms delay on the second click, median input to first showing was
+8.66 ms with the test shell and 8.81 ms with the installed shell
+(22 events each, nearest rank). The delayed effects took 504.99 and
+511.14 ms respectively. The Mac's single local click reached a drawable
+in 50.76 ms. These clocks end at presentation feedback. The measurements
+exclude physical input delivery before the event and panel response.
+
+In `20261229T034634.807Z-1946584300` the independent Wayland client
+presented all 1,000 commits per case. Without and with a key before each
+commit, compositor deadline misses were 20 and 23 for whole shared-memory
+images, four and four for changed rows, and 11 and 11 for GPU images.
+These single trials have different boot and load histories. They cannot
+isolate the driver's effect.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)

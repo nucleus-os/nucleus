@@ -74,7 +74,7 @@ The sections below describe the work of each owner. Their position in the
 index adds no dependency.
 
 1. Finish [shared rendering and presentation](#compositor-responsiveness-and-display-correctness).
-   Phase 12 qualifies window timing. Phase 13 closes rendering across the
+   Phase 12 qualified window timing. Phase 13 closes rendering across the
    supported [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
    Bring forward the host work needed to exercise those paths. Require
    repair, lifetime and recovery evidence for each one. This gate is
@@ -191,10 +191,10 @@ verification below.
     - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
       is complete. Each output clock advances one operation at a time.
     - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
-      is under way. Qualify [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
-      on macOS and Linux.
+      is complete. [Window frame timing](graphics/application-render-qualification.md#window-timing-checks)
+      passed on macOS and Linux with refresh coverage recorded separately.
     - [Phase 13](graphics/rendering-plan.md#phase-13--qualify-hardware-display-paths-and-hosts)
-      qualifies driver capabilities, recovery,
+      is under way. Qualify driver capabilities, recovery,
       [plane eligibility](desktop/compositor/direct-scanout.md#plane-eligibility)
       and the [host matrix](graphics/application-render-qualification.md#shared-renderer-matrix).
       Physical NVIDIA scanout requires the
@@ -468,7 +468,7 @@ comparison.
    in Phase 2 are complete.
 2. Run the two prerequisites for desktop foundations Phase 4 independently.
    Build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
-   after [rendering Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing) qualifies [window frame timing](graphics/application-render-qualification.md#window-frame-timing)
+   from the [qualified window samples](graphics/application-render-qualification.md#window-timing-checks)
    on the macOS Phase 4 and Linux Phase 2 hosts. After the keymap, complete
    [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
    for text input, pasteboard, accessibility and menus.

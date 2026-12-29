@@ -73,13 +73,25 @@ and passes the observation ticket through the paired KAPI. Two isolated
 builds on 7.3.0-15-generic produced identical archives and modules.
 All six C tests and the temporary-root signing, failed migration,
 replacement, fresh install and rollback rehearsal passed. The IDs below
-identify **unbooted builds**. Keep the compositor's timed cursor motion
+matched the running modules after replacement. Keep the timed cursor motion
 check pinned to Candidate 5 until the new pair passes the physical checks.
 
-| Module | Unqualified build ID |
+| Module | Loaded replacement build ID |
 | --- | --- |
 | nvidia-modeset | `474619306d975d7ad6f73464ccfd5e88738d0bc0` |
 | nvidia-drm | `e035e37b8555b4043c1d49f628cb2c9e1ceec207` |
+
+On December 29 UTC, verification matched 108 modeset and 299 DRM imports,
+vblank enabled, and the stock 7.3.0-11-generic recovery selection.
+Userspace and GSP were 620.85.02. The RTX 4090 at 01:00.0 rendered and
+drove HDMI-A-2 at fixed 3840 × 2160, 120 Hz on automatic clocks with
+desktop applications open. The boot logged two HDMI FRL training
+warnings before the session. They did not recur through the
+[window timing and independent client runs](../../graphics/render-benchmarking.md#window-timing-after-driver-replacement).
+In `20261229T034634.807Z-1946584300` the stationary output added no
+presentations in ten seconds. Six isolated cursor positions repeated
+three distinct checksums without composition. This leaves independent
+motion during a timed flip and physical rollback open.
 
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a

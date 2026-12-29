@@ -46,7 +46,7 @@ import Testing
         #expect(samples[3].missed(since: samples[2]) == nil)
         #expect(samples[4].missed(since: samples[2]) == nil)
         #expect(samples[5].missed(since: samples[4]) == nil)
-        #expect(samples[5].targetError == 0)
+        #expect(samples[5].targetError == nil)
         #expect(samples[6].shown == nil)
     }
 

@@ -9,9 +9,9 @@ follows the completed Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md).
-Phase 3 follows [window frame timing](../../graphics/application-render-qualification.md#window-frame-timing)
-in [rendering Phase 12](../../graphics/rendering-plan.md#phase-12--qualify-window-frame-timing),
-macOS host Phase 4 and Linux host Phase 2.
+Phase 3 can use the [qualified window samples](../../graphics/application-render-qualification.md#window-timing-checks)
+from [rendering Phase 12](../../graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)
+on the macOS Phase 4 and Linux Phase 2 hosts.
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
 The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
 

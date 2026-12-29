@@ -40,8 +40,9 @@ func TestExternalDisplayIsExplicitAndOnlyOnTheOwnSeat(t *testing.T) {
 	if seat.waylandFixture() != "" {
 		t.Fatal("inherited or relative socket reached the fixture")
 	}
-	t.Setenv(name, "/run/test/wayland-1")
-	if seat.waylandFixture() != name+"=/run/test/wayland-1" || (Lane{}).waylandFixture() != "" {
+	display := filepath.Join(t.TempDir(), "wayland-1")
+	t.Setenv(name, display)
+	if seat.waylandFixture() != name+"="+display || (Lane{}).waylandFixture() != "" {
 		t.Fatal("the socket must reach only the physical lane")
 	}
 }

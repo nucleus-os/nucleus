@@ -2364,7 +2364,9 @@ publication leaves its tick to the UI. A discarded Mac drawable can request
 up to three redraws of the latest still publication on the same attachment.
 The [history](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameHistory.swift)
 bounds the recording, preserves uncertainty and requires explicit
-contributors to resolve input. See the
+contributors to resolve input. Only a target named by the host can
+measure variable-rate presentation error. Advancing an expired target
+creates a prediction and clears that attribution. See the
 [window timing checks](../graphics/application-render-qualification.md#window-frame-timing).
 
 ### GPU clocks

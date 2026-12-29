@@ -22,7 +22,8 @@ extension FrameTarget {
         self.init(
             presentationNanoseconds: target,
             deadlineNanoseconds: limit > 0 && limit <= target ? limit : nil,
-            refreshIntervalNanoseconds: previous.flatMap { target > $0 ? target - $0 : nil })
+            refreshIntervalNanoseconds: previous.flatMap { target > $0 ? target - $0 : nil },
+            hostSupplied: presentation.isFinite && target > 0)
     }
 
     /// Nanoseconds on the `CACurrentMediaTime` base.

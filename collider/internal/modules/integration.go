@@ -34,4 +34,5 @@ var integrationModules = []Module{
 	{Name: "LayoutWorkloads", Domain: "validation", Kind: Executable, Path: "integration-tests/layout/Benchmarks/LayoutWorkloads", Imports: Imports("ViewBenchmarkSupport", "NucleusUI", "NucleusGeometry", "Layers"), Platforms: []Platform{Linux, MacOS}},
 	{Name: "LayoutShapingReplay", Domain: "validation", Kind: Executable, Path: "integration-tests/layout/Benchmarks/LayoutShapingReplay", Imports: Imports("NucleusUI", "NucleusGeometry", "Layers"), Platforms: []Platform{Linux, MacOS}},
 	{Name: "BenchmarkSupportTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/rendering/Tests/BenchmarkSupportTests", Imports: Imports("BenchmarkSupport"), Platforms: []Platform{Linux}},
+	{Name: "WindowFrameTimingTests", Domain: "validation", Kind: TestSuite, Path: "integration-tests/rendering/Tests/WindowFrameTimingTests", Imports: []Import{{Name: "NucleusPresentation"}, Only("NucleusWindowClientWayland", Linux), Only("MacPresentation", MacOS)}, Cxx: true, Platforms: []Platform{Linux, MacOS}},
 }
