@@ -1,14 +1,18 @@
 import Observation
 import Synchronization
 
-/// A one-shot registration for one pass. A pass can run again before any
-/// dependency changes (for example on resize). Include a private read so
-/// retiring the pass removes its registrations even from untouched models.
+/// A property update can replace its dependencies before any of them
+/// change. The private read lets retirement cancel that registration.
 final class ViewObservation: Observable, Sendable {
     private let registrar = ObservationRegistrar()
     private let changed = Atomic<Bool>(false)
     private var retired: Bool { false }
-    @MainActor var suspended = false
+    @MainActor private weak var owner: View?
+
+    @MainActor
+    init(owner: View) {
+        self.owner = owner
+    }
 
     deinit {
         registrar.didSet(self, keyPath: \.retired)
@@ -17,20 +21,20 @@ final class ViewObservation: Observable, Sendable {
     var needsUpdate: Bool { changed.load(ordering: .relaxed) }
 
     @MainActor
-    func track(
-        _ body: () -> Void,
-        invalidate: @escaping @MainActor @Sendable (ViewObservation) -> Void
-    ) {
+    func update() {
+        guard let view = owner else { return }
         withObservationTracking(options: .didSet) {
             registrar.access(self, keyPath: \.retired)
-            body()
+            view.uiContext.construct { view.updateProperties() }
         } onChange: { [weak self] _ in
             guard let self, !self.changed.exchange(true, ordering: .relaxed)
             else { return }
-            // A writer can be off actor. Replacement or detach also revokes
-            // an invalidation already waiting for its turn on the main actor.
-            Task { @MainActor [weak self] in
-                if let self, !self.suspended { invalidate(self) }
+            // Never carry the writer's task-local UI context into the queue.
+            // Replacement or detach revokes an already queued invalidation.
+            Task.detached { @MainActor [weak self] in
+                guard let self, let view = self.owner, view.propertyObservation === self
+                else { return }
+                view.setNeedsUpdateProperties()
             }
         }
     }
@@ -62,22 +66,9 @@ extension View {
         guard propertiesNeedUpdate || propertyObservation?.needsUpdate == true else { return }
         propertiesNeedUpdate = false
         guard type(of: self) != View.self else { return }
-        if let pass = layoutObservation, pass.suspended {
-            pass.suspended = false
-            if pass.needsUpdate { setNeedsLayout() }
-        }
-        if let pass = displayObservation, pass.suspended {
-            pass.suspended = false
-            if pass.needsUpdate { setNeedsDisplay() }
-        }
-        let observation = ViewObservation()
+        let observation = ViewObservation(owner: self)
         propertyObservation = observation
-        observation.track {
-            uiContext.construct { updateProperties() }
-        } invalidate: { [weak self] pass in
-            guard self?.propertyObservation === pass else { return }
-            self?.setNeedsUpdateProperties()
-        }
+        observation.update()
     }
 
     final func updateSubtreeProperties() {
@@ -96,40 +87,10 @@ extension View {
         }
     }
 
-    final func trackLayout() {
-        guard type(of: self) != View.self else { return }
-        let observation = ViewObservation()
-        layoutObservation = observation
-        observation.track {
-            layout()
-        } invalidate: { [weak self] pass in
-            guard self?.layoutObservation === pass else { return }
-            self?.setNeedsLayout()
-        }
-    }
-
-    final func trackDisplay(in context: GraphicsContext) {
-        guard type(of: self) != View.self else { return draw(in: context) }
-        let observation = ViewObservation()
-        displayObservation = observation
-        observation.track {
-            draw(in: context)
-        } invalidate: { [weak self] pass in
-            guard self?.displayObservation === pass else { return }
-            self?.setNeedsDisplay()
-        }
-    }
-
-    final func resetViewObservations() {
-        guard propertyObservation != nil || layoutObservation != nil || displayObservation != nil
-        else { return }
+    final func resetPropertyObservation() {
+        guard propertyObservation != nil else { return }
         propertyObservation = nil
         propertiesNeedUpdate = true
         parentView?.markSubtreeNeedsProperties()
-        // Preserve the dependency sets of retained geometry and paint.
-        // A detached write only marks its pass stale. Unchanged views can
-        // return without requesting a layout or another GPU image.
-        layoutObservation?.suspended = true
-        displayObservation?.suspended = true
     }
 }

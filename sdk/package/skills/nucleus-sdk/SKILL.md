@@ -225,9 +225,13 @@ final class RootView: View {
 
 - Use `import Observation` and a main-actor `@Observable` class for model
   state. Have actions change the model. Override `updateProperties()` to
-  copy values into retained controls before layout. Reads in that hook,
-  `layout()` and `draw(in:)` automatically invalidate the corresponding
-  pass. Nucleus handles re-registration and detach. For other inputs use
+  copy values into retained controls before layout. Only reads in that
+  hook establish dependencies. When migrating from SDK 0.0.9–0.0.14,
+  move model reads from `layout()` and `draw(in:)` into `updateProperties()`.
+  Use setters such as `isSelected` that invalidate their own output.
+  For changed custom state use `invalidateIntrinsicContentSize()`,
+  `setNeedsLayout()` or `setNeedsDisplay()` as appropriate. Nucleus
+  handles re-registration and detach. For other inputs use
   `setNeedsUpdateProperties()`. Use `updatePropertiesIfNeeded()` when
   this view's content must be current immediately. SDK 0.0.8 and earlier
   require application-managed observation.

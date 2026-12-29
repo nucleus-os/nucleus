@@ -8,6 +8,7 @@ func resourceBenchmarks() -> [BenchmarkWorkload] {
     [
         imagePipelineWorkload(),
         observationWorkload(changeCount: 1_000),
+        viewPassWorkload(),
     ]
 }
 
@@ -249,6 +250,68 @@ private func observationWorkload(changeCount: Int) -> BenchmarkWorkload {
                         afterCancellation - beforeCancellation,
                 ],
                 semanticChecksum: checksum)
+        })
+}
+
+/// Only the row reads a model. Each cell receives geometry and records paint.
+private final class BenchmarkRow: View {
+    let model = BenchmarkObservableModel()
+    var updates = 0
+
+    override func updateProperties() {
+        updates += 1
+        frame = Rect(width: Double(1024 + model.value), height: 16)
+    }
+}
+
+private final class BenchmarkCell: View {
+    var layouts = 0
+    var paints = 0
+
+    override func layout() { layouts += 1 }
+
+    override func draw(in context: GraphicsContext) { paints += 1 }
+}
+
+@MainActor
+private func viewPassWorkload() -> BenchmarkWorkload {
+    BenchmarkWorkload(
+        category: "resource", name: "view-passes", inputSize: 256,
+        seed: 0x5041_5353, minimumIterations: 101,
+        budgets: [
+            .exact("updates", 2), .exact("layouts", 512), .exact("paints", 512),
+        ],
+        body: {
+            let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
+            return try context.construct {
+                let row = BenchmarkRow()
+                row.layoutStyle.flow = .row
+                row.layoutStyle.flexSizing = .equal
+                row.layoutStyle.alignItems = .stretch
+                let cells = (0..<256).map { _ in BenchmarkCell() }
+                row.replaceArrangedSubviews(with: cells)
+                let roots = [row]
+                var times = BenchmarkPhaseRecorder()
+                times.measure("initial") { LayoutScheduler.run(roots: roots) }
+                guard cells.allSatisfy({ $0.frame.width == 4 && $0.layouts == 1 && $0.paints == 1 })
+                else { throw BenchmarkFailure.semantic("initial view passes") }
+                times.measure("resize") {
+                    row.model.value = 128
+                    row.model.value = 256
+                    row.updatePropertiesIfNeeded()
+                    LayoutScheduler.run(roots: roots)
+                }
+                guard cells.allSatisfy({ $0.frame.width == 5 && $0.layouts == 2 && $0.paints == 2 })
+                else { throw BenchmarkFailure.semantic("resized view passes") }
+                times.measure("clean") { LayoutScheduler.run(roots: roots) }
+                return BenchmarkSample(
+                    metrics: [
+                        "updates": UInt64(row.updates),
+                        "layouts": UInt64(cells.reduce(0) { $0 + $1.layouts }),
+                        "paints": UInt64(cells.reduce(0) { $0 + $1.paints }),
+                    ], semanticChecksum: row.frame.width.bitPattern,
+                    phaseNanoseconds: times.phaseNanoseconds)
+            }
         })
 }
 

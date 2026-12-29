@@ -245,7 +245,7 @@ extension View {
                 #if LAYOUT_PHASES
                 let start = ContinuousClock.now
                 #endif
-                view.trackLayout()
+                view.layout()
                 #if LAYOUT_PHASES
                 ViewLayoutDiagnostics.current.hooks += start.duration(to: .now)
                 #elseif LAYOUT_DIAGNOSTICS
@@ -283,7 +283,7 @@ extension View {
                 } else {
                     view.styleVisual = nil
                 }
-                view.trackDisplay(in: context)
+                view.draw(in: context)
                 view.drawFocusRing(in: context)
                 view.finishPaint(context.recording, damage: requestedDamage)
             }

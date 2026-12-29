@@ -4,9 +4,9 @@ Status: active. Phases 0–12 are complete on Linux. The
 [application layout comparison](native-layout-qualification.md#application-layout-comparison)
 records the Phase 13 checks for priorities, Swift stacks and custom
 containers, plus the shell trials of anchors and guides. Wider
-application comparisons and the cost gate remain open. Reconcile the
-[live layout results](native-layout-qualification.md#default-layout-after-publication-changes)
-with the earlier delivery measurements before assigning the remaining costs.
+application comparisons and the cost gate remain open. Moving model reads
+to [property updates](native-layout-qualification.md#observation-cost)
+restored all 38 Linux budgets twice. Six mounts and removals still lose.
 The [native layout Phase 4 cost gate](native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
 remains open. Work on Linux x86_64 until the original live comparison
 leads on every ranked row. Then confirm on macOS.
@@ -240,13 +240,13 @@ container skips unaffected children.
 
 ## Phase 14 — Reduce View construction, styling and delivery costs
 
-The [accepted delivery pair](native-layout-qualification.md#edits-and-frame-delivery)
-won 23/36 live rows twice, up from 15/36, and lost only mounts and
-removals. This phase owns those six rows. Use the repeated Phase 13
-comparison to identify any other losses. State that few views have
-already lives in storage made on demand, which brought a View from 960 to
-624 bytes. The rest is the cost of one View at a time, so build and
-release a known subtree as a whole next.
+The [Phase 13 comparison](native-layout-qualification.md#observation-cost)
+won 22/36 common and 6/6 grid rows twice. This phase owns the six
+mounts and removals that lost. Measure the first property update on
+ordinary subclasses alongside the [view lifetime controls](../../graphics/render-benchmarking.md#view-lifetime).
+Moving rarely used state to storage allocated on demand reduced a View
+from 960 to 624 bytes in the earlier delivery trials. Measure the current
+stride before testing construction and release of a known subtree as a unit.
 
 The solver does not own these costs. Attribute View construction, the
 work after mount and removal by the same ablation method. Keep the state a dirty line reads contiguous, and

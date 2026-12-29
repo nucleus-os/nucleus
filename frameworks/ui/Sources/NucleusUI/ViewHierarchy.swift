@@ -170,7 +170,7 @@ extension View {
         }
         removalTransaction?.cancel()
         attachmentGeneration = uiContext.allocateGeneration()
-        resetViewObservations()
+        resetPropertyObservation()
         if isFocused { window?.detachFirstResponder(self) }
         cancelOwnedObservations()
         if let owningViewController,

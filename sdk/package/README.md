@@ -21,6 +21,18 @@ build tools installed are 14.51 or older. The Win32 host
 requires a graphics driver with Vulkan 1.3 or later. Distribute the Swift
 runtime and `icudtl.dat` alongside the executable as required by the build.
 
+## Updating views from a model
+
+Read `@Observable` models in `View.updateProperties()`. Model writes
+schedule a property update before layout. Use retained values in
+`layout()` and `draw(in:)`.
+
+**Migrating from SDK 0.0.9–0.0.14.** Reads during layout and drawing
+no longer schedule another pass. Move them into `updateProperties()`.
+For a toggle, set `isSelected` there and draw from `isSelected`. For
+custom values, invalidate just the affected measurement, layout or
+paint when the value changes.
+
 ## Web support
 
 | Capability | Supported configuration |
@@ -31,10 +43,9 @@ runtime and `icudtl.dat` alongside the executable as required by the build.
 | Deployment | Static site served over HTTPS or localhost |
 
 The single-threaded browser runtime includes Swift Observation and
-Synchronization. As on native targets, read `@Observable` models in
-`View.updateProperties()`, `layout()` or `draw(in:)` to schedule the
-corresponding pass automatically. Integer atomics work without shared
-memory or cross-origin isolation. Keep model access on that thread.
+Synchronization. The same property update rules apply. Integer atomics
+work without shared memory or cross-origin isolation. Keep model access
+on that thread.
 Safari, Firefox and mobile browsers remain unqualified.
 With a Web-capable Nucleus CLI,
 run `swift package resolve`, then `nucleus doctor --platform web --yes`

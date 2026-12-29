@@ -1527,6 +1527,35 @@ Compare individual phases when adding probes changes total work.
 Keep [ranked view lifetimes](../frameworks/ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
 on the original hierarchy and include final release.
 
+### Property updates through drawing
+
+Run [resource/view-passes](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/ResourceBenchmarks.swift)
+in `benchmark.core.linux-x86_64`. One row observes a model. Arrange
+256 subclasses that count layout and drawing calls. Settle once at
+1,024 points. Write the model twice, immediately flush the row's
+properties and settle at 1,280 points. Every cell must grow from four
+to five points. Run a clean pass. Require two property updates on the
+row and two layout and drawing calls per cell.
+
+Each Linux CPU 6 run took 101 samples. Compare p50/p99 in µs for
+three observed hooks (`0c13c0571c5d`) and
+[observation in property updates](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
+alone (`ec07a3316b18`, `ae74cb4bae60`).
+
+| Interval | Three hooks | Property updates | Repeat |
+| --- | ---: | ---: | ---: |
+| Initial settlement | 840.8/881.9 | 403.8/454.1 | 401.6/421.8 |
+| Writes through layout and drawing | 715.7/753.9 | 156.1/178.0 | 155.1/167.1 |
+| Clean | 0.261/0.390 | 0.217/0.375 | 0.219/0.280 |
+
+The queued invalidation inherited the writer's construction scope.
+The [lifetime test](../../frameworks/ui/Tests/UITests/RetainedObservationTests.swift)
+reproduced a live context after the view was gone. Without inheriting
+the scope the context releases before the main actor yields. Median
+live heap growth across an iteration fell from 83,232 bytes in the
+intermediate single-hook run to 1,776 / 1,600 bytes. These measurements
+cover CPU callbacks, without renderer submission or presentation.
+
 ### Sibling translations
 
 Run `publication/sibling-translations` in `benchmark.core.linux-x86_64`.

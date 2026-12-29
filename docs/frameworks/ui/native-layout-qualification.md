@@ -141,8 +141,47 @@ at p50 against 7.41 µs. Cold, feed and 341-node removals also missed
 both times. The 341-node leaf edit missed once at 7,508 ns p99 against
 7,031 ns. The live comparison won 10/36 common and 2/6 grid operations
 twice. All 23 common and four grid operations that lost twice also lost
-twice before priorities. Reproduce the [earlier delivery results](#edits-and-frame-delivery)
-under matched build conditions before attributing the gap to a layout rule.
+twice before priorities.
+
+### Observation cost
+
+Keep the solver and the view hierarchy fixed. On Linux CPU 6 compare
+the deployed control `bec6a734bf` with `10eb5499fd`, calling the same
+layout hooks directly. The driver uses a subclass for every node.
+Tracking even empty hooks registered a private read for cancellation.
+One sibling edit took 38 allocation requests and a flex growth took 76.
+Both fell to zero. The direct control met 38/38 budgets and its median
+p50 ratio across 42 ranked operations was 0.343× the original.
+
+With [one observed property update](nucleus-ui-api-contract.md#automatic-observation),
+runs `e331d6b9ac` and `126f69d8c0` met all 38 budgets at both percentiles.
+The median ratio of the pair's mean p50 to the control was 0.342×.
+All 6,675 retained steps kept their measurement counts. The
+[view pass control](../../graphics/render-benchmarking.md#property-updates-through-drawing)
+checks the cost including the initial property pass and drawing.
+
+| Live operation | Before p50 µs | After p50 µs | After p99 µs | Allocation requests before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Cold mount | 9,779 | 4,171 / 4,172 | 4,506 / 4,450 | 108,041 → 9,678 |
+| Cold first edit | 29.76 | 4.26 / 4.35 | 6.32 / 6.80 | 44 → 1 |
+| Cold removal | 4,523 | 859 / 861 | 914 / 925 | 16,384 → 5,464 |
+| Feed removal | 147.2 | 30.3 / 30.4 | 37.1 / 44.4 | 580 → 194 |
+| 341 removal | 258.7 | 52.1 / 52.0 | 74.3 / 56.8 | 1,024 → 342 |
+| Grid intrinsic | 117.9 | 11.0 / 11.1 | 12.7 / 12.5 | 1,846 → 3 |
+
+The [split clock](#solver-comparison-inside-nucleusui) isolates work
+after delivery. On grid intrinsic sizing its p50 fell from 103.99 µs
+to 1.50 µs (`a893e352c8` / `707e06f5d9`). The separate
+[same-view control](#reference-engines-on-the-same-views) measured
+117.82 and 10.90 µs end to end (`8f1861a972` / `9a2ebb0d72`).
+
+The six live losses in both runs were mounts and removals. Four clean
+operations, three limits edits and percentage resize remained unresolved.
+The only lost lead against the [earlier delivery pair](#edits-and-frame-delivery)
+was the clean words operation. It measured 36 ns at p50 in both runs,
+unresolved against Starlight.
+Keep the cost of first property updates on subclasses in the construction
+review. Each still establishes one registration even without model reads.
 
 ### Remaining application checks
 
@@ -231,16 +270,16 @@ the [gap review](#competitive-gap-review) to qualify a change.
 
 ### Linux scorecard
 
-**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. This table records
-the accepted [edits and delivery pair](#edits-and-frame-delivery)
-using a [static program](#static-programs). The [Phase 13 live runs](#default-layout-after-publication-changes)
-have yet to reproduce its lead or budget coverage.
+**Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. The live rows
+use the [property update pair](#observation-cost). Same-view and solver
+rows retain the earlier [edits and delivery pair](#edits-and-frame-delivery)
+until each has a new matched pair.
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 23 / 6 / 7 | 24 / 6 / 6 | 23/36 |
+| Live common | 22 / 6 / 8 | 22 / 6 / 8 | 22/36 |
 | Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
 | Same views common | 28 / 0 / 8 | 28 / 1 / 7 | 28/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
@@ -248,9 +287,9 @@ controls. A repeated win requires the same operation to win twice.
 | Solver grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
 
 The median live p50 ratio to the fastest reference on each common
-operation is 0.554× / 0.551×. Live common wins
-against individual providers were 26 / 26 versus unrounded Taffy, 26 / 26
-versus Taffy 1×, 25 / 27 versus Starlight and 29 / 30 versus Yoga. A loss against any
+operation is 0.552× / 0.549×. Live common wins
+against individual providers were 26 / 26 versus unrounded Taffy, 27 / 26
+versus Taffy 1×, 25 / 22 versus Starlight and 30 / 29 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.

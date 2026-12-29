@@ -130,8 +130,6 @@ open class View: Responder, Accessible, ~Sendable {
     final var propertiesNeedUpdate = true
     final var subtreePropertiesNeedUpdate = false
     final var propertyObservation: ViewObservation?
-    final var layoutObservation: ViewObservation?
-    final var displayObservation: ViewObservation?
     final var layoutNeedsUpdate = false
     final var pendingLayout = PendingChildren()
     final var otherPendingLayout: [Int32] {
@@ -1388,9 +1386,10 @@ open class View: Responder, Accessible, ~Sendable {
         if childSlot.participates { layoutRoot.parentView?.setNeedsLayout() }
     }
 
-    /// Updates content before layout. Reads of observable properties schedule
-    /// another update after a change. Override this method instead of calling
-    /// it directly. Use `setNeedsUpdateProperties()` for other inputs.
+    /// Reads observable model values into retained view state before layout.
+    /// Changes to those inputs schedule another update. When a custom value
+    /// changes, invalidate the layout or drawing that uses it. For other
+    /// inputs call `setNeedsUpdateProperties()` instead of invoking this hook.
     open func updateProperties() {}
 
     open func setNeedsLayout() {
@@ -1408,7 +1407,7 @@ open class View: Responder, Accessible, ~Sendable {
         invalidateDisplay(rect)
     }
 
-    /// Positions subviews. Changes to observable values read here request layout.
+    /// Positions subviews using retained state. Read models in `updateProperties()`.
     open func layout() {}
 
     /// The part of this view, in its own coordinates, whose content is ready
@@ -1441,7 +1440,7 @@ open class View: Responder, Accessible, ~Sendable {
         preparedContentRect = rect
     }
 
-    /// Records content. Changes to observable values read here request display.
+    /// Records content using retained state. Read models in `updateProperties()`.
     open func draw(in context: GraphicsContext) {
         _ = context
     }

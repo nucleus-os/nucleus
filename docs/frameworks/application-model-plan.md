@@ -29,7 +29,8 @@ A person never loses work, and an application returns as they left it.
 
 [Text editing](ui/nucleus-ui-api-contract.md#text-editing-input-methods-and-pasteboard)
 has an undo history per field or text view. Views follow `@Observable`
-models through a package-level token. `WindowGroup` opens a root at launch.
+models through [property updates](ui/nucleus-ui-api-contract.md#automatic-observation).
+`WindowGroup` opens a root at launch.
 Applications have no shared undo, preferences, restoration or documents.
 
 Follow AppKit and UIKit for behavior: `UndoManager` found through the

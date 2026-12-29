@@ -12,6 +12,7 @@ private final class RetainedObservationModel {
     var primary = 0
     var secondary = 0
     var alpha = 1.0
+    var accent = 0
 }
 
 @MainActor
@@ -20,20 +21,32 @@ private final class ObservedView: View {
     var values: [Int] = []
     var layouts = 0
     var paints = 0
+    var fraction = 1.0
+    var accent = 0
+    var placedFraction = 0.0
+    var paintedAccent = 0
     var onUpdate: (() -> Void)?
 
     override func updateProperties() {
         values.append(model.usesPrimary ? model.primary : model.secondary)
+        if fraction != model.alpha {
+            fraction = model.alpha
+            setNeedsLayout()
+        }
+        if accent != model.accent {
+            accent = model.accent
+            setNeedsDisplay()
+        }
         onUpdate?()
     }
 
     override func layout() {
-        _ = model.alpha
+        placedFraction = fraction
         layouts += 1
     }
 
     override func draw(in context: GraphicsContext) {
-        _ = model.secondary
+        paintedAccent = accent
         paints += 1
     }
 }
@@ -165,7 +178,7 @@ struct NucleusFoundationLifecycleStressTests {
     }
 
     @Test
-    func automaticUpdatesTrackEachPassIndependently() async {
+    func propertyUpdatesInvalidateOnlyChangedOutputs() async {
         let root = View()
         let view = ObservedView()
         root.addSubview(view)
@@ -180,24 +193,71 @@ struct NucleusFoundationLifecycleStressTests {
         #expect(view.values == [0, 2])
         #expect(view.layouts == 1 && view.paints == 1)
         view.model.alpha = 0.5
-        await settleObservationBoundary { view.needsLayout }
+        await settleObservationBoundary { root.hasPropertyWork }
         LayoutScheduler.run(roots: [root])
         #expect(view.layouts == 2 && view.paints == 1)
-        view.model.secondary = 3
-        await settleObservationBoundary { view.needsDisplay }
+        #expect(view.placedFraction == 0.5)
+        view.model.accent = 3
+        await settleObservationBoundary { root.hasPropertyWork }
         LayoutScheduler.run(roots: [root])
         #expect(view.layouts == 2 && view.paints == 2)
-        #expect(view.values == [0, 2])
+        #expect(view.paintedAccent == 3)
+        #expect(view.values == [0, 2, 2, 2])
+        view.model.secondary = 3
         view.model.usesPrimary = false
         view.updatePropertiesIfNeeded()
         view.model.primary = 4
         await drainPendingObservationUpdates()
         LayoutScheduler.run(roots: [root])
-        #expect(view.values == [0, 2, 3])
+        #expect(view.values == [0, 2, 2, 2, 3])
         view.model.secondary = 5
         await settleObservationBoundary { root.hasPropertyWork }
         LayoutScheduler.run(roots: [root])
-        #expect(view.values == [0, 2, 3, 5])
+        #expect(view.values == [0, 2, 2, 2, 3, 5])
+        #expect(view.layouts == 2 && view.paints == 2)
+    }
+
+    @Test
+    func layoutAndDrawingDoNotSubscribeToModelReads() async {
+        final class Probe: View {
+            let model = RetainedObservationModel()
+            var placed = 0
+            var painted = 0
+            override func layout() { placed = model.primary }
+            override func draw(in context: GraphicsContext) { painted = model.secondary }
+        }
+        let view = Probe()
+        view.frame = Rect(width: 64, height: 64)
+        LayoutScheduler.run(roots: [view])
+        view.model.primary = 1
+        view.model.secondary = 2
+        await drainPendingObservationUpdates()
+        #expect(!LayoutScheduler.hasPendingWork(roots: [view]))
+        LayoutScheduler.run(roots: [view])
+        #expect(view.placed == 0 && view.painted == 0)
+        view.setNeedsLayout()
+        view.setNeedsDisplay()
+        LayoutScheduler.run(roots: [view])
+        #expect(view.placed == 1 && view.painted == 2)
+    }
+
+    @Test
+    func pendingPropertyInvalidationDoesNotKeepTheConstructionScopeAlive() {
+        weak var owner: UIContext?
+        weak var child: ObservedView?
+        func writeAndRelease() {
+            let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
+            owner = context
+            context.construct {
+                let view = ObservedView()
+                child = view
+                view.updatePropertiesIfNeeded()
+                view.model.primary = 1
+            }
+        }
+        writeAndRelease()
+        #expect(child == nil)
+        #expect(owner == nil)
     }
 
     @Test
@@ -242,14 +302,15 @@ struct NucleusFoundationLifecycleStressTests {
         #expect(view.layouts == 1 && view.paints == 1)
         view.model.alpha = 0.5
         view.removeFromSuperview()
-        view.model.secondary = 2
+        view.model.accent = 2
         await drainPendingObservationUpdates()
         #expect(!view.needsLayout && !view.needsDisplay)
         root.addSubview(view)
         LayoutScheduler.run(roots: [root])
         #expect(view.layouts == 2 && view.paints == 2)
-        view.model.secondary = 3
-        await settleObservationBoundary { view.needsDisplay }
+        #expect(view.placedFraction == 0.5 && view.paintedAccent == 2)
+        view.model.accent = 3
+        await settleObservationBoundary { root.hasPropertyWork }
         LayoutScheduler.run(roots: [root])
         #expect(view.layouts == 2 && view.paints == 3)
     }

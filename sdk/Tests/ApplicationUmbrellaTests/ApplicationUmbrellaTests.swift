@@ -1,4 +1,5 @@
 import Nucleus
+import Observation
 import Testing
 
 @MainActor
@@ -38,4 +39,40 @@ private struct WindowedUmbrellaFixtureApp: App {
 
     #expect(host.presentedScenes.count == 1)
     #expect(host.presentedScenes.first?.request.title == "Fixture")
+}
+
+@MainActor
+@Observable
+private final class SwitchModel {
+    var selected = false
+}
+
+private final class SwitchControl: Control {
+    let model = SwitchModel()
+    var painted: [Bool] = []
+
+    override func updateProperties() { isSelected = model.selected }
+
+    override func draw(in context: GraphicsContext) { painted.append(isSelected) }
+}
+
+@MainActor
+@Test func modelUpdatesDrivePaintThroughControlState() throws {
+    let host = InMemoryAppHost()
+    defer { host.detach() }
+    NucleusAppRuntime.installHost(host)
+    WindowedUmbrellaFixtureApp.main()
+    let scene = try #require(host.presentedScenes.first?.scene)
+    let control = scene.uiContext.construct { SwitchControl() }
+    control.frame = Rect(width: 48, height: 32)
+    control.updatePropertiesIfNeeded()
+    control.displayIfNeeded()
+    control.model.selected = true
+    control.updatePropertiesIfNeeded()
+    control.displayIfNeeded()
+    control.model.selected = false
+    control.model.selected = true
+    control.updatePropertiesIfNeeded()
+    control.displayIfNeeded()
+    #expect(control.painted == [false, true])
 }

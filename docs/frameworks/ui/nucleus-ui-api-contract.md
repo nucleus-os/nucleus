@@ -170,12 +170,21 @@ supersedes the previous request.
 
 ## Automatic observation
 
-Model writes change retained views through the normal frame scheduler.
-Keep UI models on the main actor. Read observable values in the hook
-that uses them. A property update sets content, layout assigns geometry
-and drawing records paint. Each pass replaces its own dependencies.
-Reading a property in two passes schedules both when it changes.
-Setters still own any resulting intrinsic size, layout or paint damage.
+`updateProperties()` owns the view's model dependencies. Keep UI models
+on the main actor. Read observable values once per update and apply them
+to retained controls. Layout assigns geometry and drawing records paint
+from that state. Calling either hook creates no observation. Resizing
+and repainting leave the current property registration intact.
+
+When migrating a view that read a model in `layout()` or `draw(in:)`,
+move that read into `updateProperties()`. Prefer an existing setter.
+For example, the [SDK control test](../../../sdk/Tests/ApplicationUmbrellaTests/ApplicationUmbrellaTests.swift)
+assigns `isSelected` and uses it when drawing. The control already
+invalidates its paint. For custom
+state compare the new value with the stored one. If it changed,
+use `invalidateIntrinsicContentSize()` for measurement, `setNeedsLayout()`
+for placement or `setNeedsDisplay()` for paint. A value can affect
+more than one output.
 
 `LayoutScheduler.run(roots:)` visits pending property updates from
 parents to children before layout and display. Every view starts with
@@ -183,13 +192,13 @@ an update pending. Call `setNeedsUpdateProperties()` for inputs outside
 Observation or `updatePropertiesIfNeeded()` to apply pending content
 immediately on one view. Avoid writing a dependency from its own hook.
 
-Each registration observes completed writes and schedules at most one
-main-actor invalidation. Repeated writes coalesce until the pass reads
-the latest values. A replacement retires the old registration and queued
-delivery. Removing a subtree cancels property tracking and suspends layout
-and display delivery. Reattaching updates properties and reuses retained
-geometry and paint unless their inputs changed while detached.
-The view holds no strong reference to a model on Observation's behalf.
+Each registration observes completed writes and queues at most one
+main-actor invalidation without inheriting the writer's construction
+scope. Repeated writes coalesce until the update reads the latest
+values. Replacing the registration or removing the view revokes queued
+delivery. Reattachment updates properties and reuses retained geometry
+and paint when their inputs still match. Observation keeps neither
+the model nor the view alive.
 
 ## Layout, scrolling, and collection identity
 
