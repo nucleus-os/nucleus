@@ -118,8 +118,16 @@ final class LayoutStore {
     func measureChild(_ node: Int32, _ offer: Offer, base: Extent, pass: LayoutPass)
         -> (Offer, Metrics)
     {
-        let resolved = unsafe lent.pointee.resolve(node, offer, base: base)
+        let resolved = resolveChild(node, offer, base: base)
         return (resolved, unsafe lent.pointee.ask(node, resolved, pass, final: false))
+    }
+
+    /// Finish resolving the constraints before descending into another
+    /// custom container. Inlining keeps the resolution temporaries on
+    /// every recursive frame, exhausting the stack under AddressSanitizer.
+    @inline(never)
+    private func resolveChild(_ node: Int32, _ offer: Offer, base: Extent) -> Offer {
+        unsafe lent.pointee.resolve(node, offer, base: base)
     }
 
     /// Keep the buffer of a finished delivery for the next pass.
@@ -151,17 +159,16 @@ final class LayoutStore {
     }
 
     func remove(_ slot: Int32) {
-        if retiring || root == nil {
-            if !retiring {
-                retiring = true
-                root = nil
-                unsafe lent.pointee.retire()
+        if !retiring {
+            if root != nil {
+                unsafe lent.pointee.remove(slot)
+                return
             }
-            unsafe lent.pointee.removeRetired(slot)
-            if count == 0 { unsafe lent.pointee = LayoutTree() }
-            return
+            retiring = true
+            root = nil
+            unsafe lent.pointee.retire()
         }
-        unsafe lent.pointee.remove(slot)
+        unsafe lent.pointee.releaseRetiredMember()
     }
 
     /// Return memory after a removal leaves most slots vacant. A subtree

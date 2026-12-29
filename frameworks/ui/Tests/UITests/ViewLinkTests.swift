@@ -129,12 +129,15 @@ import UITestSupport
     }
 
     @Test func viewReleasedDuringNotificationIsNotNotified() {
-        let first = Probe()
-        var second: Probe? = Probe()
+        // Start with an empty registry. Reused slots in the shared suite
+        // context can put the second callback ahead of the first.
+        let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
+        let first = context.construct { Probe() }
+        var second: Probe? = context.construct { Probe() }
         var notified = false
         second?.onEnvironment = { notified = true }
         first.onEnvironment = { second = nil }
-        toggleAppearance(of: first.uiContext)
+        toggleAppearance(of: context)
         #expect(first.received == 1)
         #expect(second == nil)
         #expect(!notified)

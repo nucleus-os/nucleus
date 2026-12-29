@@ -302,26 +302,22 @@ struct LayoutTree: ~Copyable {
         links[Int(node)].container = -1
     }
 
-    /// Discard everything but published geometry. No later pass reads a
-    /// tree whose root is gone.
+    /// Survivors can only read their last published geometry. Keep the
+    /// links for their detail indices and drop all borrowed views at once.
     mutating func retire() {
-        isCompiled = false
-        styles = UniqueArray()
-        caches = UniqueArray()
-        rare = LayoutPool()
-        others = LayoutPool()
-        lines = LayoutPool()
-        grids = LayoutPool()
-        customOverflows = LayoutPool()
-        blocks = [:]
-        revisions = UniqueArray()
-        replacedDetails = UniqueArray()
-        shares = UniqueArray()
+        var published = LayoutTree()
+        swap(&published.links, &links)
+        swap(&published.frames, &frames)
+        swap(&published.details, &details)
+        published.count = count
+        self = published
     }
 
-    mutating func removeRetired(_ node: Int32) {
-        links[Int(node)] = LayoutLink(kind: .free)
+    /// A retired tree never reuses a slot. Release its storage as soon
+    /// as the last member is destroyed or moves to a live tree.
+    mutating func releaseRetiredMember() {
         count -= 1
+        if count == 0 { self = LayoutTree() }
     }
 
     /// Whether most slots are vacant.

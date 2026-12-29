@@ -111,6 +111,13 @@ stays at 13 and the last moves from 27 to 15. These cases check skipped
 callbacks and delivery. A changed custom parent still builds a placement
 list for its children.
 
+Keep the 260-level case in `sanitize.address.core-layout-lifetime`.
+Constraint resolution once exhausted the Linux stack because the
+recursive measurement kept its temporary storage across child calls.
+With resolution in a separate call, the instrumented x86_64 prologue
+of `measureChild` reserves 1,824 bytes. Both measurement and placement
+finish at the original traversal limit.
+
 The deployed Linux CPU 6 runs `8b343a39` and `b889ce33` after adding
 custom containers exercise the existing layouts. Against the Swift stack
 pair above, the median change in paired mean p50 across 42 ranked rows
@@ -675,7 +682,12 @@ that. Use `weak` everywhere else.
 Cold mount makes 5,461 fewer allocations for 5,461 Views. Frames match on
 all six traces. Repeat `ViewLinkTests` on every toolchain change: they
 release a View on another thread and read every link before its `deinit`
-runs. If the symbol or its behavior changes, store `weak` in `ViewLink`.
+runs. During that interval move an arranged branch to another parent
+as both a manual and an arranged child. Check membership and the
+descendant's layout root again after the old parent finishes destruction.
+Keep the notification test's registry empty at the start so reused slots
+cannot reverse its two callbacks. If the symbol or its behavior changes,
+store `weak` in `ViewLink`.
 Reconsider it when Swift offers a weak reference without a side table.
 
 ### Aufbau redesign results on Linux
@@ -1373,6 +1385,12 @@ percentiles. Exclude intervening resizes from that sum while preserving
 their effects on removal. Measure mounted heap, retained capacity,
 peak usage and final release. Check a query during construction, a
 surviving detached branch and a transfer between roots.
+
+On root retirement discard all borrowed views together with the solver
+caches. Only links, frames and details survive for geometry queries.
+Exercise two surviving branches with different insets. Transfer one,
+destroy the other and check that the retired store releases its last
+buffers synchronously. The transferred branch must still arrange.
 
 **One attachment generation.** The view owns identity across callbacks.
 The solver needs only the store and a 32-bit slot. Grouping flags around

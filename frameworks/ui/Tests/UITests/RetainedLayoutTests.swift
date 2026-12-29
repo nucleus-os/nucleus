@@ -1306,6 +1306,33 @@ import UITestSupport
         }
     }
 
+    @Test func retiringBranchesKeepTheirOwnGeometryUntilTransferredOrReleased() throws {
+        var root: View? = View(flow: .row)
+        let branch = View(flow: .column)
+        let leaf = item(20)
+        var sibling: Probe? = item(30)
+        leaf.layoutStyle.padding = LayoutInsets(left: 2)
+        sibling!.layoutStyle.padding = LayoutInsets(right: 3)
+        branch.addArrangedSubview(leaf)
+        root!.replaceArrangedSubviews(with: [branch, sibling!])
+        root!.arrange(in: Rect(width: 120, height: 40))
+        let store = try #require(root!.layoutAttachment?.store)
+        let left = try #require(leaf.layoutResult)
+        let right = try #require(sibling!.layoutResult)
+        #expect(left.contentInsets.left == 2 && right.contentInsets.right == 3)
+
+        root = nil
+        #expect(store.count == 3 && store.scratchBytes == 0)
+        let destination = View(flow: .row)
+        destination.addArrangedSubview(branch)
+        #expect(leaf.layoutRoot === destination && leaf.layoutResult == left)
+        #expect(store.count == 1 && sibling!.layoutResult == right)
+        sibling = nil
+        #expect(store.count == 0 && store.capacityBytes == 0)
+        destination.arrange(in: Rect(width: 120, height: 40))
+        #expect(leaf.layoutResult?.contentInsets.left == 2)
+    }
+
     @Test func releasingTheLastRootOwnerDuringMeasurementLeavesAUsableSubtree() {
         var owner: View? = View(flow: .column)
         let branch = View(flow: .row)

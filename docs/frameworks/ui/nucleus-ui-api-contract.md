@@ -218,8 +218,9 @@ the view and its attachment generation. Detaching changes that generation
 even if reattachment gives the view the same slot. A detached subtree can
 measure independently and carries its last published geometry to a new root.
 When a root dies, outstanding deliveries expire. The retiring store drops
-its solver caches and keeps the published results until its last member
-moves to a new store or dies.
+all borrowed view references and solver caches together. Surviving members
+can read their last published results. Those slots are never reused and
+the last member releases the storage when it moves or dies.
 `View(flow:)` configures flex and `View(grid:)` configures grid. A view's
 style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines
@@ -238,7 +239,9 @@ clears its previous membership, including document and window roots.
 Each child records its position in native order. An edit updates the
 positions it moves and invalidates pending lists that used the old
 positions. Recheck ownership after callbacks before installing a layout
-attachment.
+attachment. A parent link reads as empty from the last release, even if
+destruction on the main actor is pending. A child can join another parent
+in that interval. Only the current parent may clear its membership.
 
 Invalidate intrinsic size when a measurement input changes. The scheduler
 commits the connected root's logical results before arranging its members.

@@ -526,10 +526,11 @@ open class View: Responder, Accessible, ~Sendable {
             cancelOwnedObservations()
             cancelOwnedAnimationHandles()
         }
-        uiContext.unregisterEnvironmentConsumer(environmentIndex)
-        uiContext.cancelAnimations(owner: self)
-        uiContext.cancelFrameCallbacks(owner: self)
-        if let attachment = layoutAttachment {
+        let context = uiContext
+        context.unregisterEnvironmentConsumer(environmentIndex)
+        context.cancelAnimations(owner: self)
+        context.cancelFrameCallbacks(owner: self)
+        if let attachment = layoutAttachment.take() {
             #if LAYOUT_PHASES
             let start = ContinuousClock.now
             defer { ViewLayoutDiagnostics.current.retiring += start.duration(to: .now) }
@@ -545,7 +546,7 @@ open class View: Responder, Accessible, ~Sendable {
         }
         var children: [View] = []
         swap(&children, &childViews)
-        uiContext.releaseChildren(&children)
+        context.releaseChildren(&children)
     }
 
     private func clearOrphanedMembership() {
@@ -595,14 +596,31 @@ open class View: Responder, Accessible, ~Sendable {
         // overrides, attachment cannot change the environment it resolves.
         let attached =
             owner != nil || child.parentWindow != nil || child.owningViewController != nil
-        let compareAppearance = hasAppearanceOverrides || attached
-        let previous = compareAppearance ? (child.effectiveAppearance, child.effectivePalette) : nil
-        if attached {
-            child.detachFromSwiftTree()
-        } else if child.childSlot != .ordinary {
+        if !attached, child.childSlot != .ordinary {
             // Its former parent has been released but has yet to clear the slot.
             child.clearOrphanedMembership()
         }
+        if attached || hasAppearanceOverrides {
+            let appearance = child.effectiveAppearance
+            let palette = child.effectivePalette
+            if attached { child.detachFromSwiftTree() }
+            adoptSubview(child, at: index)
+            if appearance != child.effectiveAppearance || palette != child.effectivePalette {
+                child.notifyEffectiveAppearanceChanged()
+            }
+        } else {
+            adoptSubview(child, at: index)
+        }
+        // The new child carries its own dirty state; the ancestors that will run
+        // the next pass have to learn there is now work under them.
+        if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
+            scheduleLayoutChild(child)
+        }
+        markSubtreeNeedsDisplay()
+        recordMutation(.structure)
+    }
+
+    private func adoptSubview(_ child: View, at index: Int) {
         if index == childViews.endIndex {
             appendNativeChild(child)
         } else {
@@ -614,19 +632,6 @@ open class View: Responder, Accessible, ~Sendable {
         if index + 1 < childViews.count, layoutMemberCount > 0 {
             layoutAttachment!.store.membersChanged(self)
         }
-        // Controls can resolve their colors before entering the hierarchy.
-        if let (appearance, palette) = previous,
-            appearance != child.effectiveAppearance || palette != child.effectivePalette
-        {
-            child.notifyEffectiveAppearanceChanged()
-        }
-        // The new child carries its own dirty state; the ancestors that will run
-        // the next pass have to learn there is now work under them.
-        if child.layoutNeedsUpdate || child.subtreeLayoutNeedsUpdate {
-            scheduleLayoutChild(child)
-        }
-        markSubtreeNeedsDisplay()
-        recordMutation(.structure)
     }
 
     public func removeFromSuperview() {
