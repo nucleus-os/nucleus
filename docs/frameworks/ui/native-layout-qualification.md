@@ -297,32 +297,39 @@ the [gap review](#competitive-gap-review) to qualify a change.
 ### Linux scorecard
 
 **Cost gate open.** Linux x86_64, Swift 6.4.4, CPU 6. All three pairs
-use the [smaller attachment](#view-construction-and-retirement-on-linux).
+use [root retirement](#view-construction-and-retirement-on-linux).
 Each triple gives wins / losses / unresolved against all applicable
 controls. A repeated win requires the same operation to win twice.
 
 | Comparison | First | Repeat | Repeated wins |
 | --- | ---: | ---: | ---: |
-| Live common | 22 / 6 / 8 | 23 / 6 / 7 | 22/36 |
+| Live common | 22 / 7 / 7 | 21 / 6 / 9 | 21/36 |
 | Live grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
-| Same views common | 28 / 1 / 7 | 27 / 1 / 8 | 27/36 |
+| Same views common | 28 / 0 / 8 | 27 / 0 / 9 | 26/36 |
 | Same views grid | 4 / 0 / 2 | 4 / 0 / 2 | 4/6 |
-| Solver common | 23 / 2 / 8 | 25 / 3 / 5 | 23/33 |
+| Solver common | 27 / 2 / 4 | 24 / 2 / 7 | 24/33 |
 | Solver grid | 6 / 0 / 0 | 6 / 0 / 0 | 6/6 |
 
 On the [same views](#same-view-breakdown), all three mounts won twice.
-In the solver alone (`0c18027892f1` / `776ef009963f`), cold mount took
-1.62 / 1.63 ms against 1.17 ms both times for unrounded Taffy. The
-clean bar lost twice at 46 ns against 26 ns for Starlight. The clean
-wrap lost once at 46 ns against 38 ns for Starlight.
+In the solver alone (`370f5526154e` / `ee279b80b375`), cold mount took
+1.78 / 1.72 ms against 1.32 / 1.20 ms for unrounded Taffy. The
+clean bar lost twice at 45 ns against 26 ns for Starlight. Three
+limits edits won once. Clean wrap stayed unresolved.
 
 The median live p50 ratio to the fastest reference on each common
-operation is 0.557× / 0.557×. Live common wins
-against individual providers were 26 / 26 versus unrounded Taffy, 26 / 26
-versus Taffy 1×, 23 / 26 versus Starlight and 30 / 30 versus Yoga. A loss against any
+operation is 0.552× / 0.553×. Live common wins
+against individual providers were 25 / 25 versus unrounded Taffy, 26 / 26
+versus Taffy 1×, 24 / 25 versus Starlight and 30 / 30 versus Yoga. A loss against any
 provider counts as a combined loss. Otherwise a single unresolved pair
 prevents a win. Exclude diagnostic rows. Grid compares both Taffy modes.
 Starlight and Yoga have no ranked grid support at these pins.
+
+The six live mounts and removals still lost twice. Percentage resize
+lost once at 992 ns against 757 ns for unrounded Taffy, then was
+unresolved at 808 ns against 755 ns. The first edit among four siblings
+lost its repeated lead. Its p50 stayed at 556 / 553 ns, previously
+556 / 561 ns. Paired savings of 173–194 and 176–196 ns fell short of
+the 194 and 210 ns thresholds. No other repeated live lead changed.
 
 The [frozen budgets](#swift-solver-targets) cover 38 operations.
 All 38 passed both percentiles twice in the accepted pair.
@@ -897,26 +904,30 @@ release lane.
 
 | Group | Operations | Latest repeated leads | Objective |
 | --- | ---: | ---: | --- |
-| Common edits, mount and removal | 31 | 27 | 31 leads |
+| Common edits, mount and removal | 31 | 26 | 31 leads |
 | Grid edits | 4 | 4 | 4 leads |
 | Common clean calls | 5 | 0 | Preserve clean budgets and skip solving |
 | Grid clean calls | 2 | 0 | Preserve clean budgets and skip solving |
 
-On the [smaller views](#view-construction-and-retirement-on-linux),
-`d6ac2f44ffb6` and `19ff453c0f71` used the same binary. All three
-mounts and three limits edits won twice. Four active cases remain.
+With [root retirement](#view-construction-and-retirement-on-linux),
+`13c8c1d9df64` and `23f12cf826c8` used the same binary. All three
+mounts won twice. No operation lost. Five active cases remain.
 
-- **341-view removal** lost twice at 55.62 / 55.60 µs p50 and
-  61.10 / 72.99 µs p99. Unrounded Taffy took 52.35 / 52.33 µs p50.
-  The paired 95% intervals for extra time were 3.20–3.33 and
-  3.19–3.32 µs, both above the 2.62 µs threshold.
-- **Cold removal** took 912 / 913 µs against 960 / 958 µs for Yoga.
-  The lower bounds on the savings were 42 / 38 µs against thresholds
-  of 48 µs. **Feed removal** took 32.33 / 32.31 µs against 30.80 /
-  30.78 µs for unrounded Taffy. Both intervals crossed 1.54 µs.
-  Both removals remain unresolved.
-- **Percentage resize** won once. The repeat saved 312–514 ns against
-  unrounded Taffy, below the 657 ns threshold. Keep it unresolved.
+- **341-view removal** previously lost twice (`d6ac2f44ffb6` /
+  `19ff453c0f71`). Its p50 fell from 55.62 / 55.60 to 48.35 µs
+  twice and p99 from 61.10 / 72.99 to 64.99 / 52.30 µs. Unrounded
+  Taffy also fell from 52.35 / 52.33 to 47.61 / 47.52 µs. The paired
+  95% intervals for extra time were 0.65–0.97 and 0.72–0.91 µs,
+  below the 3.13 and 2.38 µs thresholds. Keep the result unresolved.
+- **Feed removal** took 28.93 / 28.96 µs against 28.69 / 28.73 µs
+  for the faster Taffy mode. Both gaps stayed inside 1.44 µs.
+- **Cold removal** took 793 / 792 µs against 845 / 839 µs for Yoga
+  and won that pair twice. Against unrounded Taffy the lower bounds
+  on savings were 126 / 117 µs, short of 134 / 133 µs.
+- **Percentage resize and restoring limits** each won once. The repeat
+  saved 331–533 and 264–401 ns against unrounded Taffy. Those intervals
+  cross the respective 375 and 288 ns thresholds. Restoring limits
+  lost a repeated lead at 595 / 604 ns p50, previously 601 / 596 ns.
 
 Clean bar, tree, wrap, words, shaped text, tracks and spans bypass
 both engines. Verify zero solver entries in the diagnostic replay.
@@ -935,15 +946,22 @@ and preserve default shrink and stretch except where the trace specifies
 independent wrapping. Their timings include the
 cost of the live hierarchy. They carry no competitor ranking.
 
-Linux runs `13b95605dd53` / `1e12190e4a58` exercised all 20 workloads
-on the [smaller views](#view-construction-and-retirement-on-linux).
+Linux runs `2e79a98d37a4` / `221f2910f107` exercised all 20 workloads
+with [root retirement](#view-construction-and-retirement-on-linux).
 For each launch sum native samples from mount through removal, excluding
-warmups. Across 20 launches per run, inbox took 4.71 / 4.72 ms at the
-median and 5.40 / 4.86 ms at the maximum. Median drag totals were
-439 / 434 µs for wrap, 183 / 189 µs for limits and 263 / 270 µs for
-percentages. The largest median total was the 256-item freeze sequence
-at 22.56 / 22.45 ms. These intervals cover complete edit sequences
-and exclude rendering and presentation.
+warmups, rendering and presentation. Across 20 launches per workload
+in each run, inbox took 4.72 / 4.76 ms at the median and 4.76 / 4.84 ms
+at the maximum. Median drag totals were 438 / 444 µs for wrap, 191 / 194 µs
+for limits and 269 / 271 µs for percentages. The largest median total
+was the 256-item freeze sequence at 22.76 / 22.83 ms.
+
+Nested stretch at 16 levels rose from 2.15 / 2.15 to 2.32 / 2.33 ms,
+mostly in intrinsic edits and resizes. A fresh comparison of the same
+binaries (`fe0ba0298049` before, `35cb17011413` after) gave 2.339 and
+2.332 ms. At 64 levels the original pairs took 8.44 / 8.43 and
+8.41 / 8.59 ms. The fresh comparison gave 8.43 and 9.32 ms.
+Both binaries showed launches near both 8.4 and 9.3 ms. Keep both
+depths as controls and check the distribution across launches.
 
 For diagnostics alone request only `layout.diagnose.$host` and its
 four outputs. For timed controls use the same affinity as the live run.
@@ -1391,6 +1409,47 @@ caches. Only links, frames and details survive for geometry queries.
 Exercise two surviving branches with different insets. Transfer one,
 destroy the other and check that the retired store releases its last
 buffers synchronously. The transferred branch must still arrange.
+
+**Root retirement.** Compare the live attachment controls below with
+`dc0905766bf3` / `acb89fbc4710` on Linux CPU 6 under ordinary desktop
+load. The deployed destructor holds the context once through deregistration
+and cancellation. It takes the attachment and frees retired members
+without rewriting their slots. Insertion compares colors only when
+reparenting or inheriting overrides. The first trial carried an optional
+palette through the ownership check and showed no repeated large-tree
+cycle gain.
+
+| Interval | Before p50 µs | After p50 µs | Before p99 µs | After p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| 5,461 views, mount | 4,039 / 4,037 | 4,281 / 4,055 | 4,533 / 4,415 | 4,540 / 4,386 |
+| First edit | 4.29 / 4.33 | 4.79 / 4.50 | 6.02 / 6.25 | 7.92 / 6.76 |
+| Removal | 856 / 857 | 750 / 745 | 913 / 928 | 825 / 792 |
+| Full cycle | 4,901 / 4,902 | 5,034 / 4,808 | 5,389 / 5,297 | 5,317 / 5,161 |
+| 341 views, removal | 52.02 / 52.00 | 46.92 / 46.95 | 56.85 / 55.59 | 52.56 / 50.51 |
+| 341 views, cycle | 205 / 204 | 198 / 201 | 229 / 228 | 223 / 224 |
+| Feed, removal | 30.41 / 30.43 | 28.39 / 28.33 | 33.17 / 34.07 | 39.68 / 31.52 |
+| Feed, cycle | 123.1 / 123.7 | 120.5 / 121.2 | 142.8 / 146.0 | 146.2 / 148.1 |
+
+All three removal medians fell twice. The feed's cycle tail rose slightly.
+All 6,675 retained steps matched on measurement counts, allocations and
+heap deltas. Peak RSS on the large tree was 21.08 / 21.11 MB. Diagnostics
+(`151b8e6a016e` / `a3a2e1070acf`) matched the previous replay and change
+records byte for byte, with identical work and storage in all 931 rows.
+
+In the first run, median large-tree mount fell from 4.35 ms in the first
+50 launches to 4.08 ms in the last 50. All four references also started
+slower. A fresh comparison of the original binaries (`0060e9ba2175`
+before, `832c4704f51e` after) used 300 launches each for the large tree
+on the same CPU. Mount held at 4.11 ms and removal fell from 859 to
+746 µs. The full cycle fell from 4.97 to 4.86 ms at p50 and rose from
+5.33 to 5.53 ms at p99. Only the removal improvement repeated reliably.
+
+The [opportunity reports](#collider-opportunity-report) (`4ecc46098164`
+/ `b768c2d82d21`) joined 186 observations each. Construction was the
+largest live mount stage at 2.28 / 2.21 ms for the large tree, 89.6 /
+90.7 µs for 341 views and 54.2 / 54.7 µs for the feed. At the observed
+noise, a large-tree mount lead would require uniform savings of
+1.65 / 1.47 ms across samples.
 
 **One attachment generation.** The view owns identity across callbacks.
 The solver needs only the store and a 32-bit slot. Grouping flags around

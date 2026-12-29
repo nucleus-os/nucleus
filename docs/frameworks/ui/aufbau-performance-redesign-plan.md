@@ -249,19 +249,23 @@ model reads. Checking `ViewPropertyUpdating` on the first pass reduced
 the scheduler time for 512 plain cells from 450 to 64 µs and release
 from 356 to 70 µs. The live comparison excludes this pass.
 
-The [attachment measurements](native-layout-qualification.md#view-construction-and-retirement-on-linux)
-show a smaller View and faster mounts with one attachment generation.
-The solver stores a movable slot. The hierarchy checks a child's parent
-by identity after callbacks. Removal still costs about 52 µs for 341
-views. Reducing the object size alone did little for teardown.
+The [view lifetime measurements](native-layout-qualification.md#view-construction-and-retirement-on-linux)
+cover one attachment generation, a movable solver slot and one context
+through destruction. A retiring root drops all borrowed views together.
+Survivors keep their geometry. Recheck parent identity after callbacks
+and when a released parent finishes destruction on the main actor.
 
 The [same-view pair](native-layout-qualification.md#same-view-breakdown)
-won 27/36 common and all four active grid operations twice. Isolate
-the 3.2 µs extra cost of removing 341 views first. Compare retirement
-of the solver store with the common work of dropping the native hierarchy.
-Keep cold and feed removals and percentage resize as controls.
+won 26/36 common and all four active grid operations twice. The excess
+cost of removing 341 views fell from 3.2 µs to under 1 µs. All three
+removals remain unresolved. Keep them, restoring limits, percentage
+resize and the first edit among four siblings as regression controls.
+Check [nested stretch](native-layout-qualification.md#live-view-workloads)
+at 16 and 64 levels across fresh launches. Both builds showed two
+clusters of times at 64 levels.
 
-Separate style assignment and registration from attachment and release.
+Construction is the largest stage of all three live mounts. Separate
+style assignment and registration from attachment and release.
 For a known subtree, compare one reservation with incremental
 growth and count pages touched. Keep arbitrary insertions in the live
 comparison. Check a query partway through construction and a child that
