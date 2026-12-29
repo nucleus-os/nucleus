@@ -147,8 +147,8 @@ extension SessionTests {
                         let anchor = try #require((0..<3).first { $0 != previous && $0 != marker })
                         _ = try client.present(chart: chart(anchor))
                         let reference = client.lastPresentation
-                        let quarters: UInt64 = index.isMultiple(of: 2) ? 15 : 17
-                        let bound = reference + period * quarters / 4
+                        let eighths: UInt64 = index.isMultiple(of: 2) ? 31 : 33
+                        let bound = reference + period * eighths / 8
                         earliest = bound
                         TestSession.report(
                             "Timed marker=\(marker) reference=\(reference) period=\(period) bound=\(bound)"

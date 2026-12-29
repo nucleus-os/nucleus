@@ -264,6 +264,22 @@ on device. Package verification alone cannot establish device behavior.
 
 ## Evidence
 
+### Host checks on December 29 2026
+
+| Integration | Checked path | Evidence |
+| --- | --- | --- |
+| macOS | Offscreen Metal drawable replacement, retained animation and retirement | `20261229T041704.512Z-4105419359` ran `MacPresentationTests` and reused passing `MacHostTests` |
+| Browser | WebGPU composition and GPU view | `20261229T041739.232Z-4079749913` ran both browser lanes and reused passing `wasm-frame` and `wasm-app` records |
+| Windows | Proton host, presentation at both DPI settings, retained work through resize and close, GPU view | Same Linux run, including `--retained-check` |
+| Android | Disposable guest on RTX 4090, Cape Solis and Color Switch through surface, view and process replacement | Same Linux run, APK SHA-256 `59a99abde1b487ab860d55abbcdb579b3bac9ccab3a2cb25fb52d9741e67e397` |
+
+These runs establish correctness on the exercised paths. Keep native
+Windows, physical Android, Mac display migration and actual device loss
+separate from the automated checks. See the [physical window trials](render-benchmarking.md#window-timing-after-driver-replacement)
+for the Linux and Mac displays.
+
+### Shared rendering and Linux
+
 Run `collider test --changed` on each owning host. Review omitted lanes
 for runtime, GPU, thread sanitizer and Android coverage. Include client
 and loopback suites and the generated binding check for dispatch changes.

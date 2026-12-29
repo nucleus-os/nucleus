@@ -456,13 +456,15 @@ a primary flip. This passed on December 26 2026.
 
 Run `SeatTests/timedMarkersRespectTheirLowerBounds` with `--trace`.
 On the fixed output an untimed patch supplies a fresh presentation
-reference for each timed patch. Alternate deadlines a quarter period
+reference for each timed patch. Alternate deadlines an eighth of a period
 before and after the fourth predicted refresh. Match the nine held
-checksums to the three positions. Join each logged bound to one
-`display.commit` in `nucleus_events` by `bound_ns`, then use its
+checksums to the three positions. Join the output and logged feedback
+to exactly one `nucleus_frames` row by `reported_flip_ns`, then use its
 submission identity. Compare projected first active and uncertainty
 with the bound and check the client's feedback. Record the first eligible
-refresh separately from the lower bound. Only a commit with
+refresh separately from the lower bound. The Wayland latch drops a
+bound that has already passed. Check `display.commit` in `nucleus_events`
+for a surviving `bound_ns`. Only a commit with
 `earliest_ptimer` exercises hardware enforcement. Check deferred requests
 and the subsequent untimed submission separately.
 
