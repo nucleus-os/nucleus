@@ -1,9 +1,13 @@
+import AppKit
 import Darwin
 import Foundation
 import NucleusSynchronization
 
 /// `MacHostFixtureApp` while it shows a scene, and what it says it does.
-final class SceneApplication: Sendable {
+@MainActor
+final class SceneApplication {
+    enum Launch: String { case workspace, child }
+
     struct Failure: Error, CustomStringConvertible {
         let description: String
     }
@@ -103,31 +107,110 @@ final class SceneApplication: Sendable {
         var events: [Event] = []
     }
 
-    private let process = Process()
+    private enum Owner {
+        case child(Process)
+        case workspace(NSRunningApplication)
+    }
+
+    private let owner: Owner
+    private let root: URL
+    private let updates: any DispatchSourceFileSystemObject
     private let state = Lock(State())
 
-    var processID: Int32 { process.processIdentifier }
+    let processID: Int32
+    private var running: Bool {
+        switch owner {
+        case .child(let process): process.isRunning
+        case .workspace(let app): !app.isTerminated
+        }
+    }
+    var frontmost: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == processID }
     var log: String { state.withLock { $0.log } }
 
     /// Launch the fixture beside this test to show `part`.
-    init(part: String, timing: Bool = false) throws {
-        process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+    init(part: String, timing: Bool = false, launch: Launch) async throws {
+        let executable = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("MacHostFixtureApp")
-        process.arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        output.fileHandleForReading.readabilityHandler = { [state, process] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else {
-                handle.readabilityHandler = nil
-                return
+        let arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
+        let fm = FileManager.default
+        root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(
+            at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            let report = root.appendingPathComponent("report")
+            try Data().write(to: report)
+            let reader = try FileHandle(forReadingFrom: report)
+            switch launch {
+            case .child:
+                let process = Process()
+                process.executableURL = executable
+                process.arguments = arguments
+                let output = try FileHandle(forWritingTo: report)
+                process.standardOutput = output
+                process.standardError = output
+                try process.run()
+                owner = .child(process)
+                processID = process.processIdentifier
+            case .workspace:
+                let app = try await Self.open(
+                    executable, in: root, arguments: arguments, report: report)
+                owner = .workspace(app)
+                processID = app.processIdentifier
             }
-            // Before anything else, so that it counts what the event ends.
-            let usage = Usage(of: process.processIdentifier)
-            state.withLock { $0.take(String(decoding: data, as: UTF8.self), usage) }
+            guard processID > 1 else { throw Failure(description: "No fixture process") }
+            // Sample when the fixture writes a marker, independently of
+            // the test's polling interval. Drain earlier writes on registration.
+            updates = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: reader.fileDescriptor, eventMask: .write,
+                queue: DispatchQueue(label: "Scene report"))
+            let take: @Sendable () -> Void = { [state, processID] in
+                guard let data = try? reader.readToEnd(), !data.isEmpty else { return }
+                let usage = Usage(of: processID)
+                state.withLock { $0.take(String(decoding: data, as: UTF8.self), usage) }
+            }
+            updates.setRegistrationHandler(handler: take)
+            updates.setEventHandler(handler: take)
+            updates.setCancelHandler { @Sendable in try? reader.close() }
+            updates.activate()
+        } catch {
+            try? fm.removeItem(at: root)
+            throw error
         }
-        try process.run()
+    }
+
+    // The launcher leaves the fixture and its loader-relative libraries
+    // in Collider's tree. Only the launch context changes.
+    private static func open(_ executable: URL, in root: URL, arguments: [String], report: URL)
+        async throws -> NSRunningApplication
+    {
+        let app = root.appendingPathComponent("MacHostFixtureApp.app")
+        let contents = app.appendingPathComponent("Contents")
+        let bin = contents.appendingPathComponent("MacOS")
+        let name = executable.lastPathComponent
+        let fm = FileManager.default
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(
+            at: bin.appendingPathComponent(name), withDestinationURL: executable)
+        let plist = [
+            "CFBundleExecutable": name, "CFBundleName": name,
+            "CFBundleIdentifier": "dev.nucleus.tests.mac-host", "CFBundlePackageType": "APPL",
+        ]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.allowsRunningApplicationSubstitution = false
+        config.promptsUserIfNeeded = false
+        config.addsToRecentItems = false
+        config.activates = true
+        config.arguments = arguments
+        config.environment = ["NUCLEUS_SCENE_REPORT": report.path]
+        return try await NSWorkspace.shared.openApplication(at: app, configuration: config)
+    }
+
+    isolated deinit {
+        updates.cancel()
+        try? FileManager.default.removeItem(at: root)
     }
 
     func measurement(_ prefix: String) async throws -> String {
@@ -137,24 +220,26 @@ final class SceneApplication: Sendable {
     }
 
     /// Have the scene go on from where it rests.
-    func resume() { kill(processID, SIGUSR1) }
+    func resume() { if running { kill(processID, SIGUSR1) } }
 
-    func stop() { if process.isRunning { process.terminate() } }
+    func stop() {
+        guard running else { return }
+        switch owner {
+        case .child(let process): process.terminate()
+        case .workspace(let app): app.terminate()
+        }
+    }
 
     func awaitEnd() async throws {
-        try await wait("it does not end") { self.process.isRunning ? nil : () }
+        try await wait("it does not end") { self.running ? nil : () }
     }
 
     /// The first event of that name past `step`.
     func event(_ name: String, after step: Int = 0) async throws -> Event {
         try await wait("the scene says no \"\(name)\"") {
-            let found = self.state.withLock { state in
+            self.state.withLock { state in
                 state.events.first { $0.name == name && $0.step > step }
             }
-            guard found != nil || self.process.isRunning else {
-                throw Failure(description: "the application ended: \(self.log)")
-            }
-            return found
         }
     }
 
@@ -164,6 +249,7 @@ final class SceneApplication: Sendable {
         let deadline = ContinuousClock.now + .seconds(30)
         while ContinuousClock.now < deadline {
             if let result = try ready() { return result }
+            if !running { throw Failure(description: "the application ended: \(log)") }
             try await Task.sleep(for: .milliseconds(20))
         }
         throw Failure(description: "\(failure): \(log)")
@@ -172,10 +258,10 @@ final class SceneApplication: Sendable {
 
 extension SceneApplication.State {
     fileprivate mutating func take(_ text: String, _ usage: SceneApplication.Usage?) {
-        log += text
         var lines = (rest + text).split(separator: "\n", omittingEmptySubsequences: false)
         rest = String(lines.removeLast())
         for line in lines {
+            log += line + "\n"
             let words = line.split(separator: " ")
             guard let usage, words.count == 4, words[0] == "scene", let step = Int(words[2]),
                 let time = UInt64(words[3])

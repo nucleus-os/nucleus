@@ -620,8 +620,8 @@ of process CPU with no performance-core instructions and 1.27 ms with
 latter). The energy counter rose from 123 to 944 million nJ for the
 case. Placement varied even under the same effective QoS. Changing
 thread or launch preferences did not reliably reproduce the faster run.
-Keep scheduling policy unchanged. Measure an ordinary foreground launch
-separately from the remotely launched test process.
+Keep scheduling policy unchanged. The [launch comparison](#mac-launch-context)
+below separates foreground scheduling from the test process's context.
 
 **Work per edit.** Compare the instrumented fixture without profilers
 before and after simplifying single-rectangle damage, image retention,
@@ -678,8 +678,8 @@ an 8.33 ms interval after the deadline. Large text edits reached
 submission in 4.83 ms and showed in 15.63 ms at the median. Earlier
 submission alone cannot move that target.
 
-**Next measurements.** Compare launch contexts and account for the
-remaining work from publication through command encoding. Investigate
+**Next measurements.** Account for the remaining work from publication
+through command encoding in the foreground application. Investigate
 where the host places late drawables. Measure final surface traffic
 and material passes with GPU counters. Extend the control to a first
 interaction after idle and sustained scrolling with edits. Track CPU,
@@ -786,6 +786,82 @@ pixels for both small and large and 576 for motion at 1×. The two-output
 check passed in `20261229T214927.615Z-428980296`. The IOSurface experiment
 covered SDR on one Mac. HDR, color parity through the system compositor,
 iOS and lower-power devices remain unmeasured.
+
+### Mac launch context
+
+**December 29, 2026 UTC.** Measure a foreground app through
+`NSWorkspace`. Keep the direct child as a control. A frontmost fullscreen
+window alone did not identify the scheduling context. The earlier Mac
+list and IOSurface timings used direct children.
+
+Run the [Mac display lane](#swift-list-under-glass) with
+`--filter 'ApplicationSceneTests/(mutationToPresentation|mutationAsChild|windowFrameTiming)'`.
+The [harness](../../../integration-tests/mac-host/Tests/MacHostIntegrationTests/SceneApplication.swift)
+links the same optimized executable into a temporary launcher so the
+libraries, scene and display path stay the same. This tests launch context
+only. [Application packaging](../../platforms/macos/macos-metal-app-host-plan.md#phase-8--assemble-application-bundles)
+has its own checks. Compare the two Rows reports by `launch`. Check the
+frontmost PID and window coverage at both ends. Read instructions on
+performance cores as a fraction of process instructions. This fraction
+does not identify individual thread placement.
+
+On the M2 Ultra at 5120 × 2880 and fixed 120 Hz, test three launches
+in order and then reverse the order (`20261229T215756.124Z-1720562453`).
+For this diagnostic, copy the fixture into an app bundle and link the
+same libraries. Launch the copy both directly and through the workspace.
+All six windows were active and frontmost. Thermal state was nominal,
+low power mode was off and the desktop remained in ordinary use. Each run
+made 360 edits at 6.03–6.09 million instructions per edit.
+
+| Launch from the remote harness | Main QoS | Process CPU ms/edit | Performance-core instructions | Process energy counter mJ/run |
+| --- | --- | ---: | ---: | ---: |
+| Direct child | Utility | 6.22 / 6.24 | 0.30% / 0% | 123 / 122 |
+| Bundled child | Utility | 5.71 / 5.59 | 9.85% / 13.76% | 196 / 208 |
+| Workspace | User Interactive | 4.64 / 4.56 | 2.26% / 1.59% | 245 / 233 |
+
+Only the workspace launches had the foreground Mach task role.
+Their process cycles per CPU ns reached 1.85 / 1.77 against 0.97 / 0.96
+for the bare child. Typical presentation stayed near 15.7 ms. Separate
+CPU headroom from latency and power. The faster launch still executed
+most instructions on efficiency cores.
+
+**Scheduling controls.** In the same foreground bundle, run the dedicated
+Metal thread unchanged, at User Initiated and at User Interactive, then
+reverse the order (`20261229T215924.132Z-3174870892`). The process QoS
+counters moved with the requests. CPU ms/edit was 4.64 / 4.62, 4.64 /
+4.50 and 4.77 / 4.55 respectively. The highest request gave 1.48% and
+0.06% performance-core instructions. Keep the thread's existing policy.
+
+In `20261229T220753.369Z-730333815`, run the fixture four times. On the
+middle two runs hold an activity with `userInitiated` and
+[`latencyCritical`](https://developer.apple.com/documentation/foundation/processinfo/activityoptions/latencycritical)
+only during edits. CPU ms/edit was
+4.69 / 4.68 with it and 4.69 / 4.76 without it. All 1,440 edits showed.
+Only warmup logged pipeline compilation. The
+[composition pipelines](../../../backends/metal/Sources/CompositionMetal/CompositionPipelines.swift)
+are created at initialization. Neither experiment established a repeatable
+presentation gain. Leave activity and compiler policy alone.
+
+**Foreground reference.** The three selectors passed in
+`20261229T220907.720Z-1361633158`. The workspace launch confirmed all
+1,800 edits and all 250 frames of the timing check. Motion had one
+16.67 ms interval. The child confirmed 359 Rows edits and discarded one.
+Rows took 4.67 / 6.31 ms of process CPU per edit for workspace / child.
+The energy counter read 257 / 121 mJ for the respective runs. These
+results describe the same renderer under two launch conditions.
+
+| Workspace scene | Edit | Edit to submit median ms | Callback to submit p99 ms | Edit to presentation median ms |
+| --- | --- | ---: | ---: | ---: |
+| Large | Text | 3.20 | 3.91 | 15.73 |
+| Rows | Wrap | 3.70 | 4.84 | 15.65 |
+| Plain | Text | 2.80 | 3.61 | 15.68 |
+| Motion | Move | 1.98 | 2.84 | 15.60 |
+
+Subtract the renderer duration from the publication-to-submit interval
+of each edit before taking a median. That leaves 1.09 ms for large text,
+1.30 ms for Rows wrap and 1.01 ms for motion. Measure thread handoff,
+scene adoption and preparation outside the timed renderer span before
+assigning this time to any one stage.
 
 ## Layout performance
 

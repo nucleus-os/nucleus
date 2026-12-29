@@ -5321,8 +5321,10 @@ this renderer, and its frames on a display, are part of its
 
 The [scenes](../../integration-tests/mac-host/Tests/MacHostIntegrationTests/ApplicationSceneTests.swift)
 [used on Vulkan](#applications-on-the-rtx-4090) each fill the Mac's display
-with one application window for 250 steps. The suite checks that the window
-covers the display and takes every step. The lane runs only when named and
+with one application window for 250 steps. The suite launches through
+[the Mac workspace](../frameworks/ui/native-layout-qualification.md#mac-launch-context)
+and checks that the app is frontmost, covers the display and takes every
+step. Earlier runs below launched a direct child. The lane runs only when named and
 confirmed, and nothing else that Collider starts runs beside it.
 
 ```sh
