@@ -1805,6 +1805,23 @@ dictionary storage of at least 1,024 entries when at most a quarter
 is in use. Check that rejected and dropped completions fail once
 while accepted work still waits for presentation.
 
+#### Batch acceptance
+
+Use the five [batch-accept workloads](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/PublicationBatchBenchmarks.swift)
+in the release lane on CPU 6. Measure from the first mutation through
+layout, display, publication and render-model application in one interval.
+Time first frame reads, consumption of all layers and teardown separately.
+Match each original view to its retained layer. Compare the model
+properties, frames and child order with an independent scene built at
+the changed inputs, indexing both trees by fixture member.
+
+Keep the accepted revision. Move the root to x = 2 and reject a final
+property update to a missing layer. The attempted movement must leave
+both accepted models intact. Retry at x = 3.5 and check the held revision.
+Require one changed commit, one retry commit, zero clean commits,
+stable membership and empty layer storage in both scenes after teardown.
+These are CPU controls with unpainted views and an immediate sink.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

@@ -1,7 +1,8 @@
 # Incremental UI layer publication
 
-Status: active. Phases 1–5 are complete on Linux. Qualify the complete
-path next. Keep the single-edit timing variation open through qualification.
+Status: active. Phases 1–5 are complete on Linux. Phase 6 compares
+accepted batches against a fresh model. Keep single-edit timing variation
+open through qualification.
 
 ## Invariant
 
@@ -162,12 +163,13 @@ work with the same validation coverage.
 
 ## Phase 6 — Qualify the complete path
 
-Use the paired [sibling checks](../../graphics/render-benchmarking.md#sibling-acceptance)
-as the first complete intervals. Extend the 341-view resize through
-render-model application. Include the [paced rejection](../../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift)
-and subsequent retry in the end-to-end comparison. Validate rendered
-pixels and resource bindings against a fresh scene independently of
-the frame and topology checks.
+The [sibling checks](../../graphics/render-benchmarking.md#sibling-acceptance)
+and [batch checks](../../graphics/render-benchmarking.md#batch-acceptance)
+include the complete interval through render-model application. Check
+[paced rejection](../../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift)
+separately from the immediate sink. Validate rendered pixels, animation
+effects and resource bindings against a fresh scene independently of
+the model checks.
 
 Repeat Phase 1 with matched builds and fresh samples. For each change
 measure the complete interval from mutation through layout, display,
