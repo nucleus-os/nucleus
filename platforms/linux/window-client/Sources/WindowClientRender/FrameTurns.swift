@@ -18,14 +18,17 @@ struct FrameTurns<Frame: TargetedFrame> {
 
     /// The surface can take a frame seen at `target`. One the UI sent while the
     /// frame before it was drawn was made for a time that frame shows already,
-    /// so it moves on to this one. Otherwise `retained` is drawn again. Returns
-    /// whether the UI's turn is free.
-    mutating func tick(_ surface: UInt64, at target: FrameTarget, retained: Frame?) -> Bool {
+    /// so it moves on to this one. Only independent motion can take
+    /// another sample. Returns whether the UI's turn is free.
+    mutating func tick(
+        _ surface: UInt64, at target: FrameTarget, animating: Bool,
+        retained: @autoclosure () -> Frame?
+    ) -> Bool {
         if pending[surface] != nil {
             pending[surface]?.target = target
             return false
         }
-        if var retained {
+        if animating, var retained = retained() {
             retained.target = target
             pending[surface] = retained
         }

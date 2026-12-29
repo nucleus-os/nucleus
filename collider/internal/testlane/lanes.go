@@ -322,7 +322,7 @@ func (lane Lane) Task() task.Task {
 			arguments := []string{string(runs), string(selection)}
 			if lane.OwnSeat {
 				// An attended run also runs the checks that ask the user to act.
-				arguments = append(arguments, fmt.Sprintf("own-seat attended=%t", env.Attended))
+				arguments = append(arguments, fmt.Sprintf("own-seat attended=%t", env.Attended), lane.waylandFixture())
 			}
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
@@ -367,6 +367,9 @@ func (lane Lane) Task() task.Task {
 					}
 					defer restore()
 					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=seat")
+					if display := lane.waylandFixture(); display != "" {
+						variables = append(variables, display)
+					}
 					if env.Attended {
 						variables = append(variables, "NUCLEUS_TEST_ATTENDED=1")
 					}
@@ -574,6 +577,16 @@ func testMounts(command process.Command) []process.Mount {
 		}
 	}
 	return mounts
+}
+
+// The foreign compositor fixture alone opens this explicitly named socket.
+// Never inherit the developer's display as the tests' default connection.
+func (lane Lane) waylandFixture() string {
+	const name = "NUCLEUS_TEST_WAYLAND_DISPLAY"
+	if display := os.Getenv(name); lane.OwnSeat && filepath.IsAbs(display) {
+		return name + "=" + display
+	}
+	return ""
 }
 
 // variables are the runs' environment.

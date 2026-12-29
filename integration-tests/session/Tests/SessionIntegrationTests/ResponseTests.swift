@@ -25,7 +25,8 @@ extension SessionTests {
             try await TestSession.run(configuration: config, shell: shell) { session in
                 let app = try session.launch(
                     products.appendingPathComponent("LinuxHostFixtureApp").path,
-                    arguments: ["--frame-response"])
+                    arguments: ["--frame-response"]
+                        + (TestSession.measures ? ["--frame-timing"] : []))
                 let window = try await session.awaitWindow {
                     $0.processId == app.processID && $0.focused && !$0.animating
                 }
@@ -56,6 +57,13 @@ extension SessionTests {
                     let shown = try #require(
                         try session.frames().first { $0.output == output }?.latest)
                     try #require(shown.presentationNanoseconds >= times[2])
+                    if TestSession.measures {
+                        let effect = "effect \(sequence) "
+                        let record = try #require(
+                            app.log.split(separator: "\n").first { $0.hasPrefix(effect) },
+                            "\(app.report)")
+                        TestSession.report(String(record))
+                    }
                     let image = try session.capture(output, source: .composited)
                     try #require(x >= 0 && y >= 0 && x < image.width && y < image.height)
                     let color = image.color(x: x, y: y)

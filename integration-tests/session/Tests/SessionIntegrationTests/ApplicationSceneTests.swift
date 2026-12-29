@@ -25,11 +25,19 @@ extension SessionTests {
         @Test func chartsChange() async throws { try await show(.charts) }
         @Test func aTableChanges() async throws { try await show(.table) }
 
-        private func show(_ part: Part) async throws {
-            try await TestSession.run { session in
+        @Test(.seatTier)
+        func windowFrameTiming() async throws { try await show(.card, timing: true) }
+
+        private func show(_ part: Part, timing: Bool = false) async throws {
+            let outputs = SeatTests.connectedConnectors().map {
+                #"{"name":"\#($0)","adaptive_sync":false}"#
+            }
+            let fixed = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
+            try await TestSession.run(configuration: timing ? fixed : nil) { session in
                 let application = URL(fileURLWithPath: CommandLine.arguments[0])
                     .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
-                let app = try session.launch(application, arguments: ["--scene", part.rawValue])
+                let arguments = ["--scene", part.rawValue] + (timing ? ["--frame-timing"] : [])
+                let app = try session.launch(application, arguments: arguments)
                 let window = try await session.awaitWindow {
                     $0.processId == app.processID && $0.fullscreen && !$0.animating
                 }
@@ -78,6 +86,17 @@ extension SessionTests {
                     #expect(shown * 100 >= steps * 98, "\(shown) of \(steps) steps were shown")
                 }
 
+                if timing {
+                    let deadline = ContinuousClock.now + .seconds(3)
+                    while !app.log.contains("budget="), ContinuousClock.now < deadline {
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    let line = try #require(
+                        app.log.split(separator: "\n").first { $0.hasPrefix("timing ") },
+                        "\(app.report)")
+                    TestSession.report(String(line))
+                    #expect(line.contains("budget=pass") && line.hasSuffix("steps=250"))
+                }
                 try app.signal(SIGTERM)
                 let end = ContinuousClock.now + .seconds(10)
                 while app.isRunning, ContinuousClock.now < end {

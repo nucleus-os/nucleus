@@ -5,7 +5,6 @@ import Metal
 import NucleusPresentation
 import NucleusGraphics
 import NucleusRendering
-import NucleusSynchronization
 import RenderModel
 import Renderer
 import RendererMetal
@@ -32,9 +31,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var acquired: (any CAMetalDrawable)?
     /// Whether submitted commands present the acquired drawable.
     private var isPresented = false
-    private var pendingInput: [UInt64] = []
+    private var probe: WindowFrameProbe?
+    private var observedSubmission: WindowFrameProbe.ID?
+    private var discardRetries = 0
     private var launchCheck: DesktopLaunchCheck?
-    private let latency = Lock(InputLatencyLog())
 
     init(core: RenderCore<MetalRenderGPU>, outputID: UInt64, executor: MacRenderExecutor) {
         self.core = core
@@ -50,6 +50,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         previous = nil
         attachment = nil
         publication = nil
+        probe = nil
+        discardRetries = 0
         changingRange = false
     }
 
@@ -74,6 +76,18 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         clock.add(to: .current, forMode: .default)
     }
 
+    /// A retired drawable can still be discarded. Retry only the latest
+    /// still image, at most three times per publication. An obscured window
+    /// must eventually sleep even if every drawable is discarded.
+    func discarded(_ generation: UInt64, serial: UInt64) {
+        guard let attachment, attachment.generation == generation,
+            attachment.output.gate.usage.submitted == serial, !dirty, !sampling,
+            discardRetries < 3
+        else { return }
+        discardRetries += 1
+        redraw(generation)
+    }
+
     func arm() {
         requested = true
         link?.isPaused = false
@@ -92,9 +106,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         link?.isPaused = false
     }
 
-    func adopt(_ scene: ScenePublication, input: [UInt64]) {
+    func adopt(_ scene: ScenePublication, probe: WindowFrameProbe?) {
         publication = scene
-        pendingInput = Array((pendingInput + input).suffix(256))
+        self.probe = probe
+        discardRetries = 0
         dirty = true
         link?.isPaused = false
     }
@@ -109,9 +124,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         guard link === self.link, let attachment, !changingRange,
             attachment.output.gate.accepts(attachment.generation)
         else { return }
-        let target = FrameTarget(
+        let start = probe == nil ? nil : FrameTarget.nanoseconds(CACurrentMediaTime())
+        var target = FrameTarget(
             presentation: update.targetPresentationTimestamp,
             deadline: update.targetTimestamp, previous: previous)
+        target.callbackNanoseconds = start
         previous = target.presentationNanoseconds
         let output = attachment.output
         if output.gate.offer(target, generation: attachment.generation, requested: requested) {
@@ -140,7 +157,19 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         }
         if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
         var outcome = OutputRenderOutcome.blocked
-        core.renderReady(backend: self, adopted: scene) { outcome = $0.outcome }
+        observedSubmission = nil
+        var renderer: UInt64?
+        core.renderReady(backend: self, adopted: scene) {
+            outcome = $0.outcome
+            renderer = $0.telemetry?.timings.totalNs
+        }
+        if let probe, let id = observedSubmission {
+            probe.observe(
+                id,
+                .submitted(
+                    revision: revision, target: target,
+                    end: FrameTarget.nanoseconds(CACurrentMediaTime()), renderer: renderer))
+        }
         // A frame drawn again shows a revision the core already counts as
         // shown, so only its own outcome tells whether it is still due.
         switch outcome {
@@ -208,21 +237,39 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 MacTickGate.Stage.retirement(
                     serial: serial, revision: $0.scene.revision, drawable: drawable)
             }
+        let observation = probe.map { probe in
+            let id = WindowFrameProbe.ID(
+                window: outputID, generation: attachment.generation, serial: serial)
+            observedSubmission = id
+            return (probe, id)
+        }
         let completed = {
             @Sendable [executor, outputID, generation = attachment.generation] (success: Bool) in
+            if let (probe, id) = observation {
+                probe.observe(
+                    id,
+                    .retired(time: FrameTarget.nanoseconds(CACurrentMediaTime()), success: success))
+            }
             if let retirement { gate.observe?(retirement) }
             if gate.retire(serial, success: success) {
                 executor.send(.redraw(outputID, generation))
             }
         }
-        let input = pendingInput
-        pendingInput.removeAll()
         let check = launchCheck
         launchCheck = nil
-        if !input.isEmpty || check != nil {
+        if observation != nil || check != nil || !sampling {
             drawable.addPresentedHandler {
-                [latency, output = attachment.output, generation = attachment.generation]
-                drawable in
+                [
+                    output = attachment.output, generation = attachment.generation,
+                    display = attachment.display, executor, outputID
+                ] drawable in
+                if let (probe, id) = observation {
+                    probe.observe(
+                        id,
+                        Self.feedback(
+                            drawable.presentedTime, display: display?.id,
+                            refresh: display?.refresh ?? .unknown))
+                }
                 guard output.gate.accepts(generation) else { return }
                 guard drawable.presentedTime > 0 else {
                     if let check {
@@ -231,18 +278,25 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                         } else {
                             check.resolve("Metal discarded the launch drawables.")
                         }
+                    } else {
+                        executor.send(.discarded(outputID, generation, serial))
                     }
                     return
                 }
                 check?.resolve()
-                guard !input.isEmpty else { return }
-                latency.withLock {
-                    $0.presented(
-                        input, atNanoseconds: FrameTarget.nanoseconds(drawable.presentedTime))
-                }
             }
         }
         return (drawable, completed)
+    }
+
+    static func feedback(
+        _ seconds: Double, display: UInt64?, refresh: WindowFrameProbe.Refresh
+    ) -> WindowFrameProbe.Event {
+        guard seconds.isFinite, seconds > 0 else { return .discarded }
+        return .presented(
+            .init(
+                time: FrameTarget.nanoseconds(seconds), source: .drawable,
+                output: display, refresh: refresh))
     }
 
     func present(_ frame: RecordedFrame) -> PresentationAnswer {

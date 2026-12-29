@@ -21,6 +21,7 @@ package import NucleusPresentation
 @MainActor
 package protocol MacWindowOutput: AnyObject {
     nonisolated var gate: MacTickGate { get }
+    var timingDisplay: (id: UInt64, refresh: WindowFrameProbe.Refresh)? { get set }
     var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
     func arm()
     func setVisible(_ visible: Bool)
@@ -136,7 +137,7 @@ package final class MacApplicationServices {
             if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
             return true
         }
-        executor.send(.publish(id, scene, Array(input.suffix(256)), headroom))
+        executor.send(.publish(id, scene, WindowFrameProbe.capture?(id, input), headroom))
         return false
     }
 

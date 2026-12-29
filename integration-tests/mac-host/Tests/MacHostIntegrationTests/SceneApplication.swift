@@ -93,10 +93,10 @@ final class SceneApplication: Sendable {
     var log: String { state.withLock { $0.log } }
 
     /// Launch the fixture beside this test to show `part`.
-    init(part: String) throws {
+    init(part: String, timing: Bool = false) throws {
         process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("MacHostFixtureApp")
-        process.arguments = ["--scene", part]
+        process.arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
         let output = Pipe()
         process.standardOutput = output
         process.standardError = output
@@ -111,6 +111,12 @@ final class SceneApplication: Sendable {
             state.withLock { $0.take(String(decoding: data, as: UTF8.self), usage) }
         }
         try process.run()
+    }
+
+    func measurement(_ prefix: String) async throws -> String {
+        try await wait("missing \(prefix)") {
+            self.log.split(separator: "\n").first { $0.hasPrefix(prefix) }.map(String.init)
+        }
     }
 
     /// Have the scene go on from where it rests.

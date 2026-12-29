@@ -23,18 +23,26 @@ struct ApplicationSceneTests {
     @Test func chartsChange() async throws { try await show(.charts) }
     @Test func aTableChanges() async throws { try await show(.table) }
 
-    private func show(_ part: Part) async throws {
+    @Test func windowFrameTiming() async throws { try await show(.card, timing: true) }
+
+    private func show(_ part: Part, timing: Bool = false) async throws {
         // A display that sleeps asks for no frames.
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a scene")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        let app = try SceneApplication(part: part.rawValue)
+        let app = try SceneApplication(part: part.rawValue, timing: timing)
         defer { app.stop() }
         let halt = try await app.event("rests")
         #expect(Self.fillsTheDisplay(app.processID), "\(part) shows in less than the display")
+        if timing { print(try await app.measurement("effect 1 ")) }
         app.resume()
         let moves = try await app.event("moves")
         let rests = try await app.event("rests", after: halt.step)
+        if timing {
+            let line = try await app.measurement("timing ")
+            print(line)
+            #expect(line.contains("budget=pass") && line.hasSuffix("steps=250"))
+        }
         let spent = rests.usage - moves.usage
         let steps = rests.step - moves.step
         print(

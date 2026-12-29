@@ -1,5 +1,8 @@
 import Foundation
 package import Nucleus
+#if os(macOS)
+internal import AppKit
+#endif
 
 /// Pictures, text, charts and translucent panels that fill the display, one
 /// part of which changes each frame. It shows what a renderer spends on one
@@ -63,6 +66,7 @@ package final class MovingScene: View {
     private let resumption = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
     private var movement: FrameRequest?
     private var step = 0
+    private let timing = WindowTimingFixture()
     private var frames = 0
     private var loaded = 0
     /// How long the window has had its size, in frames.
@@ -145,6 +149,38 @@ package final class MovingScene: View {
         report("rests")
         movement?.cancel()
         movement = nil
+        #if os(macOS)
+        if timing != nil, step == Self.halt {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(200))
+                // Deliver only to this fixture. No global event injection.
+                guard let window = NSApplication.shared.keyWindow else {
+                    FileHandle.standardOutput.write(Data("no key window\n".utf8))
+                    return
+                }
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let point = NSPoint(x: 6, y: 30)
+                    if let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                        clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                    {
+                        window.sendEvent(event)
+                    }
+                }
+            }
+        }
+        #endif
+    }
+
+    package override func handleEvent(_ event: Event) -> EventHandling {
+        guard let timing, step == Self.halt, event.type == .pointerDown else {
+            return super.handleEvent(event)
+        }
+        timing.changed(1, at: event.timestampNanoseconds)
+        mark.backgroundColor = Color(0.48, 0.43, 0.40, 1)
+        return .handled
     }
 
     private static func reading(of label: Int, at step: Int) -> String {
@@ -227,6 +263,7 @@ package final class MovingScene: View {
     private func frameDidArrive() {
         guard step > 0 || isReady() else { return }
         step += 1
+        timing?.moving(step, during: (Self.first + 1)...Self.last)
         placeMark()
         switch part {
         case .card, .all, .shadows, .glass, .beneath: setNeedsLayout()

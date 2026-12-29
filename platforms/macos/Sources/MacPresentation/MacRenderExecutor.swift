@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import Metal
+import NucleusPresentation
 import NucleusRendering
 import NucleusSynchronization
 import Renderer
@@ -14,8 +15,9 @@ final class MacRenderExecutor: Sendable {
         case retryLaunch(UInt64, UInt64)
         /// The GPU failed a frame of the attachment with this generation.
         case redraw(UInt64, UInt64)
+        case discarded(UInt64, UInt64, UInt64)
         case detach(UInt64)
-        case publish(UInt64, ScenePublication, [UInt64], Float)
+        case publish(UInt64, ScenePublication, WindowFrameProbe?, Float)
         case dropBaseline
         case image(UInt64, MetalClientImage)
         case release(UInt64)
@@ -191,16 +193,18 @@ final class MacRenderExecutor: Sendable {
                 case .retryLaunch(let id, let generation):
                     outputs[id]?.retryLaunch(generation)
                 case .redraw(let id, let generation): outputs[id]?.redraw(generation)
+                case .discarded(let id, let generation, let serial):
+                    outputs[id]?.discarded(generation, serial: serial)
                 case .detach(let id):
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)
                     _ = inbox.withLock { $0.windows.remove(id) }
-                case .publish(let id, let scene, let input, let headroom):
+                case .publish(let id, let scene, let probe, let headroom):
                     core.setOutputHeadroom(outputID: id, headroom: headroom)
                     core.adopt(scene)
                     publication = scene
                     for output in outputs.values {
-                        output.adopt(scene, input: output.outputID == id ? input : [])
+                        output.adopt(scene, probe: output.outputID == id ? probe : nil)
                     }
                 case .dropBaseline:
                     publication = nil

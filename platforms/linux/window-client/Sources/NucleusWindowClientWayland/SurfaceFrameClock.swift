@@ -18,14 +18,16 @@ package final class NucleusSurfaceFrameClock {
     private var callback: WaylandRenderProxy<WlCallbackClient>?
     private var submission: ((WaylandCommitOutcome) -> Void)?
     package private(set) var grid = PresentationGrid()
-    private var feedbacks:
-        [UInt: (
-            WaylandRenderProxy<WpPresentationFeedbackClient>, FrameTarget, [UInt64],
-            NucleusSurfaceUse
-        )] = [:]
+    private struct Pending {
+        let proxy: WaylandRenderProxy<WpPresentationFeedbackClient>
+        let target: FrameTarget
+        let use: NucleusSurfaceUse
+        let observe: ((WindowFrameProbe.Event) -> Void)?
+        var output: UInt64?
+    }
+    private var feedbacks: [UInt: Pending] = [:]
+    private var output: UInt64?
     package private(set) var target: FrameTarget?
-    package private(set) var latency = InputLatencyLog()
-    package var input: [UInt64] = []
     package var ready: Bool { callback == nil && feedbacks.count < 8 }
 
     package init(
@@ -43,6 +45,7 @@ package final class NucleusSurfaceFrameClock {
 
     package func commit(
         _ state: WaylandRenderState, use: NucleusSurfaceUse?, target: FrameTarget,
+        observe: ((WindowFrameProbe.Event) -> Void)? = nil,
         completion: @escaping (WaylandCommitOutcome) -> Void,
         encode: () throws(WaylandProxyError) -> Void
     ) throws(WaylandProxyError) {
@@ -53,8 +56,10 @@ package final class NucleusSurfaceFrameClock {
                 callback = try surface.frame()
                 if let use, let presentation {
                     let proxy = try presentation.feedback(surface: surface)
-                    feedbacks[proxy.identity] = (proxy, target, input, use)
+                    feedbacks[proxy.identity] = Pending(
+                        proxy: proxy, target: target, use: use, observe: observe)
                 } else {
+                    observe?(.cancelled)
                     use?.finishFeedback(.cancelled)
                 }
                 try encode()
@@ -63,7 +68,6 @@ package final class NucleusSurfaceFrameClock {
             cancel(use)
             throw error
         }
-        input.removeAll()
         self.target = nil
         submission = { [weak self] outcome in
             use?.submitted(outcome)
@@ -75,8 +79,8 @@ package final class NucleusSurfaceFrameClock {
     private func cancel(_ use: NucleusSurfaceUse?) {
         callback = nil
         use?.submitted(.superseded)
-        if let key = feedbacks.first(where: { $0.value.3 === use })?.key {
-            feedbacks[key] = nil
+        if let key = feedbacks.first(where: { $0.value.use === use })?.key {
+            feedbacks.removeValue(forKey: key)?.observe?(.cancelled)
         }
     }
 
@@ -86,35 +90,68 @@ package final class NucleusSurfaceFrameClock {
             let finish = submission
             submission = nil
             finish?(outcome)
-        case .tick:
+        case .tick(let start):
             guard callback?.identity == id else { return }
             callback = nil
             let now = renderNow()
             target = grid.target(tickedAt: now, earlyCallback: feedbacks.isEmpty ? nil : now)
-        case .presented(let hi, let lo, let ns, let refresh, let flags):
-            guard let (_, aimed, timestamps, use) = feedbacks.removeValue(forKey: id) else {
-                return
-            }
+            if start > 0 { target?.callbackNanoseconds = start }
+        case .output(let identity):
+            if feedbacks[id]?.output == nil { feedbacks[id]?.output = UInt64(identity) }
+        case .presented(let hi, let lo, let ns, let refresh, let seqHi, let seqLo, let flags):
+            guard let pending = feedbacks.removeValue(forKey: id) else { return }
             let time = (UInt64(hi) << 32 | UInt64(lo)) &* 1_000_000_000 &+ UInt64(ns)
             let kinds = WpPresentationFeedbackKind(rawValue: flags)
             let variable = kinds.contains(.variableRate)
             let known = (presentation?.version ?? 0) < 3 || variable || kinds.contains(.fixedRate)
+            if output != pending.output {
+                output = pending.output
+                grid = PresentationGrid()
+            }
             grid.presented(
                 at: time, refreshNanoseconds: known ? UInt64(refresh) : 0,
-                variableRate: variable, target: aimed)
-            latency.presented(timestamps, atNanoseconds: time)
-            use.finishFeedback(.presented, presentedNanoseconds: time)
+                variableRate: variable, target: pending.target)
+            if let observe = pending.observe {
+                let sequence = UInt64(seqHi) << 32 | UInt64(seqLo)
+                observe(
+                    .presented(
+                        Self.evidence(
+                            time: time, output: output, sequence: sequence,
+                            refresh: UInt64(refresh),
+                            hardwareClock: kinds.contains(.hwClock),
+                            fixed: known && !variable, variable: variable)))
+            }
+            pending.use.finishFeedback(.presented, presentedNanoseconds: time)
         case .discarded:
-            feedbacks.removeValue(forKey: id)?.3.finishFeedback(.discarded)
+            guard let pending = feedbacks.removeValue(forKey: id) else { return }
+            pending.observe?(.discarded)
+            pending.use.finishFeedback(.discarded)
         case .released: break
         }
+    }
+
+    /// In particular, hardware completion alone cannot date visibility.
+    /// With no clock claim or refresh period the time can be only a receipt.
+    static func evidence(
+        time: UInt64, output: UInt64?, sequence: UInt64, refresh: UInt64,
+        hardwareClock: Bool, fixed: Bool, variable: Bool
+    ) -> WindowFrameProbe.Presentation {
+        let rate: WindowFrameProbe.Refresh =
+            variable ? .variable : (fixed && refresh > 0 ? .fixed(refresh) : .unknown)
+        return .init(
+            time: time,
+            source: hardwareClock ? .hardwareClock : (refresh == 0 ? .receipt : .estimated),
+            output: output, sequence: sequence == 0 ? nil : sequence, refresh: rate)
     }
 
     package func disarm() {
         submission?(.disconnected)
         submission = nil
         callback = nil
-        for entry in feedbacks.values { entry.3.finishFeedback(.cancelled) }
+        for entry in feedbacks.values {
+            entry.observe?(.cancelled)
+            entry.use.finishFeedback(.cancelled)
+        }
         feedbacks.removeAll()
     }
     deinit { disarm() }

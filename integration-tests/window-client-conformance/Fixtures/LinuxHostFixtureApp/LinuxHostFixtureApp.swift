@@ -60,12 +60,14 @@ struct LinuxHostFixtureApp: App {
 /// someone watches.
 @MainActor
 private final class FrameResponseView: View {
+    private let timing = WindowTimingFixture()
     private var sequence = 0
 
     override func handleEvent(_ event: Event) -> EventHandling {
         guard event.type == .pointerDown else { return super.handleEvent(event) }
         let start = DispatchTime.now().uptimeNanoseconds
         sequence += 1
+        timing?.changed(sequence, at: event.timestampNanoseconds)
         if sequence == 2 { Thread.sleep(forTimeInterval: 0.5) }
         setNeedsDisplay()
         let end = DispatchTime.now().uptimeNanoseconds

@@ -32,6 +32,20 @@ func fakeDRM(t *testing.T, nodes map[string][2]string) string {
 	return root
 }
 
+func TestExternalDisplayIsExplicitAndOnlyOnTheOwnSeat(t *testing.T) {
+	const name = "NUCLEUS_TEST_WAYLAND_DISPLAY"
+	seat := Lane{OwnSeat: true}
+	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
+	t.Setenv(name, "wayland-1")
+	if seat.waylandFixture() != "" {
+		t.Fatal("inherited or relative socket reached the fixture")
+	}
+	t.Setenv(name, "/run/test/wayland-1")
+	if seat.waylandFixture() != name+"=/run/test/wayland-1" || (Lane{}).waylandFixture() != "" {
+		t.Fatal("the socket must reach only the physical lane")
+	}
+}
+
 func TestTestsRenderOnTheGPUThatDrivesTheConsole(t *testing.T) {
 	// A compute GPU enumerates first; the console's GPU is the tests'.
 	drm := fakeDRM(t, map[string][2]string{

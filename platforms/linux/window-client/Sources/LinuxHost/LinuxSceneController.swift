@@ -176,7 +176,7 @@ final class LinuxSceneController {
 
     /// Run the scene's frame at `target` and route the window's root to its
     /// surface, handing the input the frame shows to the surface's clock,
-    /// whose presentation feedback closes its latency. The scene asks for its
+    /// which observes known visual effects. The scene asks for its
     /// next frame itself while it still animates.
     func prepareFrame(target: FrameTarget) {
         needsFrame = false

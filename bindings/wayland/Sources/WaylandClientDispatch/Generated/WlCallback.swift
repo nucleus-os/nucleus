@@ -32,7 +32,7 @@ package extension WlCallbackClient {
         let _context = unsafe WaylandClientListenerContext.recover(data!)
         let _v_callback_data: UInt32 = callback_data
         if let render = _context.target.render {
-            render(_context.target.identity, .tick);
+            render(_context.target.identity, .tick(waylandCallbackTime()));
             return
         }
         let target = _context.target

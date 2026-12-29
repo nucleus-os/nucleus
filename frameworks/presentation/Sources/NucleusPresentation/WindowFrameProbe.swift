@@ -1,0 +1,62 @@
+/// Opt-in observations for a known visual response. Capture the observer
+/// with the publication, before the render executor can replace or reuse it.
+/// A timestamp in the dispatched batch alone does not prove a visible effect.
+package struct WindowFrameProbe: Sendable {
+    @MainActor package static var capture: (@MainActor (UInt64, [UInt64]) -> Self?)?
+
+    package struct ID: Sendable, Hashable {
+        package let window: UInt64
+        package let generation: UInt64
+        package let serial: UInt64
+
+        package init(window: UInt64, generation: UInt64, serial: UInt64) {
+            self.window = window
+            self.generation = generation
+            self.serial = serial
+        }
+    }
+
+    package enum Source: Sendable {
+        case drawable, hardwareClock, estimated, receipt
+    }
+
+    package enum Refresh: Equatable, Sendable {
+        case fixed(UInt64), variable, unknown
+    }
+
+    package struct Presentation: Sendable {
+        package let time: UInt64
+        package let source: Source
+        package let output: UInt64?
+        package let sequence: UInt64?
+        package let refresh: Refresh
+        /// Unknown when the host supplies no error bound.
+        package let uncertainty: UInt64?
+
+        package init(
+            time: UInt64, source: Source, output: UInt64?, sequence: UInt64? = nil,
+            refresh: Refresh, uncertainty: UInt64? = nil
+        ) {
+            self.time = time
+            self.source = source
+            self.output = output
+            self.sequence = sequence
+            self.refresh = refresh
+            self.uncertainty = uncertainty
+        }
+    }
+
+    /// Report independently. A drawable can retire before submission returns.
+    package enum Event: Sendable {
+        case submitted(revision: UInt64, target: FrameTarget, end: UInt64, renderer: UInt64?)
+        case retired(time: UInt64, success: Bool)
+        case presented(Presentation)
+        case discarded, cancelled
+    }
+
+    package let observe: @Sendable (ID, Event) -> Void
+
+    package init(observe: @escaping @Sendable (ID, Event) -> Void) {
+        self.observe = observe
+    }
+}

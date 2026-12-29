@@ -2,9 +2,17 @@
 import Glibc
 import WaylandClientC
 
+/// Date the callback before handing it to the render thread.
+func waylandCallbackTime() -> UInt64 {
+    var time = timespec()
+    guard unsafe clock_gettime(CLOCK_MONOTONIC, &time) == 0 else { return 0 }
+    return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
+}
+
 package enum WaylandRenderEvent: Sendable {
-    case tick, released, discarded
-    case presented(UInt32, UInt32, UInt32, UInt32, UInt32)
+    case tick(UInt64), released, discarded
+    case output(UInt)
+    case presented(UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32)
     case submission(WaylandCommitOutcome)
 }
 

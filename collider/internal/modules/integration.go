@@ -27,7 +27,7 @@ var integrationModules = []Module{
 	{Name: "PublicSourceContractTests", Domain: "validation", Kind: TestSuite, Client: true, Path: "integration-tests/public-source-contracts/Tests/PublicSourceContractTests", Imports: Imports("DesktopClient", "FoundationClient", "PortableAuthoringClient", "SessionProtocolClient"), Cxx: true, Platforms: []Platform{Linux}},
 	{Name: "BenchmarkMetricsC", Domain: "validation", Kind: CLibrary, Path: "integration-tests/rendering/Benchmarks/BenchmarkMetricsC"},
 	{Name: "BenchmarkSupport", Domain: "validation", Kind: Library, Path: "integration-tests/rendering/Benchmarks/BenchmarkSupport", Imports: Imports("BenchmarkMetricsC")},
-	{Name: "RendererScenes", Domain: "validation", Kind: Library, Path: "integration-tests/rendering/Sources/RendererScenes", Imports: Imports("Nucleus"), Cxx: true},
+	{Name: "RendererScenes", Domain: "validation", Kind: Library, Path: "integration-tests/rendering/Sources/RendererScenes", Imports: Imports("Nucleus", "NucleusPresentation", "NucleusSynchronization"), Cxx: true},
 	{Name: "HeadlessBenchmarks", Domain: "validation", Kind: Executable, Path: "integration-tests/rendering/Benchmarks/HeadlessBenchmarks", Imports: Imports("BenchmarkSupport", "FramePlanning", "Layers", "NucleusUI", "RenderModel", "ResourceTestSupport", "NucleusGraphics"), Platforms: []Platform{Linux}},
 	{Name: "ViewBenchmarkSupport", Domain: "validation", Kind: Library, Path: "integration-tests/layout/Benchmarks/ViewBenchmarkSupport", Imports: Imports("NucleusUI", "NucleusGeometry", "Layers")},
 	{Name: "LayoutBenchmarks", Domain: "validation", Kind: Executable, Path: "integration-tests/layout/Benchmarks/LayoutBenchmarks", Imports: Imports("ViewBenchmarkSupport"), Platforms: []Platform{Linux, MacOS}},

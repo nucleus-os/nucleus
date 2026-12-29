@@ -160,6 +160,45 @@ December 20 differ by no more than one run's spread between days. Render
 Phase 3 closed on this evidence; resize, drag and a matched rerun of the
 key and commit workloads were not measured.
 
+## Window frame timing
+
+Use the physical display lanes with the filter
+`ApplicationSceneTests/windowFrameTiming`. Run
+`ResponseTests/nativeFrameResponse` on Linux for the click and pixel
+checks. The Mac test sends a local AppKit click to its own window at
+rest. The [card](../../integration-tests/rendering/Sources/RendererScenes/MovingScene.swift)
+then moves for 250 measured steps. Compute nearest-rank percentiles
+of callback to submit. Require every step and compare p99 with one
+period on a fixed display. Use an explicit 8.333333 ms budget on a
+variable display. Keep discarded, untimed and missing samples visible.
+
+These runs used automatic clocks, ordinary desktop background activity
+and no load worker. The RTX 4090 drove HDMI-A-2 at 3840 × 2160 with
+Candidate 5 on 7.3.0-15-generic. The M2 Ultra drove the main display
+at 2560 × 1440 points with 5120 × 2880 backing. Both ran at 120 Hz.
+
+| Application path and run | Timed / shown | Median / p99 / max (ms) | Feedback | Fixed gaps known |
+| --- | ---: | ---: | --- | ---: |
+| Linux session `20261229T032828.697Z-636505372` | 250 / 250 | 1.16 / 1.52 / 1.81 | estimated | 0 / 249 |
+| Niri 26.04 `20261229T033130.578Z-750313960` | 250 / 250 | 1.31 / 1.67 / 2.25 | hardware clock | 249 / 249 |
+| Mac `20261229T033004.255Z-1523074040` | 250 / 250 | 4.80 / 6.72 / 7.14 | drawable | 0 / 249 |
+
+Niri reported zero misses. The other runs supplied neither independent
+refresh counts nor bounded timestamp errors. Their slot counts remain
+unknown. Before the still-scene correction, Linux took 4.17 s for
+250 steps in `20261229T032432.112Z-1162948602`. Returning the tick to
+the UI without an empty retained commit brought this to 2.08 s. Both
+shells showed all 23 muted click responses each, including the delayed
+second handler. Their times use estimated presentation. On the Mac
+the click first showed after 50.35 ms on a replacement drawable.
+One local event gives no latency distribution.
+
+The independent [Wayland phase sweep](../../integration-tests/session/Tests/SessionIntegrationTests/WaylandDeliveryTests.swift)
+passed all six cases in `20261229T033207.138Z-2045709660`. The Vulkan
+producer presented 1,000 updates with four compositor deadline misses,
+and 1,000 with three when each followed a key. Each trial deliberately
+varies the delay before commit. These counts describe compositor targets.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)

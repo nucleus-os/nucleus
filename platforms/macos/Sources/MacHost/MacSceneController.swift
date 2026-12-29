@@ -111,7 +111,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     /// Run the scene's frame and route the window's published root to this
     /// window's output, handing the input the frame shows to the presenter,
-    /// whose drawable's presentation closes its latency.
+    /// which can match a known visual effect to drawable feedback.
     private func runSceneFrame(_ target: FrameTarget) {
         guard !isClosed, scene.activationState != .disconnected else { return }
         do {
@@ -146,6 +146,17 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         let scale = Double(nsWindow.backingScaleFactor)
         let width = max(1, Double(size.width))
         let height = max(1, Double(size.height))
+        presenter.timingDisplay = nsWindow.screen.flatMap { screen in
+            guard
+                let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+                    as? NSNumber
+            else { return nil }
+            let shortest = FrameTarget.nanoseconds(screen.minimumRefreshInterval)
+            let longest = FrameTarget.nanoseconds(screen.maximumRefreshInterval)
+            let rate: WindowFrameProbe.Refresh =
+                shortest == 0 ? .unknown : (shortest == longest ? .fixed(shortest) : .variable)
+            return (number.uint64Value, rate)
+        }
         presenter.resize(
             width: width, height: height, scale: scale,
             maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0)

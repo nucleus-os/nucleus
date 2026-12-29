@@ -1612,17 +1612,16 @@ package enum SwiftWaylandGenerator {
                             }
                             let renderEvent: String?
                             switch (iface.name, e.name) {
-                            case ("wl_callback", "done"): renderEvent = ".tick"
+                            case ("wl_callback", "done"):
+                                renderEvent = ".tick(waylandCallbackTime())"
                             case ("wl_buffer", "release"): renderEvent = ".released"
                             case ("wp_presentation_feedback", "discarded"):
                                 renderEvent = ".discarded"
                             case ("wp_presentation_feedback", "presented"):
                                 renderEvent =
-                                    ".presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, flags)"
+                                    ".presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags)"
                             case ("wp_presentation_feedback", "sync_output"):
-                                descriptors.append(
-                                    "    if _context.target.render != nil { return }")
-                                renderEvent = nil
+                                renderEvent = ".output(_object_output.identity)"
                             default: renderEvent = nil
                             }
                             if let renderEvent {

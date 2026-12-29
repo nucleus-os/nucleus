@@ -12,6 +12,7 @@ struct MacAttachment: @unchecked Sendable {
     let generation: UInt64
     let width, height, scale: Double
     let maximumFPS: Int
+    let display: (id: UInt64, refresh: WindowFrameProbe.Refresh)?
     let visible: Bool
     let extended: Bool
 }
@@ -107,6 +108,7 @@ final class MacOutput: MacWindowOutput {
     private var extended = false
     private var width = 1.0, height = 1.0, scale = 1.0
     private var maximumFPS = 0
+    var timingDisplay: (id: UInt64, refresh: WindowFrameProbe.Refresh)?
     private var headroom: Float = 1
     private var awaitingPublication: FrameTarget?
     var onTick: (@MainActor (FrameTarget) -> Void)?
@@ -177,8 +179,8 @@ final class MacOutput: MacWindowOutput {
             .configure(
                 MacAttachment(
                     output: self, layer: layer, generation: generation, width: width,
-                    height: height, scale: scale, maximumFPS: maximumFPS, visible: visible,
-                    extended: extended)))
+                    height: height, scale: scale, maximumFPS: maximumFPS, display: timingDisplay,
+                    visible: visible, extended: extended)))
     }
 
     func setHeadroom(_ headroom: Float) { self.headroom = headroom }

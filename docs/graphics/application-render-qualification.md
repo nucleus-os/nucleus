@@ -53,6 +53,20 @@ period. Declare a target budget for variable refresh or leave the
 comparison unmeasured. Report sample counts and missing evidence with
 each result. An unmeasured budget cannot pass a gate.
 
+### Window timing checks
+
+The [shared histories](../../frameworks/rendering/Tests/FramePlanningTests/WindowFrameHistoryTests.swift)
+passed on Linux and macOS. They separate callback cost from two missed
+slots, follow two effects past discard and an unrelated publication of
+the same revision, and break coverage across output and policy changes.
+Use the [physical runs](render-benchmarking.md#window-frame-timing)
+to check actual presentation and budgets. The
+[fixture](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+admits a response only when its handler changed the marker and the
+publication carries the event. Keep that marker on replacement while
+the effect persists. This qualifies a controlled response. It supplies
+no general inference about arbitrary application input.
+
 ## Shared renderer matrix
 
 Use the [two application and desktop workloads](rendering-plan.md#invariant)

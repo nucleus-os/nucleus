@@ -5,6 +5,10 @@
 /// clock on Linux and Android, and the host time base of `CACurrentMediaTime`
 /// on macOS. A frame samples its animations at `presentationNanoseconds`.
 package struct FrameTarget: Equatable, Sendable {
+    /// Receipt of the callback that started the work. A synthetic target
+    /// without a callback cannot measure the cost of a display turn.
+    package var callbackNanoseconds: UInt64?
+
     /// When the frame is expected to reach the display.
     package var presentationNanoseconds: UInt64
     /// The platform's submission deadline, or `nil` when the host supplies only a target.
@@ -36,11 +40,16 @@ package struct FrameTarget: Equatable, Sendable {
     /// animation begun at one long past would already be over.
     package func reachable(at now: UInt64) -> FrameTarget {
         guard presentationNanoseconds <= now else { return self }
-        guard let refresh = refreshIntervalNanoseconds, refresh > 0 else { return .immediate(now) }
+        guard let refresh = refreshIntervalNanoseconds, refresh > 0 else {
+            var target = Self.immediate(now)
+            target.callbackNanoseconds = callbackNanoseconds
+            return target
+        }
         let missed = (now - presentationNanoseconds) / refresh + 1
-        return FrameTarget(
-            presentationNanoseconds: presentationNanoseconds + missed * refresh,
-            deadlineNanoseconds: nil, refreshIntervalNanoseconds: refresh)
+        var target = self
+        target.presentationNanoseconds += missed * refresh
+        target.deadlineNanoseconds = nil
+        return target
     }
 }
 
@@ -59,33 +68,4 @@ package protocol PresentationClock: AnyObject {
 
     /// Request the next tick. Requests before it arrives coalesce.
     func arm()
-}
-
-/// Input-to-presentation latency, measured per surface: from when an input
-/// event occurred to the presentation of the first frame that shows it.
-///
-/// A scene's frame hands the timestamps of the input it dispatched to its
-/// surface; the surface's next present carries them, and that present's
-/// feedback closes them. A frame that presents nothing drops them, since the
-/// input changed nothing shown.
-package struct InputLatencyLog: Equatable, Sendable {
-    /// How many recent latencies the log keeps.
-    package static let capacity = 256
-
-    /// Recent latencies in nanoseconds, oldest first.
-    package private(set) var recentNanoseconds: [UInt64] = []
-    /// Every latency closed since the surface appeared.
-    package private(set) var count: UInt64 = 0
-
-    package init() {}
-
-    /// Close the latency of input that occurred at each of `occurred` and
-    /// was shown by the presentation at `presentedNanoseconds`.
-    package mutating func presented(_ occurred: [UInt64], atNanoseconds presented: UInt64) {
-        for timestamp in occurred where timestamp <= presented {
-            if recentNanoseconds.count == Self.capacity { recentNanoseconds.removeFirst() }
-            recentNanoseconds.append(presented - timestamp)
-            count &+= 1
-        }
-    }
 }

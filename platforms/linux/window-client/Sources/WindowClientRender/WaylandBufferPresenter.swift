@@ -406,6 +406,8 @@ import WaylandProtocolTypes
 
     /// Commit the frame's buffer with its synchronization, damage, timing,
     /// and the frame clock's requests.
+    var observation: (WindowFrameProbe, UInt64)?
+
     func present(_ recorded: RecordedFrame) -> PresentationAnswer {
         guard recorded.outputID == outputID, let frame, let acquire = frame.acquirePoint else {
             return .refused
@@ -438,6 +440,11 @@ import WaylandProtocolTypes
             }
             try frameClock.commit(
                 frame.permit, use: use, target: target,
+                observe: observation.map { probe, generation in
+                    let id = WindowFrameProbe.ID(
+                        window: outputID, generation: generation, serial: recorded.serial)
+                    return { probe.observe(id, $0) }
+                },
                 completion: {
                     [weak self, weak buffer = frame.buffer, submission = recorded.submission]
                     outcome in

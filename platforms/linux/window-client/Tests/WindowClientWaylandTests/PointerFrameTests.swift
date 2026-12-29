@@ -5,8 +5,7 @@ import Testing
 
 @testable import NucleusWindowClientWayland
 
-/// A `wl_pointer.frame` groups the events of one logical pointer event, and a
-/// surface's presentation closes the latency of the input it shows.
+/// A `wl_pointer.frame` groups the events of one logical pointer event.
 @Suite struct PointerFrameTests {
     private func axis(x: Double = 0, y: Double = 0, detentsY: Double = 0) -> ApplicationInputEvent {
         ApplicationInputEvent(
@@ -40,13 +39,18 @@ import Testing
         #expect(grouped[1].location == Point(x: 2, y: 2))
     }
 
-    @Test func aPresentationClosesTheLatencyOfTheInputItShows() {
-        var log = InputLatencyLog()
-        log.presented([1_000, 4_000], atNanoseconds: 20_000)
-        #expect(log.recentNanoseconds == [19_000, 16_000])
-        #expect(log.count == 2)
-        // Input timestamped after the presentation was not shown by it.
-        log.presented([30_000], atNanoseconds: 20_000)
-        #expect(log.count == 2)
+    @Test func aReceiptCannotDateAnInputEffect() {
+        let receipt = NucleusSurfaceFrameClock.evidence(
+            time: 10, output: 4, sequence: 0, refresh: 0, hardwareClock: false,
+            fixed: false, variable: false)
+        #expect(receipt.source == .receipt)
+        #expect(receipt.refresh == .unknown)
+        #expect(receipt.sequence == nil)
+        let projected = NucleusSurfaceFrameClock.evidence(
+            time: 100, output: 4, sequence: 2, refresh: 10, hardwareClock: false,
+            fixed: true, variable: false)
+        #expect(projected.source == .estimated)
+        #expect(projected.refresh == .fixed(10))
+        #expect(projected.sequence == 2)
     }
 }

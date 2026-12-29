@@ -39,7 +39,8 @@ package extension WpPresentationFeedbackClient {
             return
         }
         let _v_output: WaylandBorrowedProxy<WlOutputClient> = WaylandBorrowedProxy<WlOutputClient>(_object_output)
-        if _context.target.render != nil {
+        if let render = _context.target.render {
+            render(_context.target.identity, .output(_object_output.identity));
             return
         }
         let target = _context.target
@@ -60,7 +61,7 @@ package extension WpPresentationFeedbackClient {
         let _v_seq_lo: UInt32 = seq_lo
         let _v_flags: WpPresentationFeedbackKind = WpPresentationFeedbackKind(rawValue: flags)
         if let render = _context.target.render {
-            render(_context.target.identity, .presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, flags));
+            render(_context.target.identity, .presented(tv_sec_hi, tv_sec_lo, tv_nsec, refresh, seq_hi, seq_lo, flags));
             return
         }
         let target = _context.target

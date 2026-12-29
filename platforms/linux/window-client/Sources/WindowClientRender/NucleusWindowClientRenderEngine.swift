@@ -72,8 +72,7 @@ private final class ClientSurface {
     var target: FrameTarget?
     var busy = false
     var requested = false
-    var input: [UInt64] = []
-    var latency = InputLatencyLog()
+    var probe: WindowFrameProbe?
 
     init?(
         surface: WaylandProxy<WlSurfaceClient>, connection: NucleusDesktopConnection,
@@ -134,7 +133,7 @@ struct RenderReplies {
     /// Returns whether to schedule a delivery, of which one is ever underway.
     mutating func add(_ reply: RenderReply) -> Bool {
         switch reply {
-        case .due(let id, _, _), .idle(let id): clocks[id] = reply
+        case .due(let id, _), .idle(let id): clocks[id] = reply
         case .posted(let id, _): posted[id] = reply
         case .settled: settled = reply
         case .released(let id): retired.append(id)
@@ -273,11 +272,10 @@ package final class WindowRenderShutdown {
     fileprivate func receive(_ reply: RenderReply) {
         guard !stopped else { return }
         switch reply {
-        case .due(let id, let target, let latency):
+        case .due(let id, let target):
             guard let output = outputs[id] else { return }
             output.busy = false
             output.target = target
-            output.latency = latency
             if awaitsFrame { mailbox.uiWake.signalRenderWork() }
         case .idle(let id):
             guard let output = outputs[id] else { return }
@@ -377,12 +375,8 @@ package final class WindowRenderShutdown {
 
     package func noteFrameInput(_ timestamps: [UInt64], forSurface id: UInt64) {
         guard let output = outputs[id] else { return }
-        output.input = Array(
-            (output.input + timestamps.suffix(InputLatencyLog.capacity)).suffix(
-                InputLatencyLog.capacity))
+        output.probe = WindowFrameProbe.capture?(id, timestamps)
     }
-
-    package func inputLatency(of id: UInt64) -> InputLatencyLog? { outputs[id]?.latency }
 
     package func frameTargets() -> [UInt64: FrameTarget] {
         receiver.deliver()
@@ -429,9 +423,9 @@ package final class WindowRenderShutdown {
                     id: id, routes: output.routes,
                     state: state.attached(output.attachment), config: output.config,
                     geometry: output.geometry,
-                    target: target, input: output.input,
+                    target: target, probe: output.probe,
                     ticking: ticking.contains { $0.contains(id) }, watched: Set(residency.keys)))
-            output.input.removeAll()
+            output.probe = nil
         }
         mailbox.send(.frame(frames, publication))
     }

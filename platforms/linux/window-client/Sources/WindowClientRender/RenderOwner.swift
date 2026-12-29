@@ -28,7 +28,7 @@ struct SurfaceFrame: Sendable {
     let config: SurfaceConfiguration
     let geometry: UInt64
     var target: FrameTarget
-    var input: [UInt64]
+    let probe: WindowFrameProbe?
     var retained = false
     /// How often this frame was drawn and found to show nothing new.
     var tries: UInt64 = 0
@@ -59,7 +59,7 @@ enum RenderCommand: Sendable {
 }
 
 enum RenderReply: Sendable {
-    case due(UInt64, FrameTarget, InputLatencyLog)
+    case due(UInt64, FrameTarget)
     case idle(UInt64)
     case posted(UInt64, [UInt64: RenderImageResidency])
     case settled(UInt64)
@@ -195,8 +195,28 @@ private final class RenderOwner {
     private var settledRevision: UInt64?
     private var plans: [UInt64: SurfaceFrame] = [:]
     private var latest: ScenePublication?
-    private var observe: (@Sendable (WindowRenderMilestone) -> Void)?
     private var images: Set<UInt64> = []
+    private var observe: (@Sendable (WindowRenderMilestone) -> Void)?
+    // The rendering context counts unfinished submissions. Never hold a
+    // frame, buffer, or callback on presentation while awaiting retirement.
+    private var retiring: [SubmissionIdentity: (WindowFrameProbe, WindowFrameProbe.ID)] = [:]
+    private var recording: (WindowFrameProbe, UInt64)?
+
+    private func record(_ event: FrameRecord) {
+        switch event {
+        case .submitted(let attempt, let submission):
+            if let (probe, generation) = recording {
+                retiring[submission] = (
+                    probe,
+                    .init(window: attempt.output, generation: generation, serial: submission.serial)
+                )
+            }
+        case .completed(let submission, let result):
+            guard let (probe, id) = retiring.removeValue(forKey: submission) else { return }
+            probe.observe(id, .retired(time: renderNow(), success: result != .unobserved))
+        case .started, .ended: break
+        }
+    }
 
     init?(
         mainDevice: UInt64, enableValidation: Bool, resourceHost: SwiftResourceHost,
@@ -293,7 +313,6 @@ private final class RenderOwner {
                 core.setOutputHeadroom(outputID: id, headroom: c.headroom)
                 turns.add(frame, for: id)
                 var plan = frame
-                plan.input = []
                 plan.retained = true
                 plans[id] = plan
             }
@@ -336,10 +355,14 @@ private final class RenderOwner {
                 }
             }
             if clock.ready, let target = clock.takeTarget() {
-                let plan = latest == nil ? nil : plans[id]
-                let retained = plan?.state.current == true ? plan : nil
-                if turns.tick(id, at: target, retained: retained) {
-                    mailbox.report(.due(id, target, clock.latency))
+                // A still publication has no independent sample to draw.
+                // Replaying its UI tick would commit an empty callback ahead
+                // of the new publication and consume every other refresh.
+                if turns.tick(
+                    id, at: target, animating: latest?.scene.isAnimating == true,
+                    retained: plans[id].flatMap { $0.state.current ? $0 : nil })
+                {
+                    mailbox.report(.due(id, target))
                 }
             }
         case .image(let image):
@@ -388,7 +411,7 @@ private final class RenderOwner {
         presenter.configure(frame.config)
         presenter.state = frame.state
         presenter.frameTarget = frame.target
-        presenter.frameClock.input = frame.input
+        presenter.observation = frame.probe.map { ($0, frame.geometry) }
         guard presenter.isReadyToPresent(id) else { turns.add(frame, for: id); return }
         observe?(.recording(publication.scene.revision))
         if presenter.launchCheck == nil {
@@ -398,7 +421,25 @@ private final class RenderOwner {
             presenter.launchCheck = nil
             check.resolve("The Wayland compositor does not provide wp_presentation feedback.")
         }
-        if core.renderReady(backend: presenter, adopted: publication) {
+        recording = presenter.observation
+        if recording != nil, core.onFrameRecord == nil {
+            core.onFrameRecord = { [weak self] in self?.record($0) }
+        }
+        var measurement: (serial: UInt64, renderer: UInt64)?
+        let submitted = core.renderReady(backend: presenter, adopted: publication) { report in
+            if frame.probe != nil, let telemetry = report.telemetry {
+                measurement = (telemetry.frameSerial, telemetry.timings.totalNs)
+            }
+        }
+        recording = nil
+        if submitted {
+            if let probe = frame.probe, let sample = measurement {
+                probe.observe(
+                    .init(window: id, generation: frame.geometry, serial: sample.serial),
+                    .submitted(
+                        revision: publication.scene.revision, target: frame.target,
+                        end: renderNow(), renderer: sample.renderer))
+            }
             revisions.submit(publication.scene.revision, to: id)
             if !frame.retained { announced.insert(id) }
             observe?(.retiring(publication.scene.revision))
@@ -412,7 +453,6 @@ private final class RenderOwner {
             if !frame.retained { mailbox.report(.idle(id)) }
             var frame = frame
             frame.retained = true
-            frame.input = []
             waiting[id] = frame
             let moved: @Sendable () -> Void = { [weak mailbox] in mailbox?.send(.moved(id)) }
             for scroll in held where !scroll.awaitMove(moved) {

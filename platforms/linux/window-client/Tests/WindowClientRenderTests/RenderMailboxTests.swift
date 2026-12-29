@@ -59,18 +59,20 @@ private final class Wake: AsyncRenderWakeSink {
     }
     var turns = FrameTurns<Frame>()
     let plan = Frame(name: "retained", target: .immediate(0))
-    let first = turns.tick(1, at: .immediate(8), retained: plan)
+    let first = turns.tick(1, at: .immediate(8), animating: true, retained: plan)
     #expect(first)
     #expect(turns.pending[1]?.name == "retained")
     #expect(turns.pending[1]?.target == .immediate(8))
     turns.remove(1)
     turns.add(Frame(name: "published", target: .immediate(8)), for: 1)
-    let second = turns.tick(1, at: .immediate(16), retained: plan)
+    let second = turns.tick(1, at: .immediate(16), animating: false, retained: plan)
     #expect(!second)
     #expect(turns.pending[1]?.name == "published")
     #expect(turns.pending[1]?.target == .immediate(16))
     turns.remove(1)
-    let free = turns.tick(1, at: .immediate(24), retained: nil)
+    // A still plan remains available but cannot spend the next callback
+    // on an empty retained commit before the UI publishes.
+    let free = turns.tick(1, at: .immediate(24), animating: false, retained: plan)
     #expect(free && turns.pending.isEmpty)
 }
 

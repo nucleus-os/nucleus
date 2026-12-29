@@ -2352,6 +2352,21 @@ distinguish a nominal VRR interval from a fixed one. Count a missed slot
 only for an unchanged predicted grid when presentation trails the target
 by more than half a period. Ignore older feedback for grid updates.
 
+### Window frame observations
+
+The [window probe](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameProbe.swift)
+travels with a publication. The render owner associates it with one
+window, attachment generation and submission. Record submission return,
+observed GPU retirement and drawable or Wayland feedback independently.
+A surface callback starts at receipt on the connection thread. A Metal
+frame starts on the display link that records its drawable. A still Linux
+publication leaves its tick to the UI. A discarded Mac drawable can request
+up to three redraws of the latest still publication on the same attachment.
+The [history](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameHistory.swift)
+bounds the recording, preserves uncertainty and requires explicit
+contributors to resolve input. See the
+[window timing checks](../graphics/application-render-qualification.md#window-frame-timing).
+
 ### GPU clocks
 
 The driver controls GPU frequency. The compositor submits useful work
