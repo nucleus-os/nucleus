@@ -37,7 +37,7 @@ import Testing
     private struct Sources {
         var clients: [PlanTextureReference: Image] = [:]
         var paintings: [PlanTextureReference: Source] = [:]
-        var commands: [PaintContentHandle: PaintContentStore.Content] = [:]
+        var commands: FramePaints = [:]
     }
 
     private struct Made {

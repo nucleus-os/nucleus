@@ -287,7 +287,7 @@ package struct FrameDraws: Sendable {
     /// drawn of it.
     package mutating func draw(
         _ graph: FrameGraph, of plan: FramePlan,
-        paints: [PaintContentHandle: PaintContentStore.Content], scale: Double,
+        paints: FramePaints, scale: Double,
         over background: Float4, copies: [FrameGraph.Copy] = [],
         shown: (FrameComposition.Content) -> Shown?
     ) throws(Refusal) {
@@ -372,7 +372,7 @@ package struct FrameDraws: Sendable {
 
     private mutating func draw(
         _ pass: FrameComposition.Pass, of plan: FramePlan,
-        paints: [PaintContentHandle: PaintContentStore.Content], scale: Double,
+        paints: FramePaints, scale: Double,
         bounds: [FrameGraph.Resource: FrameGraph.Storage], sampling source: FrameGraph.Resource?,
         over ground: SIMD4<Float>, within area: RegionRect, after first: Int, load: inout Load,
         shown: (FrameComposition.Content) -> Shown?

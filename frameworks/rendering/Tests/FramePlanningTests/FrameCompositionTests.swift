@@ -323,7 +323,7 @@ import Testing
     @Test func anOpaquePaintingHidesWhatLiesBeneath() {
         let color = PaintCommand(
             kind: .rect, w: 100, h: 100, color: Color(r: 0, g: 0, b: 1, a: 1))
-        let paints: [PaintContentHandle: PaintContentStore.Content] = [
+        let paints: FramePaints = [
             PaintContentHandle(raw: 2): .init(commands: [color], width: 100, height: 100),
             // A path keeps a texture.
             PaintContentHandle(raw: 3): .init(
@@ -746,7 +746,7 @@ import Testing
     /// where commands that cover one another fade or meet a rounded edge.
     @Test func aSimplePaintingNeedsNoTexture() throws {
         func rect(_ x: Float) -> PaintCommand { PaintCommand(kind: .rect, x: x, w: 10, h: 10) }
-        let paints: [PaintContentHandle: PaintContentStore.Content] = [
+        let paints: FramePaints = [
             PaintContentHandle(raw: 1): .init(
                 commands: [rect(0), rect(20)], width: 40, height: 10),
             PaintContentHandle(raw: 2): .init(commands: [rect(0), rect(5)], width: 40, height: 10),

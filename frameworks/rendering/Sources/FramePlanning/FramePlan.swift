@@ -552,49 +552,53 @@ package struct BackdropDependency: Equatable, Sendable {
 /// order without rebuilding sets from `FramePlan.ops`.
 package struct FrameResourceSummary: Sendable {
     package private(set) var clientSurfaceIDs: [UInt64] = []
-    package private(set) var textureReferences: [PlanTextureReference] = []
-    package private(set) var paintRequests: [FramePaintRequest] = []
+    private var textures: [PlanTextureReference] = []
+    private var paints: [FramePaintRequest] = []
+    private var replacements = LayerIndex<FramePaintRequest>()
+
+    /// Only a plan of paintings alone can patch a slot. Then texture
+    /// order and paint order coincide. Expand only for a consumer that
+    /// needs the complete ordered list.
+    package var textureReferences: [PlanTextureReference] {
+        guard replacements.count > 0 else { return textures }
+        return textures.indices.map { replacements[UInt64($0)]?.reference ?? textures[$0] }
+    }
+    package var paintRequests: [FramePaintRequest] {
+        guard replacements.count > 0 else { return paints }
+        return paints.indices.map { replacements[UInt64($0)] ?? paints[$0] }
+    }
+    var paintCount: Int { paints.count }
+    package var hasOtherTextures: Bool { textures.count != paints.count }
     /// The backdrops that draw, in drawing order, each with what it samples.
     package private(set) var backdrops: [BackdropDependency] = []
 
     private var clientSurfaceSet: Set<UInt64> = []
     private var textureReferenceSet: Set<PlanTextureReference> = []
-    private var paintReferenceSet: Set<PlanTextureReference> = []
     /// The first operation of each window.
     private var windowStarts: [LayerAppearance: Int] = [:]
 
     /// A stable paint slot has exactly one use. A change in the number
     /// or order of distinct resources needs a new summary.
-    mutating func replacePaint(
-        at slot: Int, from old: TextureQuad, to next: TextureQuad
-    ) -> Bool {
-        guard let before = old.texture, let after = next.texture else { return false }
-        if before != after {
-            let prior = PlanTextureReference(role: .paint, handle: before)
-            let reference = PlanTextureReference(role: .paint, handle: after)
-            guard textureReferences[slot] == prior, !textureReferenceSet.contains(reference) else {
-                return false
-            }
-            textureReferences[slot] = reference
-            paintRequests[slot].reference = reference
-            textureReferenceSet.remove(prior)
-            textureReferenceSet.insert(reference)
-            paintReferenceSet.remove(prior)
-            paintReferenceSet.insert(reference)
-        }
-        paintRequests[slot].localDamage = next.localPaintDamage
-        return true
+    mutating func replacePaint(at slot: Int, with quad: TextureQuad, handle: PlanTextureHandle) {
+        replacements[UInt64(slot)] = FramePaintRequest(
+            layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
+            localDamage: quad.localPaintDamage)
+    }
+
+    mutating func seal() {
+        windowStarts = [:]
+        textureReferenceSet = []
     }
 
     mutating func reset() {
         windowStarts.removeAll(keepingCapacity: true)
         clientSurfaceIDs.removeAll(keepingCapacity: true)
-        textureReferences.removeAll(keepingCapacity: true)
-        paintRequests.removeAll(keepingCapacity: true)
+        textures.removeAll(keepingCapacity: true)
+        paints.removeAll(keepingCapacity: true)
+        replacements = .init()
         backdrops.removeAll(keepingCapacity: true)
         clientSurfaceSet.removeAll(keepingCapacity: true)
         textureReferenceSet.removeAll(keepingCapacity: true)
-        paintReferenceSet.removeAll(keepingCapacity: true)
     }
 
     /// Whether a material that `window` draws next and blurs by `blur` can
@@ -617,18 +621,15 @@ package struct FrameResourceSummary: Sendable {
         case .textureQuad(let quad):
             guard let handle = quad.texture else { return }
             let reference = PlanTextureReference(role: quad.role, handle: handle)
-            if textureReferenceSet.insert(reference).inserted {
-                textureReferences.append(reference)
-            }
+            guard textureReferenceSet.insert(reference).inserted else { return }
+            textures.append(reference)
             if quad.role == .content,
                 clientSurfaceSet.insert(handle.raw).inserted
             {
                 clientSurfaceIDs.append(handle.raw)
             }
-            if quad.role == .paint,
-                paintReferenceSet.insert(reference).inserted
-            {
-                paintRequests.append(
+            if quad.role == .paint {
+                paints.append(
                     FramePaintRequest(
                         layerID: quad.layerId,
                         reference: reference,
@@ -769,6 +770,7 @@ package struct FramePlan: Sendable {
     /// The order is now fixed. Release walk-only state before retaining it.
     mutating func seal() {
         appearanceCounts = [:]
+        resourceSummary.seal()
         work.copied += ops.indexForRepair()
     }
 

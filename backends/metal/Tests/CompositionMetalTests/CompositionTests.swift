@@ -62,7 +62,7 @@ import Testing
     private func frame(
         _ plan: FramePlan, covering area: RegionRect? = nil, repair: Region? = nil,
         route: FrameGraph.Route = .direct, background: Float4 = (0, 0, 0, 1),
-        paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        paints: FramePaints = [:]
     ) throws -> FrameDraws {
         let output = area ?? output
         let graph = FrameGraph(

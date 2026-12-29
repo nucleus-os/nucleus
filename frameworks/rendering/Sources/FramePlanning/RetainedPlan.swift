@@ -41,7 +41,11 @@ struct RetainedPlan: Sendable {
     var ranges: [UInt64: Range<Int>] = [:]
     /// An operation with a paint handle used nowhere else can replace it
     /// without changing resource order or merging two requests.
-    var uniquePaint: [Int: Int] = [:]
+    enum PaintUse: Sendable {
+        case unique(Int)
+        case shared
+    }
+    var paintUses = LayerIndex<PaintUse>()
     var lastOpaque = -1
     var edits = LayerIndex<DrawnAppearance>()
     var changed: Set<LayerAppearance> = []
@@ -58,7 +62,7 @@ struct RetainedPlan: Sendable {
             snapshot.tree.layers.changed.count <= plan.appearances.count,
             plan.work.visited == plan.appearances.count,
             plan.ops.count == plan.work.lowered, !plan.needsExtendedRange,
-            plan.resourceSummary.textureReferences.allSatisfy({ $0.role == .paint })
+            !plan.resourceSummary.hasOtherTextures
         else { return nil }
         source = snapshot.source
         topology = snapshot.tree.topology
@@ -70,7 +74,6 @@ struct RetainedPlan: Sendable {
         revision = snapshot.revision
         sampled = snapshot.tree.layers.changed
         var cursor = 0
-        var first: [PlanTextureHandle: Int] = [:]
         for owner in plan.appearances.indices {
             let id = plan.appearances[owner].id
             guard id.index == 0 else { return nil }
@@ -80,12 +83,9 @@ struct RetainedPlan: Sendable {
                 if op.opaqueArea != nil { lastOpaque = cursor }
                 if case .textureQuad(let quad) = op {
                     guard quad.role == .paint, let handle = quad.texture else { return nil }
-                    if let index = first[handle] {
-                        uniquePaint[index] = nil
-                    } else {
-                        uniquePaint[cursor] = first.count
-                        first[handle] = cursor
-                    }
+                    paintUses[handle.raw] =
+                        paintUses[handle.raw] == nil
+                        ? .unique(paintUses.count) : .shared
                     if quad.localPaintDamage != nil { localPaint.insert(id.layer) }
                 }
                 cursor += 1
@@ -179,11 +179,17 @@ extension FramePlan {
                 else { return nil }
                 switch (old, new) {
                 case (.textureQuad(let lhs), .textureQuad(let rhs)):
-                    guard rhs.role == .paint, rhs.texture != nil else { return nil }
+                    guard rhs.role == .paint, let before = lhs.texture, let after = rhs.texture
+                    else { return nil }
                     if lhs.texture != rhs.texture || lhs.localPaintDamage != rhs.localPaintDamage {
-                        guard let slot = index.uniquePaint[position],
-                            result.resourceSummary.replacePaint(at: slot, from: lhs, to: rhs)
+                        guard case .unique(let slot) = next.paintUses[before.raw]
                         else { return nil }
+                        if before != after {
+                            guard next.paintUses[after.raw] == nil else { return nil }
+                            next.paintUses[before.raw] = nil
+                            next.paintUses[after.raw] = .unique(slot)
+                        }
+                        result.resourceSummary.replacePaint(at: slot, with: rhs, handle: after)
                     }
                     if rhs.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                 case (.fillQuad, .fillQuad), (.visualStyle, .visualStyle),

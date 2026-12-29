@@ -61,6 +61,19 @@ package struct CompiledView: Sendable {
     fileprivate(set) var tree = LayerTree()
     fileprivate(set) var records = LayerIndex<CompiledLayer>()
     fileprivate(set) var clips = LayerIndex<RenderClip>()
+    fileprivate var paintStore: ObjectIdentifier?
+    fileprivate var paints: FramePaints = [:]
+    fileprivate var hasAllPaints = false
+
+    /// All referenced paintings came from this scene. Share its pages only
+    /// when the output uses the entire set. A restricted view must acquire
+    /// exactly its own content, including when the session is locked.
+    package func paintings(for plan: FramePlan, from store: PaintContentStore) -> FramePaints? {
+        guard plan.reusable, hasAllPaints, paintStore == ObjectIdentifier(store),
+            plan.resourceSummary.paintCount == paints.count
+        else { return nil }
+        return paints
+    }
 }
 
 /// One mutable index per renderer. Only the latest complete tree is held.
@@ -81,8 +94,9 @@ package final class CompiledScene {
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
         view.lease = scene.lease
         var ids: Set<UInt64>
-        if source !== scene.source {
+        if source !== scene.source || view.paintStore != ObjectIdentifier(paints) {
             view = CompiledView(lease: scene.lease)
+            view.paintStore = ObjectIdentifier(paints)
             propertyConsumers = [:]
             consumers = [:]
             paintsByDependency = [:]
@@ -109,6 +123,7 @@ package final class CompiledScene {
             }
             view.records[id] = layer.map(CompiledLayer.init)
         }
+        view.hasAllPaints = view.paints.count == consumers.count
         view.tree = scene.tree
         revision = scene.revision
         return ids.count
@@ -150,7 +165,9 @@ package final class CompiledScene {
 
     private func insert(_ id: UInt64, into handle: PaintContentHandle, paints: PaintContentStore) {
         if consumers[handle] == nil {
-            let entry = PaintConsumers(paints.content(handle))
+            let content = paints.content(handle)
+            view.paints[handle] = content
+            let entry = PaintConsumers(content)
             for dependency in entry.dependencies {
                 paintsByDependency[dependency, default: []].insert(handle)
             }
@@ -164,6 +181,7 @@ package final class CompiledScene {
         guard consumers[handle]?.layers.isEmpty == true,
             let entry = consumers.removeValue(forKey: handle)
         else { return }
+        view.paints[handle] = nil
         for dependency in entry.dependencies {
             paintsByDependency[dependency]?.remove(handle)
             if paintsByDependency[dependency]?.isEmpty == true {

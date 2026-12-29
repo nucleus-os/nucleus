@@ -498,7 +498,7 @@ package final class FrameRenderer {
         var waits: [Composer.SemaphorePoint] = []
         var signals: [Composer.SemaphorePoint] = []
         /// The paintings its graph was made with, and the pixels to a point.
-        var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        var paints: FramePaints = [:]
         var scale = 1.0
         var isTimed = false
     }

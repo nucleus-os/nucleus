@@ -74,7 +74,7 @@ extension PaintedImages {
     /// and lets go of what it had. What cannot be made is left out.
     package func resolve(
         _ composition: FrameComposition, of plan: FramePlan,
-        paints: [PaintContentHandle: PaintContentStore.Content], target: RenderTarget,
+        paints: FramePaints, target: RenderTarget,
         by painter: some ContentPainter<Image>,
         into images: inout [FrameComposition.Content: Shown]
     ) -> Resolution {

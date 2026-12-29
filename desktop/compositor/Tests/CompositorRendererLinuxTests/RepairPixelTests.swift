@@ -92,7 +92,7 @@ import Testing
 
     /// Paintings of layers 6 and 10: one that fades by its commands, and one
     /// that is composed on its own to fade.
-    nonisolated static let paintings: [PaintContentHandle: PaintContentStore.Content] = {
+    nonisolated static let paintings: FramePaints = {
         func rect(_ x: Float, _ y: Float, _ shade: Float, _ kind: PaintCommandKind) -> PaintCommand
         {
             PaintCommand(

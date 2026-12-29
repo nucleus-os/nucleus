@@ -39,7 +39,7 @@ import Testing
     private static func draws(
         _ plan: FramePlan, repair: Region? = nil, route: FrameGraph.Route = .direct,
         pointer: RegionRect? = nil, copies: [FrameGraph.Copy] = [],
-        paints: [PaintContentHandle: PaintContentStore.Content] = [:], scale: Double = 1,
+        paints: FramePaints = [:], scale: Double = 1,
         missing: Set<FrameComposition.Content> = [], shown: FrameDraws.Shown = image
     ) throws -> (draws: FrameDraws, run: FrameDraws.Run) {
         let graph = FrameGraph(

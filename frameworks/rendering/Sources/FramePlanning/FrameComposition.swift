@@ -103,7 +103,7 @@ package struct FrameComposition: Sendable {
         package init?(
             _ prefix: Prefix, of plan: FramePlan, output: RegionRect,
             repair: Region, valid: Region, usable: [BackdropID: Region] = [:],
-            paints: [PaintContentHandle: PaintContentStore.Content]
+            paints: FramePaints
         ) {
             var backdrops = FrameComposition.backdrops(of: plan, on: output, usable: usable)
             let repair = repair.intersection(Region(output))
@@ -365,7 +365,7 @@ package struct FrameComposition: Sendable {
     package init(
         _ plan: FramePlan, output: RegionRect, repair: Region?,
         usable: [BackdropID: Region] = [:],
-        paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        paints: FramePaints = [:]
     ) {
         let shown = repair.map { $0.intersection(Region(output)) }
         var backdrops = Self.backdrops(of: plan, on: output, usable: usable)
@@ -382,7 +382,7 @@ package struct FrameComposition: Sendable {
     /// frame with backdrops is composed in an image of its output's instead.
     package func repairing(
         _ repair: Region?, of plan: FramePlan,
-        paints: [PaintContentHandle: PaintContentStore.Content]
+        paints: FramePaints
     ) -> FrameComposition {
         repair == self.repair
             ? self : FrameComposition(plan, output: output, repair: repair, paints: paints)
@@ -450,7 +450,7 @@ package struct FrameComposition: Sendable {
         mutating func visit(
             _ operations: Range<Int>, of plan: FramePlan, on output: RegionRect,
             among backdrops: [Int: KnownBackdrop],
-            paints: [PaintContentHandle: PaintContentStore.Content]
+            paints: FramePaints
         ) {
             let partial = started != Region(output)
             var end = operations.upperBound
@@ -548,7 +548,7 @@ package struct FrameComposition: Sendable {
     private init(
         _ plan: FramePlan, output: RegionRect, repair: Region?, following walk: Walk,
         over restored: Region?, among backdrops: inout [Int: KnownBackdrop],
-        paints: [PaintContentHandle: PaintContentStore.Content]
+        paints: FramePaints
     ) {
         let started = walk.started
         var reached = walk.reached
@@ -773,7 +773,7 @@ package struct FrameComposition: Sendable {
     /// The first rule the passes break, drawing the operations of `plan` and
     /// the paintings they name of `paints`.
     package func violation(
-        in plan: FramePlan, paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        in plan: FramePlan, paints: FramePaints = [:]
     ) -> Violation? {
         var cleared = Region()
         var last = -1
@@ -970,7 +970,7 @@ extension PlanOp {
 
     /// The painting it shows, of `paints`.
     fileprivate func painting(
-        of paints: [PaintContentHandle: PaintContentStore.Content]
+        of paints: FramePaints
     ) -> PaintContentStore.Content? {
         guard case .textureQuad(let quad) = self, quad.role == .paint, let handle = quad.texture
         else { return nil }

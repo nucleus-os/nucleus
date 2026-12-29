@@ -27,7 +27,7 @@ import VulkanC
     static let picture: UInt64 = 77
     static let shade: UInt64 = 78
 
-    typealias Paints = [PaintContentHandle: PaintContentStore.Content]
+    typealias Paints = FramePaints
 
     enum Encoder: String, CaseIterable { case graphite, vulkan }
 
@@ -270,7 +270,9 @@ import VulkanC
         _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
         on output: RegionRect, composition: ComparisonImage, onto shown: nucleus.skia.Surface
     ) throws {
-        for (handle, content) in paints {
+        for request in plan.resourceSummary.paintRequests {
+            let handle = PaintContentHandle(raw: request.reference.handle.raw)
+            guard let content = paints[handle] else { continue }
             unsafe resources.paintings[handle] = .init(content: content, images: pictures)
         }
         let composed = unsafe route == .direct ? shown : wrap(composition)

@@ -523,7 +523,7 @@ import Testing
                         kind: .image, x: Float($0) * 10, w: 10, h: 10, imageHandle: $1)
                 }, width: size, height: 10)
         }
-        let paints = [
+        let paints: FramePaints = [
             PaintContentHandle(raw: 2): painting([31, 30], size: 40),
             PaintContentHandle(raw: 3): painting([32, 30], size: 40),
         ]

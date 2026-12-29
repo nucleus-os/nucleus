@@ -167,7 +167,7 @@ package struct FramePlanRequest: Sendable {
 /// drawing them asks nothing of it again.
 package struct FrameContent: Sendable {
     package private(set) var resourceLookups = 0
-    package var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+    package var paints: FramePaints = [:]
     package var effects: [UInt64: RuntimeEffectSource] = [:]
 
     package init() {}
@@ -175,11 +175,15 @@ package struct FrameContent: Sendable {
 
 /// Where a plan's paint content is found while its frame is prepared.
 package protocol FrameContentSource {
+    /// The registry that compiled these descriptions, if this source uses it.
+    var paintRegistry: PaintContentStore? { get }
     func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content?
     func runtimeEffect(for handle: UInt64) -> RuntimeEffectSource?
 }
 
 extension SwiftResourceHost: FrameContentSource {
+    package var paintRegistry: PaintContentStore? { paintContents }
+
     package func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
         paintContents.content(handle)
     }
@@ -194,16 +198,23 @@ extension FrameContent {
     /// renderer that draws the pictures of `apart` only into textures.
     package init(
         _ summary: FrameResourceSummary, from source: some FrameContentSource,
+        compiled: FramePaints? = nil,
         drawnApart apart: Set<UInt64> = []
     ) {
         self.init()
-        for request in summary.paintRequests {
-            let handle = PaintContentHandle(raw: request.reference.handle.raw)
-            resourceLookups += 1
-            guard paints[handle] == nil, let content = source.paintContent(for: handle) else {
-                continue
+        if let compiled {
+            paints = compiled
+        } else {
+            for request in summary.paintRequests {
+                let handle = PaintContentHandle(raw: request.reference.handle.raw)
+                resourceLookups += 1
+                paints[handle] = source.paintContent(for: handle)
             }
-            paints[handle] = content.keepingTexture(for: apart)
+        }
+        for (handle, content) in paints.dynamic {
+            if content.direct != nil && !apart.isDisjoint(with: content.imageDependencies) {
+                paints[handle] = content.keepingTexture(for: apart)
+            }
             for command in content.commands
             where command.effectHandle != 0 && effects[command.effectHandle] == nil {
                 resourceLookups += 1
@@ -409,7 +420,10 @@ package struct FrameDraft: Sendable {
         self.init(
             request, plan: plan,
             content: FrameContent(
-                plan.resourceSummary, from: source, drawnApart: request.drawnApart),
+                plan.resourceSummary, from: source,
+                compiled: source.paintRegistry.flatMap {
+                    scene.paintings(for: plan, from: $0)
+                }, drawnApart: request.drawnApart),
             planNs: elapsedNanoseconds(started, clock.now))
     }
 

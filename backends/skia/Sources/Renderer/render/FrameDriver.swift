@@ -266,14 +266,15 @@ extension FrameDriver: HeldContent {
     package func contentRange(of draft: FrameDraft) -> ContentRange {
         let extended =
             draft.plan.needsExtendedRange
-            || draft.plan.resourceSummary.textureReferences.contains {
-                switch $0.role {
-                case .content: clients.format(of: $0.handle.raw)?.range == .extended
-                case .snapshot: snapshotRange($0.handle.raw) == .extended
-                case .paint, .remoteHost, .fill, .shell, .unknown: false
-                }
-            }
-            || draft.content.paints.values.contains { paintRange($0) == .extended }
+            || (draft.plan.resourceSummary.hasOtherTextures
+                && draft.plan.resourceSummary.textureReferences.contains {
+                    switch $0.role {
+                    case .content: clients.format(of: $0.handle.raw)?.range == .extended
+                    case .snapshot: snapshotRange($0.handle.raw) == .extended
+                    case .paint, .remoteHost, .fill, .shell, .unknown: false
+                    }
+                })
+            || draft.content.paints.dynamic.values.contains { paintRange($0) == .extended }
         return extended ? .extended : .standard
     }
 

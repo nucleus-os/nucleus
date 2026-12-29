@@ -72,6 +72,11 @@ import Testing
         #expect(plan.work.visited == 1 && plan.work.lowered == 1)
         #expect(plan.work.copied <= 16 && plan.work.coverageChecks == 1)
         #expect(next.repair.damage.compared == 2)
+        #expect(next.content.resourceLookups == 0)
+        if painted {
+            #expect(next.content.paints[PaintContentHandle(raw: id)] != nil)
+            #expect(next.content.paints[PaintContentHandle(raw: UInt64(count + 1))] != nil)
+        }
         #expect(next.repair.composition.candidates <= 16)
         print(
             "siblings=\(count) painted=\(painted) \(plan.work) lookups=\(next.content.resourceLookups) "
@@ -85,6 +90,55 @@ import Testing
         #expect(plan.drawn == fresh.drawn)
         #expect(plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
         #expect(base.plan.drawn != fresh.drawn)
+    }
+
+    @Test func replacementPreservesOldPaintsAndSharingRebuildsTheSummary() throws {
+        let store = try make(128, painted: true)
+        let compiler = CompiledScene()
+        let initial = try #require(store.publish())
+        let first = draft(initial, store: store, compiler: compiler, history: .init())
+        let old = PaintContentHandle(raw: 65)
+        let paints = store.resourceHost.paintContents
+        let other = SwiftResourceHost()
+        #expect(compiler.view.paintings(for: first.plan, from: other.paintContents) == nil)
+        let subset = compiler.view.plan(
+            for: initial, previous: nil, damage: [:], target: target,
+            frame: first.plan.frame, rootContexts: [compositorContextId],
+            rootLayerIDs: [65], lockContexts: nil, retain: true, sampleTime: nil)
+        #expect(subset.reusable && compiler.view.paintings(for: subset, from: paints) == nil)
+        func replace(_ handle: PaintContentHandle, after prior: FramePlan) throws -> FrameDraft {
+            var edit = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: 65)
+            update.content = .paint(handle)
+            edit.propertyUpdates = [update]
+            try store.ingest(edit).get()
+            let snapshot = try #require(store.publish())
+            var history = CompositionHistory()
+            history.drawing = .init(prior)
+            let next = draft(snapshot, store: store, compiler: compiler, history: history)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame
+            )
+            let summary = next.plan.resourceSummary
+            #expect(summary.textureReferences == fresh.resourceSummary.textureReferences)
+            #expect(
+                summary.paintRequests.map(\.reference)
+                    == fresh.resourceSummary.paintRequests.map(\.reference))
+            #expect(next.plan.drawn == fresh.drawn)
+            return next
+        }
+        let new = paints.register(
+            [PaintCommand(kind: .roundedRect, x: 0, y: 0, w: 1, h: 1)], width: 1, height: 1)
+        let next = try replace(new, after: first.plan)
+        #expect(next.plan.reused && next.content.resourceLookups == 0)
+        #expect(next.content.paints[old] == nil && next.content.paints[new] != nil)
+        let shared = try replace(.init(raw: 1), after: next.plan)
+        #expect(!shared.plan.reused && shared.plan.resourceSummary.paintRequests.count == 128)
+        #expect(shared.content.paints[new] == nil)
+        let split = try replace(new, after: shared.plan)
+        #expect(!split.plan.reused && split.plan.resourceSummary.paintRequests.count == 129)
+        #expect(first.content.paints[old] != nil && first.content.paints[new] == nil)
+        #expect(first.plan.resourceSummary.textureReferences[64].handle.raw == old.raw)
     }
 
     /// Each patch uses the last accepted order and a current scene.
@@ -212,6 +266,51 @@ import Testing
         reorder.inserted = [LayerInserted(nodeId: 2, parentId: 1, index: .max)]
         let reordered = try apply(reorder)
         #expect(!reordered.reused && reordered.drawn != exposed.drawn)
+    }
+
+    @Test func movingGlassRebuildsReadsAndRepairAcrossCommandPages() throws {
+        let store = try make(128)
+        let compiler = CompiledScene()
+        var batch = Transaction(contextId: compositorContextId)
+        var glass = LayerCreated(
+            nodeId: 130, kind: .container,
+            position: .init(x: 4, y: 0), anchorPoint: .init(), bounds: .init(w: 32, h: 32))
+        glass.backdropAttachment = BackdropAttachment(
+            materialRole: .default, clearBlurSigma: 2, blendingMode: .behindWindow,
+            state: .active, appearance: .auto, emphasized: false, mask: .none,
+            shape: .rect((0, 0, 32, 32)))
+        batch.created = [glass]
+        batch.inserted = [LayerInserted(nodeId: 130, parentId: 0, index: .max)]
+        try store.ingest(batch).get()
+        var history = CompositionHistory()
+        let first = draft(
+            try #require(store.publish()), store: store, compiler: compiler,
+            history: history)
+        #expect(first.plan.reusable && first.plan.resourceSummary.backdrops.count == 1)
+        history.drawing = .init(first.plan)
+        history.isIntact = true
+        history.format = .init(width: 512, height: 512, range: .standard)
+        let moves: [(UInt64, Float)] = [(130, 122), (1, 140), (130, 4), (65, 18)]
+        for (id, x) in moves {
+            var edit = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: id)
+            update.position = .init(x: x, y: 1)
+            edit.propertyUpdates = [update]
+            try store.ingest(edit).get()
+            let sample = try #require(store.publish())
+            let next = draft(sample, store: store, compiler: compiler, history: history)
+            #expect(next.plan.reused == (id != 130))
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: sample.tree, damage: sample.damage,
+                target: target, frame: next.plan.frame)
+            let reference = fresh.damage(since: history.layers, preservesContents: true)
+            #expect(next.plan.drawn == fresh.drawn)
+            #expect(next.repair.damage.repair == reference.repair)
+            #expect(next.repair.damage.presented == reference.presented)
+            let expected = FrameComposition(fresh, output: fresh.bounds, repair: reference.repair)
+            #expect(next.repair.composition.passes == expected.passes)
+            history.drawing = .init(next.plan)
+        }
     }
 
     @Test func rejectedOrSkippedChangesAndNewBindingsNeverBorrowWrongOrder() throws {

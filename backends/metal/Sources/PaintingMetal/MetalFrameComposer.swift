@@ -217,7 +217,7 @@ import SkiaGraphiteBridge
         var images: [FrameGraph.Resource: any MTLTexture] = [:]
         var conversion: OutputConversion?
         /// The paintings its graph was made with, and the pixels to a point.
-        var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
+        var paints: FramePaints = [:]
         var scale = 1.0
     }
 

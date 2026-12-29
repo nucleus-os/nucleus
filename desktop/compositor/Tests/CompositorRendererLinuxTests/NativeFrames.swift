@@ -31,6 +31,7 @@ extension Composer.Work {
 
 /// The images a scene's clients lend it, and what its paintings draw.
 final class NativeInputs: FrameInputs, FrameContentSource {
+    var paintRegistry: PaintContentStore? { nil }
     var images: [FrameComposition.Content: CompositionImage] = [:]
     var acquires: [UInt64: Composer.SemaphorePoint] = [:]
     var paints = RepairPixelTests.paintings
