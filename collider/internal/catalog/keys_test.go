@@ -26,8 +26,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
-func localClosure(patterns ...string) []task.Task {
-	products := Local(framework.Release, patterns)
+func localClosure(products []task.Task, patterns ...string) []task.Task {
 	wanted := map[string]bool{}
 	for _, pattern := range patterns {
 		wanted[pattern] = true
@@ -44,7 +43,7 @@ func localClosure(patterns ...string) []task.Task {
 
 func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	selectWeb := func(patterns ...string) []task.Task {
-		return slices.DeleteFunc(localClosure(patterns...), func(p task.Task) bool {
+		return slices.DeleteFunc(localClosure(Local(framework.Release, patterns), patterns...), func(p task.Task) bool {
 			return !strings.HasPrefix(p.Name, "web.")
 		})
 	}
@@ -209,11 +208,18 @@ func TestLayoutControlKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roots := []string{
-		"layout.diagnose." + role.Linux, "layout.solve." + role.Linux, "layout.views." + role.Linux,
-		"layout.diagnose." + role.MacOS, "layout.solve." + role.MacOS,
+	// Select the Swift drivers alone. Resolving the reference engines
+	// would require their local toolchains on every test host.
+	products := Local(framework.Release, []string{
+		"layout.opportunities." + role.Linux, "layout.diagnose." + role.MacOS,
+	})
+	roots := []string{"framework.LayoutBenchmarks.layout-views." + role.Linux}
+	for _, owner := range []string{role.Linux, role.MacOS} {
+		for _, config := range []string{"layout-solve", "layout-diagnostics", "layout-phases"} {
+			roots = append(roots, "framework.LayoutBenchmarks."+config+"."+owner)
+		}
 	}
-	keys, err := plan.Keys(t.Context(), workspace, localClosure(roots...), plan.EveryOutputFollowsItsKey)
+	keys, err := plan.Keys(t.Context(), workspace, localClosure(products, roots...), plan.EveryOutputFollowsItsKey)
 	if err != nil {
 		t.Fatal(err)
 	}
