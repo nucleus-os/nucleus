@@ -25,49 +25,21 @@ extension SessionTests {
             try await markers(.stationary)
         }
 
-        /// One privileged arm per trace. The driver consumes it on the first
-        /// successful checksum, before any subsequent marker is submitted.
-        @Test func armedDisplayObservation() async throws {
-            let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
-            guard let request = try? String(contentsOfFile: path, encoding: .utf8),
-                let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
-                (1...5).contains(word & 255) || (7...8).contains(word & 255)
-            else {
-                try Test.cancel("no NVIDIA display observation armed")
-            }
-            try await markers(.armed(Int(word & 255)))
-            let remaining = try String(contentsOfFile: path, encoding: .utf8)
-            #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
-        }
-
         @Test func isolatedCursorFeedback() async throws {
-            try await markers(.cursor(continuous: false))
-        }
-
-        @Test func armedCursorTransitions() async throws {
-            let path = "/sys/module/nvidia_modeset/parameters/nucleus_probe"
-            guard let request = try? String(contentsOfFile: path, encoding: .utf8),
-                let word = UInt64(request.trimmingCharacters(in: .whitespacesAndNewlines)),
-                word & 255 == 1
-            else { try Test.cancel("no NVIDIA checksum capture armed") }
-            try await markers(.cursor(continuous: true))
-            let remaining = try String(contentsOfFile: path, encoding: .utf8)
-            #expect(remaining.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
+            try await markers(.cursor)
         }
 
         private enum MarkerRun: Equatable {
-            case checksums, stationary, cursor(continuous: Bool), armed(Int)
+            case checksums, stationary, cursor
         }
 
         private func markers(_ run: MarkerRun) async throws {
-            // Keep the desktop in the checksum baseline. During a probe a
-            // panel update can replace the marker's feedback and change the
-            // full-output checksum even when the client holds its buffer.
+            // Use the static shell for idle and cursor checks. A panel redraw
+            // can replace the last presentation and change the output checksum.
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
                 .deletingLastPathComponent().appendingPathComponent("SessionFixture")
             let config: String?
-            switch run {
-            case .cursor, .armed(7), .armed(8):
+            if run == .cursor {
                 let outputs = Self.connectedConnectors().map {
                     #"{"name":"\#($0)","adaptive_sync":false}"#
                 }
@@ -75,7 +47,7 @@ extension SessionTests {
                     {"input":{"mouse":{"accel_profile":"flat","accel_speed":0}},
                      "outputs":[\(outputs.joined(separator: ","))]}
                     """
-            default:
+            } else {
                 config = nil
             }
             let shell = run == .checksums ? nil : fixture.path
@@ -99,25 +71,13 @@ extension SessionTests {
                 guard driver.hasSuffix("/nvidia") else {
                     try Test.cancel("the display checksum query requires NVIDIA")
                 }
-                if case .cursor(let continuous) = run {
+                if run == .cursor {
                     defer { withExtendedLifetime(client) {} }
                     session.pointer.move(dx: -10_000, dy: -10_000)
                     session.pointer.move(dx: 200, dy: 200)
                     try await session.awaitQuiet(id)
                     let baseline = try frames()
                     var checksums: [Int32: UInt32] = [:]
-                    if continuous {
-                        let origin = try #require(baseline.latest?.cursor)
-                        let initial = try #require(try Self.checksum(of: name))
-                        checksums[origin.x] = initial
-                        TestSession.report("Cursor x=\(origin.x) y=\(origin.y) checksum=\(initial)")
-                        // Isolate transitions in both directions before the sweep.
-                        for dx: Int32 in [8, 16, -24] {
-                            try await Task.sleep(for: .milliseconds(48))
-                            session.pointer.move(dx: dx, dy: 0)
-                        }
-                        try await Task.sleep(for: .milliseconds(48))
-                    }
                     // Cross several refresh boundaries without changing the primary.
                     for step in 0..<120 {
                         session.pointer.move(dx: step % 24 < 12 ? 2 : -2, dy: 0)
@@ -126,13 +86,7 @@ extension SessionTests {
                     try await session.awaitQuiet(id, quiet: 1.2)
                     let burst = try frames()
                     try #require(burst.presentedFrames > baseline.presentedFrames)
-                    // Wait out the one-second DMA capture before any more
-                    // checksum queries. Revisit all thirteen sweep positions.
-                    let offsets: [Int32] =
-                        continuous
-                        ? Array(repeating: 2, count: 12) + [-24]
-                        : [16, 16, 16, -16, -16, 32]
-                    for dx in offsets {
+                    for dx: Int32 in [16, 16, 16, -16, -16, 32] {
                         let previous = try frames()
                         session.pointer.move(dx: dx, dy: 0)
                         let changed = try await Self.await(seconds: 5) {
@@ -150,7 +104,7 @@ extension SessionTests {
                             #expect(prior == crc)
                         }
                     }
-                    #expect(checksums.count == (continuous ? 13 : 3))
+                    #expect(checksums.count == 3)
                     #expect(Set(checksums.values).count == checksums.count)
                     return
                 }
@@ -174,72 +128,6 @@ extension SessionTests {
                     #expect(held.presentedFrames == after.presentedFrames)
                     #expect(held.latest == after.latest)
                     return
-                }
-                if case .armed(let probe) = run {
-                    // Prepare devices serially before the one-second capture.
-                    let submission = probe == 8
-                    let timed = probe == 7
-                    let capture = probe == 1 || timed || submission
-                    let loads = capture ? (0..<3).map { _ in GPULoad() } : []
-                    defer { for load in loads { load.finish() } }
-                    _ = try client.present(chart: chart(0))
-                    try await session.awaitQuiet(id)
-                    let initial = try #require(try Self.checksum(of: name))
-                    TestSession.report("Display probe=\(probe) initial=\(initial)")
-                    if !capture {
-                        // No queries or additional client commits between the
-                        // two independent RM reads. Verify idle in the trace.
-                        try await Task.sleep(for: .seconds(10))
-                        return
-                    }
-                    references[0] = initial
-                    // Isolated transitions bound the checksum index independently.
-                    // Keep adjacent images distinct. Sweep the gap after feedback
-                    // across a refresh, interleaving consecutive submissions.
-                    let sequence = [1, 2, 0, 2, 1, 2, 0]
-                    // Probe 7 alternates controls with 18 threshold attempts.
-                    // Repeat the eight offsets under load, then approach
-                    // and cross expiry. Finish on an untimed reference.
-                    let loadStart = timed ? 16 : 18
-                    let loadEnd = submission ? 36 : (timed ? 34 : 46)
-                    for index in 0..<(probe == 1 ? 49 : 37) {
-                        // Submit independent GPU work during the phase sweep.
-                        // Only a measured render fence establishes delayed readiness.
-                        if index == loadStart { for load in loads { load.start() } }
-                        if index == loadEnd {
-                            for load in loads {
-                                TestSession.report("Marker GPU batches us=\(load.stop())")
-                            }
-                        }
-                        let marker = sequence[index % sequence.count]
-                        let gapUs: Int
-                        if submission {
-                            // Probe 8 delays only the ready atomic request. Keep
-                            // the client early on both passes over the nine leads.
-                            gapUs = index == 0 || index == 36 ? 38_000 : 0
-                        } else if timed {
-                            switch index {
-                            case 0, 36: gapUs = 38_000
-                            case 33: gapUs = 7_000
-                            case 35: gapUs = 11_000
-                            default: gapUs = index.isMultiple(of: 2) ? 2_000 : 0
-                            }
-                        } else if index < 3 || index >= 46 {
-                            gapUs = 38_000
-                        } else if index < 18 || index.isMultiple(of: 2) {
-                            gapUs = 0
-                        } else {
-                            gapUs = 1_000 + (index - 19) * 260
-                        }
-                        if gapUs > 0 { try await Task.sleep(for: .microseconds(gapUs)) }
-                        _ = try client.present(chart: chart(marker))
-                        TestSession.report(
-                            "Burst marker=\(marker) send=\(client.lastCommitStart) "
-                                + "feedback=\(client.lastPresentation) gapUs=\(gapUs)")
-                    }
-                    // Collect reference checksums only after the bounded DMA
-                    // capture. Any overlap invalidates the capture in NVKMS.
-                    try await Task.sleep(for: .seconds(1))
                 }
                 for marker in [0, 1, 2, 0, 2, 1, 2, 1, 0] {
                     _ = try client.present(chart: chart(marker))

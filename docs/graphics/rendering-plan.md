@@ -610,8 +610,8 @@ recovery outside application and renderer builds.
    takes effect there, independent refresh rates included.
 5. Repeat handoff, stale color state, suspend, hotplug, compositor
    death, loss, rollback and cold boot, with frames in flight on each path.
-   Remove obsolete probes from production. Keep diagnostics separately
-   reproducible.
+   Use the [archived controls](native-render-qualification.md#nvidia-display-baseline)
+   for historical comparisons. Requalify each production pair independently.
 6. Run the [application matrix](application-render-qualification.md#shared-renderer-matrix)
    on each supported host, the browser included. Reconcile the runtime, SDK,
    diagnostics and platform contracts.

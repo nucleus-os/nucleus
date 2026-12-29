@@ -68,6 +68,19 @@ build IDs before the [timed presentation checks](#timed-presentation).
 | nvidia-modeset | `8cac54feaad7155c548a55eb3092083cb15ca4b5` |
 | nvidia-drm | `25f9db7988aff390b02fb3c9ec373b2980e6db8f` |
 
+Driver `1a95871` (`620.85.02.nucleus28`) removes the research probes
+and passes the observation ticket through the paired KAPI. Two isolated
+builds on 7.3.0-15-generic produced identical archives and modules.
+All six C tests and the temporary-root signing, failed migration,
+replacement, fresh install and rollback rehearsal passed. The IDs below
+identify **unbooted builds**. Keep the compositor's timed cursor motion
+check pinned to Candidate 5 until the new pair passes the physical checks.
+
+| Module | Unqualified build ID |
+| --- | --- |
+| nvidia-modeset | `474619306d975d7ad6f73464ccfd5e88738d0bc0` |
+| nvidia-drm | `e035e37b8555b4043c1d49f628cb2c9e1ceec207` |
+
 With vblank enabled, successful worker and vblank initialization
 expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
@@ -118,16 +131,9 @@ Three details of 620.85.02 constrain the next physical experiments.
   callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#rate-aware-raster-conversion)
   across clock epochs. Check calibration age and uncertainty after idle
   before converting an earliest presentation time to a GPU threshold.
-  Compare phase 13 with `nucleus_clock_apertures`
-  in the [delivery inspector](../../../tools/notifier-delivery.sql).
-  Replay the selected interval against fresh callbacks.
-  Use `nucleus_clock_error_audit` within one continuous clock epoch
-  to compare reported and reconstructed errors. Count missing fit
-  endpoints separately. In `nucleus_clock_forecasts`, compare
-  `outside_ns` with `forecast_error_ns` before interpreting a forecast
-  outside the next outer bracket. A usable interval still needs the rate,
-  drift, age and projection checks. Verify that missing samples and
-  discontinuities end the fit and no additional RM calls appear.
+  Verify rate, drift, sample interval and projection limits with the
+  driver clock tests. Missing samples and discontinuities must end
+  the fit. Check recovery after idle without adding per-flip RM calls.
   [Channel validation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-hw-flip.c#L544-L558)
   checks bit width alone.
 
@@ -203,35 +209,29 @@ Leave ordinary events and out-fences unchanged for every client.
 
 Keep event ownership in nvidia-drm. Reserve before
 `drm_atomic_helper_swap_state`, while the flip event still belongs to
-the new CRTC state. In `nv_drm_atomic_apply_modeset_config`, associate
-the reservation with a driver-issued key per apply and head. Pass only
-that key and layer metadata through `nucleus_images` to `nvNucleusBind`.
-Return observations from `nvNucleusRaster` through deferred work keyed to
-the reservation. A late callback after cancellation must find no owner.
-This path must work with tracing disabled and with identical user cookies
-on different files.
+the new CRTC state. For a supported primary, the paired KAPI passes
+the ticket's watch to `nvNucleusBind` when the hardware slot changes.
+Resolve it against the flip result. The raster reader and cancellation
+share the mapping lock. Remove the watch before reclaiming the ticket.
+Test identical user cookies on different files.
 
-**Attribution.** Bind the file, cookie and CRTC to the NVKMS apply ID,
-head and changed content layers before programming. Track each layer's
-slot through reuse. Publish only accepted bindings. Distinguish fresh
-BEGUN evidence from a previous FINISHED value in the same slot.
-Corroborate with FINISHED when available. The last image before idle
-must resolve without another submission. Require a unique raster match
-within the calibrated clock and mode error bounds for every changed
-content layer on the same retrace. Exclude unchanged layers and track
-cursor updates separately. Report partial evidence or ambiguity when
-layers disagree, readiness slips, or the mode lacks qualification.
-Never shift a completion timestamp by a fixed refresh interval.
+**Attribution.** A requested primary needs a stable FINISHED baseline,
+a successful apply and a fresh BEGUN in the matching blank. A new
+FINISHED alone cannot supply that start. The opposite slot may arm
+before the first start arrives. Reuse of the same slot invalidates
+the older binding even if the new request asks for no observation.
+The last image before idle must resolve without another submission.
+Leave overlay transitions, VRR and unqualified modes unsupported.
+Track cursor updates separately. Never shift a completion timestamp
+by a fixed refresh interval.
 
-**Result.** Define a length-checked, fixed-width event for independently
-deployed driver and compositor builds. Carry cookie, CRTC, changed and
-observed layer masks, status and reason, continuity epoch and a retrace
-identifier local to that epoch. Mark validity separately for the retrace
-identity, monotonic first-active timestamp with uncertainty, and physical
-sequence. Neither a local ordinal nor elapsed periods establish a hardware
-count. Break continuity on modeset, suspend or clock discontinuity.
-Bound observation work to outstanding demand and expire unresolved
-requests explicitly. Leave no idle poll or permanent vblank reference.
+**Result.** ABI 1 uses a 64-byte event with the cookie, CRTC, status,
+changed and observed layer masks, BEGUN and raster GPU timestamps,
+monotonic first-active timestamp and clock uncertainty. Only status 1
+provides a projection. No field establishes a physical count. Break
+continuity on modeset, suspend or clock discontinuity. Bound observation
+work to outstanding demand and expire unresolved requests explicitly.
+Leave no idle poll or permanent vblank reference.
 
 **Consumption.** Keep one bounded reader
 for flip, sequence and observation records. Validate record boundaries
@@ -272,18 +272,17 @@ disable, overlay changes and VRR separately. Count unknown outcomes
 alongside matches and conflicts before using any timing for policy.
 
 For the image event verify the immutable CRTC capability
-`NV_NUCLEUS_IMAGE_ABI=1` and transient `NV_NUCLEUS_OBSERVE`. Compare
+`NV_NUCLEUS_IMAGE_ABI=1` and transient `NV_NUCLEUS_OBSERVE`. Inspect
 the [image audit](../../graphics/render-benchmarking.md#frame-inspector)
-against the independent layer audit for resize and turnover. Check
-that a stationary last frame produces a result without a successor.
+during resize and turnover. Check that a stationary last frame
+produces a result without a successor.
 The driver reserves eight tickets per CRTC and schedules timeout work
 after 50 ms. Nucleus caps requests at six per binding and rejects
 results after 100 ms. Verify that timeout and teardown leave no
 recurring work and compare untraced delivery with tracing enabled.
 
-Use `nucleus_image_evidence` to distinguish callback corroboration from
-slot finishes. Compare event arrival with the projected active line
-and its error interval in both directions. Preserve missing events
+Compare image event arrival with the projected active line and its
+error interval in both directions. Preserve missing events
 at detach separately from clock rejections. For untraced runs inspect
 the binding's final `image observations` log line.
 Reconcile requests with projections,
@@ -305,22 +304,13 @@ click holds a muted patch in one of three positions. Require an
 uncovered direct primary and no intervening presentation during each
 checksum read. Each position must repeat its own distinct checksum.
 Join the nine logged `shown` values to `nucleus_frames.reported_flip_ns`
-on that output. Verify one submission each, matching layer timers,
-readiness, projection and dispatch after uncertainty. Compare rotating
-frames separately. A held checksum establishes content, never the
-exact instant of scanout.
+on that output. Verify one submission each, readiness, projection
+and dispatch after uncertainty. Compare rotating frames separately.
+A held checksum establishes content, never the exact instant of scanout.
 
-For the per-layer comparison, load the frame and notifier inspectors, the
-[slot comparison](../../../tools/notifier-start.sql) and the
-[layer audit](../../../tools/notifier-evidence.sql) in order. Compare
-each accepted primary arm with its provisional binding, fresh raster
-start and subsequent finish using GPU, apply ID, head, layer, slot and
-framebuffer. Require agreement with independent raw samples. Count
-missing starts, incomplete finishes and conflicts separately. Include
-opposite-slot overlap, idle, replacement, rejection, detach and modeset.
-Keep observation separate from buffer release and Wayland presentation
-until independent image evidence establishes which retrace contains the image.
-The [primary comparison](../../graphics/native-render-qualification.md#independent-image-events)
+Exercise opposite-slot overlap, reuse, rejection, detach and modeset.
+Keep observations independent of buffer release. The instrumented
+[primary comparison](../../graphics/native-render-qualification.md#independent-image-events)
 matched every observed start. Preserve the two incomplete outcomes
 at detach and check delayed raster callbacks separately.
 
@@ -338,8 +328,8 @@ uses the most recently processed retrace. Neither path proves which
 retrace showed the image. Cursor planes [skip hardware event counting](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L92-L140).
 
 The [driver fork](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus)
-builds matching `nvidia-modeset` and `nvidia-drm` modules for the
-[notifier capture](../../graphics/native-render-qualification.md#notifier-capture).
+builds matching `nvidia-modeset` and `nvidia-drm` modules for
+[primary image observation](#image-observation-contract).
 Build, sign, check compatibility and roll back the pair together.
 Verify the loaded pair and recovery path before testing it. Record any
 dependency on firmware behavior outside the open source.
@@ -368,18 +358,12 @@ Measure notification delay, stale reads, duplicate timer values and
 wakeups independently. Never count two observations of one raster timer
 as two proven retraces.
 
-1. Record ioctl entry and return separately. Join the binding, commit,
-   layer, framebuffer, acquire fence, notifier slot and reuse generation
-   to notifier writes, raster timestamps, kernel events and receipt.
-   Preserve raw clocks and calibration error. The compositor records
-   acceptance after the ioctl returns. Test whether hardware can latch
-   during the call and whether the calculated first active line can
-   follow event receipt. Keep existing rejection rules until independent
-   evidence resolves each boundary.
-2. Identify whether each `BEGUN` or `FINISHED` observation describes the
-   incoming or outgoing image. Match distinguishable, low-contrast frames
-   to independent scanout observations. Exercise delayed callbacks beyond
-   the [two slots per layer](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/include/nvkms-kapi-notifiers.h#L29-L42),
+1. Record ioctl entry and return separately. Join submissions, acquire
+   fences, image events and completion by binding and submission. Check
+   whether the calculated first active line follows event receipt.
+2. Match distinguishable, low-contrast frames to independent scanout
+   observations. Exercise delayed callbacks beyond the
+   [two slots per layer](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/kapi/include/nvkms-kapi-notifiers.h#L29-L42),
    partial timestamp writes, rejected commits, unchanged layers, plane
    disable, modeset and device loss. Never consume a reused slot as fresh.
    Require agreement across participating layers before reporting a
@@ -391,55 +375,17 @@ as two proven retraces.
 
 ### Retrace continuity and idle power
 
-NVIDIA's [counter query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L352-L457)
-renews a [300-callback budget](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/inc/kernel/gpu/disp/vblank_callback/vblank.h#L78)
-on each query. The [expiry callback](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L329-L348)
-counts invocations. At one callback per retrace this spans 2.5 seconds
-at 120 Hz. Test the GSP shared count and low-latency count in separate
-runs so the first query cannot refresh the second experiment's budget.
-The [NVKMS software count](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L2008-L2026)
-advances in deferred callback work and cannot independently prove continuity.
-The [raster semaphore](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo3.c#L3587-L3618)
-uses continuous `WRITE_AWAKEN`. The [display class](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/common/sdk/nvidia/inc/class/clc77d.h)
-also defines `WRITE`. Whether a counter advances unaided or a silent
-write supplies a fresh timestamp at acceptable power remains open.
+The [idle controls](../../graphics/native-render-qualification.md#retrace-continuity-across-idle)
+show that background clients can keep vblank service active after the
+compositor leaves. NVIDIA's [counter query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L352-L457)
+renews a 300-callback budget. The [NVKMS software count](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L2008-L2026)
+advances in deferred work. Neither establishes a passive physical count.
 
-Separate DRM unregistration from the last ordinary vblank subscriber
-leaving. The [idle controls](../../graphics/native-render-qualification.md#retrace-continuity-across-idle)
-show that both the compositor and background clients can keep
-[NVKMS semaphore control](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/interface/nvkms-api.h#L4312-L4397)
-active. Preserve shared counts and GPU-side requests even when a trace
-contains only count refreshes. Use the [console-only idle control](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/357ab1d/nucleus#console-only-idle-control)
-without graphics clients. Verify empty callback lists at shutoff and
-compare the GPU interrupt deltas before the first notification, during
-callback service and after shutoff. Keep the actual console mode with
-the result. Separate desktop preflight from the isolated console.
-Do not infer physical continuity from a silent timestamp update.
-
-Run the [paired console comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/9bee33d/nucleus#candidate-fourteen-silent-raster-qualification)
-at the same mode on the same head. Require a quiet baseline before
-arming continuous `WRITE`. Compare GPU interrupts inside the interval,
-excluding the timer that ends it. Report the semaphore timestamp advance
-against raw elapsed time separately from DRM sequence changes on resume.
-Record VRR state in both passes. Advancing timestamps alone establish
-neither an interrupt-free interval nor the number of retraces.
-
-Use the [fixed-mode comparison](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/c4265ab/nucleus#candidate-fifteen-fixed-mode-comparison)
-to test the driver's period estimates. Require agreement between active
-interrupts, callback intervals and GPU endpoint timing in the separate
-control. Preserve the DRM increment even when it disagrees. This control
-can reject a bad estimate but cannot establish continuity during silence.
-Keep energy reads in a separate pair of runs after timing capture. Use
-the GPU energy delta over raw elapsed time and reject a contaminated
-interior interrupt window. Confirm power differences across run orders
-and with an independent meter before adopting an idle policy.
-Compare from the last accepted callback and retain any declined
-raster at shutoff.
-
-Compare intervals spanning callback expiry with no intervening queries,
-tracing that holds a vblank reference or synthetic commits. Use an
-independent reference to check elapsed retraces. Compare the first
-on-demand read, a one-shot sequence event and write-only operation.
+Compare intervals spanning callback expiry without intervening queries,
+synthetic commits or tracing that holds a vblank reference. Separate
+desktop runs from isolated console controls at the same mode. Use an
+independent reference to check elapsed retraces. Record the first
+on-demand timestamp and the DRM sequence change separately.
 Measure CPU wakeups, display interrupts, idle power and first-input
 latency against the baseline. Include wrap, suspend, mode changes and
 VRR. A fresh timestamp can survive a lost count. Report unknown count
@@ -491,7 +437,7 @@ control and report how often a hardware wait was actually needed.
 
 Candidate 4 adds a transient atomic CRTC property. Zero clears the
 constraint. A nonzero value is an absolute GPU timestamp in the image
-event's raster domain. With probes off, check an uncovered changed
+event's raster domain. Check an uncovered changed
 primary on one active progressive 3840 × 2160 output at 120 Hz.
 Reject expired, uncertain and more than 9 ms ahead requests during
 validation. Test a modeset, VRR, another CRTC and an overlay as negative
@@ -502,8 +448,8 @@ scheduler's ordinary target independent of this explicit constraint.
 
 For a [production-path check](../../graphics/native-render-qualification.md#candidate-4-atomic-timestamp-requests),
 use a qualification build of the [held marker fixture](../../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
-with the static shell and adaptive sync off. Keep the driver probe at
-zero. Supply the binding's most recent settled raster to the test.
+with the static shell and adaptive sync off. Supply the binding's most
+recent settled raster to the test.
 Wait for a quiet interval between markers. Compare each negative
 test-only request with its untimed twin on the same framebuffer.
 Include an unchanged framebuffer and a disabled output. Read the
@@ -538,11 +484,9 @@ checks each channel's timestamp width and the window channel
 Validate every participating layer before submission. Reject unsupported
 paths and out-of-range targets without silently dropping the constraint.
 
-On the research baseline [ApplyModeSetConfig](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c7fd50e2174f4c41217f41da47251c7da0/src/nvidia-modeset/kapi/src/nvkms-kapi.c#L3888-L3952)
-selects one path for the entire request. Even validation of an inactive
-head can select a modeset. Both paths share layer conversion, which
-copies the minimum interval without supplying a timestamp. Reject a
-timed request that selects a modeset before conversion. Start with a
+The KAPI chooses a single path for the entire request. Validation of
+an inactive head can select a modeset. Reject a timed request that
+selects a modeset before conversion. Start with a
 single active fixed-refresh primary on the flip path. Exercise test-only
 and real requests, then confirm a subsequent untimed flip clears the
 threshold. The [cursor channel](../../graphics/native-render-qualification.md#continuous-cursor-checksums)

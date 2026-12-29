@@ -105,7 +105,7 @@ func Sums(directory string) (string, error) {
 // CPU time, kernel frames included, so a slow stretch shows the code that
 // ran in it. programs names the executables the traced work can launch
 // besides Nucleus's own and kitty.
-func Config(s task.TraceSources, programs []string, tracefs string) string {
+func Config(s task.TraceSources, programs []string) string {
 	var stacks string
 	if s.CallStacks {
 		var scope strings.Builder
@@ -119,17 +119,7 @@ func Config(s task.TraceSources, programs []string, tracefs string) string {
 		result = strings.Replace(result, "      ftrace_events: \"ftrace/print\"\n", "", 1)
 	}
 	// Preserve the requested instrumentation outside Perfetto's data sources.
-	result = fmt.Sprintf("# Graphite pass timestamps requested=%t, GPU state requested=%t\n", s.Passes, s.GPUState) + result
-	// The paired display modules register this event at load. Ask traced_probes
-	// for it only on kernels that expose it, leaving other captures unchanged.
-	const event = "nucleus/nucleus_display"
-	var display string
-	if info, err := os.Stat(filepath.Join(tracefs, "events", event)); err == nil && info.IsDir() {
-		// Perfetto v60 rejects the 32-field display descriptor from v56's
-		// dense encoding. Keep the field names inline for these captures.
-		display = fmt.Sprintf("      ftrace_events: %q\n      denser_generic_event_encoding: false\n", event)
-	}
-	return strings.Replace(result, "      DISPLAY_EVENT\n", display, 1)
+	return fmt.Sprintf("# Graphite pass timestamps requested=%t, GPU state requested=%t\n", s.Passes, s.GPUState) + result
 }
 
 // sampledPrograms stands in stackSource for the programs whose stacks are
@@ -172,7 +162,6 @@ data_sources {
       ftrace_events: "power/cpu_frequency"
       ftrace_events: "power/cpu_idle"
       ftrace_events: "drm/drm_vblank_event"
-      DISPLAY_EVENT
       ftrace_events: "drm/drm_vblank_event_queued"
       ftrace_events: "drm/drm_vblank_event_delivered"
       ftrace_events: "dma_fence/*"
@@ -215,7 +204,7 @@ func Start(ctx context.Context, path, renderNode string, sources task.TraceSourc
 		return nil, err
 	}
 	configPath := filepath.Join(filepath.Dir(path), "config.pbtxt")
-	if err := os.WriteFile(configPath, []byte(Config(sources, programs, "/sys/kernel/tracing")), 0o644); err != nil {
+	if err := os.WriteFile(configPath, []byte(Config(sources, programs)), 0o644); err != nil {
 		return nil, err
 	}
 	started, notify, err := os.Pipe()

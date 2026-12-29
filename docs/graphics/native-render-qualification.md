@@ -1079,7 +1079,11 @@ clocks, Linux 7.3.0-15-generic and the 620.85.02 open driver base,
 firmware and userspace. Niri and other desktop applications remained
 open across the switch. Console controls excluded the desktop. Resolve
 the render node by PCI address on each boot. Verify the loaded pair
-and the stock recovery path using the [driver guide](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c/nucleus/README.md).
+and the stock recovery path using the tools from the same driver revision.
+The [last instrumented driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/5d5c79932242ad72006c28b0984aacd0a51b950c/nucleus)
+and [matching capture procedures](https://github.com/nucleus-os/nucleus/blob/a826a61b6f6701d0092119d89426cd4917230678/docs/graphics/native-render-qualification.md#notifier-capture)
+preserve the kernel probes, fixtures and analysis queries for these runs.
+For new builds use the [image observation checks](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence).
 The recurring noncontiguous allocation and intermittent stack unwind
 warnings also occurred on stock. Their impact remains unknown.
 
@@ -1105,26 +1109,14 @@ on forced exit, session changes and driver updates.
 
 ##### Notifier capture
 
-Trace `nucleus/nucleus_display` on one active output. Verify the
-recording configuration and loss counters. Load the [frame inspector](../../tools/frame-inspector.sql),
-[notifier inspector](../../tools/notifier-inspector.sql),
-[slot comparison](../../tools/notifier-start.sql),
-[delivery analysis](../../tools/notifier-delivery.sql) and
-[layer audit](../../tools/notifier-evidence.sql) in order in Perfetto.
-Join each atomic ioctl by GPU, thread and attempt to the enclosing
-submission. Use compositor process, output, generation and submission
-for feedback. Exclude incomplete or rejected applies. Preserve distinct
-commit cookies across turnover and CRTC reuse.
-
-Track the incoming slot before programming, through acceptance, BEGUN
-and FINISHED. Reject unchanged, unstable or sentinel words. The opposite
-slot can arm before a start is observed. Ending the comparison there
-lost 158 of 328 starts in the original replacement run. Use the
-[residency](../../tools/notifier-residency.sql), [held slot](../../tools/notifier-holds.sql)
-and [coverage](../../tools/notifier-coverage.sql) queries to diagnose
-reuse and the [worker trace](../../tools/notifier-work.sql) to distinguish
-delayed queueing from dispatch. Keep missing starts distinct from
-unconfirmed finishes at detach.
+The primary uses two alternating slots. Treat each new binding as
+provisional until the apply succeeds. A new arm of the opposite slot
+can precede the first slot's start. Ending the comparison there lost
+158 of 328 starts in the original replacement run. Reject unchanged,
+unstable or sentinel words. A fresh finish alone cannot date the start.
+Check slot reuse and rejection in the driver's notifier test, then
+check delivery by process, output, generation and submission in the
+[frame inspector](../../tools/frame-inspector.sql).
 
 ##### Rate-aware raster conversion
 
@@ -1135,13 +1127,9 @@ Convert raw time to monotonic with paired clock snapshots. Leave a
 software completion usable when calibration fails. Reacquire after
 discontinuity or expiry without polling an inactive head.
 
-Replay phase 11 slot 1 in trace order with the driver's
-`clock-test --replay`. Supply `cal_before_ns`, `cal_cpu_raw_ns`,
-`cal_after_ns`, `cal_gpu_ns`, `raster_timer`, `sample_raw_ns` in that
-order. Verify both spans, projection and error bounds against
-`nucleus_raster_calibration`. Account for every rejection. Test mode
-changes, suspend and idle beyond the 30-second history limit. Recheck
-the 5 ppm residual allowance against independent evidence.
+Check the driver's clock test for interval, discontinuity and expiry
+cases. Test mode changes, suspend and idle beyond the 30-second history
+limit. Recheck the 5 ppm residual allowance against independent evidence.
 
 The [RM implementation](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/subdevice/subdevice_ctrl_timer_kernel.c#L375-L443)
 chooses the shortest of three GPU read intervals. For outer duration D
@@ -1168,9 +1156,8 @@ changed. The periods below are estimates from GPU endpoints.
 | Normal shutoff with active control | 1,395 | 1,388 | 0 |
 | Silent WRITE with active control | 1,401 | 1,399 | 0 |
 
-Five desktop subscribers survived a VT switch. Use the
-[console procedure](https://github.com/nucleus-os/open-gpu-kernel-modules/blob/1fa990c/nucleus/README.md#console-only-idle-control)
-before GDM. At nominal 60 Hz the isolated baseline also saw zero GPU
+Five desktop subscribers survived a VT switch. At nominal 60 Hz the
+isolated console baseline also saw zero GPU
 interrupts before and after service. At 119.8798 Hz the silent semaphore
 advanced 9.209 s with no interior GPU interrupt. Count from the last
 accepted callback, including any declined final interval. Check the
@@ -1193,22 +1180,10 @@ demand. Never turn a sequence estimate into a physical count or image ID.
 ##### Live checksum bounds
 
 Use `heldMarkersMatchDisplayChecksums` for held references.
-Match each logged marker to one submission in `nucleus_held_marker`.
-The checksum query updates the head. Reject intervening presentations.
-Use `armedDisplayObservation` alone with probe 1 for consecutive entries.
-Load the [live checksum comparison](../../tools/notifier-crc.sql) after
-the layer audit. Require a complete dump and contiguous live prefix
-with zero errors. Preserve unknown images and batching. A zero word
-can stall reads. Neither an empty entry nor callback absence dates a frame.
-
-Check the baseline and all 49 ordered changes against the held references.
-For an independent untimed anchor require positive arm margin after
-the reported active line and positive read margin before the second
-following active line after clock error. Require two consecutive
-fixed-mode periods, unique primary arms and unchanged binding. Bound
-other transitions by consistent anchors on both sides. Compare layer
-timers only after alignment. Never shift timestamps by a fixed period
-or infer panel response from checksums.
+Match each marker to one submission in the frame inspector. Reject
+intervening presentations because the checksum query updates the head.
+Use independent evidence to date transitions. A held checksum identifies
+content and cannot establish the instant of scanout or panel response.
 
 The first seven isolated transitions and 147 changes across three
 mixed-load runs matched primary starts. Those 147 included 54 events
@@ -1256,14 +1231,6 @@ checksums matched. This measures submission work only.
 
 ##### Continuous cursor checksums
 
-Arm probe 1 and filter the traced physical seat lane to
-`armedCursorTransitions` alone. The first checksum starts capture.
-Hold the primary static. After capture collect distinct position
-references and repeat the origin. Supply the logged triples as
-`cursor_references(x,y,crc)` to the [cursor comparison](../../tools/notifier-cursor.sql).
-Check entry zero. Assign changes only when complete forward and reverse
-matches agree. Count unmatched moves separately.
-
 The initial 120 entries matched 13 positions. Of 56 acknowledgments,
 55 matched distinct changes. Four calls took 883–1,009 µs. One omitted
 position coincided with a long interval before plane preparation ended.
@@ -1273,417 +1240,45 @@ scheduling and driver evidence. Neither trace proves a cursor latch time.
 
 ##### Cursor stores and primary thresholds
 
-Research Candidate 21 isolated cursor stores and hardware thresholds.
-Neither experiment changes production scheduling policy.
+On Research Candidate 21 at fixed 4K 120 Hz, 56 of 58 cursor writes
+matched distinct checksum changes. Both omitted positions shared the
+next active line with a successor. Their acknowledgments took 48 and
+62 µs. A successful store alone cannot establish cursor latch time.
 
-1. Repeat the [continuous cursor check](#continuous-cursor-checksums)
-   with probe 1. Inspect `nucleus_cursor_calls` from the
-   [notifier inspector](../../tools/notifier-inspector.sql). Require one
-   matching atomic call on the display thread inside each commit and
-   receipt bracket. Separate atomic check, plane preparation, cursor
-   FIFO and CPU store intervals from post-ioctl delay. Compare outliers
-   with scheduling and interrupts. The store can precede consumption.
-2. To reproduce the historical single threshold, pair driver `1fa990c`
-   (`620.85.02.nucleus21`) with the [research fixture](https://github.com/nucleus-os/nucleus/blob/14bd1076b946ef1fab89da6e0f8eb516e4547510/integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift).
-   On the same fixed mode, arm probe 7 separately and filter the traced
-   seat lane to `armedDisplayObservation`. This experiment supplies a
-   12 ms GPU threshold to one eligible primary flip. Keep other clients
-   static and the GPU unloaded by the fixture. Require the baseline and
-   seven isolated transitions in order, each corroborated by a held
-   reference. Check the [live prefix](#live-checksum-bounds) and align
-   entries independently with untimed changes. The timed flip can skip
-   a refresh. Never require its start on the immediate successor.
-3. In [nucleus_timed_windows](../../tools/notifier-crc.sql), require
-   one applied window per changed primary, one phase 34 on the first,
-   a nonzero RM GPU timer and the requested timer exactly 12,000,000 ns
-   later. Verify phase 35 programs that value with bit 8 set and clears
-   both on every successor. Require a confirmed start no earlier than
-   the threshold and compare the raster to the independently aligned
-   checksum. Report the RM query duration separately. A missing
-   adjustment or a later marker receiving the gate invalidates the run.
-   This tests GPU eligibility only. Exact refresh targeting, cancellation,
-   clock conversion and mixed layers require separate qualification.
-
-On December 26 2026 at 03:58 UTC the research baseline passed the
-unarmed cursor check. The RTX 4090 rendered and drove the Dell S2725QC
-over HDMI at fixed 3840×2160 120 Hz. Automatic clocks sampled P8 at
-210 MHz and 16% use with Niri, Noctalia, Kitty, JetBrains Toolbox and
-Codex open. Perfetto skipped eight perf samples without reported data
-loss. The noncontiguous allocation warning recurred. Niri returned at
-4K 120 Hz without a flip timeout.
-
-All 64 cursor-only acknowledgments matched one atomic call and the
-same hotspot coordinates in phase 33. The longest commit to receipt
-interval was 110.434 µs. The three held checksums each repeated and
-matched the earlier references. The unarmed run did not reproduce the earlier
-long calls.
-
-The continuous cursor capture at 04:00 UTC and timed primary capture
-at 04:01 UTC used the same hardware, mode, background applications
-and automatic policy. The GPU sampled P8 at 210 MHz and 13% and 15%
-use respectively. Each trace skipped seven perf samples without reported
-data loss. The allocation warning recurred and Niri returned at 4K
-120 Hz without a flip timeout after each run. Both probes reset.
-
-**Cursor.** All 72 cursor-only callbacks matched a single write at the
-reported position. All 124 checksum samples matched held positions.
-The 123 live reads agreed with the dump on successive calibrated ticks
-with at least 134,398 ns margin. No primary changed during capture.
-Of 58 writes in the capture, 56 matched unique transitions. Compare
-`nucleus_cursor_intervals` with the ordered references. For each of
-the 56 matches, the first calibrated active line after the CPU store
-had tick number 25,978 plus the first changed entry index.
-
-Moves 25 and 43 had no distinct checksum. Each shared its next active
-line with the following write. Their commit to receipt intervals were
-48 and 62 µs. The stores finished 7.51 and 7.03 ms before that line,
-then another update followed roughly 0.9 ms before it. The display
-thread was already scheduled for most of the preceding 1.9 and 2.4 ms.
-These cases direct attention to work before commit. They do not
-explain the earlier long ioctls or prove a cursor latch time.
-
-**Timed primary.** Submission 71 was ready at offer. Its RM read took
-11,994 ns. One window programmed the sampled GPU time plus 12 ms.
-All six successors cleared the enable bit and timer. The preceding
-raster fell 5.592 ms before the threshold. Relative to the threshold,
-the confirmed layer start occurred at +2.720 ms and the next raster
-at +2.742 ms. Nucleus reported first active within
-1 ns of the corresponding projected tick. The ordinary DRM event
-timestamp identified the preceding refresh.
-
-All 123 checksum entries matched the baseline and seven changes in
-order. The 122 live reads agreed on consecutive calibrated ticks with
-at least 224,611 ns margin. All six untimed transitions independently
-placed entry zero at tick 52,230. The first changed entry at index 7
-therefore matched tick 52,237 and the timed layer start. This uses the
-continuous prefix back to the first change with anchors only afterward.
-Repeat with an untimed lead-in and thresholds straddling the boundary
-before relying on the gate for scheduling.
+One ready primary was held through an earlier refresh by a 12 ms
+threshold. Its confirmed start followed the threshold by 2.720 ms.
+All six untimed successors cleared the gate. The ordinary DRM event
+named the preceding refresh. The [original captures](https://github.com/nucleus-os/nucleus/blob/a826a61b6f6701d0092119d89426cd4917230678/docs/graphics/native-render-qualification.md#cursor-stores-and-primary-thresholds)
+record the independent timing anchors and limits of the comparison.
 
 ##### Primary threshold sweep
 
-Implementation Candidate 2 (`620.85.02.nucleus23`, driver `d1dba0b`)
-tests whether a primary image can start before its requested GPU time.
-Keep the RTX 4090 at fixed 3840×2160 120 Hz with automatic clocks and
-a static shell. Record both module build IDs and the background load.
-Trace `armedDisplayObservation` with probe 7 on the scanout GPU.
+The [December 26 sweeps](https://github.com/nucleus-os/nucleus/blob/a826a61b6f6701d0092119d89426cd4917230678/docs/graphics/native-render-qualification.md#primary-threshold-sweep)
+tested earliest eligibility on the fixed RTX 4090 output. Candidate 1
+used a synchronous RM query that took up to 3.992 ms and once selected
+a stale reference after a missed refresh. Candidate 2 used each accepted
+control image's own observed raster and removed the per-flip query.
 
-1. Require a complete trace and validate the [live prefix](#live-checksum-bounds)
-   against the stopped dump. Match the baseline and 37 changes in order
-   against the marker log and nine held readings. Reject extra primary
-   updates, skipped steps, ambiguous images or gaps in calibrated ticks.
-2. Inspect [nucleus_threshold_sweep](../../tools/notifier-crc.sql).
-   Require 19 untimed controls alternating with 18 attempts. Check that
-   each odd step uses the preceding control's actual raster plus
-   8,311,973 ns and its offset. This centers the experiment on the
-   measured layer start 21,360 ns before the next raster. Sweep −500,
-   +500, −100, +100, −20, +20, −2 and +2 µs first without fixture load,
-   then with three offscreen workers. Steps 33 and 35 delay the client
-   by 7 and 11 ms at −500 and +500 µs respectively. Workers stop before
-   step 34. Prepare the devices before arming CRC collection and
-   require each worker to complete a batch during the load interval.
-   A worker that only starts its thread supplies no evidence of load.
-3. Match each phase 34 apply ID to the independently audited primary
-   binding. Require a fresh BEGUN in the control's blanking interval
-   and later corroboration by FINISHED. Compare the projected deadline
-   to the end of the raw CPU decision bracket. Require phase 35 to
-   program the exact GPU timer and enable bit for a future deadline
-   outside clock error. Reject projected leads above 9 ms. Preserve
-   expired and uncertain requests separately with their original
-   deadlines. Both and every control must clear the timer and enable
-   bit. Reject invalid samples. Report decision duration and start
-   minus requested time for every attempt. Reject early gated starts
-   and any expired decision contradicted by the actual start.
-4. Establish one checksum origin from bounded untimed transitions
-   bracketing the attempts. Require every observed start to agree with
-   its independently aligned image. Report `raster_slip_ns` relative
-   to the control's next raster. A positive offset can legitimately
-   defer the image a refresh. Account for additional slips using offer,
-   render signal and arm times. Compare `fence_lead_ns` with the
-   projected first active line's clock error. It measures lead to that
-   line, while the threshold comparison stays in GPU time.
-5. Inspect [nucleus_threshold_schedule](../../tools/notifier-crc.sql).
-   Require one accepted frame per odd step on the same process, output,
-   generation and submission. Compare the compositor target to the
-   control's next projected first active line in `target_delta_ns`.
-   Positive `past_cutoff_ns` places the earliest permitted start after
-   the clock's cutoff for the preceding refresh. A missing cutoff leaves
-   this comparison open. Separate the planned wait from latch delay.
-   For a reactor wait spanning the composition deadline, compare the
-   final kernel sleep end, wait return and latch with that deadline.
-   A turn processing damage may arm and compose immediately without
-   another sleep. Never assign that turn a deadline wake from an earlier
-   wait.
-
-Count readiness cases from measured fences. Leave cases within clock
-uncertainty unresolved. Nucleus waits for rendering before submission,
-so contention alone cannot demonstrate driver handling of an unsignaled
-fence. Keep cancellation, cursor progress, mixed layers and variable
-refresh outside this result.
-
-**Implementation Candidate 2, December 26 2026 at 05:00 UTC.** Running
-modeset build ID
-`ed7c24b2733ca1f2d3fbbc8800fbce2ce8f11435` and DRM build ID
-`0599aa7a4f39009cd5291b6689368714cb078d10` on kernel
-`7.3.0-15-generic`. The two isolated builds matched byte for byte.
-Signing and rollback rehearsal passed. Nucleus `762256a90` ran with
-620.85.02 userspace and GSP. The RTX 4090 rendered and drove the Dell
-S2725QC over HDMI at fixed 3840×2160 120 Hz. PCI identity and the
-connected output identified the GPU after render node enumeration
-reversed. Automatic clocks sampled P8 at 210 MHz and 22% use with
-Niri, Noctalia, Kitty, 1Password and Xwayland open. The stack unwind
-warning in Niri and the noncontiguous allocation warning recurred.
-Perfetto skipped nine perf samples without reported data loss.
-The probe reset and Niri returned at 4K 120 Hz without a flip timeout.
-
-All 37 distinct apply IDs matched confirmed primary images. The 18
-requests used their own controls' observed rasters. All 125 checksum
-entries matched the baseline and 37 changes against nine held readings.
-All 124 live entries matched consecutive calibrated ticks. Entries 42,
-43 and 54 lacked positive read margin after clock error, with a minimum
-of −5,067,544 ns. Eighteen independent control anchors including steps
-0 and 36 placed entry zero at tick 10,155. All starts matched that
-alignment. Reported first active differed from the projected tick by
-−3 to 0 ns. All fences signaled before arm, including 25 pending at offer.
-
-Seven requests programmed the exact GPU timer. Four negative offsets
-started on the next refresh and three positive offsets waited one more.
-Under contention the −2 µs and +2 µs requests started 1,995 ns and
-8,331,307 ns after their thresholds respectively. No start was early.
-All 19 controls and 11 expiries cleared the gate. No decision fell
-inside clock uncertainty. Local decisions took 18–419 ns across all
-steps. This measures the decision bracket only.
-
-All 11 expired offers followed the control's next first active line.
-Ten slipped one refresh and step 35 slipped two. Steps 27, 33 and 35
-began the client send after that line. For the other eight, the send
-began 1.366–2.616 ms before it. Each send-to-offer interval contained
-one render dispatch. The interval from the start of `desktop.apply`
-to `desktop.render_dispatch` was 1.393–4.637 ms for those eight and
-40–120 µs for the seven programmed cases. The probe chooses its
-deadline independently of the compositor. Record the selected target,
-composition deadline and actual wake before attributing this gap to
-policy or scheduling. Both unloaded ±2 µs attempts expired, leaving
-that pair unqualified on this build.
-
-Reanalysis of the same capture matched all 18 attempts to the selected
-target and the reactor turn enclosing the latch. Nucleus selected the
-next active line for the seven programmed requests (within 177 µs),
-one refresh later for ten expiries and two later for step 35. The eight
-earlier client sends that expired had planned waits of 1.334–4.547 ms.
-Their last kernel sleeps ended 13–32 µs after the composition deadline.
-The latch followed the deadline by 23–53 µs. The trace recorded no
-admission cutoff, so it cannot quantify how far each missed it.
-
-**Cutoff capture, December 26 2026 at 05:09 UTC.** Nucleus `f8c320331`
-used the same Candidate 2 pair, host, output, mode, automatic clocks
-and background applications as the 05:00 run. The RTX 4090 sampled P8
-at 210 MHz and 11% use. The allocation warning recurred. Niri returned
-at 4K 120 Hz and the probe reset. The fixture reported success after
-6.8 seconds but two worker threads remained busy. A termination signal
-was sent to the test unit during teardown. Collider reported success
-after 65.6 seconds. Perfetto skipped 84 samples without reported data
-loss. All three workers reported zero completed GPU batches. Exclude
-the second half from contention claims.
-
-All 124 live reads matched the dump with at least 190,477 ns margin.
-All 19 controls aligned entry zero at tick 77,048. All 37 changes
-matched the marker sequence and confirmed starts. The 16 regular
-attempts targeted the control's next active line within 2 µs and
-programmed the requested threshold. All eight negative offsets started
-on that refresh. All eight positive offsets waited one more. Deadline
-decisions took at most 617 ns. The unloaded ±2 µs pair started 2,027
-and 8,331,339 ns after threshold respectively.
-
-Only the two deliberately late attempts expired. Steps 33 and 35
-crossed the cutoff for the refresh preceding their selected target
-by 4,272,896 and 150,066 ns respectively. The clock selected one
-and two refreshes later than the probe's reference line. Their final
-kernel sleeps ended 9,907 and 16,810 ns after their scheduled deadlines.
-These cutoffs explain those two decisions only. The earlier run's
-eight spontaneous expiries did not recur here.
-
-**Verified load, December 26 2026 at 05:13 UTC.** Nucleus `e02af9647`
-repeated the 05:09 sweep on the same host, driver, display, mode,
-automatic clocks and background applications. The RTX 4090 sampled P8
-at 210 MHz and 21% use. The workers completed 11, 13 and 12 batches.
-The lane finished normally in 7.3 seconds. Perfetto skipped 11 samples
-without reported data loss. The allocation warning recurred. The probe
-reset and Niri returned at 4K 120 Hz without a flip timeout.
-
-All 124 entries matched the baseline and 37 changes against the nine
-held readings. All 123 live entries matched consecutive calibrated
-ticks with at least 204,616 ns margin. All 19 controls independently
-placed entry zero at tick 182,347. Every confirmed start agreed with
-the image sequence. The 12 programmed requests split evenly between
-the next refresh and one later, as predicted by the offset sign. None
-started early. All other windows cleared the timer. Decisions took at
-most 202 ns. All fences signaled before arm.
-
-Of 16 regular requests, 15 targeted the next first active line within
-4 µs. Three of those expired. At steps 5, 17 and 31 the fences signaled
-263,368, 216,327 and 205,652 ns before that line respectively. The
-observed BEGUN phase was 21,344–21,376 ns before the raster marker,
-which preceded first active by 299,943 ns. Even allowing 44–47 µs of
-clock error, all three signals followed the expected start phase.
-Step 5 was ready before offer. Steps 17 and 31 signaled 1.521 and
-3.228 ms after offer. Each image slipped one refresh. The loaded +2 µs
-attempt at step 31 therefore supplies no programmed boundary evidence.
-
-Step 23 crossed the compositor's preceding cutoff by 21,172 ns. The
-clock chose the following refresh and planned a 7,312,161 ns wait.
-The last kernel sleep ended 10,867 ns after the composition deadline.
-This measures a policy decision with a prompt wake. The cutoff is a
-software estimate. It does not prove the earlier refresh was feasible.
-Deliberately late steps 33 and 35 expired and slipped one and two
-refreshes. Preserve the distinction between image start and the
-latest time hardware can accept a submission.
-
-**Implementation Candidate 1, December 26 2026 at 04:33 UTC.** Use the
-[original RM query analysis](https://github.com/nucleus-os/nucleus/blob/6171717a3d54fe66f71a8f825249246336cf9fca/tools/notifier-crc.sql)
-for this capture. Driver `a9cdebb` used `620.85.02.nucleus22`. Nucleus
-`6171717a3` ran on kernel `7.3.0-15-generic` with 620.85.02 userspace
-and GSP. The running modeset and DRM build IDs were
-`5db16e1f8e2a9685a943b67dd95339a0d9d77e17` and
-`f9e3b2bd9fc73482d3c7f5107fabc90ed08a417b`. The RTX 4090 rendered and
-drove the Dell S2725QC over HDMI at fixed 3840×2160 120 Hz. Automatic
-clocks sampled P8 at 210 MHz and 15% use with Niri, Noctalia, Kitty,
-1Password and Xwayland open. Two HDMI training warnings occurred at
-boot. The stack unwind and noncontiguous allocation warnings recurred
-during setup. Perfetto skipped five perf samples without reported data
-loss. The probe reset and Niri returned at 4K 120 Hz without a flip timeout.
-
-The fixture passed. **The full sweep failed its reference check.**
-Control 4 sampled PTIMER only 73,312 ns before a raster. Its image
-started on the following refresh. Step 5 used that earlier raster,
-8,333,312 ns before the control's actual raster. It classified the
-−100 µs request as expired by 7,203,579 ns even though the intended
-deadline was still 1,129,733 ns away. Exclude that pair. Derive the
-next reference from the identified control image before repeating.
-
-All 12 programmed timers matched their requests. Five negative offsets
-started on the intended refresh and seven positive offsets deferred by
-one refresh. Both unloaded and loaded −2 µs requests started 1,995 ns
-after threshold. Both +2 µs requests deferred. No programmed start was
-early. All 19 controls and six expired decisions cleared the timer and
-enable bit. Of the five valid expiries, steps 17, 19, 21 and 33 slipped
-one refresh and step 35 slipped two. Step 17's fence signaled 455 µs
-before first active, already too late for its −500 µs request. All
-37 signals preceded arm, including 25 pending at offer. RM query
-brackets ranged from 5,574 to 3,991,684 ns, longest on loaded control
-20. The display thread spent 3,982,379 ns in uninterruptible sleep
-inside that bracket. A dispatch worker woke it. The trace does not
-identify the blocking function. Candidate 2 removes this per-flip
-query and keeps the original PTIMER deadline in the hardware window.
-
-All 121 entries matched the initial image and 37 logged changes against
-the nine held readings. All 120 live entries matched the dump on
-successive calibrated ticks. Entries 38, 41 and 42 lacked positive
-read margin after clock error (worst −5,478,749 ns). Use bracketing
-anchors for these entries. Seventeen independent controls including
-steps 0 and 36 placed entry zero at tick 12,828. All 37 layer starts
-agreed with that alignment and reported first active fell 1–3 ns before
-the projected tick. This evidence bounds image order on this run.
-It cannot establish a production latch deadline or a latency improvement.
+In the 05:13 UTC run with verified load, all 37 confirmed starts agreed
+with the checksum sequence. Of 12 programmed thresholds, six allowed
+the next refresh and six deferred one refresh. None started early.
+Three regular requests expired with fences signalled only 206–263 µs
+before first active, after the expected start phase. A missed programming
+opportunity gives no evidence about how the hardware handles that bound.
+Keep untimed controls and independent readiness measurements on both
+sides of a boundary.
 
 ##### Ready primary submission
 
-Measure how late a ready primary can reach the display channel and
-still appear on a chosen refresh. Keep this separate from qualifying
-the GPU's earliest-time constraint. Use the same fixed mode, hardware,
-static shell, automatic clocks and image checks as the
-[threshold sweep](#primary-threshold-sweep).
-
-Candidate 2 supplies coarse observations only. In the 05:13 capture,
-control 4 reached its refresh with the window program and apply return
-587,653 and 580,834 ns before first active (43,767 ns clock error).
-Attempt 17 missed with the same two observations 177,270 and 172,294 ns
-before the preceding first active (44,996 ns error). Both windows were
-ungated. These observations do not date the actual PUT write or isolate
-rendering from submission.
-
-Implementation Candidate 3 (`620.85.02.nucleus24`, driver `69db0dd`)
-adds an independent one-shot probe. On `7.3.0-15-generic` expect
-modeset build ID `c0daf6c7162c0247076e63492b6848e812bd36a3` and DRM
-build ID `2c66fb3616192b306042911904725aa53ec43ba8`. Both isolated
-builds matched byte for byte. Signing and rollback rehearsal passed.
-The first physical sweep verified the mechanism. The cutoff remains open.
-
-1. Verify the loaded pair, scanout GPU ID and render node. Arm probe 8
-   and trace only `armedDisplayObservation`. Record background activity,
-   clock policy, load batch counts, trace losses and handoff. Require
-   the initial marker and all 37 changes to agree with the nine held
-   readings, live CRC prefix, stopped dump and accepted primary starts.
-2. Inspect [nucleus_submission_sweep](../../tools/notifier-crc.sql).
-   Require steps 0–36 once each and independent control anchors on
-   both sides. Every hardware threshold must remain clear. Each odd
-   step targets the second calibrated active line after its control.
-   Require two uninterrupted periods. Sweep 900, 250, 600, 300, 500,
-   350, 450, 375 and 400 µs of requested lead first without added GPU
-   work and then with all three workers. Keep the two passes separate.
-3. Confirm the render fence signaled before ioctl entry. Check phase 36
-   against the preceding control's apply ID, raster and active time.
-   Report late arrivals separately. Inspect scheduler overruns and any
-   intervening cursor or modeset activity. An intended release time
-   cannot stand in for an observed submission.
-4. Require one window UPDATE and at most one core UPDATE in phase 37.
-   Both must advance PUT. Use the last kickoff's raw CPU bracket
-   against the target's observed raw active time. Report the interval
-   from `min_lead_ns` to `max_lead_ns`, including clock error. Compare
-   each interval with its independently aligned checksum. A hit has
-   zero slip and a miss one refresh of slip. Investigate all other
-   outcomes before interpreting the run.
-5. Report the smallest observed successful lead and largest observed
-   missed lead with their intervals. Overlap, reversed ordering or
-   missing outcomes leave the boundary unresolved. A posted CPU write
-   cannot establish when hardware consumed the command. Do not convert
-   a single sweep into a production scheduling margin.
-
-**Candidate 3, December 26 2026 at 05:24 UTC.** Nucleus `752d96080`
-ran with the above module IDs and kernel, 620.85.02 userspace and GSP.
-The RTX 4090 rendered and drove the Dell S2725QC over HDMI at fixed
-3840×2160 120 Hz. Automatic clocks sampled P8 at 210 MHz and 20% use
-with Niri, Noctalia, Kitty, 1Password and Xwayland open. The load
-workers completed 14, 16 and 16 batches. Perfetto skipped eight perf
-samples without reported data loss. The stack unwind and noncontiguous
-allocation warnings recurred. Niri returned at fixed 4K 120 Hz without
-a flip timeout and the probe reset.
-
-All 122 entries matched the baseline and 37 changes against the held
-references. All 121 live entries matched consecutive calibrated ticks
-with at least 191,460 ns margin. All 19 controls placed entry zero at
-tick 8,471. All 37 confirmed starts agreed with that alignment. Every
-fence signaled before ioctl entry. All 18 attempts arrived before the
-requested release, with at least 5.61 ms to spare. Every window was
-ungated and every commit advanced one core and one window PUT.
-Each pass produced three hits and six single-refresh misses.
-
-The table shows leads in µs before first active, rounded to 0.1 µs.
-Choose the closest outcomes by the midpoint of each write interval.
-
-| Added GPU work | Outcome | Step | Live lead | Offline lead |
-| --- | --- | ---: | ---: | ---: |
-| None | Latest hit | 9 | 401.0–506.5 | 429.4–478.0 |
-| None | Earliest miss | 17 | 307.6–415.2 | 338.1–384.6 |
-| Three workers | Latest hit | 31 | 323.6–434.8 | 357.6–400.7 |
-| Three workers | Earliest miss | 27 | 304.2–414.3 | 337.1–381.3 |
-
-The live calibration was about eight seconds old. For an offline
-sensitivity check, [nucleus_submission_refit](../../tools/notifier-crc.sql)
-uses the next successful fit spanning the same anchor and no intervening
-reset. Project backward from that sample with the driver's aperture,
-rate error, 5 ppm drift allowance and rounding. This conditional
-calculation reduced the estimated error from 52–56 µs to 21–25 µs.
-It separated the first pass only. Keep the live intervals for policy.
-
-Step 27 requested 500 µs lead and missed. Step 31 requested 450 µs
-and hit. Release to final PUT took 136,650 and 66,442 ns respectively.
-The thread remained scheduled through both intervals. Median timing
-assumptions would obscure this variation. Across attempts the interval
-ranged from 30,985 to 136,650 ns. Repeat near a fresh calibration and
-sample measured leads around 350–450 µs more densely before assigning
-a cutoff. These results establish neither a load penalty nor a safe
-latest submission time.
+The [Candidate 3 run](https://github.com/nucleus-os/nucleus/blob/a826a61b6f6701d0092119d89426cd4917230678/docs/graphics/native-render-qualification.md#ready-primary-submission)
+varied submission time after the primary was ready. All 18 attempts
+had a signalled fence before ioctl entry. Each pass produced three
+hits and six single-refresh misses. Under load, a request for 500 µs
+lead missed and one for 450 µs hit. The time from release to the final
+channel write was 136,650 ns and 66,442 ns respectively. The measured
+intervals for hits and misses overlapped even after refitting the clock.
+This run establishes no safe latest submission time. Keep that question
+separate from the GPU's earliest-time constraint.
 
 ##### Candidate 4 fixed-primary scheduling
 

@@ -397,7 +397,7 @@ response. Using the last flip would have reported 107.145 ms.
 - Inspect `nucleus_image_audit` for independent image records. Group by
   `records` and `status`, including missing records at shutdown. Positive
   `delivery_delta_ns` means the observation arrived after completion.
-  Compare `begun` and `raster` in GPU time against the layer audit. Only
+  Compare `begun` and `raster` in the same GPU clock domain. Only
   status 1 supplies `projected_ns` in monotonic time. Its `error_ns`
   covers clock calibration. Check status 2 for missing starts, 3 for
   unsupported configurations, 4 for apply failures, 5 for raster
