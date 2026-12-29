@@ -280,6 +280,23 @@ for the Linux and Mac displays.
 
 ### Shared rendering and Linux
 
+During shell startup, an upload completed by another draw cannot make
+an earlier placeholder count as a wallpaper. Carry the set of resident
+watched images with each submitted revision until its own commit
+finishes. A callback for a busy surface must still wake the owner if
+a sibling consumed the shared request. Exercise both orders in
+[revision tests](../../platforms/linux/window-client/Tests/WindowClientRenderTests/OutputRevisionsTests.swift)
+and check the first ready shell image in the wide-gamut session test.
+For the hotkey overlay, wait for the first recorded frame containing
+its lettering before sending Escape. Require a later frame without it.
+Only score a physical response using that first frame's presentation time.
+
+On December 29 UTC, `20261229T050447.151Z-2919057110` passed the client
+render suite. On the RTX 4090 with .29, optimized virtual KMS run
+`20261229T050453.456Z-4086757588` passed the wide-gamut conversion,
+hotkey and [locked device loss](../desktop/desktop-handoff-qualification.md)
+checks. The virtual runs establish content and order.
+
 Run `collider test --changed` on each owning host. Review omitted lanes
 for runtime, GPU, thread sanitizer and Android coverage. Include client
 and loopback suites and the generated binding check for dispatch changes.

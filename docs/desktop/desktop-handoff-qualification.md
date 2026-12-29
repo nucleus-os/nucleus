@@ -373,8 +373,18 @@ the explicit reload but failed the idle checks for device loss, process
 replacement, output removal and video wake. In optimized run
 `20261229T045415.626Z-2747666363` the compositor and shell both adopted
 generation 2. The shell configured a four-second idle notification, but
-the test still saw the window before injecting device loss. Check the
-notification's delivery and the lock request before judging recovery.
+the test still saw the window before injecting device loss.
+
+In `20261229T045714.901Z-3655303943` the compositor sent the idle
+notification. The shell never dispatched it. A second run without
+tracing found the shell blocked reading an empty socket. Acknowledging
+the configuration consumes the reply synchronously. A multishot watch
+could still deliver readiness for that same reply. The [shell reactor](../../desktop/shell/Sources/ShellRuntime/ShellHost+Reactor.swift)
+now rearms the watch after dispatch. With the same diagnostics the shell
+received idle, locked and recovered in `20261229T050046.068Z-3171891161`.
+With diagnostics removed, `20261229T050205.972Z-3729232480` passed the
+four-seat checks for device loss, shell and compositor replacement,
+output removal and video wake.
 
 Open evidence:
 
