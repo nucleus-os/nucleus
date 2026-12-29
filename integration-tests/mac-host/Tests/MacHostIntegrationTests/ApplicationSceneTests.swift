@@ -26,23 +26,33 @@ struct ApplicationSceneTests {
     @Test func windowFrameTiming() async throws { try await show(.card, timing: true) }
 
     @Test func mutationToPresentation() async throws {
+        try await measure([
+            "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
+            "mutation-motion",
+        ])
+    }
+
+    @Test func scrollAfterIdle() async throws {
+        try await measure(["mutation-scroll"])
+    }
+
+    private func measure(_ variants: [String]) async throws {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        for variant in [
-            "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
-            "mutation-motion",
-        ] {
+        for variant in variants {
             let app = try await SceneApplication(part: variant)
             defer { app.stop() }
             _ = try await app.measurement("list ready")
+            let scrolling = variant == "mutation-scroll"
+            if scrolling { try await Task.sleep(for: .seconds(2)) }
             try #require(Self.fillsTheDisplay(app.processID))
             try #require(app.frontmost)
             app.resume()
             let start = try await app.event("moves", after: -1)
             let end = try await app.event("rests")
             let spent = end.usage - start.usage
-            try #require(end.step - start.step == 360 && spent.nanoseconds > 0)
+            try #require(end.step - start.step == (scrolling ? 720 : 360) && spent.nanoseconds > 0)
             print(
                 "usage \(variant) launch=workspace pid=\(app.processID) steps=\(end.step - start.step)"
                     + " start=\(start.time) end=\(end.time) render_ns=\(spent.rendererNanoseconds)"

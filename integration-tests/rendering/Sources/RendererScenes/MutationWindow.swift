@@ -13,8 +13,10 @@ package final class MutationWindow: View {
         case rows = "mutation-rows"
         case plain = "mutation-plain"
         case motion = "mutation-motion"
+        case scroll = "mutation-scroll"
 
-        var count: Int { self == .rows ? 10 : 4 }
+        var count: Int { self == .scroll ? 24 : (self == .rows ? 10 : 4) }
+        var steps: Int { self == .scroll ? 720 : 360 }
     }
 
     private typealias Change = MutationList.Change
@@ -41,22 +43,31 @@ package final class MutationWindow: View {
     private var idle = false
     private var cpuStart: UInt64?
     private var cpuSpent: UInt64?
+    private var resumed: UInt64?
+    private var idleCPU: UInt64?
+    private var stayedVisible = true
     private let history = Lock(WindowFrameHistory(capacity: 1024))
 
     package init(_ variant: Variant) {
         self.variant = variant
-        changes = variant == .motion ? [.move] : Self.mixed
+        switch variant {
+        case .motion: changes = [.move]
+        case .scroll: changes = [.text, .move]
+        default: changes = Self.mixed
+        }
         list = MutationList(
-            side: variant == .large ? 100 : 10, count: variant.count, glass: variant != .plain)
+            side: variant == .large ? 100 : 10, count: variant.count, glass: variant != .plain,
+            scrolling: variant == .scroll)
         super.init()
         backgroundColor = Color(0.09, 0.10, 0.12, 1)
         addSubview(list)
-        edits.reserveCapacity(360)
+        edits.reserveCapacity(variant.steps)
         signal(SIGUSR1, SIG_IGN)
         resume.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if !self.structural {
+                    self.resumed = DispatchTime.now().uptimeNanoseconds
                     self.mark("moves")
                     self.cpuStart = self.processTime()
                 }
@@ -85,7 +96,7 @@ package final class MutationWindow: View {
         movement = requestFrames { [weak self] _ in self?.advance() }
     }
 
-    // Read the entire fixture process twice. Keep the per-edit path free
+    // Sample the process outside the edits. Keep the per-edit path free
     // of sampling, logging and queries to the host.
     private func processTime() -> UInt64? {
         var time = timespec()
@@ -96,6 +107,17 @@ package final class MutationWindow: View {
     private func mark(_ name: String) {
         let stamp = DispatchTime.now().uptimeNanoseconds
         FileHandle.standardOutput.write(Data("scene \(name) \(edits.count) \(stamp)\n".utf8))
+    }
+
+    private func peakResidentBytes() -> Int? {
+        var usage = rusage()
+        #if os(Linux)
+        guard unsafe getrusage(Int32(RUSAGE_SELF.rawValue), &usage) == 0 else { return nil }
+        return usage.ru_maxrss * 1024
+        #else
+        guard unsafe getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+        return usage.ru_maxrss
+        #endif
     }
 
     package override func layout() {
@@ -133,6 +155,10 @@ package final class MutationWindow: View {
             let clean = scene.lastPublicationMetrics.commits == 0 && list.work == .init()
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(500))
+                if variant == .scroll, let start = processTime() {
+                    try? await Task.sleep(for: .seconds(1))
+                    if let end = processTime(), end >= start { idleCPU = end - start }
+                }
                 report(clean: clean)
             }
             return
@@ -141,13 +167,19 @@ package final class MutationWindow: View {
             edits[edits.count - 1].layout = list.work
             edits[edits.count - 1].publication = scene.lastPublicationMetrics
         }
-        if edits.count == (structural ? 12 : 360) {
+        if edits.count == (structural ? 12 : variant.steps) {
             idle = true
             list.apply(.idle)
             return
         }
-        let change = changes[edits.count % changes.count]
+        let change: Change
+        if variant == .scroll {
+            change = edits.count.isMultiple(of: 30) ? .text : .move
+        } else {
+            change = changes[edits.count % changes.count]
+        }
         edits.append(Edit(change: change, start: DispatchTime.now().uptimeNanoseconds))
+        if variant == .scroll && !list.scroll(step: edits.count) { stayedVisible = false }
         list.apply(change)
     }
 
@@ -218,7 +250,9 @@ package final class MutationWindow: View {
                 case .text: valid = valid && edit.layout.changed == 0
                 case .wrap: valid = valid && edit.layout.changed == variant.count
                 case .move:
-                    valid = valid && edit.layout == .init() && edit.publication.paintBytes == 0
+                    if variant != .scroll {
+                        valid = valid && edit.layout == .init() && edit.publication.paintBytes == 0
+                    }
                 case .idle: break
                 }
             }
@@ -233,13 +267,22 @@ package final class MutationWindow: View {
             } else if change != .move {
                 valid = valid && work.contains { $0.materialReadPixels > 0 }
             }
-            if change == .move {
+            if change == .move && variant != .scroll {
                 valid = valid && work.allSatisfy { $0.painted == 0 }
             }
             var line = "edit \(change.rawValue) edits=\(group.count) attempts=\(attempts.count)"
             line += " revisions=\(revisions.count) shown=\(latency.count)"
             line += " latency_ns=\(Self.times(latency)) receipt_ns=\(Self.times(receipt))"
-            line += " cpu_ns=\(Self.times(attempts.compactMap(\.duration)))"
+            // A Wayland target can still carry a callback from before idle.
+            // Keep that timestamp in the raw observation, outside the active span.
+            let active = attempts.filter {
+                guard let resumed, let callback = $0.target?.callbackNanoseconds else {
+                    return false
+                }
+                return callback >= resumed
+            }
+            line += " callback_to_submit_ns=\(Self.times(active.compactMap(\.duration)))"
+            line += " active_callbacks=\(active.count)"
             let margins = submitted.compactMap(\.submissionMargin)
             let fractions = submitted.compactMap(\.submissionFraction)
             line += " deadlines=\(margins.count) late=\(margins.filter { $0 < 0 }.count)"
@@ -279,6 +322,22 @@ package final class MutationWindow: View {
         let misses = gaps.isEmpty ? "unknown" : String(gaps.reduce(0, +))
         var result = "mutation \(variant.rawValue) clean=\(clean) submissions=\(submittedCount)"
         result += " process_cpu_ns=\(cpuSpent.map(String.init) ?? "unknown")"
+        if variant == .scroll {
+            let peak = peakResidentBytes()
+            valid = valid && stayedVisible && peak != nil && idleCPU != nil && resumed != nil
+            func delay(_ time: UInt64?) -> String {
+                guard let resumed, let time, time >= resumed else { return "unknown" }
+                return String(time - resumed)
+            }
+            // A newer edit can be the first one shown. Never credit an
+            // earlier discarded edit with that time.
+            let first = edits.first.flatMap { byEdit[$0.start] } ?? []
+            result += " first_edit_ns=\(delay(first.compactMap { $0.shown?.time }.min()))"
+            result += " first_frame_ns=\(delay(presented.compactMap { $0.shown?.time }.min()))"
+            result += " visible=\(stayedVisible) resume_ns=\(resumed.map(String.init) ?? "unknown")"
+            result += " peak_rss_bytes=\(peak.map(String.init) ?? "unknown")"
+            result += " idle_cpu_ns=\(idleCPU.map(String.init) ?? "unknown")"
+        }
         // The three edit kinds interleave. Measure delivery in submission
         // order across them all, independently of per-edit response time.
         let intervals = zip(presented, presented.dropFirst()).compactMap { first, second in

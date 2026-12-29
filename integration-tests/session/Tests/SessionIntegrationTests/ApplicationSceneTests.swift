@@ -30,15 +30,24 @@ extension SessionTests {
 
         @Test(.seatTier)
         func mutationToPresentation() async throws {
+            try await measure([
+                "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
+                "mutation-motion",
+            ])
+        }
+
+        @Test(.seatTier)
+        func scrollAfterIdle() async throws {
+            try await measure(["mutation-scroll"])
+        }
+
+        private func measure(_ variants: [String]) async throws {
             let outputs = SeatTests.connectedConnectors().map {
                 #"{"name":"\#($0)","adaptive_sync":false}"#
             }
             let fixed = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
             try await TestSession.run(configuration: fixed) { session in
-                for variant in [
-                    "mutation-small", "mutation-large", "mutation-rows", "mutation-plain",
-                    "mutation-motion",
-                ] {
+                for variant in variants {
                     try await mutations(variant, in: session, structural: false)
                 }
             }
@@ -71,6 +80,7 @@ extension SessionTests {
             }
             let output = try #require(window.output)
             for display in try session.frames() { try await session.awaitQuiet(display.output) }
+            if variant == "mutation-scroll" { try await Task.sleep(for: .seconds(2)) }
             let before = try session.frames()
             try #require(before.contains { $0.output == output })
             if structural { try #require(before.count == 2) }

@@ -11,6 +11,11 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         var start: Int
         var commands: [PlanOp]
     }
+    /// A slot in the retained order and the command that replaces it.
+    struct Edit {
+        let slot: Int
+        let source: Int
+    }
     private struct Page: Sendable {
         var commands: [PlanOp] = []
         var children: [Page] = []
@@ -59,13 +64,23 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
             return children[index / stride][index % stride]
         }
 
-        mutating func replace(_ index: Int, with op: PlanOp, copied: inout Int) {
+        /// Consume the ordered edits in this subtree. Copy and measure each
+        /// affected leaf once, then recompute this branch from its children.
+        mutating func replace(
+            _ edits: ArraySlice<Edit>, from patch: PlanOperations, start: Int, copied: inout Int
+        ) {
             if children.isEmpty {
-                // Charge a whole leaf even for a second edit to the same page.
                 copied += commands.count
-                commands[index] = op
+                for edit in edits { commands[edit.slot - start] = patch[edit.source] }
             } else {
-                children[index / stride].replace(index % stride, with: op, copied: &copied)
+                var rest = edits
+                while let first = rest.first {
+                    let child = (first.slot - start) / stride
+                    let base = start + child * stride
+                    let group = rest.prefix { $0.slot < base + stride }
+                    children[child].replace(group, from: patch, start: base, copied: &copied)
+                    rest = rest.dropFirst(group.count)
+                }
             }
             measure()
         }
@@ -117,12 +132,15 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         return count
     }
 
-    mutating func replace(_ index: Int, with op: PlanOp, copied: inout Int) {
+    mutating func replace(_ edits: [Edit], from patch: PlanOperations, copied: inout Int) {
+        guard !edits.isEmpty else { return }
         if root != nil {
-            root!.replace(index, with: op, copied: &copied)
+            // Changed subtrees can be lowered in any order.
+            let ordered = edits.sorted { $0.slot < $1.slot }
+            root!.replace(ordered[...], from: patch, start: 0, copied: &copied)
         } else {
             copied += flat.count
-            flat[index] = op
+            for edit in edits { flat[edit.slot] = patch[edit.source] }
         }
     }
 

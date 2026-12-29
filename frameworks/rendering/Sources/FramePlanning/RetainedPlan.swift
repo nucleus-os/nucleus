@@ -167,16 +167,17 @@ extension FramePlan {
         next.changed = []
         next.firstChange = .max
         next.localPaint = []
-        var cursor = 0
+        var replacements: [PlanOperations.Edit] = []
+        replacements.reserveCapacity(patch.ops.count)
         for owner in patch.appearances.indices {
             let appearance = patch.appearances[owner]
             let id = appearance.id
             guard id.index == 0, let range = index.ranges[id.layer] else { return nil }
             for position in range {
+                let cursor = replacements.count
                 guard cursor < patch.ops.count, patch.owners[cursor] == owner else { return nil }
                 let old = ops[position]
                 let new = patch.ops[cursor]
-                cursor += 1
                 result.work.coverageChecks += 1
                 guard old.opaqueArea == new.opaqueArea, let area = new.footprint,
                     area.intersection(bounds) != nil,
@@ -203,9 +204,11 @@ extension FramePlan {
                     break
                 default: return nil
                 }
-                result.ops.replace(position, with: new, copied: &result.work.copied)
+                replacements.append(.init(slot: position, source: cursor))
             }
-            if cursor < patch.ops.count && patch.owners[cursor] == owner { return nil }
+            if replacements.count < patch.ops.count && patch.owners[replacements.count] == owner {
+                return nil
+            }
             if range.isEmpty { continue }
             guard let old = drawing(id), var value = patch.base[id], old.window == value.window
             else { return nil }
@@ -216,7 +219,8 @@ extension FramePlan {
             next.edits[id.layer] = value
             next.changed.insert(id)
         }
-        guard cursor == patch.ops.count else { return nil }
+        guard replacements.count == patch.ops.count else { return nil }
+        result.ops.replace(replacements, from: patch.ops, copied: &result.work.copied)
         result.retained = next
         return result
     }

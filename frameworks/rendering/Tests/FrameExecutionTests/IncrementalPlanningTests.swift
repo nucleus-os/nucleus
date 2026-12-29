@@ -147,6 +147,40 @@ import Testing
         #expect(first.plan.resourceSummary.textureReferences[64].handle.raw == old.raw)
     }
 
+    @Test(arguments: [12, 128, 4096])
+    func scrollEditsMeasureEachTouchedPageOnce(_ count: Int) throws {
+        let store = try make(count)
+        let compiler = CompiledScene()
+        let base = draft(
+            try #require(store.publish()), store: store, compiler: compiler, history: .init())
+        let before = base.plan.drawn
+        var history = CompositionHistory()
+        history.drawing = .init(base.plan)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+        var batch = Transaction(contextId: compositorContextId)
+        // The first and last pages straddle branches for the largest plan.
+        for id in [count, 3, count - 1, 1, 2, count - 2] {
+            var update = LayerPropertyUpdate(nodeId: UInt64(id))
+            update.position = .init(x: Float(id % 32 + 16), y: 40)
+            batch.propertyUpdates.append(update)
+        }
+        try store.ingest(batch).get()
+        let snapshot = try #require(store.publish())
+        let next = draft(snapshot, store: store, compiler: compiler, history: history)
+        #expect(next.plan.reused && next.plan.work.coverageChecks == 6)
+        #expect(next.plan.work.copied == min(count + 1, 32))
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
+        #expect(next.plan.drawn == fresh.drawn)
+        #expect(base.plan.drawn == before)
+        let damage = fresh.damage(since: before, preservesContents: true)
+        #expect(next.repair.damage.repair == damage.repair)
+        let reference = FrameComposition(
+            fresh, output: fresh.bounds, repair: damage.repair)
+        #expect(next.repair.composition.passes == reference.passes)
+    }
+
     /// Each patch uses the last accepted order and a current scene.
     /// Keep the first plan live while a sequence edits different pages.
     @Test func editsAcrossPagesMatchFreshPlansAndRepairs() throws {

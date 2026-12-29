@@ -62,24 +62,39 @@ package final class MutationList: View {
     }
 
     private let rows: [Row]
+    private let viewport: ScrollView?
+    private var titleRow: Int { viewport == nil ? 0 : 7 }
     private let accent = View()
     package private(set) var work = Work()
     package private(set) var state: State
 
     package var geometry: [Rect] { rows.flatMap { [$0.frame, $0.label.frame] } }
 
-    package init(side: Int, count: Int, state: State = State(), glass: Bool = true) {
+    package init(
+        side: Int, count: Int, state: State = State(), glass: Bool = true, scrolling: Bool = false
+    ) {
         self.state = state
+        viewport = scrolling ? ScrollView() : nil
         rows = (0..<count).map { _ in Row() }
         super.init()
+        precondition(rows.indices.contains(titleRow))
         frame = Rect(width: Self.extent, height: Self.extent)
         backgroundColor = Color(0.09, 0.10, 0.12, 1)
         let column = View(flow: .column, gap: 3)
-        column.frame = Rect(x: 10, y: 14, width: 116, height: 226)
-        addSubview(column)
+        let area = Rect(x: 10, y: 14, width: 116, height: 226)
+        if let viewport {
+            viewport.frame = area
+            viewport.indicators = []
+            column.frame = Rect(width: area.width, height: 480)
+            viewport.documentView = column
+            addSubview(viewport)
+        } else {
+            column.frame = area
+            addSubview(column)
+        }
         for (i, row) in rows.enumerated() {
             row.list = self
-            row.label.text = i == 0 ? state.title : "Item \(i)"
+            row.label.text = i == titleRow ? state.title : "Item \(i)"
             row.label.textColor = Color(0.60, 0.63, 0.67, 1)
             row.label.fontSize = 11
             row.label.lineBreakMode = .byWordWrapping
@@ -113,13 +128,23 @@ package final class MutationList: View {
         addSubview(accent)
     }
 
+    /// Scroll a point per frame, keeping the edited title beneath the glass.
+    package func scroll(step: Int) -> Bool {
+        guard let viewport else { return false }
+        let phase = step % 180
+        let y = Double(min(phase, 180 - phase))
+        viewport.contentOffset = Point(x: 0, y: y)
+        let title = rows[titleRow].frame
+        return viewport.contentOffset.y == y && title.y >= y && title.y + title.height <= y + 200
+    }
+
     package func apply(_ change: Change) {
         work = Work()
         state.apply(change)
         switch change {
         case .text, .wrap:
-            rows[0].label.text = state.title
-            rows[0].invalidateIntrinsicContentSize()
+            rows[titleRow].label.text = state.title
+            rows[titleRow].invalidateIntrinsicContentSize()
         case .move:
             accent.transform = .translation(x: state.shifted ? 4 : 0, y: 0)
         case .idle: break
