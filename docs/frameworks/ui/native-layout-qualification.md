@@ -25,8 +25,9 @@ reproduce two observations without the samples checkout.
    to start the button still measured 744 points wide in the trial.
    Both native tests reproduced a natural width of 64 and an offered
    width of 744. Measuring the title in the whole offered width gave
-   that width back. Use the inherited intrinsic measurement for a
-   truncating title. Check narrow constraints and explicit stretch too.
+   that width back. Keep the public measurement override and constrain
+   the intrinsic size of the truncating title. Check narrow constraints
+   and explicit stretch too.
 
 The [Mac stack comparison](../../../platforms/macos/Tests/MacHostTests/MacStackLayoutTests.swift)
 uses required container dimensions. An unconstrained AppKit root
