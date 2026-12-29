@@ -72,12 +72,6 @@ extension SessionTests {
                 }
                 try await session.awaitQuiet(id)
                 let name = try frames().name
-                let card = try Self.card(of: name)
-                let driver = try FileManager.default.destinationOfSymbolicLink(
-                    atPath: "/sys/class/drm/\(card)/device/driver")
-                guard driver.hasSuffix("/nvidia") else {
-                    try Test.cancel("the display checksum query requires NVIDIA")
-                }
                 if run == .cursor {
                     defer { withExtendedLifetime(client) {} }
                     session.pointer.move(dx: -10_000, dy: -10_000)
@@ -496,7 +490,7 @@ extension SessionTests {
                     "Two pictures on \(output.name): direct \(after.directScanout), "
                         + "\(presented) frames, checksums \(checksums)")
                 #expect(presented > 100, "\(presented) frames in 3 s")
-                #expect(checksums.count <= 2, "the display showed \(checksums.count) pictures")
+                #expect((1...2).contains(checksums.count), "observed \(checksums.count) pictures")
                 #expect(
                     scanning && after.directScanout,
                     "\(output.name) composed the window: \(Self.scanoutLines(session.log))")
@@ -524,12 +518,6 @@ extension SessionTests {
                     try #require(try session.frames().first { $0.output == id })
                 }
                 let name = try frames().name
-                let card = try Self.card(of: name)
-                let driver = try FileManager.default.destinationOfSymbolicLink(
-                    atPath: "/sys/class/drm/\(card)/device/driver")
-                guard driver.hasSuffix("/nvidia") else {
-                    try Test.cancel("the display checksum query requires NVIDIA")
-                }
                 let scanning = try await Self.directScanout(session, id)
                 try #require(scanning, "\(Self.scanoutLines(session.log))")
                 let before = try frames()
@@ -639,7 +627,8 @@ extension SessionTests {
                 #expect(bare.direct == [true])
                 #expect(covered.direct == [true], "\(Self.scanoutLines(session.log))")
                 #expect(covered.presented > 100, "\(covered.presented) frames in 2.5 s")
-                #expect(covered.checksums.count <= 2)
+                #expect((1...2).contains(bare.checksums.count))
+                #expect((1...2).contains(covered.checksums.count))
                 #expect(Set(covered.checksums.keys).isDisjoint(with: bare.checksums.keys))
             }
             let left = try Self.colorLeftOnTheDisplays()
@@ -661,7 +650,7 @@ extension SessionTests {
                 try await session.awaitMilestone("shellReady")
                 let output = try #require(try session.outputs().first(where: \.enabled))
                 let window = try VideoWindow(
-                    session, card: "/dev/dri/" + Self.card(of: output.name),
+                    session, card: "/dev/dri/" + Self.checksumCard(of: output.name),
                     width: Int(output.width), height: Int(output.height))
                 /// What the display gets once the picture just shown is there.
                 @MainActor func picture() async throws -> UInt32 {
@@ -839,18 +828,24 @@ extension SessionTests {
         }
 
         /// The display device of connector `name`.
-        private static func card(of name: String) throws -> String {
+        private static func checksumCard(of name: String) throws -> String {
             let entries = try FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")
             let entry = try #require(
                 entries.first { $0.hasPrefix("card") && $0.hasSuffix("-\(name)") })
-            return String(entry.split(separator: "-")[0])
+            let card = String(entry.split(separator: "-")[0])
+            let driver = try FileManager.default.destinationOfSymbolicLink(
+                atPath: "/sys/class/drm/\(card)/device/driver")
+            guard driver.hasSuffix("/nvidia") else {
+                try Test.cancel("the display checksum query requires NVIDIA")
+            }
+            return card
         }
 
         /// The display controller's checksum of the picture it blends for
         /// connector `name`, before its dithering makes each frame differ.
-        /// Only NVIDIA's driver tells one; nil elsewhere.
+        /// A one-shot query can miss while buffers rotate.
         private static func checksum(of name: String) throws -> UInt32? {
-            let card = try card(of: name)
+            let card = try checksumCard(of: name)
             let entry = "\(card)-\(name)"
             let fd = unsafe open("/dev/dri/" + card, O_RDONLY | O_CLOEXEC)
             try #require(fd >= 0)
