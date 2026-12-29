@@ -213,6 +213,9 @@ package struct PresentationClock: Sendable {
     package private(set) var submittedSerial: UInt64 = 0
     /// The serial of the last frame presented.
     package private(set) var presentedSerial: UInt64 = 0
+    /// Armed repaint deadlines consumed by this output, including requests
+    /// that end unchanged or blocked. Polling the clock alone does not count.
+    package private(set) var repaintWakes: UInt64 = 0
     /// Frames that presented a vblank or more later than the one they aimed
     /// at on the grid.
     package private(set) var missedFrames: UInt64 = 0
@@ -351,6 +354,7 @@ package struct PresentationClock: Sendable {
     /// Returns the presentation it aims at.
     package mutating func tick(nowNs: UInt64, as request: FrameRequestID) -> UInt64? {
         guard let frame = armed, nowNs >= frame.tickNs else { return nil }
+        repaintWakes &+= 1
         var timing = FrameTiming(
             request: request, requestedNs: requestedNs, armedNs: frame.armedNs,
             earliestNs: frame.earliestNs, refreshedNs: frame.refreshedNs,

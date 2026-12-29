@@ -111,11 +111,20 @@ Linux `20261229T192700.956Z-3291730227` and macOS
 On virtual KMS, `20261229T193007.735Z-98510397` saw zero presentations
 and zero unchanged frames on the neighbor during twelve local edits.
 The same held with retained frame plans in `20261229T201045.402Z-2277290410`.
-This checks frame attempts. To finish the application check, count
-output-specific scheduling wakes before an unchanged attempt can be
-elided. Observe the quiet target over the same twelve edits. Separate
-independent work and shared reactor activity from a request for that
-output. Physical power needs separate evidence.
+
+The [clock](../../desktop/compositor/Sources/CompositorServer/PresentationClock.swift)
+counts a repaint wake when it consumes an armed deadline, before the
+backend can elide an unchanged frame. A shared reactor poll, a future
+deadline and coalesced requests before the same tick add no extra wake.
+The `frames` query exposes the count per output. The clock, runtime,
+control and session checks passed in `20261229T211628.109Z-461006953`.
+
+Run `collider test session-kms.linux-x86_64 --filter 'ApplicationSceneTests/mutationStaysOnOneOutput'`.
+After both outputs settled, `20261229T211921.144Z-484633314` counted 13
+repaint wakes, 12 presentations and one unchanged frame on the edited
+output. The neighbor had zero of all three. This completes the Swift
+output check. Operating system thread wakeups, cursor plane updates
+and physical power require separate evidence.
 
 ### Incremental frame planning
 

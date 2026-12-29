@@ -223,6 +223,8 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     /// Whether the latest presentation scanned a client's buffer out
     /// directly, without composition.
     package var directScanout: Bool
+    /// Repaint deadlines consumed, before the backend decides whether to draw.
+    package var repaintWakes: UInt64
     /// Presentations since the output appeared, cursor-only flips included.
     package var presentedFrames: UInt64
     /// Frames that presented a refresh or more after the one they aimed at.
@@ -237,7 +239,8 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     package init(
         output: OutputID, name: String, latest: ControlPresentation?,
         refreshNanoseconds: UInt64, variableRefresh: Bool, directScanout: Bool,
-        presentedFrames: UInt64, missedDeadlines: UInt64, unchangedFrames: UInt64,
+        repaintWakes: UInt64, presentedFrames: UInt64, missedDeadlines: UInt64,
+        unchangedFrames: UInt64,
         compiledPipelines: UInt64
     ) {
         self.output = output
@@ -246,6 +249,7 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
         self.refreshNanoseconds = refreshNanoseconds
         self.variableRefresh = variableRefresh
         self.directScanout = directScanout
+        self.repaintWakes = repaintWakes
         self.presentedFrames = presentedFrames
         self.missedDeadlines = missedDeadlines
         self.unchangedFrames = unchangedFrames

@@ -1,8 +1,8 @@
 # NitroUI platform plan
 
-Status: active. Phase 1 uses the [native UI checks](../../README.md#native-ui).
-Start Phase 2 when those pass. Build the [Swift interaction reference](../../README.md#native-application-foundations)
-alongside it. Phases 3 and 4 prove an installed application. Complete
+Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
+Keep measuring native frame cost. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before extending that
 application in Phases 5 through 9. Follow the [cross-plan order](../../README.md#nitroui-sdk).
 The [native framework](../native-framework-architecture.md) cutover
@@ -196,9 +196,12 @@ styled views and retired the standalone layout products.
 passed its Swift ownership checks. Keep the [layout measurements](../ui/native-layout-qualification.md#layout-performance)
 as the control for the provider. The [Swift display repeat](../ui/native-layout-qualification.md#retained-frame-results)
 bounded preparation and drawing as the unrelated grid grew on both
-hosts. Phase 1 remains open for per-output scheduling wakes. The
+hosts. The
 [two-output check](../../graphics/native-render-qualification.md#output-demand)
-already covers attempts and presentations.
+found no repaint wake, unchanged frame or presentation on the neighbor.
+Use the [native frame measurements](../ui/native-layout-qualification.md#native-frame-headroom)
+to separate host cost from added runtime work. The structural result
+alone sets no latency allowance for React.
 
 **Gate.** Pass the native layout and ownership checks and the
 [mutation to presentation check](../ui/native-layout-qualification.md#mutation-to-presentation)

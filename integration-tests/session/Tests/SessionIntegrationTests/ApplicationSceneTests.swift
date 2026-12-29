@@ -69,6 +69,7 @@ extension SessionTests {
             let output = try #require(window.output)
             for display in try session.frames() { try await session.awaitQuiet(display.output) }
             let before = try session.frames()
+            try #require(before.contains { $0.output == output })
             if structural { try #require(before.count == 2) }
             try app.signal(SIGUSR1)
             try await wait("valid=")
@@ -82,18 +83,19 @@ extension SessionTests {
             let after = try session.frames()
             for start in before {
                 let end = try #require(after.first { $0.output == start.output })
+                let wakes = end.repaintWakes - start.repaintWakes
                 let shown = end.presentedFrames - start.presentedFrames
                 let unchanged = end.unchangedFrames - start.unchangedFrames
-                let missed = end.missedDeadlines - start.missedDeadlines
+                let report =
+                    "\(variant) output=\(end.name) repaintWakes=\(wakes) presented=\(shown)"
+                    + " unchanged=\(unchanged)"
+                if structural { print(report) }
                 TestSession.report(
-                    "\(variant) output=\(end.name) presented=\(shown) unchanged=\(unchanged) missedDeadlines=\(missed)"
-                )
+                    "\(report) missedDeadlines=\(end.missedDeadlines - start.missedDeadlines)")
                 if start.output == output {
-                    #expect(shown > 0)
+                    #expect(wakes > 0 && shown > 0, "\(report)")
                 } else {
-                    #expect(
-                        shown == 0 && unchanged == 0,
-                        "\(end.name) presented=\(shown) unchanged=\(unchanged)")
+                    #expect(wakes == 0 && shown == 0 && unchanged == 0, "\(report)")
                 }
             }
             try app.signal(SIGTERM)

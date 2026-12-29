@@ -427,6 +427,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             Issue.record("expected frames response")
             return
         }
+        #expect(frames.map(\.repaintWakes) == [4])
         #expect(frames.map(\.presentedFrames) == [3])
 
         let output = OutputID(rawValue: 1)

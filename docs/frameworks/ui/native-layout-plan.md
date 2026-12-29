@@ -2,9 +2,10 @@
 
 Status: active. Phases 1 through 4 are complete. The Swift
 [mutation to presentation check](native-layout-qualification.md#retained-frame-results)
-now bounds planning work at fixed impact on both hosts. Per-output
-scheduling wakes remain to be counted.
-After the [native UI checks](../../README.md#native-ui) pass,
+now bounds planning work at fixed impact on both hosts. The quiet
+[neighbor](../../graphics/native-render-qualification.md#output-demand)
+consumed no repaint deadlines. Keep the [native UI checks](../../README.md#native-ui)
+as controls while reducing frame cost.
 Phase 5 lands in [NitroUI platform Phase 2](../nitro-ui/nitro-ui-platform-plan.md#phase-2--run-nitro-and-the-nitroui-runtime-on-nucleus)
 and Phase 6 in platform Phase 3.
 

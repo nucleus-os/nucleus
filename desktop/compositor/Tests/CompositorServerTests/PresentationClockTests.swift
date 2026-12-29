@@ -100,6 +100,22 @@ extension PresentationClock {
 
     // MARK: When a frame starts
 
+    @Test func onlyConsumingAnArmedDeadlineWakesTheOutput() throws {
+        var clock = Self.clock()
+        #expect(clock.repaintWakes == 1)
+        #expect(clock.tick(nowNs: Self.flip) == nil)
+        clock.request(.surfaceDamage, nowNs: Self.flip)
+        let tick = try #require(clock.nextTickNs)
+        #expect(clock.tick(nowNs: tick - 1) == nil)
+        #expect(clock.repaintWakes == 1)
+        #expect(clock.tick(nowNs: tick) != nil)
+        #expect(clock.repaintWakes == 2)
+        #expect(clock.tick(nowNs: tick) == nil)
+        clock.unchanged(nowNs: tick)
+        #expect(clock.tick(nowNs: tick + Self.refresh) == nil)
+        #expect(clock.repaintWakes == 2)
+    }
+
     @Test func theLeadIncludesCommitWorkButExcludesTheDisplayHold() throws {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip)

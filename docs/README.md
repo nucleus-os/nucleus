@@ -431,12 +431,15 @@ compare offscreen output with a fresh scene.
 
 The [Swift display checks](frameworks/ui/native-layout-qualification.md#retained-frame-results)
 now bound work for text, wrapping and movement through presentation on
-Linux and macOS. The neighbor made no frame attempts in the two-output test.
+Linux and macOS. The [quiet output](graphics/native-render-qualification.md#output-demand)
+consumed no repaint deadlines. This completes the structural checks in
+[NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-**Next.** Count per-output scheduling wakes during the same edits to
-complete the [output check](graphics/native-render-qualification.md#output-demand)
-in [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
-Then bind the provider in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
+**Next.** Improve [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
+Separate launch conditions from CPU work, measure GPU bandwidth and
+extend the Swift controls to sustained interaction and return from idle.
+Keep modest hardware outside performance claims until measured. Use
+the same controls when binding the provider in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views)
 as part of NitroUI platform Phase 2.
 
 ### Native application foundations

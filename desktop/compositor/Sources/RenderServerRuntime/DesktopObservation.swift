@@ -95,6 +95,7 @@ package final class DesktopObservation: DesktopModelObserver {
                 output: OutputID(rawValue: display.id), name: display.name,
                 latest: record.latest, refreshNanoseconds: display.clock.refreshNs,
                 variableRefresh: record.variableRefresh, directScanout: record.directScanout,
+                repaintWakes: display.clock.repaintWakes,
                 presentedFrames: record.presentedFrames,
                 missedDeadlines: display.clock.missedFrames,
                 unchangedFrames: record.unchangedFrames,
