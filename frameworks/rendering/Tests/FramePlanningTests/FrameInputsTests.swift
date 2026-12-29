@@ -18,6 +18,39 @@ import Testing
     }
 
     @MainActor
+    @Test func aStationarySurfaceMustReachTheFirstPixelOfTheNextOutput() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: 2, logicalRect: .init(x: 800, width: 800, height: 600),
+                pixelSize: .init(width: 1000, height: 750), fractionalScale: 1.25))
+        var demand = FrameDemand()
+        demand.update(store.tree, revision: store.revision, target: target)
+        var insert = Transaction(contextId: compositorContextId)
+        insert.created = [
+            LayerCreated(
+                nodeId: 7, kind: .container, anchorPoint: .init(),
+                bounds: .init(w: 800, h: 600), initialContent: .external(.init(raw: 1)))
+        ]
+        insert.inserted = [LayerInserted(nodeId: 7, parentId: 0, index: 0)]
+        try store.ingest(insert).get()
+        demand.update(store.tree, revision: store.revision, target: target)
+        #expect(demand.lastChange == 0)
+        for x: Float in [0.25, 0.5, 0, -1] {
+            _ = try #require(store.publish())
+            let previous = demand.lastChange
+            var move = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: 7)
+            update.position = .init(x: x, y: 0)
+            move.propertyUpdates = [update]
+            try store.ingest(move).get()
+            demand.update(store.tree, revision: store.revision, target: target)
+            // The one-pixel crossing and its removal each need a frame.
+            #expect(demand.lastChange == (x == 0.5 || x == 0 ? store.revision : previous))
+        }
+    }
+
+    @MainActor
     @Test func aShadowReachesTheOutputBeforeItsWindowAndLeavesWithIt() throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         let target = RenderTargetAssembly.make(

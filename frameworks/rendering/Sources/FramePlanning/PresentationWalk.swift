@@ -221,7 +221,7 @@ package enum PresentationWalk {
     }
 
     /// The layer's visible footprint projected to target-physical pixels.
-    private static func physicalRect(_ input: LayerInput, _ target: RenderTarget) -> PlanRect? {
+    static func physicalRect(_ input: LayerInput, _ target: RenderTarget) -> PlanRect? {
         guard let visible = input.visibleRect, visible.width > 0, visible.height > 0 else {
             return nil
         }

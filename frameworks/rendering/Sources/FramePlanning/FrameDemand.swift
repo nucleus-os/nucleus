@@ -100,6 +100,16 @@ package struct FrameDemand {
             layer = next
         }
 
+        // A stationary surface can end exactly at the next display's edge.
+        // Use the same pixel alignment as emission there. Padding the motion
+        // envelope would wake both displays on every fullscreen commit.
+        if leaf.model.visualStyle?.shadow == nil, !leaf.presentation.backgroundEffect,
+            path.allSatisfy({ $0.animations.isEmpty && $0.presentation.linked.isEmpty }),
+            let reaches = stationary(path, on: target)
+        {
+            return reaches
+        }
+
         // Use the compiler's local geometry and the walk's resizing rules.
         // Ignore occlusion and clips. A covered source can still feed glass.
         var frame: ParentFrame?
@@ -140,6 +150,36 @@ package struct FrameDemand {
         let pad = Double(path.count + 2) / target.fractionalScale
         return Double(x.lowerBound) < output.maxX + pad && Double(x.upperBound) > output.x - pad
             && Double(y.lowerBound) < output.maxY + pad && Double(y.upperBound) > output.y - pad
+    }
+
+    private func stationary(_ path: [Layer], on target: RenderTarget) -> Bool? {
+        var matrix = M44.identity
+        var origin: AlignedOrigin?
+        var frame: ParentFrame?
+        var clip = ClipState.none
+        let grid = PixelGrid(target)
+        for layer in path.reversed() {
+            guard
+                let input = lowerLayerInput(
+                    layerId: layer.id, layer: layer, parentMatrix: matrix, parentOpacity: 1,
+                    parentClip: clip, parentFrame: frame, layerOpacity: 1, grid: grid,
+                    origin: origin, atRest: true)
+            else { return false }
+            guard input.aligned else { return nil }
+            if layer.id == path.first?.id {
+                guard let rect = PresentationWalk.physicalRect(input, target) else { return false }
+                return rect.x < Float(target.pixelSize.width) && rect.x + rect.w > 0
+                    && rect.y < Float(target.pixelSize.height) && rect.y + rect.h > 0
+            }
+            frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
+            clip = input.clip
+            matrix = input.worldMatrix
+            origin = input.origin
+            if case .remoteHost = layer.kind { continue }
+            matrix = layerContentMatrix(matrix, layer)
+            origin = origin?.scrolled(by: layer.effectiveScrollOffset(), on: grid)
+        }
+        return false
     }
 
     /// Map the entire reachable rectangle, including overshoot, up one edge.
