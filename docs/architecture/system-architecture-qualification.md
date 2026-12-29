@@ -334,8 +334,8 @@ fixture covers edits to each role's baseline.
 The [observation migration](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
 moves `updateProperties()`, `setNeedsUpdateProperties()` and
 `updatePropertiesIfNeeded()` from `View` to `ViewPropertyUpdating`.
-Both Linux descriptors lost those three class members. The older macOS
-baselines predate the members. Rebuild clients on all hosts and check
+The Linux and Windows API and ABI descriptors lost those three class
+members. The older macOS baselines predate them. Rebuild clients on all hosts and check
 the [umbrella consumer](../../sdk/Tests/ApplicationUmbrellaTests/ApplicationUmbrellaTests.swift)
 against the new protocol. UI Basics and Cape Solis use the earlier
 override in SDK 0.0.14.

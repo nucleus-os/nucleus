@@ -1548,6 +1548,11 @@ Each run used 101 samples. Values are p50/p99 in µs.
 | Release property owners | 354.7/381.3 | 354.0/374.9 | 351.8/385.9 |
 | Initial row through drawing | 431.3/463.6 | 178.0/192.8 | 189.7/215.3 |
 
+Run `23ffe4fdb400` repeated the first-pass check with the same binary.
+Plain cells took 35.5/39.9 µs to construct, 62.2/70.1 µs in the
+scheduler and 67.5/73.1 µs to release. The initial row through
+drawing took 190.0/201.8 µs.
+
 Check on the first pass. It preserves construction cost for every view,
 including views measured or arranged before a property pass. The check
 at initialization added about 12 µs per 512 views. It also skipped
