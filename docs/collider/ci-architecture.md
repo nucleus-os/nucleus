@@ -274,10 +274,12 @@ No product step follows the check.
   The Linux role's preparation, `hygiene` and the Linux Collider check read
   nothing of the plan: they start beside it and run
   even when it fails. Plan against declared toolchains even
-  on a runner missing those tools. Pass the key map as gzip JSON encoded in
-  base64 to fit the role job's environment. Each job decodes it before
-  checking its own keys. The job keeps the whole plan as the run's
-  `hosted-plan` artifact. A protected plan records itself in the store as
+  on a runner missing those tools. Keep the whole plan in the run's
+  `hosted-plan` artifact. Each product and reproduction job reads the key
+  map from that file and checks its own keys against it. A missing or
+  empty map fails the job. Even compressed, a full map can exceed the
+  Linux process limit for one environment variable. A protected plan
+  records itself in the store as
   the attempt's opened [inventory](#release-qualification) before any job
   publishes, and fails when it cannot.
 - The product jobs are `macos`, `windows` and the parts of `linux`. Each

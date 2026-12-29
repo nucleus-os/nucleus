@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -111,23 +112,31 @@ func TestThePlanAsksTheStoreForEachReusedProductsReproduction(t *testing.T) {
 	}
 }
 
-func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
+func TestHostedKeysTravelOnlyInThePlan(t *testing.T) {
 	keys := make(map[string]string)
-	for i := range 1800 {
+	for i := range 4096 {
 		name := fmt.Sprintf("framework.Module%d.objects.release.linux-x86_64", i)
 		keys[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
 	}
-	var output strings.Builder
-	if err := writeOutputs(&output, hostedPlan{Keys: keys}); err != nil {
+	plan := hostedPlan{Keys: keys}
+	var output, empty strings.Builder
+	if err := writeOutputs(&output, plan); err != nil {
 		t.Fatal(err)
 	}
-	before, line, ok := strings.Cut(output.String(), "\nkeys=")
-	if !ok || !strings.HasPrefix(before, "shares={}\nlinux-parts=[]\nlinux-jobs={}\nmacos=null\nwindows=null\nreproduce-parts=[]\nreproduce-jobs={}\ntests=null\nproducers=") ||
-		strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
-		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
+	if err := writeOutputs(&empty, hostedPlan{}); err != nil {
+		t.Fatal(err)
 	}
-	var got map[string]string
-	if err := unpack(line, &got); err != nil || !maps.Equal(keys, got) {
-		t.Fatalf("key map did not round trip: %v", err)
+	if output.String() != empty.String() {
+		t.Fatal("step outputs depend on the planned key map")
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var artifact struct {
+		Keys map[string]string `json:"keys"`
+	}
+	if err := json.Unmarshal(data, &artifact); err != nil || !maps.Equal(keys, artifact.Keys) {
+		t.Fatalf("plan lost task keys: %v", err)
 	}
 }

@@ -1,0 +1,14 @@
+name: Read the planned task keys
+description: Use the key map from this run's hosted plan for every role.
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: hosted-plan
+        path: ${{ runner.temp }}/hosted-plan
+    - name: Extract the planned keys
+      shell: bash
+      run: |
+        jq -ce '.keys | select(type == "object" and length > 0)' \
+          "$RUNNER_TEMP/hosted-plan/plan.json" > "$RUNNER_TEMP/keys.json"

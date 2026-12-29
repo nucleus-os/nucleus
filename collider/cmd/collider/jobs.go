@@ -242,15 +242,13 @@ func listed(jobs []cijobs.Job) []cijobs.Job {
 
 // writeOutputs writes the plan as a step's outputs: every job's registry
 // share, the jobs a push or a qualification runs, the job that produces each
-// task, and the keys.
+// task. The complete key map travels in the hosted-plan artifact. Even
+// compressed, it can exceed the per-string limit when launching a process.
 //
 // A role with one job has it whole, or null. The jobs of a matrix are two
 // outputs, their parts and what each part does: the workflow's matrix holds
 // only the parts, so GitHub names each job by its part, and "[]" tells a
 // matrix with no job from an output that is missing.
-//
-// The products action receives keys in one environment variable. The full
-// JSON exceeds Linux's per-string limit, so compress it for transit.
 func writeOutputs(output io.Writer, decided hostedPlan) error {
 	var text strings.Builder
 	shares := map[string]int{}
@@ -299,10 +297,6 @@ func writeOutputs(output io.Writer, decided hostedPlan) error {
 	}
 	text.WriteString("producers=")
 	if err := pack(&text, producers(decided.Jobs)); err != nil {
-		return err
-	}
-	text.WriteString("\nkeys=")
-	if err := pack(&text, decided.Keys); err != nil {
 		return err
 	}
 	text.WriteByte('\n')

@@ -90,7 +90,6 @@ jobs:
       reproduce-jobs: ${{ steps.scope.outputs.reproduce-jobs }}
       fetch-parts: ${{ steps.scope.outputs.fetch-parts }}
       fetch-jobs: ${{ steps.scope.outputs.fetch-jobs }}
-      keys: ${{ steps.plan.outputs.keys }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -183,7 +182,6 @@ jobs:
           name: ${{ env.NAME }}
           mode: reproduce
           tasks: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
           await: 5m
       - name: Keep the reproduction results
@@ -268,14 +266,13 @@ jobs:
       - uses: ./.github/actions/select-xcode
         if: runner.os == 'macOS'
       - uses: ./.github/actions/planning
+      - uses: ./.github/actions/planned-keys
       - name: Retrieve only the attested releases from this plan
         shell: bash
         env:
-          KEYS: ${{ needs.plan.outputs.keys }}
           ROLE: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].role }}
           RELEASES: ${{ fromJSON(needs.plan.outputs.fetch-jobs)[matrix.part].releases }}
         run: |
-          printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           mkdir "$RUNNER_TEMP/fetched"
           # Release names reach Collider as written, never as the files a
           # shell would match them against.

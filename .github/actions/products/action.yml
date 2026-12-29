@@ -27,9 +27,6 @@ inputs:
       Registry token with packages write access: required in publish mode,
       and in reproduce mode what records each reproduction that matched
     default: ''
-  keys:
-    description: Base64-encoded gzip JSON of the run's planned keys
-    default: ''
   await:
     description: How long a job waits for products other jobs publish or share
     default: 100m
@@ -63,6 +60,7 @@ runs:
           git -C "$DIRECTORY" worktree add --quiet --detach "$directory" HEAD
         fi
         printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+    - uses: ./.github/actions/planned-keys
     - name: Resolve the products
       id: resolve
       shell: bash
@@ -70,7 +68,6 @@ runs:
       env:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
-        KEYS: ${{ inputs.keys }}
         NAME: ${{ inputs.name }}
       run: |
         # Task patterns reach Collider as written, never as the files a
@@ -82,16 +79,12 @@ runs:
         # host's package reads its local swift-java packages.
         git submodule update --init -- third-party/tracy \
           third-party/swift-java third-party/swift-java-jni-core
-        if [[ -n "$KEYS" ]]; then
-          printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
-          printf 'COLLIDER_EXPECT_KEYS=%s\n' "$RUNNER_TEMP/keys.json" >> "$GITHUB_ENV"
-        fi
         # Only a task this host must execute needs the role: plan says
         # whether any does, without fetching or failing on a miss.
         if [[ "$MODE" != reproduce ]]; then
           # shellcheck disable=SC2086
           tools/collider plan --json \
-            ${KEYS:+--expect-keys "$RUNNER_TEMP/keys.json"} $TASKS > "$RUNNER_TEMP/plan.json"
+            --expect-keys "$RUNNER_TEMP/keys.json" $TASKS > "$RUNNER_TEMP/plan.json"
           if jq -e 'all(.[]; .state == "hit" or .state == "cached")' "$RUNNER_TEMP/plan.json" > /dev/null; then
             printf 'hit=true\n' >> "$GITHUB_OUTPUT"
           fi
@@ -134,7 +127,7 @@ runs:
         set -f
         # shellcheck disable=SC2086
         tools/collider build --reproduce ${COLLIDER_REGISTRY_TOKEN:+--prove} --await "$AWAIT" \
-          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
+          --expect-keys "$RUNNER_TEMP/keys.json" --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Build and publish the products
       id: build
       if: inputs.mode == 'publish' && steps.resolve.outputs.hit != 'true'
@@ -151,7 +144,7 @@ runs:
         set -f
         # shellcheck disable=SC2086
         tools/collider build --publish --await "$AWAIT" \
-          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
+          --expect-keys "$RUNNER_TEMP/keys.json" --results "$RUNNER_TEMP/results.json" $TASKS
     - name: Expose the run's artifacts
       id: run-store
       if: inputs.mode == 'share' && steps.resolve.outputs.hit != 'true'
@@ -170,7 +163,7 @@ runs:
         set -f
         # shellcheck disable=SC2086
         tools/collider build --share-with-run --await "$AWAIT" \
-          ${COLLIDER_EXPECT_KEYS:+--expect-keys "$COLLIDER_EXPECT_KEYS"} --results "$RUNNER_TEMP/results.json" $TASKS
+          --expect-keys "$RUNNER_TEMP/keys.json" --results "$RUNNER_TEMP/results.json" $TASKS
     # The run's verdict judges by what each job built, which no store records.
     # A rerun job adds its results to those of the attempts before.
     - name: Keep what this job built for the verdict

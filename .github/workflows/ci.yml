@@ -132,7 +132,6 @@ jobs:
       linux-jobs: ${{ steps.plan.outputs.linux-jobs }}
       macos: ${{ steps.plan.outputs.macos }}
       windows: ${{ steps.plan.outputs.windows }}
-      keys: ${{ steps.plan.outputs.keys }}
       shares: ${{ steps.plan.outputs.shares }}
       producers: ${{ steps.plan.outputs.producers }}
       tests: ${{ steps.plan.outputs.tests }}
@@ -203,7 +202,6 @@ jobs:
           name: ${{ fromJSON(needs.plan.outputs.linux-jobs)[matrix.part].name }}
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
           tasks: ${{ fromJSON(needs.plan.outputs.linux-jobs)[matrix.part].tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
   # One Mac does both kinds of work, and none starts for a push that needs
@@ -239,7 +237,6 @@ jobs:
           name: macos
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
           tasks: ${{ fromJSON(needs.plan.outputs.macos).tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
       - name: Test Collider and its launcher
         if: ${{ !cancelled() && fromJSON(needs.plan.outputs.tests || '{}').macos.packages != '' }}
@@ -279,7 +276,6 @@ jobs:
           name: windows
           mode: ${{ needs.plan.outputs.protected == 'true' && 'publish' || 'share' }}
           tasks: ${{ fromJSON(needs.plan.outputs.windows).tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
           token: ${{ needs.plan.outputs.protected == 'true' && secrets.GITHUB_TOKEN || '' }}
 
   # Once every check of the attempt has ended, one job says what the attempt

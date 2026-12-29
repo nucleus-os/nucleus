@@ -34,7 +34,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
-      keys: ${{ steps.plan.outputs.keys }}
       reproduce-parts: ${{ steps.plan.outputs.reproduce-parts }}
       reproduce-jobs: ${{ steps.plan.outputs.reproduce-jobs }}
     steps:
@@ -91,7 +90,6 @@ jobs:
           name: ${{ env.NAME }}
           mode: reproduce
           tasks: ${{ fromJSON(needs.plan.outputs.reproduce-jobs)[matrix.part].tasks }}
-          keys: ${{ needs.plan.outputs.keys }}
           directory: reproduction
           await: 5m
           token: ${{ secrets.GITHUB_TOKEN }}
