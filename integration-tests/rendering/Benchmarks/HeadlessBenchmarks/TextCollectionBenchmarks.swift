@@ -122,7 +122,16 @@ private func textDocumentWorkload(paragraphCount: Int) -> BenchmarkWorkload {
 
 @MainActor
 private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
-    BenchmarkWorkload(
+    let height = 480.0
+    let minimumRowHeight = 24.0
+    let cellHeight = 72.0
+    // These offsets advance in one direction without an idle preparation
+    // turn. Keep at most two viewports behind the visible one. The first
+    // row can meet the top edge partway through.
+    func preparedRows(_ rowHeight: Double) -> UInt64 {
+        UInt64(((height + min(2 * height, 1_500)) / rowHeight).rounded(.up)) + 1
+    }
+    return BenchmarkWorkload(
         category: "collection",
         name: "virtualized-list-grid-\(itemCount)",
         inputSize: UInt64(itemCount),
@@ -130,10 +139,8 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
         budgets: [
             .exact("list_rows", UInt64(itemCount)),
             .exact("grid_items", UInt64(itemCount)),
-            .maximum("list_maximum_materialized", 32),
-            // Six adaptive columns, and the viewport's rows cap
-            // the retained cell set well below one hundred.
-            .maximum("grid_maximum_materialized", 80),
+            .maximum("list_maximum_materialized", preparedRows(minimumRowHeight)),
+            .maximum("grid_maximum_materialized", 6 * preparedRows(cellHeight)),
             .maximum("list_measurement_cache", 2_048),
             .maximum("grid_measurement_cache", 4_096),
         ],
@@ -147,11 +154,11 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
 
                 var listMeasurements: UInt64 = 0
                 let list = ListView()
-                list.frame = Rect(x: 0, y: 0, width: 360, height: 480)
+                list.frame = Rect(x: 0, y: 0, width: 360, height: height)
                 list.makeRow = { View() }
                 list.measureRow = { item, _ in
                     listMeasurements &+= 1
-                    return 24 + Double(item.revision)
+                    return minimumRowHeight + Double(item.revision)
                 }
                 list.applySnapshot(snapshot)
                 list.layoutIfNeeded()
@@ -181,9 +188,9 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
 
                 var gridMeasurements: UInt64 = 0
                 let grid = VirtualGridView()
-                grid.frame = Rect(x: 0, y: 0, width: 640, height: 480)
+                grid.frame = Rect(x: 0, y: 0, width: 640, height: height)
                 grid.columns = .adaptive(minimumWidth: 96, maximumCount: 8)
-                grid.cellSizing = .fixedHeight(72)
+                grid.cellSizing = .fixedHeight(cellHeight)
                 grid.makeCell = { View() }
                 grid.measureCellHeight = { item, _ in
                     gridMeasurements &+= 1
@@ -199,6 +206,17 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
                 }
                 grid.applySnapshot(try CollectionSnapshot(items: movedItems))
                 grid.layoutIfNeeded()
+
+                // A replaced snapshot starts from visible content alone.
+                let rows = list.visibleRowRange()
+                let cells = grid.visibleItemRange()
+                guard !rows.isEmpty, list.materializedRowCount == rows.count,
+                    !cells.isEmpty, grid.materializedCellCount == cells.count
+                else {
+                    throw BenchmarkFailure.semantic(
+                        "after replacement list has \(list.materializedRowCount) rows for \(rows), "
+                            + "grid has \(grid.materializedCellCount) cells for \(cells)")
+                }
 
                 var checksum = UInt64(itemCount)
                 checksum.mix(UInt64(list.selectedItemIDs.count))
