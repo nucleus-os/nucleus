@@ -249,7 +249,8 @@ on Linux and macOS. Keep the layout scorecard, the
 [publication comparison](../../graphics/render-benchmarking.md#batch-acceptance)
 and the [renderer controls](../../graphics/native-render-qualification.md#incremental-scene-and-display-checks)
 as separate evidence. The [publication pixels](../../graphics/render-benchmarking.md#publication-pixels)
-match fresh scenes on Vulkan and Metal. The combined check remains open.
+match fresh scenes on Vulkan and Metal. The [combined run](#swift-list-under-glass)
+failed the scaling gate in frame planning on both hosts.
 
 1. Warm a list under glass. Edit one visible label without changing its
    size. Repeat with a wrapping edit that moves later rows. Translate a
@@ -286,6 +287,137 @@ Repeat with mixed Swift and React roots during
 Measure React commit and binding costs separately with the Swift run as
 the control.
 
+### Swift list under glass
+
+**December 29, 2026 UTC. The structural gate failed on both hosts.**
+For a text edit the [window](../../../integration-tests/rendering/Sources/RendererScenes/MutationWindow.swift)
+measured one row, visited five views during publication, recompiled one
+layer and drew eight operations in each four-row case. Growing a static
+square from 100 tiles to 10,000 took the plan from 108 operations to
+10,008. Even moving an accent with no layout, paint or filter reads
+paid for the whole scene.
+
+The same [list](../../../integration-tests/rendering/Sources/MutationScenes/MutationList.swift)
+runs on both displays and in the [pixel check](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/MutationPixels.swift).
+After fullscreen settles and 18 warmup edits, signal the resting window.
+Repeat a same-size text edit, wrap or unwrap and a four-point translation
+120 times each, driven by frame callbacks. Finish with an unchanged turn.
+The large case subdivides the same square at fixed depth. The rows case
+returns to 100 tiles and grows the column from four rows to ten.
+
+Run these selectors on their owning machines. Coordinate physical
+display use first. The display tests check the fixture, accounting and
+attribution. Compare the three reports to judge scaling.
+
+| Collider test lane | Filter | Evidence |
+| --- | --- | --- |
+| `gpu-drm.linux-x86_64` | `mutationMatchesFreshScene` | Vulkan `20261229T192753.823Z-1196702462` |
+| `apple-gpu.GPUViewportTests.macos-arm64` | `mutationMatchesFreshScene` | Metal `20261229T192800.315Z-1439284362` |
+| `session-kms.linux-x86_64` | `mutationStaysOnOneOutput` | Two virtual outputs `20261229T193007.735Z-98510397` |
+| `session-seat.linux-x86_64 --interrupt-desktop` | `ApplicationSceneTests/mutationToPresentation` | Linux `20261229T192909.965Z-2366540727` |
+| `mac-display.macos-arm64 --interrupt-desktop` | `ApplicationSceneTests/mutationToPresentation` | macOS `20261229T192913.892Z-3362751931` |
+
+Three controls mattered before measuring.
+
+- A synthesized black fill at the material's opacity covered the glass.
+  The attachment now supplies opacity once. Each text change filters
+  the content below the material. The first grid placement overlapped
+  the sampling halo. Moving it beyond the reads kept drawing constant.
+  The pixel check requires a filter, disjoint reads and a changed image.
+- Each of six successive states in all three cases matched independent
+  row and label geometry and a cold 2× redraw byte for byte on each GPU.
+  A rejected text edit left the revision and paint count intact. Retry
+  committed once. A held compiled view retained its appearances while
+  the new one matched a fresh walk. A clean turn made no commit.
+  Layers and paint registrations returned to baseline after reclamation.
+- On two virtual outputs, 12 edits initially caused 12 unchanged frame
+  attempts on the neighbor. The [output demand fix](../../graphics/native-render-qualification.md#output-demand)
+  brought those to zero with zero presentations there.
+
+**Work per edit.** Row counts measure calls and changes at the list's
+layout boundary. Visits count the publisher's view traversal. Detached
+bytes count populated layer-table slots held across an edit, excluding
+spare capacity, allocator overhead and separate drawing resources.
+Measure them offscreen to keep old readers and comparison walks out of
+the timed application. The display runs count material source pixels
+including the halo, not memory traffic. Read counts below are medians.
+
+| Case | Edit | Rows measured / moved or resized | Visits | Snapshots / translations | Detached bytes | Recompiled | Drawn | Read pixels Linux / Mac |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Small | Text | 1 / 0 | 5 | 1 / 0 | 14,720 | 1 | 8 | 54,756 / 256,036 |
+| Large | Text | 1 / 0 | 5 | 1 / 0 | 15,800 | 1 | 8 | 54,756 / 256,036 |
+| Small | Wrap | 1 / 4 | 8 | 2 / 3 | 14,720 | 5 | 8 | 69,732 / 312,708 |
+| Large | Wrap | 1 / 4 | 8 | 2 / 3 | 15,800 | 5 | 8 | 69,732 / 312,708 |
+| Rows | Wrap | 1 / 10 | 14 | 2 / 9 | 30,080 | 11 | 14 | 84,708 / 369,380 |
+| Small | Move | 0 / 0 | 3 | 1 / 0 | 3,200 | 1 | 2 | 0 / 0 |
+| Large | Move | 0 / 0 | 3 | 1 / 0 | 14,920 | 1 | 2 | 0 / 0 |
+
+Text and wrap each registered 136 paint bytes and repainted one picture.
+The wrap changed the first row's height and translated the rest. The
+damaged area tracked the filter reads. The move reused the painting and
+damaged 576 pixels on Linux and 2,304 on the Mac. A move detached one
+partially populated leaf in the small grid and a fuller one in the large
+grid. The number of records in that leaf rose from 3 to 15.
+
+**Physical results.** One optimized run per host at fixed 120 Hz,
+automatic clocks, ordinary desktop load, no load worker or GPU trace.
+Linux used the RTX 4090 for Vulkan and HDMI-A-2 scanout at 3840 × 2160
+with NVIDIA 620.85.02 image timing on 7.3.0-15-generic. The M2 Ultra
+used Metal at 2560 × 1440 points with 5120 × 2880 backing. These are
+diagnostic samples. A migration still needs [matched trials](../../graphics/render-benchmarking.md#acceptance-and-reporting)
+and clock observations.
+
+Each row has 120 mutations, accepted revisions, submissions and successful
+retirements. Times are milliseconds. Take nearest ranks of the whole
+interval from the Swift mutation to the first attributed presentation.
+Linux supplied Wayland estimates. The Mac supplied drawable presented
+times. The Mac rows case discarded two text and ten wrap submissions.
+Exclude those from latency. Neither host had receipts, pending feedback,
+cancellations or lost records. The logs retain one `observation` per
+attempt with the edit time, window, generation, serial, revision,
+callback, submission end, planning duration, retirement, presentation,
+sequence, uncertainty, outcome and completion time in nanoseconds
+where applicable.
+
+| Host | Case | Edit | Shown | Mutation to presentation p50 / p95 / p99 / max | Planning p50 | Callback to submit p99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux | Small | Text | 120 | 9.55 / 10.11 / 10.30 / 15.95 | 0.31 | 3.30 |
+| Linux | Large | Text | 120 | 42.19 / 43.40 / 43.75 / 50.46 | 26.33 | 43.95 |
+| Linux | Rows | Text | 120 | 9.45 / 10.80 / 10.93 / 11.01 | 0.34 | 3.91 |
+| Linux | Small | Wrap | 120 | 9.59 / 10.14 / 16.68 / 17.20 | 0.31 | 3.14 |
+| Linux | Large | Wrap | 120 | 42.32 / 43.34 / 43.64 / 43.73 | 25.64 | 36.21 |
+| Linux | Rows | Wrap | 120 | 9.49 / 10.78 / 10.89 / 10.91 | 0.33 | 2.52 |
+| Linux | Small | Move | 120 | 9.60 / 10.15 / 15.95 / 17.36 | 0.30 | 2.19 |
+| Linux | Large | Move | 120 | 42.16 / 43.37 / 43.55 / 43.61 | 25.55 | 38.65 |
+| Linux | Rows | Move | 120 | 9.43 / 10.91 / 10.98 / 10.99 | 0.33 | 2.31 |
+| Mac | Small | Text | 120 | 24.21 / 24.38 / 24.77 / 24.87 | 1.87 | 6.81 |
+| Mac | Large | Text | 120 | 109.00 / 112.70 / 112.84 / 113.78 | 36.19 | 47.31 |
+| Mac | Rows | Text | 118 | 24.14 / 24.42 / 24.69 / 32.54 | 2.01 | 7.04 |
+| Mac | Small | Wrap | 120 | 24.22 / 24.33 / 24.70 / 32.33 | 1.99 | 6.97 |
+| Mac | Large | Wrap | 120 | 106.03 / 110.01 / 110.47 / 110.82 | 36.01 | 47.37 |
+| Mac | Rows | Wrap | 110 | 24.15 / 24.38 / 24.81 / 32.37 | 2.07 | 7.49 |
+| Mac | Small | Move | 120 | 24.22 / 24.37 / 24.92 / 32.28 | 1.88 | 5.34 |
+| Mac | Large | Move | 120 | 108.97 / 113.01 / 113.43 / 113.47 | 35.87 | 50.40 |
+| Mac | Rows | Move | 120 | 24.13 / 24.38 / 24.83 / 31.00 | 2.06 | 5.54 |
+
+Eligible misses remain unknown on both hosts. None of the 359 adjacent
+pairs per case supplied the independent sequence or uncertainty bounds
+needed to count slots. The Linux desktop presented 360 frames and made
+one unchanged attempt per case. It counted two missed compositor deadlines
+in the small case and zero in the others. Those counters cannot establish
+application eligibility. The first Linux callback timestamp predates
+the pause for the start signal. Its duration includes idle time. The
+mutation intervals start after that pause.
+
+**Next.** The [draft](../../../frameworks/rendering/Sources/FrameExecution/PreparedFrame.swift)
+times the [complete walk](../../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift),
+occlusion, resource summary and content lookup together. Damage and
+composition follow. The large case exceeds 8.33 ms in planning alone.
+The Mac's large text edit also took 96.61 ms from mutation to submission
+at the median. Check the wait before its rendering callback separately.
+Follow the [planner checks](../../graphics/native-render-qualification.md#incremental-frame-planning)
+before repeating this gate.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
@@ -293,8 +425,8 @@ as regression controls for native layout and the NitroUI provider.
 The optimization effort closed after the view lifetime changes at
 `f96262755`. The former targets of 30/36 same-view leads and a lead on
 every live operation were unmet and retired. Dedicated numerical tuning
-and a final cross-host benchmark pass were deferred. The next check
-follows a [Swift mutation to presentation](#mutation-to-presentation).
+and a final cross-host benchmark pass were deferred. The separate
+[Swift display check](#mutation-to-presentation) measures the application path.
 
 Reopen optimization when a repeated regression, a missed budget or a
 profile of an application interaction identifies a layout cost. Reproduce

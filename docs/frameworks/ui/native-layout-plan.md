@@ -1,8 +1,9 @@
 # Native Swift layout plan
 
-Status: active. Phases 1 through 4 are complete. Next, verify
-[mutation to presentation](native-layout-qualification.md#mutation-to-presentation)
-with Swift alone on Linux and macOS. After those [native UI checks](../../README.md#native-ui),
+Status: active. Phases 1 through 4 are complete. The Swift
+[mutation to presentation check](native-layout-qualification.md#mutation-to-presentation)
+exposed work proportional to the whole scene in frame planning.
+After the [native UI checks](../../README.md#native-ui) pass,
 Phase 5 lands in [NitroUI platform Phase 2](../nitro-ui/nitro-ui-platform-plan.md#phase-2--run-nitro-and-the-nitroui-runtime-on-nucleus)
 and Phase 6 in platform Phase 3.
 

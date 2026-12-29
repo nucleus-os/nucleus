@@ -98,6 +98,48 @@ can start early. Unresolved interruptions, moving links, multiple hosts,
 rotation and resizing motion can still include every output. The checks
 establish neither minimum work in those cases nor physical idle power.
 
+The [Swift application](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass)
+exposed a separate boundary case. In `20261229T191947.470Z-1188452922`
+the neighboring virtual output requested a scene frame for every
+fullscreen commit. The margin for possible motion extended beyond the
+static window. [FrameDemand](../../frameworks/rendering/Sources/FramePlanning/FrameDemand.swift)
+now uses the walk's aligned geometry and clip for stationary translations
+without shadows or surface effects. A fractional-scale test covers
+rounding short of the edge, crossing by one pixel and vacating it.
+Linux `20261229T192700.956Z-3291730227` and macOS
+`20261229T192705.365Z-197332273` passed the frame and host tests.
+On virtual KMS, `20261229T193007.735Z-98510397` saw zero presentations
+and zero unchanged frames on the neighbor during twelve local edits.
+This checks frame attempts. Reactor wakes and physical power need
+separate evidence.
+
+### Incremental frame planning
+
+The [Swift list](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass)
+fails between incremental compilation and drawing. Keep one scene
+compiler and the [existing ownership boundaries](rendering-architecture.md#scene-and-execution-graph).
+Qualify the following work in order.
+
+1. Count appearances visited, operations lowered and copied, coverage
+   checks, resource lookups, damage comparisons and repair candidates.
+   Separate plan creation from time waiting for a render opportunity.
+   Include a tiny change with a large visible but unrelated sibling.
+2. Retain ordered appearances per target. Use the compiled change set,
+   old and new placement, inherited inputs and paint generations to
+   replace only affected ranges. Include removal and skipped revisions.
+   Preserve earlier readers. Bound retained bytes and rebuild on a cold
+   target, lost history or an incompatible generation.
+3. Propagate changed coverage through order, occlusion and effect reads.
+   Keep resource and contribution summaries current without flattening
+   the entire plan. Follow actual roots for copies, direct scanout and
+   destination repair. Invalidate security-sensitive history on lock
+   transitions. Keep acknowledgment separate from preparation.
+4. Compare every result with the full walk and a cold redraw, including
+   rejected submissions, exposure after occlusion, moving glass, scroll,
+   scale changes and multiple outputs. Check the counts at fixed impact
+   through execution. Repeat physical timing on each host before closing
+   the Swift gate.
+
 ### Display submissions
 
 In the [request histories](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)
