@@ -886,7 +886,27 @@ Receipt to core includes adoption and any wait for the target. Remaining
 core time excludes plan, damage, acquisition, recording and finalization.
 It includes admission, scene synchronization and presentation. The handoff
 accounts for little of the interval on either host. Keep the render owner
-independent and investigate the work shared by both planners.
+independent.
+
+**Stationary layers.** A retained patch already compares its appearances
+with the previous plan. Keep the first changed operation there, including
+content-only changes. Use that boundary only against the exact predecessor.
+Skip the stationary stack when it extends beyond the repair candidates.
+Keep the same filter dependency checks when constructing the stack key.
+Other plans still compare the drawings. The
+[incremental checks](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
+compare keys against a fresh walk across command pages, changes of paint,
+candidate limits and older histories (`20261229T223202.352Z-2551557883`).
+Metal and Vulkan redraw checks passed in `20261229T223304.730Z-2133212121`
+and `20261229T223508.177Z-2862083232`.
+
+Repeat the two runs above with the same modes. Mac
+`20261229T223206.153Z-2654046319` and Linux
+`20261229T223300.594Z-1185236429` each showed all 1,800 edits. Motion
+damage fell from 234 to 144 µs median on Mac and 35 to 22 µs on Linux.
+Mac motion used 2.97 million instructions per edit, down from 3.23.
+Callback to submit p99 was 2.95 ms on Mac and 0.92 ms on Linux, previously
+2.94 and 0.79 ms. The saved work did not establish a tail latency gain.
 
 ## Layout performance
 

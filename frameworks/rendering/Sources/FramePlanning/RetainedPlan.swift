@@ -49,6 +49,9 @@ struct RetainedPlan: Sendable {
     var lastOpaque = -1
     var edits = LayerIndex<DrawnAppearance>()
     var changed: Set<LayerAppearance> = []
+    /// The first operation whose appearance changed from the predecessor.
+    /// Every other operation kept its slot and all textures are valid paints.
+    var firstChange = Int.max
 
     init?(
         _ plan: FramePlan, snapshot: RenderSnapshot, target: RenderTarget,
@@ -82,7 +85,8 @@ struct RetainedPlan: Sendable {
                 let op = plan.ops[cursor]
                 if op.opaqueArea != nil { lastOpaque = cursor }
                 if case .textureQuad(let quad) = op {
-                    guard quad.role == .paint, let handle = quad.texture else { return nil }
+                    guard quad.role == .paint, let handle = quad.texture, handle.isValid
+                    else { return nil }
                     paintUses[handle.raw] =
                         paintUses[handle.raw] == nil
                         ? .unique(paintUses.count) : .shared
@@ -161,6 +165,7 @@ extension FramePlan {
         next.revision = snapshot.revision
         next.sampled = snapshot.tree.layers.changed
         next.changed = []
+        next.firstChange = .max
         next.localPaint = []
         var cursor = 0
         for owner in patch.appearances.indices {
@@ -179,7 +184,8 @@ extension FramePlan {
                 else { return nil }
                 switch (old, new) {
                 case (.textureQuad(let lhs), .textureQuad(let rhs)):
-                    guard rhs.role == .paint, let before = lhs.texture, let after = rhs.texture
+                    guard rhs.role == .paint, let before = lhs.texture, let after = rhs.texture,
+                        after.isValid
                     else { return nil }
                     if lhs.texture != rhs.texture || lhs.localPaintDamage != rhs.localPaintDamage {
                         guard case .unique(let slot) = next.paintUses[before.raw]
@@ -204,6 +210,9 @@ extension FramePlan {
             guard let old = drawing(id), var value = patch.base[id], old.window == value.window
             else { return nil }
             value.order = old.order
+            if value != old || value.content != .none {
+                next.firstChange = min(next.firstChange, range.lowerBound)
+            }
             next.edits[id.layer] = value
             next.changed.insert(id)
         }
@@ -240,6 +249,10 @@ extension FramePlan {
     package func stationaryPrefix(from previous: FramePlan, candidates: Int)
         -> FrameComposition.Prefix?
     {
-        stationaryPrefix(limit: candidates) { previous.drawing($0) }
+        if let retained, let old = previous.retained, retained.predecessor === old.version {
+            guard retained.firstChange < candidates else { return nil }
+            return stationaryPrefix(endingAt: retained.firstChange)
+        }
+        return stationaryPrefix(limit: candidates) { previous.drawing($0) }
     }
 }

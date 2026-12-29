@@ -90,6 +90,9 @@ import Testing
         #expect(plan.drawn == fresh.drawn)
         #expect(plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
         #expect(base.plan.drawn != fresh.drawn)
+        let prefix = try #require(fresh.stationaryPrefix(since: base.plan.drawn))
+        #expect(plan.stationaryPrefix(from: base.plan, candidates: prefix.end) == nil)
+        #expect(plan.stationaryPrefix(from: base.plan, candidates: prefix.end + 1) == prefix)
     }
 
     @Test func replacementPreservesOldPaintsAndSharingRebuildsTheSummary() throws {
@@ -125,6 +128,9 @@ import Testing
                 summary.paintRequests.map(\.reference)
                     == fresh.resourceSummary.paintRequests.map(\.reference))
             #expect(next.plan.drawn == fresh.drawn)
+            #expect(
+                next.plan.stationaryPrefix(from: prior, candidates: next.plan.ops.count)
+                    == fresh.stationaryPrefix(since: prior.drawn))
             return next
         }
         let new = paints.register(
@@ -168,6 +174,13 @@ import Testing
                 tree: sample.tree, damage: sample.damage,
                 target: target, frame: next.plan.frame)
             #expect(next.plan.drawn == fresh.drawn)
+            let prior = try #require(history.previous)
+            #expect(
+                next.plan.stationaryPrefix(from: prior, candidates: next.plan.ops.count)
+                    == fresh.stationaryPrefix(since: prior.drawn))
+            #expect(
+                next.plan.stationaryPrefix(from: first, candidates: next.plan.ops.count)
+                    == fresh.stationaryPrefix(since: baseline))
             let expected = fresh.damage(since: history.layers, preservesContents: true)
             #expect(next.repair.damage.repair == expected.repair)
             let reference = FrameComposition(fresh, output: fresh.bounds, repair: expected.repair)

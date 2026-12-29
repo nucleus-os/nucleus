@@ -730,9 +730,13 @@ package struct FramePlan: Sendable {
             guard case .textureQuad(let quad) = ops[index] else { return true }
             return (quad.role == .content || quad.role == .paint) && quad.texture?.isValid == true
         }
-        var prefix = FrameComposition.Prefix()
         guard let end = ops.indices.prefix(limit).first(where: { !isStationary($0) })
         else { return nil }
+        return stationaryPrefix(endingAt: end)
+    }
+
+    func stationaryPrefix(endingAt end: Int) -> FrameComposition.Prefix {
+        var prefix = FrameComposition.Prefix()
         prefix.end = end
         // From the last on, since what one leaves out can be another.
         for backdrop in resourceSummary.backdrops.reversed() where backdrop.operation >= prefix.end
