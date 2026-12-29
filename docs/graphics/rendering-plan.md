@@ -1,7 +1,7 @@
 # Shared rendering and presentation
 
-Status: active. Phases 1 through 8 are complete.
-[Phase 9](#phase-9--derive-demand-per-output) is under way.
+Status: active. Phases 1 through 9 are complete.
+[Phase 10](#phase-10--unify-display-submission-identity) is under way.
 [Window frame timing](#phase-12--qualify-window-frame-timing) remains open.
 The deferred [visual checks on Mac windows](native-render-qualification.md#mac-windows-on-metal)
 for resize, display changes and moving glass do not block this sequence.
@@ -582,35 +582,17 @@ recompiled two, then zero on repeat. Full frame planning remains separate.
 
 ## Phase 9 — Derive demand per output
 
-The [virtual display opening checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
-pass with the existing demand policy. Keep the opening frame, lock and
-recovery cases passing as demand becomes selective.
+Complete. [Output demand](../../desktop/compositor/Sources/RenderServerRuntime/DisplayFrameDemand.swift)
+tracks the last revision each output needs. The [coverage check](../../frameworks/rendering/Sources/FramePlanning/FrameDemand.swift)
+uses the model edits, affected branches and reachable motion before the
+first publication drains them. Unknown reach includes the output.
 
-Replace the [desktop's broadcast of scene and animation demand](../../desktop/compositor/Sources/RenderServerRuntime/DisplayFrameDemand.swift)
-with a decision for each output binding. Derive it from the
-[retained scene](rendering-architecture.md#animation-samples-and-output-demand)
-before asking a clock for work. Reuse the compiler's dependency records
-so a local change needs no full scene walk or frame preparation to
-decide which outputs to wake.
-
-1. Map changed contributions and pending motion to affected outputs.
-   Include the old and new footprints, dependencies and what motion
-   can cross before the next sample. Arrange the next wake for delayed
-   starts, entry and the final value. Wake conservatively on uncertainty.
-2. Let a binding acknowledge an unchanged contribution to the revision.
-   Preserve outstanding damage and obligations. Settle a revision only
-   when every current binding has accepted its part or proved it unchanged,
-   and at least one output exists. Invalidate the proof on a change to
-   layout, binding or authorization. Start a new binding with a full view.
-3. Keep cursor, capture, client callbacks, timers, lock and recovery
-   requests independent. Retain demand while blocked and reconsider
-   it when the binding or available credit changes.
-
-**Exit.** On [two stepped displays](native-render-qualification.md#output-demand)
-an animation local to one causes no frame wake, preparation or submission
-on the other. Both show crossings, removals and final values correctly.
-An unchanged acknowledgment creates no presentation feedback or buffer
-release. A capture of the still output stays paced at its own refresh.
+On [two stepped displays](native-render-qualification.md#output-demand),
+local motion left the other display asleep. A window spanning both
+advanced on their independent clocks. Hidden motion finished without
+a frame. Capture alone kept the still output's pace without a flip.
+The [opening and lock checks](../desktop/desktop-handoff-qualification.md#combined-lifecycle)
+passed before and after the change.
 
 ## Phase 10 — Unify display submission identity
 

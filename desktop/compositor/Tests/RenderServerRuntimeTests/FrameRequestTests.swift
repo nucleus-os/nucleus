@@ -96,7 +96,7 @@ private final class RequestScene {
     }
 
     /// Maps a window showing client content on `outputID`.
-    func window(on outputID: UInt64) throws -> Content {
+    func window(on outputID: UInt64, crossing: Bool = false) throws -> Content {
         let wire = allocate()
         var request = WireBuilder()
         request.message(object: compositorObject, opcode: 0) { $0.newId(wire) }
@@ -110,7 +110,8 @@ private final class RequestScene {
         let display = try #require(desktop.server.layout.display(id: outputID))
         let clientSurfaceID = 300 + wire
         surface.renderClientSurfaceID = clientSurfaceID
-        let rect = WindowRect(x: display.logicalRect.x + 40, y: 40, width: 200, height: 100)
+        let x = crossing ? display.logicalRect.maxX - 100 : display.logicalRect.x + 40
+        let rect = WindowRect(x: x, y: 40, width: 200, height: 100)
         let window = desktop.server.createWindow(source: .xdg)
         window.surfaceObjectId = surface.objectId
         let size = RenderSize(w: rect.width, h: rect.height)
@@ -151,12 +152,15 @@ private final class RequestScene {
     }
 
     func changeScene() {
-        let layer = LayerCreated(
+        let right = desktop.server.layout.displays.map { $0.logicalRect.maxX }.max() ?? 4
+        var layer = LayerCreated(
             nodeId: nextNode, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 4, h: 4))
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: Float(right), h: 4))
+        layer.visualStyle = VisualStyle(
+            backgroundColor: Color(r: Float(nextNode % 16) / 16, g: 0, b: 0, a: 1))
         var transaction = RenderModel.Transaction(contextId: compositorContextId)
         transaction.created = [layer]
-        transaction.inserted = [LayerInserted(nodeId: nextNode, parentId: 0, index: 0)]
+        transaction.inserted = [LayerInserted(nodeId: nextNode, parentId: 0, index: .max)]
         nextNode += 1
         guard case .success = desktop.store.ingest(transaction) else {
             Issue.record("the scene change was rejected")
@@ -392,12 +396,28 @@ private final class RequestScene {
         #expect(scene.discarded(second) == 0)
     }
 
+    @Test func aLocalWindowOpensWithoutDrivingTheOtherDisplay() throws {
+        let scene = try RequestScene(outputs: 2)
+        scene.settle()
+        let window = try scene.window(on: 1)
+        let still = scene.backend.replies[2]?.request
+        let frames = try scene.clock(1).submittedSerial
+        scene.settle()
+        #expect(try scene.clock(1).submittedSerial > frames + 1)
+        #expect(scene.backend.replies[2]?.request == still)
+        #expect(try scene.clock(2).acknowledgedRevision == scene.desktop.store.revision)
+        #expect(!scene.desktop.store.presentDirty)
+        #expect(
+            scene.desktop.sceneAuthor.presentedPlace(surfaceID: UInt64(window.surface.objectId))?
+                .scale.x == 1)
+    }
+
     /// A window opens on two displays that compose at their own times. Each
     /// frame shows the motion further along, of one unchanged revision.
     @Test func displaysAnimateOneRevisionAtTheirOwnTimes() throws {
         let scene = try RequestScene(outputs: 2)
         scene.settle()
-        let window = try scene.window(on: 1)
+        let window = try scene.window(on: 1, crossing: true)
         for output in 1...2 as ClosedRange<UInt64> {
             try scene.compose([output])
             try scene.flip()

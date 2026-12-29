@@ -38,9 +38,12 @@ private final class Clocks {
     /// Change the scene on every output and ask `outputID` for a frame, as a
     /// client commit does.
     func damage(_ outputID: UInt64) throws {
-        let layer = LayerCreated(
+        let displays = fixture.desktop.server.layout.displays
+        let right = displays.map { $0.logicalRect.maxX }.max() ?? 4
+        var layer = LayerCreated(
             nodeId: nextNode, kind: .container, position: Point2D(x: 0, y: 0),
-            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 4, h: 4))
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: Float(right), h: 4))
+        layer.initialContent = .external(ClientSurfaceID(raw: UInt32(nextNode)))
         var transaction = RenderModel.Transaction(contextId: compositorContextId)
         transaction.created = [layer]
         transaction.inserted = [LayerInserted(nodeId: nextNode, parentId: 0, index: 0)]
@@ -327,6 +330,133 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(
             try clocks.display(1).clock.missedFrames == 0,
             "60 Hz flips \(flips[1]!.map { $0 - Clocks.start })")
+    }
+
+    @Test func hiddenMotionEndsWithoutAFrameAndDelayedMotionWaitsForItsStart() throws {
+        let clocks = try Clocks([
+            .init(id: 1, pixelWidth: 800, pixelHeight: 600),
+            .init(id: 2, pixelWidth: 800, pixelHeight: 600),
+        ])
+        let desktop = clocks.fixture.desktop
+        let first = try clocks.display(1)
+        let second = try clocks.display(2)
+        let store = desktop.store
+        let id: UInt64 = 900_000
+        var insert = RenderModel.Transaction(contextId: compositorContextId)
+        var layer = LayerCreated(
+            nodeId: id, kind: .container, position: .init(x: -200, y: 40),
+            anchorPoint: .init(), bounds: .init(w: 64, h: 64))
+        layer.initialContent = .external(ClientSurfaceID(raw: 20))
+        insert.created = [layer]
+        insert.inserted = [LayerInserted(nodeId: id, parentId: 0, index: 0)]
+        let before = clocks.backend.replies.mapValues(\.request)
+        try store.ingest(insert).get()
+        store.addAnimation(
+            layerId: id,
+            AnimationRecord(
+                id: .init(raw: 1), layerId: id,
+                animation: .basic(
+                    .init(keyPath: .positionX, fromValue: -200, toValue: -160, duration: 0.1)),
+                beginTimePending: true))
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 200_000_000)
+        #expect(!store.hasActiveAnimations && !store.presentDirty)
+        #expect(store.tree.get(id)?.effectivePosition().x == -160)
+        #expect(clocks.backend.replies.mapValues(\.request) == before)
+
+        let start = clocks.backend.nowNs + 500_000_000
+        store.addAnimation(
+            layerId: id,
+            AnimationRecord(
+                id: .init(raw: 2), layerId: id,
+                animation: .basic(
+                    .init(
+                        keyPath: .positionX, fromValue: -160, toValue: 100, duration: 0.15,
+                        beginTime: Double(start) / 1_000_000_000))))
+        clocks.fixture.run(untilNanoseconds: start - 4 * refresh60)
+        #expect(first.clock.submittedSerial <= 2)
+        #expect(second.clock.nextTickNs == nil)
+        clocks.fixture.run(untilNanoseconds: start + 300_000_000)
+        #expect(first.clock.submittedSerial > 2)
+        #expect(clocks.backend.replies[2]?.request == before[2])
+        #expect(!store.hasActiveAnimations && !store.presentDirty)
+    }
+
+    @Test func onlyTheOutputsInReachOfMotionNeedFrames() throws {
+        let clocks = try Clocks([
+            .init(id: 1, pixelWidth: 800, pixelHeight: 600),
+            .init(id: 2, pixelWidth: 800, pixelHeight: 600, refreshMhz: 144_000),
+        ])
+        let desktop = clocks.fixture.desktop
+        let left = try clocks.display(1)
+        let right = try clocks.display(2)
+        let store = desktop.store
+        let id: UInt64 = 900_000
+        let x = Float(left.logicalRect.x + 80)
+        let destination = Float(right.logicalRect.x + 80)
+        var insert = RenderModel.Transaction(contextId: compositorContextId)
+        var layer = LayerCreated(
+            nodeId: id, kind: .container, position: .init(x: x, y: 40),
+            anchorPoint: .init(), bounds: .init(w: 64, h: 64))
+        layer.initialContent = .external(ClientSurfaceID(raw: 20))
+        insert.created = [layer]
+        insert.inserted = [LayerInserted(nodeId: id, parentId: 0, index: 0)]
+        try store.ingest(insert).get()
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 100_000_000)
+        func move(from: Float, to: Float) {
+            store.addAnimation(
+                layerId: id,
+                AnimationRecord(
+                    id: .init(raw: 1), layerId: id,
+                    animation: .basic(
+                        .init(
+                            keyPath: .positionX, fromValue: from, toValue: to, duration: 0.15,
+                            timingFunction: .linear)),
+                    beginTimePending: true))
+            desktop.armFrames()
+        }
+
+        let still = right.clock.submittedSerial
+        let reply = clocks.backend.replies[2]?.request
+        let moving = left.clock.submittedSerial
+        move(from: x, to: x + 60)
+        #expect(left.clock.nextTickNs != nil)
+        #expect(right.clock.nextTickNs == nil)
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 300_000_000)
+        #expect(left.clock.submittedSerial > moving + 1)
+        #expect(right.clock.submittedSerial == still)
+        #expect(clocks.backend.replies[2]?.request == reply)
+        #expect(right.clock.acknowledgedRevision == store.revision)
+        #expect(!store.presentDirty && !store.hasActiveAnimations)
+
+        // A capture on the other target may prepare a frame. Its fresh
+        // walk has no damage and its own refresh governs the next copy.
+        move(from: x + 60, to: x)
+        for _ in 0..<4 {
+            right.requestRedraw(.screencopy)
+            let tick = try #require(right.clock.nextTickNs)
+            clocks.fixture.run(untilNanoseconds: tick)
+            #expect(clocks.backend.replies[2]?.result == .unchanged)
+            #expect(right.clock.submittedSerial == still)
+            right.requestRedraw(.screencopy)
+            #expect(right.clock.nextTickNs == tick + right.clock.refreshNs)
+        }
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 300_000_000)
+        #expect(right.clock.nextTickNs == nil && right.clock.submittedSerial == still)
+
+        move(from: x, to: destination)
+        #expect(left.clock.nextTickNs != nil && right.clock.nextTickNs != nil)
+        clocks.fixture.run(untilNanoseconds: clocks.backend.nowNs + 300_000_000)
+        #expect(right.clock.submittedSerial > still)
+        #expect(store.tree.get(id)?.effectivePosition().x == destination)
+        #expect(!store.presentDirty && !store.hasActiveAnimations)
+
+        var remove = RenderModel.Transaction(contextId: compositorContextId)
+        remove.removed = [LayerRemoved(nodeId: id)]
+        try store.ingest(remove).get()
+        desktop.armFrames()
+        #expect(right.clock.nextTickNs != nil && left.clock.nextTickNs == nil)
+        _ = try clocks.flip(2)
+        #expect(!store.presentDirty)
     }
 
     @Test func aModeChangeRephasesTheClockOnTheNewGrid() throws {

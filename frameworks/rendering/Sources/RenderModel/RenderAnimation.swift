@@ -669,6 +669,36 @@ package enum Animation: Equatable, Sendable {
         }
     }
 
+    /// A conservative range for one coordinate throughout this motion.
+    /// Spring energy can only decrease. For displacement x and velocity v,
+    /// x² + (v / naturalFrequency)² bounds every later squared displacement.
+    package func range(of component: Int) -> ClosedRange<Float>? {
+        func spring<T>(_ curve: SpringCurve<T>) -> ClosedRange<Float>? {
+            let to = curve.to[component: component]
+            let x = Double(curve.from[component: component]) - Double(to)
+            let v = Double(curve.velocity[component: component]) / curve.motion.naturalFrequency
+            let radius = Float((x * x + v * v).squareRoot())
+            guard radius.isFinite, to.isFinite else { return nil }
+            return (to - radius)...(to + radius)
+        }
+        func basic(_ from: Float, _ to: Float, _ timing: TimingFunction) -> ClosedRange<Float>? {
+            guard from.isFinite, to.isFinite, (0...1).contains(timing.c1y),
+                (0...1).contains(timing.c2y)
+            else { return nil }
+            return min(from, to)...max(from, to)
+        }
+        switch self {
+        case .spring(let a): return spring(a.curve)
+        case .springTransform(let a): return spring(a.curve)
+        case .basic(let a): return basic(a.fromValue, a.toValue, a.timingFunction)
+        case .basicTransform(let a):
+            return basic(
+                a.fromValue[component: component], a.toValue[component: component],
+                a.timingFunction)
+        default: return nil
+        }
+    }
+
     /// The value at presentation time `time`, in seconds, and whether the
     /// animation has finished by then.
     package func evaluate(at time: Double) -> AnimationResult {
@@ -819,7 +849,7 @@ package struct AnimationRecord: Equatable, Sendable {
     /// begin time resolves: it then starts from that animation's presented
     /// value and velocity at its begin time, so interrupted motion stays
     /// continuous.
-    var interrupted: Animation?
+    package internal(set) var interrupted: Animation?
     /// Whether `interrupted` had not begun either, so it begins with this one.
     var interruptedBeginPending = false
 

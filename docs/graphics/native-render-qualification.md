@@ -80,6 +80,24 @@ Compare both outputs at each eligible sample with full evaluation.
 Change layout and lock state, remove the last output and attach another.
 Check for lost work, stale acknowledgments and wakeups after settling.
 
+On December 29 UTC the broadcast control
+(`20261229T024608.890Z-2376088404`) woke and submitted on the 144 Hz
+output while only the 60 Hz output changed. In
+`20261229T025344.777Z-1574197387` the still clock had no tick, the backend
+received no request there and its submission count held steady. Four
+copies requested there during motion returned unchanged one refresh
+apart. The device-free backend checks damage against its previous
+drawing with a fresh walk. The same run covered delayed motion, hidden
+completion, crossing, removal, blocked credit and the
+[Wayland window histories](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift).
+The five virtual KMS opening cases passed in
+`20261229T025506.386Z-4061940413`.
+
+The motion bounds cover a track's full reach. An output it might enter
+can start early. Unresolved interruptions, moving links, multiple hosts,
+rotation and resizing motion can still include every output. The checks
+establish neither minimum work in those cases nor physical idle power.
+
 ### Display submissions
 
 In the [request histories](../../desktop/compositor/Tests/RenderServerRuntimeTests/FrameRequestTests.swift)

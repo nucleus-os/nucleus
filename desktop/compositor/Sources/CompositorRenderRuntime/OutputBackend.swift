@@ -6,6 +6,29 @@ package import CompositorRendererLinux
 package import CompositorServer
 package import RenderModel
 
+/// One binding's view of the model. Retain neither a publication nor a
+/// request. The clock alone knows how far that binding has caught up.
+@MainActor
+package struct OutputSceneDemand {
+    private var coverage = FrameDemand()
+    package init() {}
+
+    package var animating: Bool { coverage.animating }
+    package var lastChange: UInt64 { coverage.lastChange }
+
+    package mutating func observe(_ store: RetainedTreeStore, on display: Display) {
+        let rect = display.logicalRect
+        let size = display.pixelSize
+        let target = RenderTargetAssembly.make(
+            .init(
+                outputId: display.id,
+                logicalRect: .init(x: rect.x, y: rect.y, width: rect.width, height: rect.height),
+                pixelSize: .init(width: size.width, height: size.height),
+                fractionalScale: display.fractionalScale))
+        coverage.update(store.tree, revision: store.revision, target: target)
+    }
+}
+
 /// One frame the desktop asks a backend to show on one output. It carries the
 /// binding it is for, the presentation it aims at, and everything it shows
 /// but the pixels of client images, so a frame and its reply mean the same

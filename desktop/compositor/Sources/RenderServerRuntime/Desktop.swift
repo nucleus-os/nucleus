@@ -107,8 +107,7 @@ package final class Desktop<Backend: OutputBackend> {
                 RenderCommitSink(
                     store: store,
                     resourceHost: resourceHost,
-                    runtimeHost: hostBundle.layersHost,
-                    requestFrame: { frameDemand.requestFrame() })
+                    runtimeHost: hostBundle.layersHost)
             },
             presentedLayer: { layerID in
                 guard let layer = store.presentedTree.get(layerID) else { return nil }
@@ -183,7 +182,10 @@ package final class Desktop<Backend: OutputBackend> {
             else { return nil }
             return display.clock.nextTickNs
         }.min()
-        return [repaint, wayland.nextCallbackNs(outputs: outputIDs)].compactMap { $0 }.min()
+        return [
+            repaint, wayland.nextCallbackNs(outputs: outputIDs),
+            outputIDs == nil ? frameDemand.hiddenEndNs : nil,
+        ].compactMap { $0 }.min()
     }
 
     /// The earliest any output's next frame can start composing, from
@@ -268,7 +270,10 @@ package final class Desktop<Backend: OutputBackend> {
     /// publication from here on carries it.
     private func latchLock() {
         let lock = wayland.sessionLockComposition()
-        if lock != lockComposition { lockGeneration &+= 1 }
+        if lock != lockComposition {
+            lockGeneration &+= 1
+            frameDemand.invalidateScene()
+        }
         lockComposition = lock
     }
 
@@ -276,6 +281,7 @@ package final class Desktop<Backend: OutputBackend> {
     /// to adopt. Nil when the store has no room: a release on its way makes
     /// some, and otherwise only the renderer's own baseline holds it.
     private func publishScene() -> ScenePublication? {
+        frameDemand.observeScene()
         // Each display's frame holds a revision until its display answers, and
         // each renderer one to compare the next with.
         store.readers =

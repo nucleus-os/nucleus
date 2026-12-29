@@ -1109,8 +1109,9 @@ The scene's owner makes every publication, and the render core never reads
 the tree. Each publication carries only the damage since the one before,
 so the core adopts all of them in order, including one whose work it then
 refuses. The desktop publishes for each frame request and window copy, and
-marks the tree presented once the replies show every display has its latest
-revision. A host whose scene and renderer share the main actor does both
+marks a revision presented once at least one display exists and every
+binding has accepted the revision or proved its contribution unchanged.
+A host whose scene and renderer share the main actor does both
 through a [scene publisher](../../backends/skia/Sources/Renderer/render/ScenePublisher.swift).
 [Layer pages](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift)
 share unchanged records. [Ordered child pages](../../frameworks/rendering/Sources/RenderModel/LayerOrder.swift)
@@ -1121,7 +1122,14 @@ Apply a delta only to its named base. For a skipped base compare detached
 pages in both directions, including removals. Shared pages end the search.
 The compiler holds one complete revision and no queue of old indices.
 The owner tracks active animations and modified records as it writes.
-A same-target evaluation with no intervening revision preserves the sample.
+For multiple outputs, the [demand index](../../frameworks/rendering/Sources/FramePlanning/FrameDemand.swift)
+retains layer IDs and host relationships per target. Before publication
+drains the changes, compare the affected branches with their former
+coverage. Include shadows and reachable motion. Rebuild for a changed
+target or lock composition. An unchanged output can advance only from an
+accepted baseline covering its last change. This acknowledgment produces
+no client, scanout or storage event. Hidden finite motion has a lifecycle
+deadline even when no output needs a frame.
 The renderer keeps GPU handles and client obligations outside
 the publication. A detached output or changed lock generation invalidates a
 prepared frame. Layer capture is unavailable while locked.

@@ -1,3 +1,4 @@
+internal import CompositorRenderRuntime
 internal import RenderModel
 internal import CompositorServer  // private framework implementation
 import Tracy
@@ -10,6 +11,7 @@ import Tracy
 package final class DisplayFrameDemand {
     private let server: NucleusCompositorServer
     private let store: RetainedTreeStore
+    private var scenes: [UInt64: OutputSceneDemand] = [:]
 
     init(
         server: NucleusCompositorServer,
@@ -64,22 +66,68 @@ package final class DisplayFrameDemand {
         store.markPresented()
     }
 
-    /// Ask every output for a frame while the tree animates, and until each
-    /// has presented the tree's latest values, so an animation that completes
-    /// on one output's frame reaches the others. What a frame being composed
-    /// will show is known at its reply.
+    /// Motion outside every output still owes its producer a final value.
+    /// Only that lifecycle deadline can wake the loop, with no frame due.
+    private(set) var hiddenEndNs: UInt64?
+
+    func invalidateScene() {
+        scenes.removeAll()
+    }
+
+    /// Record changes before the first publication drains them. Each
+    /// binding remembers the most recent revision it must actually render.
+    func observeScene() {
+        let displays = server.layout.displays
+        guard displays.count > 1 else {
+            if !scenes.isEmpty { invalidateScene() }
+            return
+        }
+        for id in scenes.keys where server.layout.display(id: id) == nil {
+            scenes[id] = nil
+        }
+        for display in displays {
+            scenes[display.id, default: OutputSceneDemand()].observe(store, on: display)
+        }
+    }
+
     func armAnimations() {
-        // An output that left may have been the last one behind.
+        hiddenEndNs = nil
         settlePresented()
         guard server.outputAvailability == .available,
             store.hasActiveAnimations || store.presentDirty
         else { return }
-        for display in server.layout.displays
-        where display.clock.composing == nil {
-            var reasons: RedrawReasons = store.hasActiveAnimations ? .animation : []
+        observeScene()
+        let displays = server.layout.displays
+        if store.hasActiveAnimations, let first = displays.first, !scenes.isEmpty,
+            !scenes.values.contains(where: \.animating)
+        {
+            // Begin or finish hidden tracks without asking a display for a
+            // submission. Recheck the final values before acknowledging them.
+            store.prepareFrame(atPresentationNs: first.now())
+            observeScene()
+            hiddenEndNs = store.nextAnimationEndNanoseconds
+        }
+        let active = store.hasActiveAnimations
+        let begin = active ? store.nextAnimationStartNanoseconds : 0
+        for display in displays where display.clock.composing == nil {
+            let scene = scenes[display.id]
+            if let scene {
+                display.clock.acknowledgeUnchanged(
+                    through: store.revision, lastChange: scene.lastChange)
+            }
+            var reasons: RedrawReasons = []
+            if active && (scene?.animating ?? true) {
+                let now = display.now()
+                if begin > display.clock.target(composingNoEarlierThan: now) {
+                    display.clock.wake(atNs: display.clock.startForTarget(begin), nowNs: now)
+                } else {
+                    reasons.insert(.animation)
+                }
+            }
             if display.clock.acknowledgedRevision != store.revision { reasons.insert(.scene) }
             if !reasons.isEmpty { display.requestRedraw(reasons) }
         }
+        settlePresented()
     }
 
     func didSubmit(_ display: Display) {

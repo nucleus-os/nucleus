@@ -344,6 +344,15 @@ package struct PresentationClock: Sendable {
     // request, and returns whether it did. A reply to an abandoned request
     // changes nothing here.
 
+    /// A model edit outside this binding cannot pay off older damage or
+    /// establish visibility. Only advance from an already accepted baseline.
+    package mutating func acknowledgeUnchanged(through revision: UInt64, lastChange: UInt64) {
+        guard let accepted = acknowledgedRevision, accepted >= lastChange,
+            composing == nil, awaiting == nil, !suspended
+        else { return }
+        acknowledgedRevision = revision
+    }
+
     /// The display accepted `request` at `acceptedNs`, showing `revision`,
     /// having compiled `compiledPipelines` GPU pipelines.
     @discardableResult

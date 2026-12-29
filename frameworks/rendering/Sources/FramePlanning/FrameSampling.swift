@@ -85,19 +85,29 @@ package enum FrameSampling {
         fractionalScale: Double,
         lockContexts: Set<ContextID>?
     ) -> [FrameContribution] {
+        plan(
+            tree: tree, outputID: outputID, logicalRect: logicalRect, pixelSize: pixelSize,
+            fractionalScale: fractionalScale, lockContexts: lockContexts
+        ).clientDraws.map(\.view)
+    }
+
+    /// Evaluate the whole tree independently of the incremental scene index.
+    package static func plan(
+        tree: LayerTree, outputID: UInt64, logicalRect: GlobalLogicalRect,
+        pixelSize: OutputPixelSize, fractionalScale: Double, lockContexts: Set<ContextID>?
+    ) -> FramePlan {
         let target = RenderTargetAssembly.make(
             OutputTargetMetadata(
                 outputId: outputID,
                 logicalRect: logicalRect,
                 pixelSize: pixelSize,
                 fractionalScale: fractionalScale))
-        let plan = PresentationWalk.buildFramePlan(
+        return PresentationWalk.buildFramePlan(
             tree: tree,
             target: target,
             frame: FrameInfo(
                 outputId: outputID, width: pixelSize.width, height: pixelSize.height,
                 scale: Float(fractionalScale)),
             lockContexts: lockContexts)
-        return plan.clientDraws.map(\.view)
     }
 }

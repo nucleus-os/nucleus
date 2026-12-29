@@ -146,9 +146,8 @@ package final class VirtualOutputBackend: OutputBackend {
         /// When the output refreshes, as its flips date it.
         var timeline: RefreshTimeline
         var generation: UInt64
-        /// The scene revision this output last presented, nil before its
-        /// first frame.
-        var presentedRevision: UInt64?
+        /// The last accepted drawing in the device-free backend.
+        var drawn: [LayerAppearance: DrawnAppearance]?
         var presentedLockGeneration: UInt64?
         /// A test keeps the output from taking work.
         var creditWithheld = false
@@ -554,7 +553,7 @@ package final class VirtualOutputBackend: OutputBackend {
         }
         output.attachment = attachment
         // The next frame composes the new placement in full.
-        output.presentedRevision = nil
+        output.drawn = nil
         attached[outputID] = output
         return true
     }
@@ -648,15 +647,8 @@ package final class VirtualOutputBackend: OutputBackend {
             compiled = frame.report.telemetry?.compiledPipelines ?? 0
         } else {
             let sample = scene.samplingAnimations(at: request.targetNs)
-            guard
-                sample != nil || output.presentedRevision != scene.revision
-                    || scene.lockComposition != nil
-                    || output.presentedLockGeneration != scene.lockGeneration
-                    || output.cursor.changesImage(cursorPlan)
-                    || output.presentedAdjustment != request.colorAdjustment
-            else { return reply(.unchanged) }
             let attachment = output.attachment
-            contributions = FrameSampling.contributions(
+            let plan = FrameSampling.plan(
                 tree: (sample ?? scene).tree,
                 outputID: id,
                 logicalRect: GlobalLogicalRect(
@@ -667,6 +659,17 @@ package final class VirtualOutputBackend: OutputBackend {
                     height: attachment.mode.mode.pixelHeight),
                 fractionalScale: attachment.fractionalScale,
                 lockContexts: scene.allowedContexts(on: id))
+            // An independent callback or copy while another display is
+            // animating does not itself change the image on this one.
+            guard
+                !plan.damage(since: output.drawn, preservesContents: true).presented.isEmpty
+                    || scene.lockComposition != nil
+                    || output.presentedLockGeneration != scene.lockGeneration
+                    || output.cursor.changesImage(cursorPlan)
+                    || output.presentedAdjustment != request.colorAdjustment
+            else { return reply(.unchanged) }
+            output.drawn = plan.drawn
+            contributions = plan.clientDraws.map(\.view)
         }
         let submissionID = nextSubmissionID
         nextSubmissionID &+= 1
@@ -683,7 +686,6 @@ package final class VirtualOutputBackend: OutputBackend {
             // DRM display's does.
             output.plane.committed(output.plane.plan(for: cursorPlan))
         }
-        output.presentedRevision = scene.revision
         output.presentedLockGeneration = scene.lockGeneration
         output.cursor.settle(cursorPlan, accepted: true)
         output.cursorCommitNs = nil

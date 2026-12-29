@@ -165,6 +165,13 @@ package struct PropertyLinkGraph: Sendable {
 }
 
 extension LayerTree {
+    /// A cycle or a reader of a moving source can move layers outside the
+    /// source's branch. Static links alone impose no continuous demand.
+    package var hasMovingLinks: Bool {
+        guard !links.isEmpty else { return false }
+        return isLooping || layers.animated.contains { links.readers[$0] != nil }
+    }
+
     /// Bring linked properties up to date with what they follow, visiting only
     /// what `touched` layers reach, or every link when nil. A new `time`, in
     /// nanoseconds on the presentation clock, visits what loops too. Returns

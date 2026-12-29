@@ -231,8 +231,8 @@ package struct LayerTable: Sendable {
     package private(set) var changed = Set<UInt64>()
     // IDs born and removed before the next publication have no reader.
     // Keep tombstones only for records that could be in the prior scene.
-    private var created = Set<UInt64>()
-    private(set) var animated = Set<UInt64>()
+    package private(set) var created = Set<UInt64>()
+    package private(set) var animated = Set<UInt64>()
 
     package var keys: [UInt64] {
         var result = [UInt64]()

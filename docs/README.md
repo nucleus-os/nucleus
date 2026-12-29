@@ -185,10 +185,10 @@ verification below.
     - [Phase 8](graphics/rendering-plan.md#phase-8--compile-animation-samples-incrementally)
       is complete. Animation samples update changed records and their dependents.
     - [Phase 9](graphics/rendering-plan.md#phase-9--derive-demand-per-output)
-      is under way. Use those dependencies to wake only affected outputs.
+      is complete. The desktop scopes changes and motion to affected outputs.
     - [Phase 10](graphics/rendering-plan.md#phase-10--unify-display-submission-identity)
-      gives each accepted display submission one identity through completion,
-      feedback and release.
+      is under way. Give each accepted display submission one identity through
+      completion, feedback and release.
     - [Phase 11](graphics/rendering-plan.md#phase-11--make-clock-transitions-explicit)
       simplifies the clock's work states while preserving scheduling policy.
     - [Phase 12](graphics/rendering-plan.md#phase-12--qualify-window-frame-timing)

@@ -329,6 +329,20 @@ package final class RetainedTreeStore {
         !tree.layers.animated.isEmpty || tree.isLooping
     }
 
+    /// Earliest instant any track needs another sample. A pending start
+    /// or a visible loop needs the next frame.
+    package var nextAnimationStartNanoseconds: UInt64 {
+        if tree.isLooping { return 0 }
+        var begin = Double.infinity
+        for id in tree.layers.animated {
+            for record in tree.get(id)?.animations ?? [] {
+                if record.beginTimePending { return 0 }
+                begin = min(begin, record.animation.beginTime)
+            }
+        }
+        return UInt64(exactly: (begin * 1_000_000_000).rounded(.down)) ?? 0
+    }
+
     /// When the first of the running animations ends, in nanoseconds on the
     /// presentation clock. Renderers sample animations by themselves, so until
     /// then a publisher has nothing to add. An animation that no evaluation has
