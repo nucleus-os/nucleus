@@ -114,6 +114,70 @@ import Testing
         }
     }
 
+    @Test func shortLabelsShareLayoutAndOnlyMatchingInk() throws {
+        let first = Label("Résumé")
+        let other = Label(first.text)
+        let system = first.uiContext.services.textSystem
+        let backend = RecordingBackend()
+        system.installBackend(backend)
+        func draw(_ label: Label, width: Double = 100) -> PaintRecording {
+            label.frame = Rect(width: width, height: 20)
+            let canvas = GraphicsContext(textSystem: system)
+            label.draw(in: canvas)
+            return canvas.recording
+        }
+        let original = draw(first)
+        let same = draw(other)
+        #expect(original == same)
+        #expect(backend.creationCount == 1)
+        other.textColor = Color(1, 0, 0, 1)
+        #expect(original != draw(other))
+        #expect(backend.creationCount == 1)
+        other.text = "Re\u{301}sume\u{301}"
+        #expect(other.text == first.text)
+        _ = draw(other)
+        #expect(backend.creationCount == 2)
+        other.text = first.text
+        _ = draw(other, width: 50)
+        other.fontSize = 17
+        _ = draw(other)
+        other.alignment = .center
+        _ = draw(other)
+        #expect(backend.creationCount == 5)
+        backend.generation += 1
+        let refreshed = draw(first)
+        #expect(backend.creationCount == 6)
+        #expect(refreshed != original)
+        let replacement = RecordingBackend()
+        system.installBackend(replacement)
+        #expect(draw(first) != refreshed)
+        #expect(replacement.creationCount == 1)
+        #expect(backend.releaseCount < backend.creationCount)
+    }
+
+    @Test func labelHistoryIsBoundedAndExcludesLongOrMultilineText() {
+        let context = Application.currentUIContext
+        context.labelLayouts = LabelLayouts(capacity: 2)
+        let backend = RecordingBackend()
+        context.services.textSystem.installBackend(backend)
+        func measure(_ text: String, lines: Int = 1) {
+            let label = Label(text)
+            label.numberOfLines = lines
+            _ = label.intrinsicContentSize
+        }
+        for word in ["a", "b", "c", "c", "b"] { measure(word) }
+        #expect(backend.creationCount == 3)
+        #expect(backend.releaseCount == 1)
+        for _ in 0..<2 {
+            measure(String(repeating: "x", count: 65))
+            measure("b", lines: 2)
+        }
+        #expect(backend.creationCount == 7)
+        measure("a")
+        #expect(backend.creationCount == 8)
+        #expect(backend.releaseCount == 6)
+    }
+
     @Test func oneMeasuredResourceServicesEveryGeometryQuery() throws {
         let system = TextSystem()
         let backend = RecordingBackend()

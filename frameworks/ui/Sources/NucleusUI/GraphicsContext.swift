@@ -65,6 +65,21 @@ public struct PaintRecording: Sendable, Equatable {
 
     package init() {}
 
+    /// A backend or font replacement can change the ink without changing
+    /// any metrics. Identical immutable layouts need no deep comparison.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.commands == rhs.commands, lhs.payload == rhs.payload,
+            lhs.shaderSources == rhs.shaderSources, lhs.textLayouts.count == rhs.textLayouts.count
+        else { return false }
+        for (a, b) in zip(lhs.textLayouts, rhs.textLayouts) {
+            if let storage = a.storage, storage === b.storage { continue }
+            guard a.storage?.generation == b.storage?.generation,
+                a.text.utf8.elementsEqual(b.text.utf8), a == b
+            else { return false }
+        }
+        return true
+    }
+
     /// Whether anything was drawn.
     public var isEmptyDrawing: Bool { commands.isEmpty }
 }

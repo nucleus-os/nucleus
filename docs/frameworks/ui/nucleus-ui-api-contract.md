@@ -226,6 +226,17 @@ style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines
 and draws with the shaped text for the final width.
 
+Each UI context can reuse the most recent 4,096 insertions of short
+single-line label layouts. Both the text and font family must fit 64
+UTF-8 bytes each. The key checks the original text bytes, scaled font,
+proposed width, alignment and line break mode. Never store failed layouts
+or editor contents in this history. Natural and constrained measurements
+remain distinct. Each entry can keep one glyph recording, validated against
+the current foreground and graphics state. Live labels retain their own
+layouts across eviction. A font collection change or backend installation
+invalidates the history on next use. Both per-label lookup and recording
+comparison check the originating backend and generations.
+
 A view owns one ordered set of native children. Layout membership is a
 slot on that attachment. `addSubview` and `setBody` leave placement to
 `layout()`. Use `addArrangedSubview` or `setArrangedBody` for automatic

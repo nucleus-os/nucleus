@@ -320,8 +320,7 @@ public struct TextLayoutResult: Sendable, Equatable {
 package final class TextLayoutStorage {
     package let handle: TextLayoutHandle
     private let backend: any TextLayoutBackend
-    private let installationGeneration: UInt64
-    private let backendGeneration: UInt64
+    package nonisolated let generation: TextSystem.LayoutGeneration
 
     package init(
         handle: TextLayoutHandle,
@@ -330,8 +329,9 @@ package final class TextLayoutStorage {
     ) {
         self.handle = handle
         self.backend = backend
-        self.installationGeneration = installationGeneration
-        self.backendGeneration = backend.generation
+        generation = .init(
+            backend: ObjectIdentifier(backend), installation: installationGeneration,
+            fonts: backend.generation)
     }
 
     isolated deinit {
@@ -339,11 +339,7 @@ package final class TextLayoutStorage {
     }
 
     package func isCurrent(in system: TextSystem) -> Bool {
-        system.matches(
-            backend: backend,
-            installationGeneration: installationGeneration,
-            backendGeneration: backendGeneration
-        )
+        system.layoutGeneration == generation
     }
 
     package func makeLease() -> TextLayoutLease {
@@ -541,15 +537,19 @@ public final class TextSystem {
         reportMetrics?(layoutRequestCount, layoutCreationCount, retainedLayoutHitCount)
     }
 
-    package func matches(
-        backend candidate: any TextLayoutBackend,
-        installationGeneration candidateInstallation: UInt64,
-        backendGeneration candidateBackendGeneration: UInt64
-    ) -> Bool {
-        guard let backend else { return false }
-        return ObjectIdentifier(backend) == ObjectIdentifier(candidate)
-            && candidateInstallation == installationGeneration
-            && candidateBackendGeneration == backend.generation
+    /// Layouts keep their creating backend alive for this identity's lifetime.
+    package struct LayoutGeneration: Equatable, Sendable {
+        let backend: ObjectIdentifier
+        let installation: UInt64
+        let fonts: UInt64
+    }
+
+    package var layoutGeneration: LayoutGeneration? {
+        backend.map {
+            LayoutGeneration(
+                backend: ObjectIdentifier($0), installation: installationGeneration,
+                fonts: $0.generation)
+        }
     }
 
     package func fallbackGlyphPosition(

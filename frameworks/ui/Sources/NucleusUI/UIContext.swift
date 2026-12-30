@@ -93,6 +93,7 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
 /// only while constructing a scene; views retain this semantic context alone.
 @MainActor
 public final class UIContext: ~Sendable {
+    var labelLayouts = LabelLayouts()
     var deferringLayoutChanges = false
     // Only delivery owns the parent and window. Animated removal can
     // temporarily permit a different writer without redirecting damage.

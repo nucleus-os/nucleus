@@ -135,56 +135,61 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         )
     }
 
-    var glyphVisual: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
-
     public override func draw(in context: GraphicsContext) {
-        let layout = textLayout(containerWidth: Double(frame.size.width))
-        guard !layout.isEmpty else {
-            glyphVisual = nil
-            return
-        }
+        let drawing = paragraph(containerWidth: Double(frame.size.width))
+        let layout = drawing.layout
+        guard !layout.isEmpty else { return }
         context.drawPlain(
             layout,
             in: Rect(
                 x: 0, y: 0,
                 width: layout.usedRect.size.width,
-                height: layout.usedRect.size.height), color: textColor, retaining: &glyphVisual)
+                height: layout.usedRect.size.height), color: textColor, retaining: &drawing.glyphs)
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
     /// Retain the natural advance and only the latest proposed width.
-    private var naturalLayout: TextLayout?
-    private var boundedLayout: (width: Double, layout: TextLayout)?
+    private var naturalLayout: LabelParagraph?
+    private var boundedLayout: LabelParagraph?
 
     private func textLayout(containerWidth: Double?) -> TextLayout {
-        if let containerWidth {
-            if let cached = boundedLayout, cached.width == containerWidth { return cached.layout }
-        } else if let naturalLayout {
-            return naturalLayout
+        paragraph(containerWidth: containerWidth).layout
+    }
+
+    private func paragraph(containerWidth: Double?) -> LabelParagraph {
+        let system = uiContext.services.textSystem
+        if let held = containerWidth == nil ? naturalLayout : boundedLayout,
+            held.layout.containerWidth == containerWidth, held.layout.hasBackendResource(in: system)
+        {
+            return held
         }
-        let layout = TextLayout(
-            runs: [
-                TextRun(
-                    text: text,
-                    font: font.scaled(by: uiContext.environment.textScale),
-                    color: Color(1, 1, 1, 1))
-            ],
-            containerWidth: containerWidth,
-            alignment: alignment.textAlignment,
-            lineBreakMode: lineBreakMode,
-            numberOfLines: numberOfLines,
-            textSystem: uiContext.services.textSystem
-        )
-        if let containerWidth {
-            boundedLayout = (containerWidth, layout)
+        let key = LabelLayouts.Key(
+            text: text, font: font.scaled(by: uiContext.environment.textScale),
+            width: containerWidth, alignment: alignment, mode: lineBreakMode)
+        let paragraph: LabelParagraph
+        if numberOfLines == 1, key.isSmall,
+            let cached = uiContext.labelLayouts.find(key, in: system)
+        {
+            paragraph = cached
         } else {
-            naturalLayout = layout
+            let layout = TextLayout(
+                runs: [TextRun(text: text, font: key.font, color: Color(1, 1, 1, 1))],
+                containerWidth: containerWidth, alignment: alignment.textAlignment,
+                lineBreakMode: lineBreakMode, numberOfLines: numberOfLines, textSystem: system)
+            paragraph = LabelParagraph(layout)
+            if numberOfLines == 1, key.isSmall, layout.hasBackendResource(in: system) {
+                uiContext.labelLayouts.insert(paragraph, for: key)
+            }
         }
-        return layout
+        if containerWidth != nil {
+            boundedLayout = paragraph
+        } else {
+            naturalLayout = paragraph
+        }
+        return paragraph
     }
 
     private func invalidateLayoutCache() {
-        glyphVisual = nil
         naturalLayout = nil
         boundedLayout = nil
     }
