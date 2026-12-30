@@ -869,7 +869,7 @@ copies a body that uses one into the module's file (`createLoad` and
 and ships only in the desktop. Repeat the four modes after a toolchain
 change.
 
-**Sharing `package` bodies is possible and gains nothing.** Package
+**Sharing the bodies of `package` functions gains nothing.** Package
 optimization, the public frameworks' mode, shares them without the faulty
 pass. A trial compiled `RenderModel`, `FramePlanning`, `FrameExecution` and
 `Renderer` that way. It needed one change to the sources: `RenderModel`
@@ -889,6 +889,24 @@ The trial ran as `20261230T010156.911Z-2019742225` and
 four recompile the modules above them, so the SDK keeps `-disable-cmo`. Try
 it again only when a profile shows time in small functions called across a
 boundary.
+
+**That trial did not cover generic types.** Its archive still called
+`LayerIndex`'s unspecialized subscript at 38 sites in `FramePlanning`. A small
+generic container, declared in one module and used from another, shows why:
+
+| How the container is declared | Its module's optimization | Specialized by the client |
+| --- | --- | --- |
+| `package` | Role, or everything shared | No |
+| `package`, `@inlinable` or `@export(implementation)` | Role | No |
+| `package` | Package | Only in part |
+| `package`, `@inlinable` | Package | Yes |
+| `public`, `@inlinable` | Role | Yes |
+
+The optimizer's remark for each "No" is that the definition is not visible.
+Swift 6.4.4 writes a `package` body into the module only under package
+optimization. `public` is reserved for the public frameworks, so declare a
+hot generic type's user beside the type when its records allow it. A profile
+[found such a type](../frameworks/ui/native-layout-qualification.md#composer-and-scroll-damage).
 
 #### What qualified it
 

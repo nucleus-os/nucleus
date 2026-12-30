@@ -1176,16 +1176,17 @@ text and wrap edits.
 | The rest of the render thread, in pieces under 30 µs, and its wakeups | 481 | 19% |
 | The rest of the main thread | 115 | 4% |
 
-The Swift runtime and the allocator cut across these stages. They take 790 of
-the render thread's 2,002 µs and 205 of the main thread's 555:
+The Swift runtime and the allocator cut across these stages. They take 779 of
+the render thread's 2,002 µs and 197 of the main thread's 555:
 
 | µs per edit | Render | Main |
 | --- | ---: | ---: |
-| Looking up type metadata | 306 | 19 |
+| Looking up type metadata | 282 | 16 |
 | Copying and destroying values | 176 | 26 |
-| Reference counting | 166 | 69 |
+| Reference counting | 164 | 69 |
 | Allocating and freeing | 101 | 58 |
-| Hashing | 28 | 18 |
+| Starting tasks | 24 | 10 |
+| Hashing | 21 | 12 |
 | Exclusivity checks | 11 | 5 |
 
 The render thread's types are generic over the GPU and its images, and the
@@ -1207,9 +1208,31 @@ the two runs after the blur change. After are
 | All text edits, callback to submit p50, ms | 2.41 / 2.49 | 2.30 / 2.37 |
 | All text edits, p99, ms | 3.58 / 3.37 | 3.51 / 3.41 |
 
-About 220 µs of lookups remain on the render thread. `LayerIndex` has the
-largest share, near 50 µs, and the rest is spread over the stores of images.
-Specialize those before tuning any one stage.
+`LayerIndex`, the table from an ID to its record, came next. Its unspecialized
+code took 102 µs, 68 of them lookups. `FramePaints` caused 69 of the 102. It
+is a frame's table of paintings and was declared in `FramePlanning`, while the
+index and the paintings are `RenderModel`'s. The compiler does not give
+`FramePlanning` the
+[body of a `package` function](../../collider/collider-build-qualification.md#bodies-that-name-a-resilient-type),
+and `@inlinable` changes nothing. `FramePaints` now lives beside the index,
+where the compiler specializes it. Two runs with only the annotation
+(`20261230T025752.634Z-1433571398` and `20261230T025904.448Z-1871706370`)
+behave as the code before them, so they count as Before here. After are
+`20261230T030225.252Z-2478837284` and `20261230T030336.228Z-233103562`.
+
+| Mac | Before, four runs | After, two runs |
+| --- | ---: | ---: |
+| Instructions per step, geometric mean of six scenes | 1 / 1.006 / 1.012 / 1.004 | 0.988 / 0.982 |
+| All text edits, callback to submit p50, ms | 2.30 / 2.37 / 2.47 / 2.30 | 2.40 / 2.25 |
+| All text edits, p99, ms | 3.51 / 3.41 / 3.53 / 3.23 | 3.25 / 3.44 |
+
+The work fell about 2%. Submission times vary by more than that between runs
+and show no change.
+
+By the same profile about 150 µs of lookups remain. `PaintedImages` causes
+some 50, the planner's own uses of the index 24, and the other stores of images
+most of the rest. The stores are portable and their images are each backend's
+own type, so they cannot move beside each other as `FramePaints` did.
 
 **Scroll damage.** In samples of the scroll
 (`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went
