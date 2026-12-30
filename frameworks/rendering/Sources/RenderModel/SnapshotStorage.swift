@@ -54,27 +54,32 @@ package final class SnapshotLease: Sendable {
 final class SnapshotStorage {
     enum Key: Hashable, Sendable {
         case buffer(UInt)
-        case binding(ObjectIdentifier)
         case paint(PaintContentHandle)
         case texture(SnapshotHandle)
         case effect(UInt64)
         case images(UInt64)
     }
 
+    typealias Links = [Entry]
+
     struct Root: Sendable {
-        var keys: [Key] = []
+        var links: Links = []
         var bytes: UInt64 = 0
     }
 
-    private final class Entry {
-        let value: any Sendable
+    /// A key finds a shared resource on capture. A direct edge to that
+    /// entry lets retirement count down without looking it up again.
+    @MainActor final class Entry {
+        let key: Key
+        var value: (any Sendable)?
         let bytes: UInt64
         let page: Bool
         let restoration: Bool
-        var children: [Key] = []
-        var references = 1
+        var children: Links = []
+        var references = 0
 
-        init(_ value: any Sendable, bytes: UInt64, page: Bool, restoration: Bool) {
+        init(_ key: Key, _ value: any Sendable, bytes: UInt64, page: Bool, restoration: Bool) {
+            self.key = key
             self.value = value
             self.bytes = bytes
             self.page = page
@@ -88,7 +93,7 @@ final class SnapshotStorage {
     private var entries: [Key: Entry] = [:]
     // Enqueue whole lists in constant time, even for image catalogs with
     // many members. Each step visits just one incoming edge.
-    private var pending: [ArraySlice<Key>] = []
+    private var pending: [Links] = []
     /// The references taken since the last publication was admitted.
     private var captured = 0
     private var imageUses: [UInt64: Int] = [:]
@@ -128,10 +133,10 @@ final class SnapshotStorage {
         return true
     }
 
-    private func enqueue(_ keys: [Key]) {
-        guard !keys.isEmpty else { return }
-        pending.append(keys[...])
-        usage.pending += keys.count
+    private func enqueue(_ links: Links) {
+        guard !links.isEmpty else { return }
+        pending.append(links)
+        usage.pending += links.count
     }
 
     func reclaim() -> Int { reclaim(atMost: limits.batch) }
@@ -145,22 +150,26 @@ final class SnapshotStorage {
         for root in roots {
             usage.revisions -= 1
             usage.bytes -= root.bytes
-            enqueue(root.keys)
+            enqueue(root.links)
         }
         var steps = 0
         while steps < most, !pending.isEmpty {
-            let key = pending[pending.count - 1].removeFirst()
+            let entry = pending[pending.count - 1].removeLast()
             if pending.last?.isEmpty == true { pending.removeLast() }
             usage.pending -= 1
             steps += 1
-            guard let entry = entries[key] else { preconditionFailure("Unbalanced snapshot page") }
+            precondition(entry.references > 0, "Unbalanced snapshot page")
             entry.references -= 1
             guard entry.references == 0 else { continue }
             enqueue(entry.children)
+            entry.children = []
             usage.bytes -= entry.bytes
             if entry.page { usage.pages -= 1 }
             if entry.restoration { usage.restorationBytes -= entry.bytes }
-            entries[key] = nil
+            entries[entry.key] = nil
+            // The reader returning its root can still hold the link.
+            // Drop every payload here on the publishing owner.
+            entry.value = nil
         }
         return steps
     }
@@ -171,7 +180,13 @@ final class SnapshotStorage {
         for id in changes {
             var next: [UInt64] = []
             if case .paint(let paint) = tree.layers.bindings[id] {
-                next = host.paintContents.content(paint)?.imageDependencies ?? []
+                // Publication already pinned the painting. A producer can
+                // also drain changes without publishing a snapshot.
+                if let pin = entries[.paint(paint)]?.value as? PaintContentStore.Pin {
+                    next = pin.content.imageDependencies
+                } else {
+                    next = host.paintContents.content(paint)?.imageDependencies ?? []
+                }
             }
             let old = imagesByLayer[id] ?? []
             guard old != next else { continue }
@@ -190,7 +205,7 @@ final class SnapshotStorage {
         }
     }
 
-    private func captureImages(into keys: inout [Key]) -> [UInt64: ImageSource] {
+    private func captureImages(into keys: inout Links) -> [UInt64: ImageSource] {
         guard !imageUses.isEmpty else { return [:] }
         let previous = entries[.images(catalog)]
         if let (generation, sources) = host.images.descriptions(
@@ -218,25 +233,25 @@ final class SnapshotStorage {
         guard let previous, let sources = previous.value as? [UInt64: ImageSource] else {
             preconditionFailure("Missing retained image catalog")
         }
-        previous.references += 1
-        link(.images(catalog), into: &keys)
+        link(previous, into: &keys)
         return sources
     }
 
-    private func link(_ key: Key, into keys: inout [Key]) {
-        keys.append(key)
+    private func link(_ entry: Entry, into links: inout Links) {
+        entry.references += 1
+        links.append(entry)
         captured += 1
     }
 
     func capture(_ snapshot: RenderSnapshot) -> SnapshotLease {
         var root = Root()
-        snapshot.tree.layers.capture(in: self, into: &root.keys)
+        snapshot.tree.layers.capture(in: self, into: &root.links)
         for order in snapshot.tree.contextRoots.values {
-            order.capture(in: self, into: &root.keys)
+            order.capture(in: self, into: &root.links)
         }
-        buffer(snapshot.tree.links.entries, into: &root.keys)
-        for array in snapshot.rootLayers.values { buffer(array, into: &root.keys) }
-        for array in snapshot.rootContexts.values { buffer(array, into: &root.keys) }
+        buffer(snapshot.tree.links.entries, into: &root.links)
+        for array in snapshot.rootLayers.values { buffer(array, into: &root.links) }
+        for array in snapshot.rootContexts.values { buffer(array, into: &root.links) }
         root.bytes =
             UInt64(MemoryLayout<RenderSnapshot>.stride)
             + UInt64(snapshot.changed.count) * UInt64(MemoryLayout<UInt64>.stride)
@@ -254,7 +269,7 @@ final class SnapshotStorage {
             }
         }
         trackImages(snapshot.changed, in: snapshot.tree)
-        let images = captureImages(into: &root.keys)
+        let images = captureImages(into: &root.links)
         usage.revisions += 1
         usage.bytes += root.bytes
         return SnapshotLease(images: images) { [self, root] in
@@ -273,7 +288,7 @@ final class SnapshotStorage {
 
     func buffer<T: Sendable>(
         _ values: [T], page: Bool = false, restoration: Bool = false,
-        into keys: inout [Key], children: @MainActor (inout [Key]) -> Void = { _ in }
+        into keys: inout Links, children: @MainActor (inout Links) -> Void = { _ in }
     ) {
         guard !values.isEmpty else { return }
         // The entry holds this exact immutable native Swift array until the
@@ -286,16 +301,16 @@ final class SnapshotStorage {
 
     private func retain(
         _ key: Key, value: any Sendable, bytes: UInt64, page: Bool = false,
-        restoration: Bool = false, into keys: inout [Key],
-        children: @MainActor (inout [Key]) -> Void
+        restoration: Bool = false, into keys: inout Links,
+        children: @MainActor (inout Links) -> Void
     ) {
-        link(key, into: &keys)
         if let existing = entries[key] {
-            existing.references += 1
+            link(existing, into: &keys)
             return
         }
-        let entry = Entry(value, bytes: bytes, page: page, restoration: restoration)
+        let entry = Entry(key, value, bytes: bytes, page: page, restoration: restoration)
         entries[key] = entry
+        link(entry, into: &keys)
         usage.bytes += bytes
         usage.allocations += 1
         if page { usage.pages += 1 }
@@ -314,16 +329,7 @@ final class SnapshotStorage {
         deinit { service.release(handle) }
     }
 
-    func capture(_ binding: ContentBindings.Binding, into keys: inout [Key]) {
-        retain(
-            .binding(ObjectIdentifier(binding)), value: binding,
-            bytes: UInt64(MemoryLayout<LayerContent>.stride), into: &keys
-        ) { children in
-            capture(binding.content, into: &children)
-        }
-    }
-
-    private func capture(_ content: LayerContent, into keys: inout [Key]) {
+    func capture(_ content: LayerContent, into keys: inout Links) {
         switch content {
         case .none: break
         case .paint(let handle):
@@ -338,8 +344,7 @@ final class SnapshotStorage {
             guard !handle.isNone else { return }
             let key = Key.texture(handle)
             if let existing = entries[key] {
-                existing.references += 1
-                link(key, into: &keys)
+                link(existing, into: &keys)
                 return
             }
             // Pin a name still waiting for its picture too: the picture can
@@ -351,11 +356,10 @@ final class SnapshotStorage {
         }
     }
 
-    private func paint(_ handle: PaintContentHandle, into keys: inout [Key]) {
+    private func paint(_ handle: PaintContentHandle, into keys: inout Links) {
         let key = Key.paint(handle)
         if let existing = entries[key] {
-            existing.references += 1
-            link(key, into: &keys)
+            link(existing, into: &keys)
             return
         }
         guard let paint = host.paintContents.pin(handle) else { return }

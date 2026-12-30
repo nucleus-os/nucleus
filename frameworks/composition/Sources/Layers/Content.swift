@@ -1,5 +1,7 @@
 internal import NucleusGraphics
 
+/// Each reference type below owns one host claim. The descriptor, cache
+/// and queued mutations share it until their last Swift reference drops.
 package enum LayerContent: Sendable, Equatable {
     case none
     case paint(PaintContent)
@@ -21,43 +23,6 @@ package enum LayerContent: Sendable, Equatable {
         }
     }
 
-    package func retainHandle() {
-        switch self {
-        case .paint(let content):
-            guard content.handle != 0, content.resourceHostHandle != 0 else { return }
-            content.resourceLifetime?.lifecycle.paintContentLifecycle.retain(
-                resourceHostHandle: content.resourceHostHandle, handle: content.handle)
-        case .external(let content):
-            guard content.handle != 0 else { return }
-            content.resourceLifetime?.lifecycle.clientSurfaceLifecycle.retain(
-                handle: content.handle)
-        case .snapshot(let content):
-            guard content.handle != 0, content.resourceHostHandle != 0 else { return }
-            content.resourceLifetime?.lifecycle.snapshotLifecycle.retain(
-                resourceHostHandle: content.resourceHostHandle, handle: content.handle)
-        case .none:
-            break
-        }
-    }
-
-    package func releaseHandle() {
-        switch self {
-        case .paint(let content):
-            guard content.handle != 0, content.resourceHostHandle != 0 else { return }
-            content.resourceLifetime?.lifecycle.paintContentLifecycle.release(
-                resourceHostHandle: content.resourceHostHandle, handle: content.handle)
-        case .external(let content):
-            guard content.handle != 0 else { return }
-            content.resourceLifetime?.lifecycle.clientSurfaceLifecycle.release(
-                handle: content.handle)
-        case .snapshot(let content):
-            guard content.handle != 0, content.resourceHostHandle != 0 else { return }
-            content.resourceLifetime?.lifecycle.snapshotLifecycle.release(
-                resourceHostHandle: content.resourceHostHandle, handle: content.handle)
-        case .none:
-            break
-        }
-    }
 }
 
 package final class PaintContent: Sendable {
@@ -152,7 +117,7 @@ package final class SnapshotContent: Sendable {
         self.resourceHostHandle = resourceHostHandle
         self.resourceLifetime = resourceLifetime
         // The transition and its layer content can disappear in either order.
-        // Each owns a reference independent of any queued layer mutations.
+        // The queued mutations and the descriptor share this claim.
         if handle != 0 && resourceHostHandle != 0 {
             resourceLifetime?.lifecycle.snapshotLifecycle.retain(
                 resourceHostHandle: resourceHostHandle, handle: handle)

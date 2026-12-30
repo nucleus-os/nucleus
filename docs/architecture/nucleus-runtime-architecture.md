@@ -697,6 +697,8 @@ Validate every target and any ancestor removals before writing. A layer
 cannot also receive a creation or a general content write in that batch.
 The binding names one immutable resource. The publishing table stages
 damage separately and joins both with the stable node for a full read.
+Transfer the damage dictionary to the snapshot after removing writes
+that affect only properties. Keep those layer IDs in the change set.
 Any stable write before publication cancels the proof of a binding-only
 edit. On an adjacent revision the compiler can update just the old and
 new paint consumers, provided neither animation sample wrote that layer.
@@ -1177,8 +1179,10 @@ prepared frame. Layer capture is unavailable while locked.
 The [storage owner](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
 accounts for shared layer, binding and order pages, animation and region arrays,
 paint payloads, coverage indexes, shader sources and image descriptions.
-An unchanged binding on a detached page shares its accounting entry.
-Only the first live reference follows the binding to the resource.
+Binding leaves store plain handles. A detached leaf copies at most
+sixteen names and links directly to the ledger entries of its paintings
+and textures. The first use pins the resource. Multiple layers or pages
+can point to that same entry. Only the last release drops the pin.
 An output can keep the names for comparison after the publication
 lease returns. Those names alone hold no resource references.
 A retained native Swift array keeps its storage identity valid until the
@@ -1189,9 +1193,13 @@ outputs retain the same lease. A successful recording transfers the
 necessary GPU references to submission ownership.
 
 A reader can return the last lease from any executor. Its only action is
-to return root keys and signal a waiting publisher. The publication owner
-reclaims at most 128 edges per turn and admits no new work while a batch
-remains. Four live revisions, with one more for each display after the
+to return root links and signal a waiting publisher. The publication owner
+follows those links directly, dropping payloads and queuing child links
+when the last incoming edge retires. Routine reclamation handles up to
+128 edges per turn by default. Before admission the owner can reclaim
+up to the larger of that batch and twice the last capture's edge count.
+Outstanding reclamation counts against the byte limit. Four live
+revisions, with one more for each display after the
 first and each renderer after the first, or 256 MiB of retained payload stop
 admission before draining changes. The byte threshold is a high-water mark. One
 admitted scene may cross it, so an oversized current scene can still draw.

@@ -240,8 +240,7 @@ package final class ViewLayerPublisher: ~Sendable {
                         ? UInt32(clamping: index)
                         : 0),
                 state.dirtyGenerations == view.dirtyGenerations,
-                state.subtreeDirtyGenerations
-                    == view.subtreeDirtyGenerations
+                state.subtreeGeneration == view.subtreeDirtyGenerations.latest
             else {
                 return false
             }
@@ -427,7 +426,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     external: nil,
                     animationGeneration: 0,
                     dirtyGenerations: ViewDirtyGenerations(),
-                    subtreeDirtyGenerations: ViewDirtyGenerations(),
+                    subtreeGeneration: 0,
                     childViewIDs: []
                 ), for: snapshot.viewID)
             if snapshot.isHidden {
@@ -548,17 +547,18 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.topology)
             #endif
-            transaction.paintReplacements.reserveCapacity(
-                max(0, Int(metrics.dirtyContent) - snapshots.count))
+            let replacements = max(0, Int(metrics.dirtyContent) - snapshots.count)
+            transaction.paintReplacements.reserveCapacity(replacements)
+            cacheDelta.paintReferenceChanges.reserveCapacity(2 * replacements)
             for position in traversalUpdates.indices {
                 let entry = traversalUpdates[position]
                 let snapshot: ViewLayerSnapshot
                 switch entry.change {
-                case .descendants: continue
+                case .descendants, .unchangedFrame: continue
                 case .bound: preconditionFailure("Paint already staged")
-                case .paint(let layer, let previous, let recording, let damage):
+                case .paint(let layer, let previous, let recording, let damage, let revision):
                     if recording == previous.key.recording {
-                        traversalUpdates[position].change = .descendants
+                        traversalUpdates[position].change = .bound(nil, revision)
                         continue
                     }
                     let paint = try bind(
@@ -567,7 +567,7 @@ package final class ViewLayerPublisher: ~Sendable {
                         cacheDelta: &cacheDelta, metrics: &metrics)
                     transaction.paintReplacements.append(
                         .init(layer: layer, paint: paint.content, damage: damage))
-                    traversalUpdates[position].change = .bound(paint)
+                    traversalUpdates[position].change = .bound(paint, revision)
                     didMutate = true
                     metrics.paintReplacements &+= 1
                     if damage != nil {
@@ -580,7 +580,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     PublicationPhases.end(.content)
                     #endif
                     continue
-                case .translation(let layer, let frame, let clipped, let policy):
+                case .translation(let layer, let frame, let clipped, let policy, _):
                     let update = geometryUpdate(frame: frame, clipped: clipped, policy: policy)
                     transaction.mutations.append(.properties(layer: layer, update))
                     didMutate = true
@@ -642,6 +642,7 @@ package final class ViewLayerPublisher: ~Sendable {
                 #if PUBLICATION_PHASES
                 PublicationPhases.end(.animations)
                 #endif
+                state.dirtyGenerations = snapshot.dirtyGenerations
                 cacheDelta.upsertVisual(state, for: snapshot.viewID)
                 #if PUBLICATION_PHASES
                 PublicationPhases.end(.stageCache)

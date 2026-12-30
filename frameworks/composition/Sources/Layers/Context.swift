@@ -21,15 +21,7 @@ package final class TransactionStack: ~Sendable {
     package var implicit: [LayerMutation] = []
     package var explicit: [[LayerMutation]] = []
 
-    deinit {
-        LayerMutation.releaseResourceHandles(in: implicit)
-        for mutations in explicit {
-            LayerMutation.releaseResourceHandles(in: mutations)
-        }
-    }
-
     package func append(_ mutation: LayerMutation) {
-        mutation.retainResourceHandles()
         if explicit.isEmpty {
             implicit.append(mutation)
         } else {

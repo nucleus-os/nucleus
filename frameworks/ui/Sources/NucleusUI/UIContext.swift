@@ -56,6 +56,14 @@ package struct ViewDirtyGenerations: Sendable, Equatable {
     package var accessibility: UInt64 = 0
     package var animation: UInt64 = 0
 
+    /// Every domain uses the same increasing counter. A reader interested
+    /// only in whether *anything* changed can retain one generation.
+    var latest: UInt64 {
+        max(
+            max(structure, geometry), max(visibility, style),
+            max(content, transform), max(scrolling, accessibility), animation)
+    }
+
     package subscript(_ domain: ViewDirtyDomain) -> UInt64 {
         get {
             switch domain {

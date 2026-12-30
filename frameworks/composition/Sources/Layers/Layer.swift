@@ -263,38 +263,6 @@ package enum LayerMutation: Sendable, Equatable {
     case linkChanged(layer: LayerID, LinkedProperty, PropertyLink?)
 }
 
-extension LayerMutation {
-    package func retainResourceHandles() {
-        switch self {
-        case .created(_, let descriptor):
-            descriptor.initialContent.retainHandle()
-        case .properties(_, let update):
-            update.content?.retainHandle()
-        case .inserted, .removed, .detached, .animationAdded, .animationRemoved,
-            .linkChanged:
-            break
-        }
-    }
-
-    package func releaseResourceHandles() {
-        switch self {
-        case .created(_, let descriptor):
-            descriptor.initialContent.releaseHandle()
-        case .properties(_, let update):
-            update.content?.releaseHandle()
-        case .inserted, .removed, .detached, .animationAdded, .animationRemoved,
-            .linkChanged:
-            break
-        }
-    }
-
-    package static func releaseResourceHandles(in mutations: [LayerMutation]) {
-        for mutation in mutations {
-            mutation.releaseResourceHandles()
-        }
-    }
-}
-
 @MainActor
 package class Layer: ~Sendable {
     /// Borrowed owning context.
@@ -313,13 +281,8 @@ package class Layer: ~Sendable {
         self.context = context
         self.id = id
         self.descriptor = descriptor
-        self.descriptor.initialContent.retainHandle()
         self.sublayers = []
         self.sublayerIndices = [:]
-    }
-
-    deinit {
-        descriptor.initialContent.releaseHandle()
     }
 
     package var frame: GeometryRect { descriptor.frame }
@@ -405,8 +368,6 @@ package class Layer: ~Sendable {
     }
 
     package func applyContent(_ content: LayerContent) {
-        content.retainHandle()
-        descriptor.initialContent.releaseHandle()
         descriptor.initialContent = content
     }
 

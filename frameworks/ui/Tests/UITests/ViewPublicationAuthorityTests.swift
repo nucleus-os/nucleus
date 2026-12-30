@@ -583,6 +583,35 @@ private final class DamagePaintView: View {
         #expect(sink.transactions.last?.propertyUpdates.first?.properties.clip != nil)
     }
 
+    @Test func paintAcceptanceAcknowledgesOnlyTheCapturedRevision() throws {
+        let sink = ApplyingCommitSink()
+        let publisher = ViewLayerPublisher(context: try makeContext(id: 8_126, sink: sink))
+        let (root, label) = makePaintedTree()
+        _ = try publisher.publish(roots: [root])
+        label.text = "second"
+        sink.onAccept = {
+            label.text = "third"
+            LayoutScheduler.run(roots: [root])
+        }
+        _ = try publisher.publish(roots: [root])
+        sink.onAccept = nil
+        let second = try #require(sink.transactions.last?.paintReplacements.first)
+        _ = try publisher.publish(roots: [root])
+        let third = try #require(sink.transactions.last?.paintReplacements.first)
+        #expect(second.paint.handle != third.paint.handle)
+        #expect(publisher.lastMetrics.paintReplacements == 1)
+
+        // A change that returns to the accepted value still advances
+        // generations. The next publication should skip the whole branch.
+        label.text = "fourth"
+        LayoutScheduler.run(roots: [root])
+        label.text = "third"
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.commits == 0)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.nodesVisited == 1)
+    }
+
     @Test func acceptanceLeavesNewerSiblingAndTranslatedFramePending() throws {
         let sink = ApplyingCommitSink()
         let context = try makeContext(id: 8_120, sink: sink)

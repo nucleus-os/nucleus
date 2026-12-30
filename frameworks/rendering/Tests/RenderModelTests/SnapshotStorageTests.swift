@@ -72,6 +72,76 @@ import Testing
         #expect(retainedNames[2] == .paint(old))
     }
 
+    @Test func scatteredReplacementsAllocateOnlyPagesAndRetireOutOfOrder() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost(), limits: .init(batch: 1))
+        let paints = store.resourceHost.paintContents
+        let a = paints.register([PaintCommand(kind: .rect, w: 1, h: 1)], width: 1, height: 1)
+        let b = paints.register([PaintCommand(kind: .rect, w: 2, h: 1)], width: 2, height: 1)
+        var setup = Transaction(contextId: compositorContextId)
+        let targets = Set(stride(from: UInt64(16), through: 1920, by: 16))
+        for id in UInt64(1)...1920 {
+            setup.created.append(
+                LayerCreated(
+                    nodeId: id, kind: .container,
+                    initialContent: .paint(targets.contains(id) ? a : b)))
+        }
+        try store.ingest(setup).get()
+        var first = store.publish()
+        try #require(first != nil)
+        func replace(_ handle: PaintContentHandle) throws -> RenderSnapshot? {
+            var edit = Transaction(contextId: compositorContextId)
+            edit.paintReplacements = targets.map { .init(nodeId: $0, paint: handle) }
+            try store.ingest(edit).get()
+            let before = store.snapshotUsage
+            let snapshot = try #require(store.publish())
+            let after = store.snapshotUsage
+            #expect(after.allocations - before.allocations == after.pages - before.pages)
+            #expect(snapshot.changed == targets && snapshot.damage.count == targets.count)
+            return snapshot
+        }
+        var middle = try replace(b)
+        var latest = try replace(a)
+        let names = try #require(first?.tree.layers.bindings)
+        #expect(middle?.tree.layers.bindings.changes(from: names) == targets)
+        #expect(latest?.tree.layers.bindings.changes(from: names).isEmpty == true)
+        paints.release(a)
+        paints.release(b)
+        middle = nil
+        first = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(paints.count == 2)
+        #expect(latest?.tree.get(16)?.content == .paint(a))
+        latest = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(names[16] == .paint(a))
+        #expect(paints.count == 0 && store.snapshotUsage.bytes == 0)
+    }
+
+    @Test func anotherActorReturnsTheLastLeaseWithoutReleasingPaint() async throws {
+        actor Reader {
+            var frame: RenderSnapshot?
+            func display(_ next: RenderSnapshot?) { frame = next }
+        }
+        let reader = Reader()
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost(), limits: .init(batch: 1))
+        let paints = store.resourceHost.paintContents
+        let paint = paints.register([PaintCommand(kind: .rect, w: 1, h: 1)], width: 1, height: 1)
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [LayerCreated(nodeId: 1, kind: .container, initialContent: .paint(paint))]
+        try store.ingest(setup).get()
+        await reader.display(store.publish())
+        paints.release(paint)
+        #expect(store.reclaimSnapshots() == 0)
+        await reader.display(nil)
+        #expect(paints.count == 1)
+        #expect(store.snapshotUsage.revisions == 1)
+        #expect(store.reclaimSnapshots() == 1)
+        while store.snapshotUsage.pending > 0 {
+            try #require(store.reclaimSnapshots() == 1)
+        }
+        #expect(paints.count == 0 && store.snapshotUsage.bytes == 0)
+    }
+
     /// Every reader has room for a revision of its own.
     @Test func moreReadersHoldMoreRevisions() throws {
         let store = try populated(4, limits: SnapshotLimits(revisions: 2))

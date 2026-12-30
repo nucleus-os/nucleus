@@ -40,17 +40,28 @@ public enum BlendMode: Sendable, Equatable {
 /// a product *test* that reaches for the command list is asserting on the wrong
 /// thing, which is how a bug that rendered nothing once passed a green suite.
 public struct PaintRecording: Sendable, Equatable {
-    package var commands: [PaintCommand] = []
-    package var payload: [UInt8] = []
+    /// A retained visual can supply the complete recording to many views.
+    /// Any further drawing turns that value into a different cache key.
+    fileprivate(set) var retainedDigest: Int?
+    package var commands: [PaintCommand] = [] {
+        didSet { retainedDigest = nil }
+    }
+    package var payload: [UInt8] = [] {
+        didSet { retainedDigest = nil }
+    }
     /// Text layouts referenced by `textLayoutHandle`, which during recording
     /// holds a **one-based index into this array**, not a registry handle.
     /// `PaintRegistration` resolves those indices to real handles. Minting
     /// during recording would make every recording containing text unequal to
     /// the last one and re-register the view on every publish.
-    package var textLayouts: [TextLayout] = []
+    package var textLayouts: [TextLayout] = [] {
+        didSet { retainedDigest = nil }
+    }
 
     /// One-based indices in effectHandle until publication.
-    package var shaderSources: [String] = []
+    package var shaderSources: [String] = [] {
+        didSet { retainedDigest = nil }
+    }
 
     package var isEmpty: Bool { commands.isEmpty }
 
@@ -173,7 +184,9 @@ public final class GraphicsContext {
             self.key = key
             self.initial = initial
             self.final = final
-            self.drawing = drawing
+            var prepared = drawing
+            prepared.retainedDigest = drawing.retainedDigest ?? drawing.paintDigest()
+            self.drawing = prepared
         }
     }
 

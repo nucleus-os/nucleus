@@ -239,7 +239,10 @@ comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
 interns registered paint by full recording and size. Equal hashes still
-require equal recordings. Accepted appearances share a reference, and
+require equal recordings. An immutable built-in drawing can supply its
+digest when it is the complete recording. Any change to commands,
+payload, layouts or shader sources invalidates that digest.
+Accepted appearances share a reference, and
 only an accepted transaction changes the counts. When a same-size
 `Label` edit releases the last user of a short, single-foreground label,
 the publisher can keep its registration among 4,096 recent entries.
@@ -295,8 +298,10 @@ pending damage available for retry. Release provisional layers and
 retire captured animation additions with completion handles before
 invoking failure callbacks. Fail those handles once, even when paint
 preparation stops before animation binding. Preserve later requests on
-the same property. Acceptance acknowledges only the
-captured generations. Edits made inside the commit sink stay pending.
+the same property. Acceptance acknowledges only the captured generations.
+An isolated paint edit carries content and accessibility generations,
+a translation carries geometry, and a snapshot carries every domain.
+Edits made inside the commit sink stay pending.
 Reserve the ordered batch from dirty frames. Carry absolute coordinates
 for each identity through validation and acceptance. A shared damage
 interval permits different translations, resizes and action policies.
@@ -305,10 +310,18 @@ per transaction. Keep all writes in order, including repeated writes.
 Measurement and arrangement callbacks defer
 hierarchy and style edits until delivery finishes.
 
+Each registered painting, client surface or snapshot wrapper owns a
+single host claim. A descriptor and pending layer mutations share that
+wrapper. Their last release returns the claim. The renderer independently
+pins resources reachable by a published scene.
+
 Each frame write records its own animation policy and generation. Consecutive
 siblings share propagation of the latest geometry generation up their
 ancestor path. A read of subtree generations during arrangement sees all
-preceding writes. The host can observe a frame request during delivery.
+preceding writes. Publication compares the latest generation across
+subtree domains to skip clean branches. The per-domain values remain
+available for accessibility and for deciding which view properties changed.
+The host can observe a frame request during delivery.
 Active text input follows its view synchronously. Hit testing uses fractional bounds.
 
 The delivery cursor scopes the window, parent and current recipient to

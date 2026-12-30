@@ -263,9 +263,6 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
         if drained.isEmpty {
             return
         }
-        defer {
-            LayerMutation.releaseResourceHandles(in: drained)
-        }
         var t = LayerTransaction(context: context)
         t.mutations = drained
         try t.commit()

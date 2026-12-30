@@ -168,10 +168,14 @@ metadata, allocations and reference counts. Candidates count operations
 tested against the repair, excluding branch bounds and band lookups.
 Exercise one paint replacement per leaf in the sibling control.
 Require zero detached stable layer and compiled records, zero visits,
-zero commands lowered or copied and 120 changed binding identities
-among 1,920 layers. Check that the plan shares all binding identities
-with its own publication and that the old plan still resolves the old
-handles. Compare passes with a flat walk using the same paintings.
+zero commands lowered or copied and 120 changed handles among 1,920
+layers. Check that the plan names the paintings from its own publication
+and that the old plan still resolves the old handles. Hold three
+snapshots with the same two live paintings and change one binding per
+leaf. Require the [ledger](../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
+to allocate only pages. Return the snapshots out of order and require
+all charges to drain with the old binding names still readable.
+Compare passes with a flat walk using the same paintings.
 Require at most 150 candidates for these 120 changes. Exercise the
 [large table](../frameworks/ui/native-layout-qualification.md#large-table-updates)
 and verify zero full plans, one rebind per changed label and no more

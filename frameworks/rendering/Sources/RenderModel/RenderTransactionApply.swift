@@ -535,10 +535,8 @@ package enum TransactionApplier: Sendable {
             }
             tree.layers.update(index) { applyPropertyUpdate(pu, to: &$0) }
         }
-        for edit in txn.paintReplacements {
-            diagnostics.applyDictionaryProbes &+= 1
-            tree.layers.replacePaint(edit)
-        }
+        diagnostics.applyDictionaryProbes &+= UInt64(txn.paintReplacements.count)
+        tree.layers.replacePaint(txn.paintReplacements)
     }
 
     // MARK: Created

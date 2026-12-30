@@ -2009,7 +2009,7 @@ It measures neither visible presentation nor GPU timing.
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two
-`held-publication` rows. Hold the initial scene and the most recent
+`held-publication` rows and `held-paint-1920`. Hold the initial scene and the most recent
 reader while alternating one child's opacity 512 times in a stable
 1,000 or 10,000 layer scene. Require exactly 512 changed identities,
 an unmodified initial reader and consecutive delta bases. Compare
@@ -2023,6 +2023,16 @@ They exclude allocator overhead, hash-table slack, backend glyph storage and
 GPU residency. Inspect the renderer's `swift.renderer.scene` plots for
 snapshot and restoration bytes, live revisions and queued release edges.
 Use a heap profiler for physical allocations.
+
+The [paint control](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/RenderModelBenchmarks.swift)
+holds 1,920 distinct registered paintings in the initial revision.
+Replace 120 names in different leaves, alternating with their original
+values for 250 updates. All paintings already have pins. Require 30,000
+changes, no detached stable layer slots and at most 129 new ledger
+entries per step on average. Drain the retired links after each
+replacement. Compare capture and reclamation separately, dividing each
+batch duration by 250. The publication interval includes admission,
+damage transfer and image tracking.
 
 Run [snapshot lifetime tests](../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
 with `collider test RenderModelTests.linux-x86_64`. Hold the sole available

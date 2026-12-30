@@ -124,9 +124,8 @@ package struct RenderPublication: ~Copyable {
         lockComposition: [UInt64: Set<ContextID>]? = nil,
         lockGeneration: UInt64 = 0
     ) -> RenderSnapshot {
-        var damage: [UInt64: DamageState] = [:]
         let base = drainedRevision
-        let changed = drainDamage(&tree, revision: revision) { damage[$0] = $1 }
+        let (changed, damage) = drainDamage(&tree, revision: revision)
         return RenderSnapshot(
             source: source,
             revision: revision, baseRevision: base, presentationNs: presentationNs,
@@ -136,11 +135,11 @@ package struct RenderPublication: ~Copyable {
     }
 
     fileprivate mutating func drainDamage(
-        _ tree: inout LayerTree, revision: UInt64, _ consume: (UInt64, DamageState) -> Void
-    ) -> Set<UInt64> {
-        guard drainedRevision != revision else { return [] }
+        _ tree: inout LayerTree, revision: UInt64
+    ) -> (changed: Set<UInt64>, damage: [UInt64: DamageState]) {
+        guard drainedRevision != revision else { return ([], [:]) }
         drainedRevision = revision
-        return tree.layers.drainChanges(consume)
+        return tree.layers.drainChanges()
     }
 }
 
@@ -503,8 +502,8 @@ package final class RetainedTreeStore {
     /// Finish producer bookkeeping once every output has caught up.
     package func markPresented() {
         presentDirty = false
-        let changes = publication.drainDamage(&tree, revision: revision) { _, _ in }
-        storage.trackImages(changes, in: tree)
+        let (changed, _) = publication.drainDamage(&tree, revision: revision)
+        storage.trackImages(changed, in: tree)
         var completions: [PresentationCompletionEvent] = []
         for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
             guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }

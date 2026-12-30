@@ -1,4 +1,5 @@
 import NucleusGraphics
+internal import NucleusSynchronization
 import Layers
 @testable import NucleusUI
 import TextBackend
@@ -249,6 +250,49 @@ private final class PayloadPaintView: View {
             "redrawing the same text must not re-register")
     }
 
+    @Test func layerAndQueuedMutationShareOneHostClaim() throws {
+        final class Claims: PaintContentLifecycle {
+            let balance = Lock(0)
+            func retain(resourceHostHandle: UInt64, handle: UInt64) {
+                balance.withLock { $0 += 1 }
+            }
+            func release(resourceHostHandle: UInt64, handle: UInt64) {
+                balance.withLock { $0 -= 1 }
+            }
+        }
+        let claims = Claims()
+        let host = LayerRuntimeHost.inMemory().lifecycle
+        let lifetime = LayerResourceLifetime(
+            lifecycle: LifecycleHost(
+                imageLifecycle: host.imageLifecycle, paintContentLifecycle: claims,
+                runtimeEffectLifecycle: host.runtimeEffectLifecycle,
+                snapshotLifecycle: host.snapshotLifecycle,
+                clientSurfaceLifecycle: host.clientSurfaceLifecycle,
+                contextIDAllocator: host.contextIDAllocator))
+        func exercise() throws {
+            let sink = InMemoryCommitSink()
+            let context = try Context(contextID: 1, commitSink: sink)
+            let layer = context.makeLayer()
+            func enqueue() {
+                let paint = PaintContent(
+                    handle: 1, resourceHostHandle: 1, resourceLifetime: lifetime)
+                layer.applyContent(.paint(paint))
+                let update = LayerPropertyUpdate(content: .paint(paint))
+                LayerTransaction.appendAmbient(.properties(layer: layer.id, update), in: context)
+                #expect(claims.balance.withLock { $0 } == 1)
+            }
+            enqueue()
+            layer.applyContent(.none)
+            #expect(claims.balance.withLock { $0 } == 1)
+            try LayerTransaction.flushImplicit(in: context)
+            withExtendedLifetime(sink) {
+                #expect(claims.balance.withLock { $0 } == 1)
+            }
+        }
+        try exercise()
+        #expect(claims.balance.withLock { $0 } == 0)
+    }
+
     @Test func editedLabelsReuseAcceptedPaintWithinThePublisher() throws {
         let (registrar, context) = makeCountingContext()
         let publisher = ViewLayerPublisher(context: context)
@@ -263,6 +307,21 @@ private final class PayloadPaintView: View {
         _ = try publisher.publish(roots: [label])
         #expect(registrar.registrationCount == first + 1)
         #expect(publisher.lastMetrics.contentCacheHits == 1)
+        #expect(publisher.lastMetrics.recordingsHashed == 0)
+        let recording = label.cachedRecording
+        #expect(recording.retainedDigest == recording.paintDigest())
+        var changed = recording
+        changed.commands[0].alpha = 0.5
+        #expect(changed.retainedDigest == nil)
+        changed = recording
+        changed.textLayouts.removeAll()
+        #expect(changed.retainedDigest == nil)
+        changed = recording
+        changed.shaderSources.append("effect")
+        #expect(changed.retainedDigest == nil)
+        changed = recording
+        changed.payload.append(1)
+        #expect(changed.retainedDigest == nil)
         label.textColor = Color(1, 0, 0, 1)
         _ = try publisher.publish(roots: [label])
         #expect(publisher.lastMetrics.registrationsCreated == 1)

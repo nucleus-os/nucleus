@@ -13,6 +13,7 @@ func renderModelBenchmarks() -> [BenchmarkWorkload] {
         sceneWorkload(10_000),
         heldPublicationWorkload(layerCount: 1_000),
         heldPublicationWorkload(layerCount: 10_000),
+        scatteredPaintWorkload(),
         sparseTransactionValidationWorkload(layerCount: 1_000),
         sparseTransactionValidationWorkload(layerCount: 10_000),
         animationCompletionWorkload(animationCount: 1_000),
@@ -83,6 +84,87 @@ private func heldPublicationWorkload(layerCount: Int) -> BenchmarkWorkload {
                         store.snapshotUsage.allocations - baseline.allocations),
                     "reclaimed_edges": UInt64(reclaimed),
                     "changed_records": changed, "live_layers": UInt64(held.tree.layers.count),
+                ],
+                measurements: [
+                    "baseline_bytes": Int64(baseline.bytes), "peak_extra_bytes": Int64(peak),
+                ],
+                semanticChecksum: held.revision, phaseNanoseconds: times)
+        })
+}
+
+/// Hold the initial and current readers while one painting changes per
+/// leaf. All resources are already live. Only the binding pages detach.
+@MainActor
+private func scatteredPaintWorkload() -> BenchmarkWorkload {
+    let steps = 250
+    let count = 1_920
+    return BenchmarkWorkload(
+        category: "render-model", name: "held-paint-\(count)",
+        inputSize: UInt64(count), seed: 0x5041_494E_5449_4453,
+        budgets: [
+            .exact("changed_records", UInt64(120 * steps)),
+            .exact("detached_layer_slots", 0),
+            // 120 leaves, eight intermediate pages and one root.
+            .maximum("new_storage_entries", UInt64(129 * steps)),
+        ],
+        body: {
+            let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+            let paints = store.resourceHost.paintContents
+            var setup = Transaction(contextId: compositorContextId)
+            var original = Transaction(contextId: compositorContextId)
+            var alternate = Transaction(contextId: compositorContextId)
+            for id in 1...UInt64(count) {
+                let handle = paints.register(
+                    [PaintCommand(kind: .rect, w: Float(id), h: 1)], width: Float(count), height: 1)
+                setup.created.append(
+                    LayerCreated(nodeId: id, kind: .container, initialContent: .paint(handle)))
+                if id % 16 == 1 {
+                    original.paintReplacements.append(.init(nodeId: id, paint: handle))
+                } else if id % 16 == 2 {
+                    alternate.paintReplacements.append(.init(nodeId: id - 1, paint: handle))
+                }
+            }
+            try store.ingest(setup).get()
+            guard let first = store.publish() else {
+                throw BenchmarkFailure.semantic("initial paint publication blocked")
+            }
+            for layer in setup.created {
+                if case .paint(let handle) = layer.initialContent { paints.release(handle) }
+            }
+            let baseline = store.snapshotUsage
+            var held = first
+            var peak: UInt64 = 0
+            var changed: UInt64 = 0
+            var times = [String: UInt64]()
+            for step in 0..<steps {
+                let edit = step.isMultiple(of: 2) ? alternate : original
+                var phases = BenchmarkPhaseRecorder()
+                try phases.measure("ingest") { try store.ingest(edit).get() }
+                guard let next = phases.measure("publish", { store.publish() }),
+                    next.baseRevision == held.revision, next.changed.count == 120,
+                    next.damage.count == 120,
+                    edit.paintReplacements.allSatisfy({
+                        next.tree.layers.bindings[$0.nodeId] == .paint($0.paint)
+                            && held.tree.layers.bindings[$0.nodeId] != .paint($0.paint)
+                    })
+                else { throw BenchmarkFailure.semantic("lost a paint replacement") }
+                changed += UInt64(next.changed.count)
+                peak = max(peak, store.snapshotUsage.bytes - baseline.bytes)
+                phases.measure("replace") { held = next }
+                phases.measure("reclaim") {
+                    while store.reclaimSnapshots() > 0 {}
+                }
+                for (name, ns) in phases.phaseNanoseconds { times[name, default: 0] += ns }
+            }
+            guard let detached = held.tree.layers.detachedStorage(from: first.tree.layers),
+                paints.count == count,
+                first.tree.layers.bindings.changes(from: held.tree.layers.bindings).isEmpty
+            else { throw BenchmarkFailure.semantic("paint round trip changed the scene") }
+            return BenchmarkSample(
+                metrics: [
+                    "changed_records": changed, "detached_layer_slots": detached.records,
+                    "new_storage_entries": UInt64(
+                        store.snapshotUsage.allocations - baseline.allocations),
                 ],
                 measurements: [
                     "baseline_bytes": Int64(baseline.bytes), "peak_extra_bytes": Int64(peak),

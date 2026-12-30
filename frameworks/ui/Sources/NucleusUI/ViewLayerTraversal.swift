@@ -27,7 +27,6 @@ extension ViewLayerPublisher {
         var backdropGroup: BackdropGroup
         var actionPolicies: [ViewDirtyDomain: ActionPolicy]
         var dirtyGenerations: ViewDirtyGenerations
-        var subtreeDirtyGenerations: ViewDirtyGenerations
         var creationFrame: Rect?
         var creationOpacity: Double?
         var animationRequests: [ViewAnimationRequest]
@@ -40,19 +39,26 @@ extension ViewLayerPublisher {
     }
 
     struct TraversalUpdate {
-        // Keep native order without making each translation as large as a snapshot.
+        /// Capture only what this operation can acknowledge. The sink
+        /// can write newer values before accepting the transaction.
+        struct PaintRevision {
+            let content: UInt64
+            let accessibility: UInt64
+        }
+
         enum Change {
             case descendants
             case snapshot(Int)
-            case paint(LayerID, PaintCacheEntry, PaintRecording, Rect?)
-            case bound(PaintCacheEntry)
+            case paint(LayerID, PaintCacheEntry, PaintRecording, Rect?, PaintRevision)
+            case bound(PaintCacheEntry?, PaintRevision)
+            case unchangedFrame(UInt64)
             case translation(
-                layer: LayerID, frame: GeometryRect, clipped: Bool, policy: ActionPolicy)
+                layer: LayerID, frame: GeometryRect, clipped: Bool, policy: ActionPolicy,
+                generation: UInt64)
         }
 
         var view: View
-        var dirty: ViewDirtyGenerations
-        var subtree: ViewDirtyGenerations
+        var subtree: UInt64
         var children: [ViewID]?
         var change: Change = .descendants
     }
@@ -73,7 +79,9 @@ extension ViewLayerPublisher {
             guard previous == view.dirtyGenerations, let old = state.paint,
                 !view.cachedRecording.isEmpty, view.frame.canonicalized == state.frame
             else { return nil }
-            return .paint(state.layer.id, old, view.cachedRecording, paintDamage(view, from: base))
+            return .paint(
+                state.layer.id, old, view.cachedRecording, paintDamage(view, from: base),
+                .init(content: previous.content, accessibility: previous.accessibility))
         }
         previous.geometry = view.dirtyGenerations.geometry
         guard previous == view.dirtyGenerations else { return nil }
@@ -81,12 +89,13 @@ extension ViewLayerPublisher {
         // Resizes still need the paint and backing-size checks.
         let frame = view.frame.canonicalized
         guard frame.size == state.frame.size else { return nil }
-        guard frame != state.frame else { return .descendants }
+        guard frame != state.frame else { return .unchangedFrame(previous.geometry) }
         let override = view.layerPresentation.actionPolicy
         return .translation(
             layer: state.layer.id, frame: frame, clipped: state.clipsToBounds,
             policy: override == .none
-                ? view.storedMutationActionPolicies[.geometry] ?? .none : override)
+                ? view.storedMutationActionPolicies[.geometry] ?? .none : override,
+            generation: previous.geometry)
     }
 
     struct SiblingReorder {
@@ -128,10 +137,8 @@ extension ViewLayerPublisher {
                 || (item.hierarchy != .reordered && state?.siblingIndex != item.siblingIndex)
             let ownChanged =
                 state == nil || state?.dirtyGenerations != view.dirtyGenerations
-            let subtreeChanged =
-                state == nil
-                || state?.subtreeDirtyGenerations
-                    != view.subtreeDirtyGenerations
+            let subtree = view.subtreeDirtyGenerations.latest
+            let subtreeChanged = state?.subtreeGeneration != subtree
 
             guard hierarchyChanged || ownChanged || subtreeChanged
             else {
@@ -155,11 +162,7 @@ extension ViewLayerPublisher {
                 childIDs = nil
             }
 
-            var update = TraversalUpdate(
-                view: view,
-                dirty: view.dirtyGenerations,
-                subtree: view.subtreeDirtyGenerations,
-                children: childIDs)
+            var update = TraversalUpdate(view: view, subtree: subtree, children: childIDs)
             if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
                 let state, let change = isolatedChange(of: view, from: state)
             {
@@ -303,7 +306,6 @@ extension ViewLayerPublisher {
                         ($0, presentation.actionPolicy)
                     }),
             dirtyGenerations: view.dirtyGenerations,
-            subtreeDirtyGenerations: view.subtreeDirtyGenerations,
             creationFrame: presentation.creationFrame?.canonicalized,
             creationOpacity: presentation.creationOpacity,
             animationRequests: requests ?? [])

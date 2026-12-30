@@ -56,6 +56,11 @@ extension ViewLayerPublisher {
         let entry: PaintCacheEntry
         var delta = 0
         var edited = false
+
+        mutating func add(_ count: Int, edited: Bool) {
+            delta += count
+            self.edited = self.edited || edited
+        }
     }
 
     /// A label changing value can come back to this value. Removing a
@@ -152,12 +157,13 @@ extension ViewLayerPublisher {
         editedLabel: Bool, cacheDelta: inout PublicationCacheDelta,
         metrics: inout ViewPublicationMetrics
     ) throws(LayerError) -> PaintCacheEntry {
-        let cacheKey = paintCacheKey(
-            recording: recording,
-            width: width,
-            height: height)
-        metrics.recordingsHashed &+= 1
-        metrics.paintPayloadBytesHashed &+= UInt64(recording.payload.count)
+        let cacheKey = PaintCacheKey(
+            width: width, height: height, recording: recording,
+            digest: recording.retainedDigest ?? recording.paintDigest())
+        if recording.retainedDigest == nil {
+            metrics.recordingsHashed &+= 1
+            metrics.paintPayloadBytesHashed &+= UInt64(recording.payload.count)
+        }
         let entry: PaintCacheEntry
         if let cached = paintCache[cacheKey] ?? cacheDelta.paintInsertions[cacheKey] {
             entry = cached
@@ -259,15 +265,14 @@ extension ViewLayerPublisher {
         for old in evicted where !old.recent && old.users == 0 { paintCache[old.key] = nil }
     }
 
-    func paintCacheKey(
-        recording: PaintRecording,
-        width: Float,
-        height: Float
-    ) -> PaintCacheKey {
+}
+
+extension PaintRecording {
+    func paintDigest() -> Int {
         var hasher = Hasher()
-        hasher.combine(recording.commands.count)
-        hasher.combine(recording.payload.count)
-        for command in recording.commands {
+        hasher.combine(commands.count)
+        hasher.combine(payload.count)
+        for command in commands {
             hasher.combine(command.kind)
             hasher.combine(command.flags.rawValue)
             hasher.combine(command.shading)
@@ -298,15 +303,14 @@ extension ViewLayerPublisher {
             hasher.combine(command.transformTX.bitPattern)
             hasher.combine(command.transformTY.bitPattern)
         }
-        for byte in recording.payload {
+        for byte in payload {
             hasher.combine(byte)
         }
-        for source in recording.shaderSources { hasher.combine(source) }
-        for layout in recording.textLayouts {
+        for source in shaderSources { hasher.combine(source) }
+        for layout in textLayouts {
             hasher.combine(layout.text)
             hasher.combine(layout.lines.count)
         }
-        return PaintCacheKey(
-            width: width, height: height, recording: recording, digest: hasher.finalize())
+        return hasher.finalize()
     }
 }

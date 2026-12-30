@@ -35,7 +35,7 @@ extension ViewLayerPublisher {
         var external: ExternalLayerFrame?
         var animationGeneration: UInt64
         var dirtyGenerations: ViewDirtyGenerations
-        var subtreeDirtyGenerations: ViewDirtyGenerations
+        var subtreeGeneration: UInt64
         var childViewIDs: [ViewID]
     }
 
@@ -61,11 +61,10 @@ extension ViewLayerPublisher {
         var paintReferenceChanges: [ObjectIdentifier: PaintReferenceChange] = [:]
 
         mutating func change(_ entry: PaintCacheEntry, by delta: Int, edited: Bool = false) {
-            let id = ObjectIdentifier(entry)
-            var change = paintReferenceChanges[id] ?? PaintReferenceChange(entry: entry)
-            change.delta += delta
-            change.edited = change.edited || edited
-            paintReferenceChanges[id] = change
+            paintReferenceChanges[
+                ObjectIdentifier(entry), default: PaintReferenceChange(entry: entry)
+            ]
+            .add(delta, edited: edited)
         }
 
         func visual(
@@ -142,21 +141,32 @@ extension ViewLayerPublisher {
             placementLayers[placementID] = state
         }
 
+        func accept(_ update: TraversalUpdate, into state: inout VisualLayerCache) {
+            switch update.change {
+            case .descendants, .snapshot: break
+            case .paint: preconditionFailure("Missing paint binding")
+            case .unchangedFrame(let generation):
+                state.dirtyGenerations.geometry = generation
+            case .translation(_, let frame, _, _, let generation):
+                state.frame = frame
+                state.dirtyGenerations.geometry = generation
+            case .bound(let entry, let revision):
+                if let entry {
+                    state.layer.applyContent(.paint(entry.content))
+                    state.paint = entry
+                }
+                state.dirtyGenerations.content = revision.content
+                state.dirtyGenerations.accessibility = revision.accessibility
+            }
+            state.subtreeGeneration = update.subtree
+            if let children = update.children { state.childViewIDs = children }
+        }
+
         for update in traversalUpdates {
             guard let index = visualLayers.index(forKey: update.view.id) else { continue }
-            if case .translation(_, let frame, _, _) = update.change {
-                visualLayers.values[index].frame = frame
-            } else if case .bound(let entry) = update.change {
-                visualLayers.values[index].layer.applyContent(.paint(entry.content))
-                visualLayers.values[index].paint = entry
-            }
-            visualLayers.values[index].dirtyGenerations = update.dirty
-            visualLayers.values[index].subtreeDirtyGenerations = update.subtree
-            if let children = update.children {
-                visualLayers.values[index].childViewIDs = children
-            }
+            accept(update, into: &visualLayers.values[index])
             // The sink can trigger edits while accepting this transaction.
-            if update.view.subtreeDirtyGenerations == update.subtree {
+            if update.view.subtreeDirtyGenerations.latest == update.subtree {
                 update.view.clearDirtyChildren()
             }
         }

@@ -34,7 +34,7 @@ struct PaintReplayIndex: Sendable {
     }
 
     @MainActor
-    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+    func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
         storage.buffer(bounds, restoration: true, into: &keys)
         storage.buffer(state, restoration: true, into: &keys)
     }

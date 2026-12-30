@@ -8,7 +8,7 @@ package struct LayerOrder: Sendable, Equatable, ExpressibleByArrayLiteral, Colle
     package private(set) var count = 0
 
     @MainActor
-    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+    func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
         if pages.isEmpty {
             storage.buffer(ids, page: true, into: &keys)
         } else {

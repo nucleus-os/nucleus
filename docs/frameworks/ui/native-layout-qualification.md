@@ -1736,6 +1736,51 @@ maximum candidate count above the number of changed labels was four,
 including the background and marker. Each run had zero plan rebuilds,
 new paint registrations, glyph misses and label repaints.
 
+### Publication with plain handles
+
+**December 30, 2026 UTC.** Repeat the [table and controls](#large-table-updates)
+with the same optimized builds, display modes, automatic clocks and
+ordinary desktop load on the M2 Ultra and i9-13900KF with RTX 4090.
+Use the [repair selection repeats](#repair-selection-within-command-pages)
+as the baseline. The first change stored plain handles, linked snapshot
+resources directly, shared host claims, reused drawing digests and
+reduced the subtree summary. The final version also staged just the
+generations an isolated edit can acknowledge.
+
+| Host and journal | Run | 360 edits, staged bytes | 360 edits, median UI / total ms | All steps, total ms median / p99 / max |
+| --- | --- | ---: | ---: | ---: |
+| Mac baseline | `20261230T090938.838Z-1575942167` | 110,872 | 1.71 / 6.11 | 4.45 / 6.41 / 7.10 |
+| Mac first | `20261230T092222.599Z-4163105142` | 93,448 | 1.55 / 5.94 | 4.21 / 6.15 / 6.31 |
+| Mac final | `20261230T092704.061Z-1564524887` | 73,120 | 1.51 / 5.80 | 4.16 / 6.21 / 6.45 |
+| Linux baseline | `20261230T090934.765Z-1628757092` | 110,872 | 1.93 / 6.42 | 4.77 / 6.63 / 6.82 |
+| Linux first | `20261230T092217.528Z-2889349945` | 93,448 | 1.64 / 5.86 | 4.34 / 6.56 / 8.45 |
+| Linux final | `20261230T092658.969Z-451107967` | 76,024 | 1.56 / 5.81 | 4.40 / 7.18 / 8.30 |
+
+Use the [publication counters](#publication-and-planning-with-shared-bindings)
+for occupied Swift values and the 31 largest steps per launch. UI time
+includes scheduling and commit. Total covers the callback through
+submission. Both final runs submitted all 250 steps within 8.33 ms,
+with zero full view snapshots, plan rebuilds, registrations, label
+repaints or glyph misses. The first Linux run exceeded 8.33 ms once.
+Median work fell on both hosts. The Linux p99 rose on the final run.
+Single launches cannot isolate the contribution of each change or
+establish a tail improvement.
+
+**Controls.** In the final runs the small text edit, the same edit with
+more unrelated content and active scrolling took 2.12 / 2.89,
+2.07 / 2.95 and 2.27 / 3.62 ms on Mac and 0.68 / 1.12, 0.72 / 0.98
+and 0.85 / 1.43 ms on Linux (median / p99). Linux scroll p99 was
+1.16 ms in the baseline repeat. Mac reported drawable times for 249 of
+250 table submissions and 693 of 696 scroll moves. Linux times for
+display were estimates. Neither host reported table refresh sequence
+gaps.
+
+The [snapshot tests](../../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
+require zero ledger entries beyond changed pages when all paintings
+are live. A detached binding leaf still copies up to sixteen names and
+relinks its resources. The [CPU benchmark](../../graphics/render-benchmarking.md#held-revision-publication)
+measures those costs separately from UI and GPU work.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac

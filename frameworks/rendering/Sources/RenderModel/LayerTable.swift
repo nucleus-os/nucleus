@@ -191,10 +191,10 @@ package struct LayerIndex<Record: Sendable>: Sendable {
 
     @MainActor
     fileprivate func capture(
-        in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key],
-        record: (Record, inout [SnapshotStorage.Key]) -> Void
+        in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links,
+        record: (Record, inout SnapshotStorage.Links) -> Void
     ) {
-        func visit(_ page: Page, _ keys: inout [SnapshotStorage.Key]) {
+        func visit(_ page: Page, _ keys: inout SnapshotStorage.Links) {
             if page.shift == 0 {
                 storage.buffer(page.records, page: true, into: &keys) { children in
                     for item in page.records { record(item, &children) }
@@ -209,22 +209,16 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     }
 }
 
-/// A copied index page shares each unchanged binding with its readers.
-/// A binding carries a name only. The snapshot ledger owns the resource
-/// behind that name, so retaining a plan cannot pin a resource.
+/// Leaves contain only plain names. Detaching one copies no object
+/// references, and retaining a plan cannot pin a drawing resource.
 package struct ContentBindings: Sendable {
-    final class Binding: Sendable {
-        let content: LayerContent
-        init(_ content: LayerContent) { self.content = content }
-    }
-
-    private var index = LayerIndex<Binding>()
+    private var index = LayerIndex<LayerContent>()
     package init() {}
     package var count: Int { index.count }
 
     package fileprivate(set) subscript(_ id: UInt64) -> LayerContent? {
-        get { index[id]?.content }
-        set { index[id] = newValue.map(Binding.init) }
+        get { index[id] }
+        set { index[id] = newValue }
     }
 
     /// A skipped publication compares only the slots under detached
@@ -232,14 +226,12 @@ package struct ContentBindings: Sendable {
     package func changes(from old: Self) -> Set<UInt64> {
         var ids = Set<UInt64>()
         index.collectDetached(from: old.index, into: &ids)
-        return ids.filter { index[$0] !== old.index[$0] }
+        return ids.filter { index[$0] != old.index[$0] }
     }
 
     @MainActor
-    fileprivate func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
-        index.capture(in: storage, into: &keys) { binding, children in
-            storage.capture(binding, into: &children)
-        }
+    fileprivate func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
+        index.capture(in: storage, into: &keys, record: storage.capture)
     }
 }
 
@@ -289,7 +281,7 @@ package struct LayerTable: Sendable {
     }
 
     @MainActor
-    func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+    func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
         index.capture(in: storage, into: &keys) { layer, children in
             layer.children.capture(in: storage, into: &children)
             storage.buffer(layer.animations, into: &children)
@@ -337,14 +329,20 @@ package struct LayerTable: Sendable {
     /// Apply after validation. Repeated replacements accumulate local
     /// damage until publication. Any ordinary write invalidates the proof
     /// that the preceding revision has identical geometry.
-    mutating func replacePaint(_ edit: PaintReplacement) {
-        let id = edit.nodeId
-        guard case .paint(let old) = bindings[id] else { preconditionFailure() }
-        if old != edit.paint { bindings[id] = .paint(edit.paint) }
-        var damage = pending[id] ?? DamageState()
-        if changed.insert(id).inserted { damage.bindingOnly = true }
-        damage.markContent(edit.damage, from: edit.damage == nil ? [] : [old])
-        pending[id] = damage
+    mutating func replacePaint(_ edits: [PaintReplacement]) {
+        guard !edits.isEmpty else { return }
+        let capacity = min(count, edits.count)
+        if changed.capacity < capacity { changed.reserveCapacity(capacity) }
+        if pending.capacity < capacity { pending.reserveCapacity(capacity) }
+        for edit in edits {
+            let id = edit.nodeId
+            guard case .paint(let old) = bindings[id] else { preconditionFailure() }
+            if old != edit.paint { bindings[id] = .paint(edit.paint) }
+            var initial = DamageState()
+            initial.bindingOnly = changed.insert(id).inserted
+            pending[id, default: initial].markContent(
+                edit.damage, from: edit.damage == nil ? [] : [old])
+        }
     }
 
     private mutating func noteChange(_ id: UInt64, animating: Bool) {
@@ -364,14 +362,19 @@ package struct LayerTable: Sendable {
         return layer
     }
 
-    mutating func drainChanges(_ consume: (UInt64, DamageState) -> Void) -> Set<UInt64> {
+    mutating func drainChanges() -> (changed: Set<UInt64>, damage: [UInt64: DamageState]) {
         created = []
-        let ids = changed
-        changed = []
-        for (id, damage) in pending {
-            if damage.flags.structure || damage.flags.content { consume(id, damage) }
+        defer {
+            changed = []
+            pending = [:]
         }
-        pending = [:]
-        return ids
+        // Transfer the accumulated journal intact. Property-only writes
+        // participate in compilation but need no content damage.
+        let excluded = pending.compactMap { id, damage in
+            damage.flags.structure || damage.flags.content ? nil : id
+        }
+        if excluded.count == pending.count { return (changed, [:]) }
+        for id in excluded { pending[id] = nil }
+        return (changed, pending)
     }
 }

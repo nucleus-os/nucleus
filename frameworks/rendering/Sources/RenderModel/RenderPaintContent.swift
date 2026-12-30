@@ -48,7 +48,7 @@ package final class PaintContentStore: Sendable {
         private let replay: PaintReplayIndex?
 
         @MainActor
-        func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+        func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
             storage.buffer(commands, restoration: true, into: &keys)
             storage.buffer(payload, restoration: true, into: &keys)
             storage.buffer(imageDependencies, restoration: true, into: &keys)
