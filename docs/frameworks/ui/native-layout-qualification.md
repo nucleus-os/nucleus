@@ -2078,12 +2078,10 @@ side of the unused turn.
 
 The two delayed launches recovered immediately for all 480 remaining
 edits. Applying the same pause to the healthy window cost a refresh.
-Keep normal scheduling unchanged. If testing recovery, require repeated
-measured lateness on the same attachment, fresh feedback and continuing
-demand. Preserve every pending edit and verify the next visible interval.
+Preserve every pending edit and verify the next visible interval.
 An isolated late result or an untimed frame after rest is insufficient.
 
-The initial trigger remains open. Delaying one GPU clear in an AppKit
+**Other controls.** Delaying one GPU clear in an AppKit
 control (`20261230T170126.724Z-3233701440`) produced isolated late
 frames with gaps in the offered targets. It did not reproduce sustained
 lag. Setting the layer's drawable count to two produced four healthy
@@ -2099,6 +2097,113 @@ launches of `20261230T171259.367Z-741742553` reported longest runs of
 serial and recomputing the offsets, quantiles and counts matched each
 summary. Keep the timing check descriptive. Display cadence alone
 cannot detect this delay.
+
+#### Mac presentation backlog after idle
+
+**Where a delay starts.** Repeat 60 scroll edits after each two-second
+rest in one window. In Metal System Trace, join each present request to
+the next swap of its surface and the swap to the display queue by swap
+ID. Align the clocks with timed drawable feedback. Of 390 requests
+covered in `20261230T210830.408Z-1719268931`, 372 of 376 timed results
+agreed with swaps within 1 µs. Four had no matching swap.
+All 14 untimed drawables had matching swaps.
+
+In seven starts the first surface reached its target. The second
+surface sometimes entered the display queue later than the swap
+record's desired time, about 1.53 ms before the link target. Times
+below are offsets in ms from that second target.
+
+| Second frame | Starts | GPU finished | Display queued | Swapped |
+| --- | ---: | ---: | ---: | ---: |
+| On target | 4 | −13.79 to −13.45 | −2.60 to −2.01 | +0.01 to +0.02 |
+| One refresh late | 3 | −14.74 to −14.10 | −1.17 to −0.76 | +8.35 |
+
+The three late frames had already delivered untimed callbacks more
+than 7 ms **before** target. The third frame was also late. The link
+then advanced the next target by two periods and the display caught
+up without a gap between the third and fourth swaps. This locates a
+delay downstream of GPU execution. These recoveries do not identify
+what delayed queueing inside macOS or prove how every backlog starts.
+
+**Why it persists.** The [Mac gate](../../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+returns capacity on GPU completion. The display can still be showing
+an older frame when the next GPU slot opens. In a temporary build, record the
+submission serial, drawable ID, admission time and presentation handler
+arrival alongside each observation. Across 24 starts in
+`20261230T210458.687Z-902194721` and `20261230T210549.236Z-1886535457`,
+one stayed behind. Starting with its third submission, GPU work began
+after the link deadline despite early CPU submission. From the sixth
+through the sixtieth, two earlier presentation callbacks were still
+pending at every admission. All 57 timed frames were late. In the
+other 23 starts, two callbacks were pending at ten display link
+callbacks and zero admissions. Submitting once per refresh replaces
+exactly what the display consumes. The extra frame stays queued.
+
+**Why a callback limit fails.** Temporarily refuse admission with two
+presentation callbacks pending. In `20261230T211505.648Z-1970219475`,
+two of nine launches deferred once. Both kept all 60 edits and an
+8.33 ms display interval. Edits six and seven still took about 24 ms.
+Both had started before their eventual rendering turns. Run
+`20261230T211637.724Z-735965802` hid the thirtieth callback from that
+count for 5 ms. Both healthy launches then showed a 16.67 ms gap,
+even though every timed frame reached its own target. A callback can
+be late while the display is on time.
+
+**Check whether the target has room.** Test this only on a fixed
+refresh display with a single stream of ordered presentations. At
+the start of the [Mac display link callback](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift),
+take the most recent reported submission in serial order. Given a
+nonzero drawable time, round the interval from that time to the offered
+target to the nearest number of refresh periods. If that many subsequent
+frames have already been submitted, they occupy every opportunity through
+the target. Leave the UI request and redraw pending for the next callback.
+An advanced link target makes room automatically. This experiment changes
+neither GPU retirement nor the drawable wait.
+
+Replay the nine 720-step launches above with feedback arriving 0, 5,
+10 or 20 ms after each timed presentation. These delays are modeled.
+In all four affected launches, the first full target was at edit 7,
+8, 9 or 10 respectively. The condition cleared at the deliberate gap
+before edit 241 in both runs that recovered. It never held in the
+other five launches. Replay checks detection only.
+
+In 29 live launches the prototype delayed delivery of feedback for edit
+30 to the experimental check by at least 5 ms. Each launch ran 60 edits
+after two seconds
+(`20261230T211814.062Z-1269100336`, `20261230T211916.290Z-336455880`,
+`20261230T212014.738Z-961351353`) or four seconds
+(`20261230T212322.482Z-1710575420`). None paused for the delayed
+notification. Only launch six of the four-second run deferred a turn.
+Frame three had appeared in frame four's slot. Frames four and five
+were already submitted, leaving no room for frame six at the offered
+target. The presenter kept the request pending until the next offer.
+Edit six took 16.58 ms after 24.09 ms for edit five. The
+display interval across the deferral was 8.33 ms. All 55 remaining
+edits including edit six met their targets within 0.04 ms, with
+15.72 ms median latency. All 60 edits reached submission.
+
+With no artificial delay, three 720-edit runs of the prototype
+(`20261230T212453.157Z-3752261122`) had longest late runs of 1, 0
+and 1. None needed intervention. The original fixture passed with
+all experiments removed (`20261230T212603.493Z-3435284640`).
+
+For a stress control, holding the first GPU commit behind a shared
+event for 10 ms did not reproduce the backlog in three launches
+(`20261230T212237.922Z-3461508134`). Requesting an explicit later
+time on the display link's drawable raised an exception in
+`CAMetalDrawable presentAtTime:` (`20261230T212151.295Z-2810048924`).
+Neither control provides a repeatable trigger.
+
+**Decision.** Keep production scheduling unchanged. One live recovery
+warrants a focused test of admission before UI sampling. It cannot
+establish how long that launch would have stayed behind on its own.
+Repeat on sustained cases and verify latency from independent input,
+since a delayed sample starts the fixture's edit clock later. Test
+out-of-order and missing feedback, failures, superseded frames,
+attachment replacement and a last edit before idle. Discarded work
+can make submitted counts overstate display demand. Keep the check
+local to the Mac presenter and bypass it without a reliable fixed
+period and a valid presentation on the current attachment.
 
 ### Final surface traffic
 
