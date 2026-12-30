@@ -88,12 +88,8 @@ package final class PaintContentStore: Sendable {
         package let isPlain: Bool
         /// A single text command has no image dependencies. Its layout
         /// and paint handle identify the same ink across frames.
-        package var glyphLayout: UInt64? {
-            guard isPlain, commands.count == 1, let command = commands.first,
-                command.kind == .textLayout
-            else { return nil }
-            return command.textLayoutHandle
-        }
+        package let glyphLayout: UInt64?
+        package let effectHandles: [UInt64]
         /// Whether a color covers all of it, so that nothing beneath it shows.
         package let isOpaque: Bool
         /// What owns the resources the commands name by handle: whoever holds
@@ -120,6 +116,10 @@ package final class PaintContentStore: Sendable {
                     $0.isSolid(over: width, height)
                 } && commands.allSatisfy { $0.blend == .srcOver }
             self.commands = commands
+            glyphLayout =
+                isPlain && commands.count == 1 && commands[0].kind == .textLayout
+                ? commands[0].textLayoutHandle : nil
+            effectHandles = commands.compactMap { $0.effectHandle == 0 ? nil : $0.effectHandle }
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(
                 Set(
@@ -142,17 +142,25 @@ package final class PaintContentStore: Sendable {
         }
     }
 
+    /// One immutable description per registration. Sharing this value never
+    /// grants a registry reference. Only a pin or a live owner does that.
+    package final class Registration: Sendable {
+        package let content: Content
+        init(_ content: Content) { self.content = content }
+    }
+
     final class Pin: Sendable {
-        let content: Content
+        let registration: Registration
+        var content: Content { registration.content }
         private let handle: PaintContentHandle
         private let store: PaintContentStore
 
         fileprivate init(
-            _ store: PaintContentStore, _ handle: PaintContentHandle, _ content: Content
+            _ store: PaintContentStore, _ handle: PaintContentHandle, _ registration: Registration
         ) {
             self.store = store
             self.handle = handle
-            self.content = content
+            self.registration = registration
         }
 
         deinit { store.release(handle) }
@@ -160,14 +168,14 @@ package final class PaintContentStore: Sendable {
 
     func pin(_ handle: PaintContentHandle) -> Pin? {
         state.withLock {
-            guard let content = $0.entries[handle]?.content else { return nil }
+            guard let registration = $0.entries[handle]?.registration else { return nil }
             $0.entries[handle]!.refs += 1
-            return Pin(self, handle, content)
+            return Pin(self, handle, registration)
         }
     }
 
     private struct Entry {
-        var content: Content
+        let registration: Registration
         var refs: UInt32
     }
 
@@ -198,15 +206,15 @@ package final class PaintContentStore: Sendable {
         for command in commands where command.shading == .effect {
             effects.retain(command.effectHandle)
         }
+        let registration = Registration(
+            Content(
+                commands: commands, payload: payload, width: width,
+                height: height, resources: resources))
         return state.withLock {
             let handle = PaintContentHandle(raw: $0.nextHandle)
             $0.nextHandle &+= 1
             if $0.nextHandle == 0 { $0.nextHandle = 1 }
-            $0.entries[handle] = Entry(
-                content: Content(
-                    commands: commands, payload: payload, width: width,
-                    height: height, resources: resources),
-                refs: 1)
+            $0.entries[handle] = Entry(registration: registration, refs: 1)
             return handle
         }
     }
@@ -230,7 +238,8 @@ package final class PaintContentStore: Sendable {
                 $0.entries[handle] = entry
             } else {
                 $0.entries[handle] = nil
-                for command in entry.content.commands where command.shading == .effect {
+                for command in entry.registration.content.commands where command.shading == .effect
+                {
                     effects.release(command.effectHandle)
                 }
             }
@@ -240,10 +249,14 @@ package final class PaintContentStore: Sendable {
     /// The command list registered for `handle`, or nil if unknown. Mirrors
     /// `displayList`/`picture` queries.
     package func commands(_ handle: PaintContentHandle) -> [PaintCommand]? {
-        state.withLock { $0.entries[handle]?.content.commands }
+        registration(handle)?.content.commands
     }
 
     package func content(_ handle: PaintContentHandle) -> Content? {
-        state.withLock { $0.entries[handle]?.content }
+        registration(handle)?.content
+    }
+
+    package func registration(_ handle: PaintContentHandle) -> Registration? {
+        state.withLock { $0.entries[handle]?.registration }
     }
 }

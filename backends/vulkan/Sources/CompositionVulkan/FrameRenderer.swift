@@ -619,7 +619,7 @@ package final class FrameRenderer {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image : nil
                     }
                 case .page(let number): stores.paintings.page(number)
-                case .glyphs: stores.paintings.glyphPage
+                case .glyphs(let index): stores.paintings.glyphPage(index)
                 case .image(let image): work.images[image]
                 }
             }

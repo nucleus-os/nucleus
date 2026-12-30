@@ -264,7 +264,9 @@ import Testing
             for: initial, previous: nil, damage: [:], target: target,
             frame: first.plan.frame, rootContexts: [compositorContextId],
             rootLayerIDs: [65], lockContexts: nil, retain: true, sampleTime: nil)
-        #expect(subset.reusable && compiler.view.paintings(for: subset, from: paints) == nil)
+        let visible = try #require(compiler.view.paintings(for: subset, from: paints))
+        #expect(subset.reusable && visible.count == 1)
+        #expect(visible[old] != nil && visible[.init(raw: 1)] == nil)
         func replace(_ handle: PaintContentHandle, after prior: FramePlan) throws -> FrameDraft {
             var edit = Transaction(contextId: compositorContextId)
             edit.paintReplacements = [.init(nodeId: 65, paint: handle)]
@@ -297,6 +299,7 @@ import Testing
         #expect(shared.content.resourceLookups == 0)
         #expect(shared.content.paints[new] == nil)
         let split = try replace(new, after: shared.plan)
+        #expect(compiler.paintLookups == 0)
         #expect(split.plan.reused && split.plan.resourceSummary.paintRequests.count == 129)
         #expect(split.content.resourceLookups == 0)
         #expect(first.content.paints[old] != nil && first.content.paints[new] == nil)
@@ -472,6 +475,44 @@ import Testing
         #expect(!reordered.reused && reordered.drawn != exposed.drawn)
     }
 
+    @Test func aPartialOutputKeepsOnlyItsOwnPaintsAcrossSharedAndHiddenEdits() throws {
+        let store = try make(8, painted: true)
+        let registry = store.resourceHost.paintContents
+        let compiler = CompiledScene()
+        let handles = (1...5).map { number in
+            registry.register(
+                [.init(kind: .image, imageHandle: UInt64(number))], width: 1, height: 1)
+        }
+        var previous: FramePlan?
+        func update(_ replacements: [PaintContentHandle]) throws -> FramePaints {
+            var tx = Transaction(contextId: compositorContextId)
+            for (index, handle) in replacements.enumerated() {
+                tx.paintReplacements.append(.init(nodeId: UInt64(index + 1), paint: handle))
+            }
+            try store.ingest(tx).get()
+            let snapshot = try #require(store.publish())
+            compiler.update(snapshot, paints: registry)
+            let plan = compiler.view.plan(
+                for: snapshot, previous: previous, damage: snapshot.damage, target: target,
+                frame: .init(outputId: 1, width: 512, height: 512),
+                rootContexts: [compositorContextId], rootLayerIDs: [1, 2],
+                lockContexts: nil, retain: true, sampleTime: nil)
+            #expect(previous == nil || plan.reused)
+            previous = plan
+            return try #require(compiler.view.paintings(for: plan, from: registry))
+        }
+        let held = try update([handles[0], handles[0], handles[1], handles[2], handles[3]])
+        let split = try update([handles[1], handles[0], handles[4]])
+        let joined = try update([handles[1], handles[1]])
+        #expect(held.count == 1 && held[handles[1]] == nil)
+        #expect(Set(held.dynamic.keys) == [handles[0]])
+        #expect(split.count == 2 && Set(split.dynamic.keys) == [handles[0], handles[1]])
+        #expect(joined.count == 1 && joined[handles[0]] == nil)
+        #expect(joined.registration(for: handles[4]) == nil)
+        #expect(Set(joined.dynamic.keys) == [handles[1]])
+        #expect(compiler.paintLookups == 0)
+    }
+
     @Test func clippedPaintsLeaveAndReturnWithoutMovingOtherPages() throws {
         let store = try make(4096, painted: true)
         let compiler = CompiledScene()
@@ -505,6 +546,9 @@ import Testing
             #expect(plan.reused && plan.work.visited == ids.count)
             #expect(plan.work.copied == 33)
             #expect(plan.ops.count == 4097 - (hidden ? ids.count : 0))
+            #expect(next.content.resourceLookups == 0)
+            #expect(next.content.paints.count == plan.ops.count)
+            #expect((next.content.paints[.init(raw: 1)] == nil) == hidden)
             let fresh = PresentationWalk.buildFramePlan(
                 tree: snapshot.tree, damage: snapshot.damage, target: target, frame: plan.frame)
             #expect(plan.drawn == fresh.drawn)

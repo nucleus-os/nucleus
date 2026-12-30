@@ -585,13 +585,15 @@ import Testing
                 dst: PlanRect(x: x, y: 10, w: 10, h: 8), src: nil, alpha: 1)
         }
         var shown = FrameDraws.Shown(width: 10, height: 8)
-        shown.glyphs = [
-            .init(area: RegionRect(x: -1, y: -2, width: 12, height: 12), dx: 17, dy: 22)
-        ]
+        shown.glyphRun = .init(
+            page: 0,
+            glyphs: [
+                .init(area: RegionRect(x: -1, y: -2, width: 12, height: 12), dx: 17, dy: 22)
+            ])
         let plan = Self.plan(label(4, 10), label(5, 20))
         let repair = Region(RegionRect(x: 15, y: 11, width: 8, height: 6))
         let draws = try Self.draws(plan, repair: repair, shown: shown).draws
-        #expect(draws.batches.map(\.source) == [.glyphs])
+        #expect(draws.batches.map(\.source) == [.glyphs(0)])
         try #require(draws.quads.count == 2)
         #expect(draws.quads[0].area == SIMD4(15, 11, 20, 17))
         #expect(draws.quads[1].area == SIMD4(20, 11, 23, 17))
@@ -605,18 +607,20 @@ import Testing
                 role: .paint, texture: .init(raw: 4),
                 dst: PlanRect(x: 10, y: 10, w: 20, h: 8), src: nil, alpha: 1))
         var shown = FrameDraws.Shown(width: 20, height: 8)
-        shown.glyphs = [
-            .init(area: RegionRect(x: -1, y: 0, width: 6, height: 8), dx: 30, dy: 5),
-            .init(area: RegionRect(x: 5, y: 0, width: 5, height: 8), dx: 12, dy: 6),
-            .init(area: RegionRect(x: 10, y: 0, width: 3, height: 8), dx: 40, dy: 7),
-            .init(area: RegionRect(x: 13, y: 0, width: 9, height: 8), dx: 60, dy: 8),
-        ]
+        shown.glyphRun = .init(
+            page: 2,
+            glyphs: [
+                .init(area: RegionRect(x: -1, y: 0, width: 6, height: 8), dx: 30, dy: 5),
+                .init(area: RegionRect(x: 5, y: 0, width: 5, height: 8), dx: 12, dy: 6),
+                .init(area: RegionRect(x: 10, y: 0, width: 3, height: 8), dx: 40, dy: 7),
+                .init(area: RegionRect(x: 13, y: 0, width: 9, height: 8), dx: 60, dy: 8),
+            ])
         let repair = Region(rectangles: [
             RegionRect(x: 12, y: 11, width: 6, height: 5),
             RegionRect(x: 25, y: 11, width: 5, height: 5),
         ])
         let draws = try Self.draws(plan, repair: repair, shown: shown).draws
-        let batches = draws.batches.filter { $0.source == .glyphs }
+        let batches = draws.batches.filter { $0.source == .glyphs(2) }
         try #require(batches.count == 1)
         let batch = batches[0]
         try #require(batch.count == 3)

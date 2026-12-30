@@ -46,7 +46,7 @@ extension PaintedImages {
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
-        var glyphs: [FrameDraws.Glyph] = []
+        var glyphRun: FrameDraws.GlyphRun?
         /// How to read a client's colors; nil where they are the working space's.
         private let decoding: ColorDecoding?
 
@@ -71,7 +71,7 @@ extension PaintedImages {
                 width: width, height: height,
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place, decoding: decoding)
-            shown.glyphs = glyphs
+            shown.glyphRun = glyphRun
             return shown
         }
     }
@@ -101,7 +101,7 @@ extension PaintedImages {
             var last: Int?
             for piece in pieces where piece.inPlace && piece.operation != last {
                 last = piece.operation
-                guard case .textureQuad(let quad) = plan.ops[piece.operation] else { continue }
+                guard case .textureQuad(let quad) = piece.command(in: plan) else { continue }
                 drawsInPlace(layerID: quad.layerId, outputID: output)
             }
         }
@@ -114,11 +114,12 @@ extension PaintedImages {
         images.reserveCapacity(images.count + composition.paintings.count)
         var isComplete = true
         for request in composition.paintings {
-            func show(_ glyphs: [FrameDraws.Glyph], of run: GlyphAtlas<Image>.Run) -> Outcome<Shown>
-            {
+            func show(_ glyphs: FrameDraws.GlyphRun, of run: GlyphAtlas<Image>.Run) -> Outcome<
+                Shown
+            > {
                 drawsInPlace(layerID: request.layerID, outputID: output)
                 var result = Shown(width: run.width, height: run.height, parts: [])
-                result.glyphs = glyphs
+                result.glyphRun = glyphs
                 return .drawn(result)
             }
             let handle = PaintContentHandle(raw: request.reference.handle.raw)
@@ -156,7 +157,7 @@ extension PaintedImages {
                 }
             }
             switch shown {
-            case .drawn(let shown) where !shown.parts.isEmpty || !shown.glyphs.isEmpty:
+            case .drawn(let shown) where !shown.parts.isEmpty || shown.glyphRun != nil:
                 images[request.content] = shown
             case .drawn, .failed: isComplete = false
             case .refused: return .refused

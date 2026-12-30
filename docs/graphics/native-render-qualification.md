@@ -213,12 +213,14 @@ edits. Include scroll, exposure, reordering, removal, refusal, skipped
 revisions, lock filtering, changed scale, two targets and moving glass.
 Linux `20261229T200714.165Z-1671177055` passed these cases.
 
-These bounds apply to stable, fully visible application layers. The
-full walk still handles structural edits, changed filters and uncertain
-coverage. A large overlapping page can intersect a small repair. A
-partial resource set or many dynamic images and effects can still cost
-work proportional to those dependencies. Exercise those cases separately
-before extending the [display results](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
+The [partial scene control](render-benchmarking.md#partial-scene-selection)
+now holds the number of selected roots constant as unrelated content grows.
+The first partial view indexes visible paintings. Subsequent clip crossings
+update the affected placements. Many dynamic images or effects still cost
+work for their frame-time decisions. The full walk still handles structural
+edits, changed filters and uncertain coverage. A large overlapping page can
+intersect a small repair. Exercise those cases separately before extending
+the [display results](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
 to other workloads.
 
 ### Display submissions

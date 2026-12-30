@@ -414,7 +414,7 @@ private final class RenderOwner {
         if recording != nil, core.onFrameRecord == nil {
             core.onFrameRecord = { [weak self] in self?.record($0) }
         }
-        let before = core.compiledRecordCount
+        let before = core.compilation
         var measurement: (serial: UInt64, renderer: UInt64, work: WindowFrameProbe.Work)?
         let rendering = frame.probe.map { _ in renderNow() }
         let submitted = core.renderReady(
@@ -424,7 +424,7 @@ private final class RenderOwner {
                 measurement = (
                     telemetry.frameSerial, telemetry.timings.totalNs,
                     telemetry.windowWork(
-                        compiled: core.compiledRecordCount &- before, probe: probe,
+                        from: before, to: core.compilation, probe: probe,
                         rendering: rendering, reported: renderNow())
                 )
             }

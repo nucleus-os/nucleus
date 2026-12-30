@@ -311,7 +311,7 @@ package final class PaintedImages<Image> {
     private var undrawnLayers: [UInt64] = []
     var work = PaintWork()
     let atlas: GlyphAtlas<Image>
-    package var glyphPage: Image? { atlas.page }
+    package func glyphPage(_ index: Int) -> Image? { atlas.page(index) }
 
     package init(storage: ImageStorage) {
         self.storage = storage

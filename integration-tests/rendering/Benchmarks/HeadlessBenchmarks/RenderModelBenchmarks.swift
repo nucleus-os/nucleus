@@ -14,6 +14,9 @@ func renderModelBenchmarks() -> [BenchmarkWorkload] {
         heldPublicationWorkload(layerCount: 1_000),
         heldPublicationWorkload(layerCount: 10_000),
         scatteredPaintWorkload(),
+        partialSceneWorkload(1_000),
+        partialSceneWorkload(10_000),
+        partialSceneWorkload(100_000),
         sparseTransactionValidationWorkload(layerCount: 1_000),
         sparseTransactionValidationWorkload(layerCount: 10_000),
         animationCompletionWorkload(animationCount: 1_000),
@@ -170,6 +173,105 @@ private func scatteredPaintWorkload() -> BenchmarkWorkload {
                     "baseline_bytes": Int64(baseline.bytes), "peak_extra_bytes": Int64(peak),
                 ],
                 semanticChecksum: held.revision, phaseNanoseconds: times)
+        })
+}
+
+/// One output draws 128 roots. Edit one of them and one outside its
+/// selection while keeping the initial reader alive.
+@MainActor
+private func partialSceneWorkload(_ count: Int) -> BenchmarkWorkload {
+    let steps = 128
+    let roots = Array(UInt64(1)...128)
+    return BenchmarkWorkload(
+        category: "render-model", name: "partial-scene-\(count)",
+        inputSize: UInt64(count), seed: 0x5041_5254_4941_4C,
+        budgets: [
+            .exact("compiled", UInt64(2 * steps)), .exact("rebound", UInt64(steps)),
+            .exact("visible", UInt64(roots.count)), .exact("registry_reads", 0),
+        ],
+        body: {
+            let target = RenderTargetAssembly.make(
+                OutputTargetMetadata(
+                    outputId: 1, logicalRect: .init(width: 512, height: 512),
+                    pixelSize: .init(width: 512, height: 512), fractionalScale: 1))
+            let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+            let paints = store.resourceHost.paintContents
+            let compiler = CompiledScene()
+            let a = paints.register([PaintCommand(kind: .rect, w: 2, h: 1)], width: 2, height: 2)
+            let b = paints.register([PaintCommand(kind: .rect, w: 1, h: 2)], width: 2, height: 2)
+            var setup = Transaction(contextId: compositorContextId)
+            for id in UInt64(1)...UInt64(count) {
+                let handle =
+                    id == 1
+                    ? a
+                    : paints.register(
+                        [PaintCommand(kind: .rect, w: 1, h: 1)], width: 2, height: 2)
+                setup.created.append(
+                    LayerCreated(
+                        nodeId: id, kind: .container,
+                        position: .init(x: Float(id % 128) * 3, y: 0),
+                        anchorPoint: .init(), bounds: .init(w: 2, h: 2),
+                        initialContent: .paint(handle)))
+                setup.inserted.append(.init(nodeId: id, parentId: 0, index: .max))
+            }
+            try store.ingest(setup).get()
+            guard let first = store.publish() else {
+                throw BenchmarkFailure.semantic("initial subset blocked")
+            }
+            func plan(_ scene: RenderSnapshot, after previous: FramePlan?) -> FramePlan {
+                compiler.view.plan(
+                    for: scene, previous: previous, damage: scene.damage, target: target,
+                    frame: FrameInfo(outputId: 1, width: 512, height: 512),
+                    rootContexts: [compositorContextId], rootLayerIDs: roots, lockContexts: nil,
+                    retain: true, sampleTime: nil)
+            }
+            compiler.update(first, paints: paints)
+            var previous = plan(first, after: nil)
+            let initial = compiler.view.paintings(for: previous, from: paints)
+            guard previous.ops.count == roots.count, initial?.count == roots.count else {
+                throw BenchmarkFailure.semantic(
+                    "expected 128 selected roots, found \(previous.ops.count)")
+            }
+            var times = [String: UInt64]()
+            var compiled: UInt64 = 0
+            var reads: UInt64 = 0
+            var rebound: UInt64 = 0
+            for step in 0..<steps {
+                var phases = BenchmarkPhaseRecorder()
+                let visible = step.isMultiple(of: 2) ? b : a
+                let hidden = step.isMultiple(of: 2) ? a : b
+                var edit = Transaction(contextId: compositorContextId)
+                edit.paintReplacements = [
+                    .init(nodeId: 1, paint: visible), .init(nodeId: UInt64(count), paint: hidden),
+                ]
+                try phases.measure("ingest") { try store.ingest(edit).get() }
+                guard let snapshot = phases.measure("publish", { store.publish() }) else {
+                    throw BenchmarkFailure.semantic("subset blocked")
+                }
+                compiled += UInt64(
+                    phases.measure("compile") { compiler.update(snapshot, paints: paints) })
+                reads += UInt64(compiler.paintLookups)
+                let next = phases.measure("plan") { plan(snapshot, after: previous) }
+                let selection = phases.measure("select") {
+                    compiler.view.paintings(for: next, from: paints)
+                }
+                guard next.reused, next.ops.count == roots.count, selection?.count == roots.count,
+                    selection?[visible] != nil, selection?[hidden] == nil,
+                    initial?[a] != nil, initial?[b] == nil
+                else {
+                    throw BenchmarkFailure.semantic(
+                        "partial scene \(count), step \(step), \(next.ops.count) draws, "
+                            + "\(selection?.count ?? -1) paints, reused \(next.reused)")
+                }
+                rebound += UInt64(next.work.rebound)
+                previous = next
+                for (name, ns) in phases.phaseNanoseconds { times[name, default: 0] += ns }
+            }
+            return BenchmarkSample(
+                metrics: [
+                    "compiled": compiled, "rebound": rebound,
+                    "registry_reads": reads, "visible": UInt64(previous.ops.count),
+                ], semanticChecksum: compiled + rebound, phaseNanoseconds: times)
         })
 }
 

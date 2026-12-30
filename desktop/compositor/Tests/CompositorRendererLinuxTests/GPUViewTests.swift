@@ -87,6 +87,10 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 /// `GPUView` on Vulkan. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func gpuDRM_glyphResidency() throws {
+        try TablePixels.compareResidency { try LinuxRenderer(side: 1024, scale: 2) }
+    }
+
     @Test(arguments: [1, 2]) func gpuDRM_glyphsMatchIsolatedText(scale: Int) throws {
         try TablePixels.compareText(scale: scale) {
             try LinuxRenderer(side: 512 * scale, scale: scale)

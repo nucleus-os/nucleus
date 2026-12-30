@@ -340,7 +340,7 @@ import SkiaGraphiteBridge
                 switch input {
                 case .image(let resource): images[resource]
                 case .page(let number): stores.paintings.page(number)?.texture
-                case .glyphs: stores.paintings.glyphPage?.texture
+                case .glyphs(let index): stores.paintings.glyphPage(index)?.texture
                 case .content(let content, let tile):
                     contents[content].flatMap {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image.texture : nil

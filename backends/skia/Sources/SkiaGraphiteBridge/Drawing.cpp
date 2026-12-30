@@ -1218,7 +1218,22 @@ namespace {
 class ForegroundPainter final : public SkPaintFilterCanvas {
 public:
     ForegroundPainter(SkCanvas *canvas, Color color)
-        : SkPaintFilterCanvas(canvas), color_{color.r, color.g, color.b, color.a} {}
+        : SkPaintFilterCanvas(canvas), target_(canvas), color_{color.r, color.g, color.b, color.a} {}
+
+    void onDrawTextBlob(const SkTextBlob* blob, SkScalar x, SkScalar y,
+                        const SkPaint& original) override {
+        // The same positioned blob can be replayed in many foregrounds.
+        // Submit the recorded positions with the current foreground just
+        // as the atlas does, without reusing a prior blob's coverage.
+        auto paint = original;
+        paint.setColor(color_, nullptr);
+        SkTextBlob::Iter runs(*blob);
+        SkTextBlob::Iter::ExperimentalRun run;
+        while (runs.experimentalNext(&run)) {
+            const auto n = static_cast<size_t>(run.count);
+            target_->drawGlyphs({run.glyphs, n}, {run.positions, n}, {x, y}, run.font, paint);
+        }
+    }
 
     bool onFilter(SkPaint& paint) const override {
         paint.setColor(color_, nullptr);
@@ -1226,6 +1241,7 @@ public:
     }
 
 private:
+    SkCanvas* target_;
     SkColor4f color_;
 };
 

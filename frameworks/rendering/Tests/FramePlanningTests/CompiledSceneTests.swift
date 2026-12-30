@@ -181,8 +181,7 @@ import Testing
         let replacement = ImageStoreMutation.replace(
             handle: 41, source: .init(content: .encoded(bytes: [1])))
         #expect(scene.affected(by: [replacement]) == [3, 4])
-        #expect(scene.affected(by: .text(12)) == [3, 4])
-        #expect(scene.affected(by: .rasterScale) == [3, 4])
+        #expect(scene.paintLookups == 0)
         var remove = Transaction(contextId: compositorContextId)
         remove.removed = [LayerRemoved(nodeId: 3)]
         try store.ingest(remove).get()
@@ -192,8 +191,6 @@ import Testing
         try store.ingest(remove).get()
         scene.update(store.publish()!, paints: paints)
         #expect(scene.affected(by: [replacement]).isEmpty)
-        #expect(scene.affected(by: .text(12)).isEmpty)
-        #expect(scene.affected(by: .rasterScale).isEmpty)
     }
 
     @Test func materialAndClipChangeWithoutMovingChildren() throws {
@@ -216,10 +213,9 @@ import Testing
             try store.ingest(tx).get()
             let snapshot = store.publish()!
             #expect(scene.update(snapshot, paints: paints) == 1)
-            #expect(scene.affected(by: .material(role)) == [1])
+            #expect(scene.view.tree.get(1)?.backdropAttachment?.materialRole == role)
             #expect(scene.view.clips.count == 1)
         }
-        #expect(scene.affected(by: .material(.sidebar)).isEmpty)
     }
 
     /// Styled layers that move, fade and change places plan what a fresh walk

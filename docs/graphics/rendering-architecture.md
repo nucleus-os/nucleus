@@ -169,10 +169,14 @@ Sharing a painting changes no placement. Each retained texture command
 names one layer's painting. A layer occurs at most once and uses at most
 one texture. If the number of these commands equals the number of painted
 layers in the same complete compiled scene, borrow that scene's immutable
-painting table. Otherwise resolve only what this output uses, in first-use
-order from its commands. A restricted output never gains access to more
-resources by sharing a handle. Composition selects the paintings actually
-needed by the repair and combines the extents of repeated uses.
+painting table. The first partial view counts visible uses by handle.
+Update those counts for changed placements, including crossings into
+and out of the clip. Keep the index across a return to full visibility.
+The [frame's view](../../frameworks/rendering/Sources/RenderModel/FramePaints.swift)
+checks membership for individual lookups and restricts the enumeration
+of dynamic inputs. Locked scenes, incomplete compilations and different
+registries still resolve the output's own ordered requests. Sharing a
+handle never widens an output's access.
 
 A damage region over budget tries joining repeated horizontal and vertical
 spans as well as neighbors in sweep order. Keep the smallest cover that
@@ -190,21 +194,34 @@ Opaque coverage can shrink that set. Only a filter can add a new read,
 so leaves with filters always use the ordinary walk. Full repairs and
 leaves without masks also use that walk.
 
+The reverse walk selects a command's immutable leaf, slot and current
+paint handle once. Carry that location through the repair pieces so
+dependency discovery and draw construction need no further tree walk.
+The forward walk reuses the same description for direct drawing, image
+dependencies and glyph eligibility. It combines the extents of repeated
+uses. Flat command streams already address bound commands directly.
+
 Geometry edits rebuild the affected masks. Painting replacements share
 them with older frames. A version token identifies the immediate
 predecessor without retaining earlier versions.
 The optional index admits up to 32 MiB of estimated record payload per
-plan, including damage histories and a 512-byte mask allowance per leaf.
+plan, including damage histories, paint membership and a 512-byte mask allowance per leaf.
 This excludes allocation overhead and spare capacity. Larger plans keep
 ordinary damage history.
 
+Each [registration](../../frameworks/rendering/Sources/RenderModel/RenderPaintContent.swift)
+owns one immutable description, including image and effect dependencies
+and the identity of a plain text layout. While tracking changed images,
+the publisher shares the descriptions its [snapshot](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+already pins. Charge the delta to that revision and return it with its
+root. A description alone cannot keep a registry entry live.
 The [compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
-indexes immutable paint descriptions by handle for the lifetime of the
-scene. Frames from the same registry that use the full set can share
-those pages. A subset resolves its own references. Image residency,
-effect sources and extended colors still require frame-time decisions.
-The output history holds handle identities, never a scene lease, paint
-commands or a device resource.
+counts active uses. It consults the registry for names missing from the
+matching delta, as after a skipped publication. Only images can change
+their source under the same name, so only they need a reverse index of
+layers. Image residency, effect sources and extended colors still require
+frame-time decisions. Output history holds names, never a scene lease,
+paint commands or a device resource.
 
 ## Painting and composition
 
@@ -254,7 +271,7 @@ damage clips can cut through a glyph. Other painters can decline the run.
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned
 run of up to 64 glyphs. Placement follows the original shaped positions.
-The atlas keeps placements for up to 4,096 combinations of immutable
+Each page keeps placements for up to 4,096 combinations of immutable
 paint, layout, scale and pixel extent. It retains neither text nor fonts.
 The [composition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 uses the same lookup to select direct drawing, list image dependencies
@@ -274,8 +291,13 @@ includes each member and its offset within the group. This lets adjacent
 digits reuse a slot even across strings, while marks that touch a base
 blend against transparent pixels before the result meets the background.
 
-Each renderer can admit one 1,024 × 1,024 page (4 MiB) and up to 8,192
-ink descriptions. Metal fills unused space through the shared texture's
+When replaying a plain paragraph with a foreground override, submit its
+recorded glyph positions with the current paint. Replaying a cached
+text blob across different colors can change edge coverage on Vulkan.
+
+Each renderer admits up to three 1,024 × 1,024 pages on demand, each
+with 4 MiB of pixels and at most 8,192 ink descriptions. All compete
+for the ordinary image budget. Metal fills unused space through the shared texture's
 processor mapping. Vulkan records missing ink through Graphite before
 composition. Keep each run together through repair selection. Clip the
 repair piece to the label, then intersect its local pixels with the ink
@@ -283,10 +305,12 @@ in paint order. Write visible quads straight into the frame's quad array
 and join the whole span to a batch once. Both encoders draw the same
 ordered, clipped, exact-texel quads. A hit needs no paint target or
 producer submission for that label.
-If space runs out, use ordinary painting and retire the full page after
-recording. Discard a page written by an aborted recording. Eviction drops
-all dependent placements. The image ledger accounts for old pages until
-their last readers finish. See the [paired checks](../frameworks/ui/native-layout-qualification.md#direct-text-on-large-updates).
+If a run fills a page partway through, place the entire run on the next
+page. Batch by page in paint order. Fall back to ordinary painting when
+no page can take the run. If all three fill, retire the least recently
+used after recording. Discard pages written by an aborted recording.
+Eviction drops only the dependent placements. The image ledger accounts
+for old pages until their last readers finish. See the [residency checks](../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency).
 
 ### Pixel contract
 

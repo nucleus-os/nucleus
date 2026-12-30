@@ -393,10 +393,12 @@ package final class WindowRenderShutdown {
         let due = targets.merging(outputs.compactMapValues(\.due)) { original, _ in original }
         guard let first = due.values.map(\.presentationNanoseconds).min() else { return }
         store.evaluateAnimations(atPresentationNs: first)
+        let start = ContinuousClock.now
         guard let publication = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
             if store.snapshotUsage.pending == 0 { mailbox.send(.baseline) }
             return
         }
+        let duration = start.duration(to: .now)
         var frames: [SurfaceFrame] = []
         for (id, target) in due.sorted(by: {
             ($0.value.presentationNanoseconds, $0.key) < ($1.value.presentationNanoseconds, $1.key)
@@ -422,6 +424,7 @@ package final class WindowRenderShutdown {
             output.requested = false
             output.busy = true
             output.target = nil
+            output.probe?.sceneNs = UInt64(duration / .nanoseconds(1))
             output.probe?.queued = renderNow()
             frames.append(
                 SurfaceFrame(

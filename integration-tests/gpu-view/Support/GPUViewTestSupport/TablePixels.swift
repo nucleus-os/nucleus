@@ -102,6 +102,68 @@ package enum TablePixels {
         }
     }
 
+    /// Cycle through a working set larger than one atlas page. Compare
+    /// each repaired frame with the same text in isolated textures.
+    package static func compareResidency<R: GPUViewTestRenderer>(make: () throws -> R) throws {
+        let variants = 8
+        func render(
+            isolated: Bool, steps: Range<Int>, check: (Int, GPUViewTestPixels) throws -> Void
+        ) throws {
+            let renderer = try make()
+            defer { renderer.shutDown() }
+            renderer.attachOutput()
+            return try withUI(renderer) { context in
+                let root = View()
+                root.frame = Rect(width: 512, height: 512)
+                root.backgroundColor = Color(0.15, 0.14, 0.21, 1)
+                let labels = (0..<20).map { i in
+                    let label = Label()
+                    label.frame = Rect(
+                        x: Double(i % 2 * 256), y: Double(i / 2 * 50), width: 256, height: 50)
+                    label.fontSize = i.isMultiple(of: 2) ? 24 : 26
+                    if isolated { label.cornerRadius = 0.5 }
+                    root.addSubview(label)
+                    return label
+                }
+                let publisher = ViewLayerPublisher(context: context)
+                for step in steps {
+                    let variant = step % variants
+                    for (i, label) in labels.enumerated() {
+                        let tint = Float(variant * labels.count + i) / 256
+                        label.textColor = Color(0.3 + tint, 0.7, 0.8, 1)
+                        label.text = variant.isMultiple(of: 2) ? "0123456789" : "9876543210"
+                    }
+                    _ = try publisher.publish(roots: [root])
+                    try check(step, renderer.capture())
+                }
+                try publisher.invalidate()
+            }
+        }
+        // Check both retained routes against a cold renderer. A reused
+        // isolated painting can itself have stale foreground coverage.
+        var expected: [[UInt8]] = []
+        for step in 0..<variants {
+            try render(isolated: true, steps: step..<(step + 1)) { _, pixels in
+                try #require(pixels.glyphs == 0)
+                expected.append(pixels.bytes)
+            }
+        }
+        for isolated in [true, false] {
+            try render(isolated: isolated, steps: 0..<(variants * 2)) { step, pixels in
+                let equal = pixels.bytes.elementsEqual(expected[step % variants])
+                try #require(equal, "foreground at step \(step), isolated \(isolated)")
+                if isolated {
+                    try #require(pixels.glyphs == 0)
+                } else {
+                    try #require(pixels.glyphs > 0 && pixels.repainted == 0)
+                    if step >= variants {
+                        try #require(pixels.glyphMisses == 0, "evicted ink at step \(step)")
+                    }
+                }
+            }
+        }
+    }
+
     package static func compare<R: GPUViewTestRenderer>(
         make: () throws -> R, detach: (R) -> Void
     ) throws {

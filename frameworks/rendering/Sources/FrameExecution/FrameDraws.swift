@@ -94,7 +94,7 @@ package struct FrameDraws: Sendable {
         case content(FrameComposition.Content, tile: Int = 0)
         /// The page of that number, whichever of its paintings are shown.
         case page(UInt64)
-        case glyphs
+        case glyphs(Int)
         case image(FrameGraph.Resource)
     }
 
@@ -128,10 +128,15 @@ package struct FrameDraws: Sendable {
         let dy: Int32
     }
 
+    struct GlyphRun: Equatable, Sendable {
+        let page: Int
+        let glyphs: [Glyph]
+    }
+
     /// What shows some content: one image of all its pixels, an image for each
     /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
-        var glyphs: [Glyph] = []
+        var glyphRun: GlyphRun?
         /// The pixels of all of it.
         package let size: ImageSize
         /// Empty where one image holds everything.
@@ -425,7 +430,7 @@ package struct FrameDraws: Sendable {
                 if drawn?.operation != piece.operation || drawn?.isFlat != piece.isFlat {
                     drawn = (piece.operation, piece.isFlat)
                     operation.removeAll(keepingCapacity: true)
-                    let op = plan.ops[piece.operation]
+                    let op = piece.command(in: plan)
                     if piece.inPlace {
                         guard case .textureQuad(let quad) = op, let handle = quad.texture,
                             let content = paints[PaintContentHandle(raw: handle.raw)]
@@ -611,7 +616,7 @@ package struct FrameDraws: Sendable {
         case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
         case decoded(Decoded, Source, clip: RegionRect?, opaque: RegionRect?)
         case styled(Styled, opaque: RegionRect?)
-        case glyphs([Glyph], origin: SIMD2<Int32>, clip: RegionRect)
+        case glyphs(GlyphRun, origin: SIMD2<Int32>, clip: RegionRect)
 
         /// Whether nothing beneath shows in any pixel of `area`.
         func isHiding(_ area: RegionRect) -> Bool {
@@ -702,12 +707,12 @@ package struct FrameDraws: Sendable {
             let (mapping, isCut) = texture.placing(width: size.width, height: size.height)
             let clip = isCut ? texture.dst.centeredRect : nil
             if isCut, clip == nil { return }
-            if !shown.glyphs.isEmpty {
+            if let run = shown.glyphRun {
                 guard let whole = mapping.destination.exactPixels,
                     whole.width == size.width, whole.height == size.height
                 else { preconditionFailure("glyphs require a one-to-one mapping") }
                 guard let visible = whole.intersection(clip ?? whole) else { return }
-                draws.append(.glyphs(shown.glyphs, origin: SIMD2(whole.x, whole.y), clip: visible))
+                draws.append(.glyphs(run, origin: SIMD2(whole.x, whole.y), clip: visible))
                 return
             }
             /// Draw the part of the content that an image of `size` holds.
@@ -934,13 +939,13 @@ package struct FrameDraws: Sendable {
 
     private mutating func append(_ draw: Draw, over area: RegionRect) {
         switch draw {
-        case .glyphs(let glyphs, let origin, _):
+        case .glyphs(let run, let origin, _):
             // Clip once in the run's coordinates. Every visible glyph blends
             // from the same page, so they join the batch together, in order.
             let local = RegionRect(
                 x: area.x - origin.x, y: area.y - origin.y, width: area.width, height: area.height)
             let first = quads.count
-            for glyph in glyphs {
+            for glyph in run.glyphs {
                 guard var part = glyph.area.intersection(local) else { continue }
                 part.x += origin.x
                 part.y += origin.y
@@ -956,7 +961,9 @@ package struct FrameDraws: Sendable {
                 quads.append(quad)
             }
             if first < quads.count {
-                join(.quad, replaces: false, source: .glyphs, at: first, count: quads.count - first)
+                join(
+                    .quad, replaces: false, source: .glyphs(run.page), at: first,
+                    count: quads.count - first)
             }
         case .quad(var quad, let program, let source, clip: _, opaque: _):
             let isHiding = draw.isHiding(area)

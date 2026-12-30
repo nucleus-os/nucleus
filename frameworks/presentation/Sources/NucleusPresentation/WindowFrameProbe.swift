@@ -50,6 +50,9 @@ package struct WindowFrameProbe: Sendable {
     /// can contain more operations than the damaged region needs to draw.
     package struct Work: Sendable {
         package var compiled: UInt64 = 0
+        package var sceneNs: UInt64 = 0
+        package var compileNs: UInt64 = 0
+        package var paintLookups: UInt64 = 0
         package var planned: UInt64 = 0
         package var reusedPlan = false
         package var visited: UInt64 = 0
@@ -109,6 +112,7 @@ package struct WindowFrameProbe: Sendable {
 
     /// These travel by value with the publication. A retry keeps the
     /// original handoff even when the renderer takes a new target.
+    package var sceneNs: UInt64 = 0
     package var queued: UInt64?
     package var received: UInt64?
     package let observe: @Sendable (ID, Event) -> Void

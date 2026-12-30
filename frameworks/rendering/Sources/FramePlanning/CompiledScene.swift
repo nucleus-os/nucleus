@@ -22,34 +22,6 @@ struct CompiledLayer: Sendable {
     }
 }
 
-enum SceneDependency: Hashable {
-    case image(UInt64), text(UInt64), effect(UInt64)
-    case material(BackdropMaterialRole)
-    case rasterScale
-}
-
-/// Paint handles name immutable command lists. Index commands once per
-/// shared list, even when a transform changes on every frame.
-
-private struct PaintConsumers {
-    var layers = Set<UInt64>()
-    let dependencies: Set<SceneDependency>
-
-    init(_ content: PaintContentStore.Content?) {
-        var edges = Set<SceneDependency>()
-        if let content {
-            for id in content.imageDependencies { edges.insert(.image(id)) }
-            for command in content.commands {
-                if case .text(let id) = command.sample { edges.insert(.text(id)) }
-                if command.shading == .effect && command.effectHandle != 0 {
-                    edges.insert(.effect(command.effectHandle))
-                }
-            }
-        }
-        dependencies = edges
-    }
-}
-
 /// One scene as a frame's walk reads it. It shares the publication's pages
 /// and never changes, so frames of different displays walk it on any thread
 /// while the scene it came from moves on. Edits detach only the pages
@@ -64,22 +36,19 @@ package struct CompiledView: Sendable {
     fileprivate var paintStore: ObjectIdentifier?
     fileprivate var paints: FramePaints = [:]
     fileprivate var hasAllPaints = false
-    fileprivate var paintedLayers: UInt64 = 0
+    fileprivate(set) var paintedLayers: UInt64 = 0
     // The compiler can advance several publications between drawings.
     // A consumer may use this delta only from exactly the same baseline.
     fileprivate(set) var coalesced: (base: UInt64, revision: UInt64, ids: Set<UInt64>)?
 
-    /// All referenced paintings came from this scene. Share its pages only
-    /// when the output uses the entire set. A restricted view must acquire
-    /// exactly its own content, including when the session is locked.
+    /// Only a retained plan proves that each placement names a single
+    /// layer's painting. Locked or uncertain plans acquire their own list.
     package func paintings(for plan: FramePlan, from store: PaintContentStore) -> FramePaints? {
-        // Admission proved each textured placement is one paint and no
-        // layer appears twice. Count placements even when they share a
-        // handle. If any are absent, resolve only the output's own list.
-        guard plan.reusable, hasAllPaints, paintStore == ObjectIdentifier(store),
-            plan.counters.textureQuads == paintedLayers
+        guard let retained = plan.retained, hasAllPaints, paintStore == ObjectIdentifier(store)
         else { return nil }
-        return paints
+        if plan.counters.textureQuads == paintedLayers { return paints }
+        guard let membership = retained.membership else { return nil }
+        return paints.restricted(to: membership)
     }
 }
 
@@ -88,12 +57,13 @@ package struct CompiledView: Sendable {
 package final class CompiledScene {
     /// The scene as it is now.
     package private(set) var view = CompiledView()
+    package private(set) var paintLookups = 0
     private var source: RenderSnapshot.Source?
     private var revision: UInt64?
     private var pending: (revision: UInt64, ids: Set<UInt64>)?
-    private var propertyConsumers: [SceneDependency: Set<UInt64>] = [:]
-    private var consumers: [PaintContentHandle: PaintConsumers] = [:]
-    private var paintsByDependency: [SceneDependency: Set<PaintContentHandle>] = [:]
+    private var uses: [PaintContentHandle: Int] = [:]
+    /// Only images can replace their source under the same name.
+    private var imageUsers: [UInt64: Set<UInt64>] = [:]
 
     package init() {}
 
@@ -118,6 +88,7 @@ package final class CompiledScene {
     /// Return the number of layer records visited, including removals.
     @discardableResult
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
+        paintLookups = 0
         view.lease = scene.lease
         var ids: Set<UInt64>
         view.coalesced = nil
@@ -127,9 +98,8 @@ package final class CompiledScene {
         if source !== scene.source || view.paintStore != ObjectIdentifier(paints) {
             view = CompiledView(lease: scene.lease)
             view.paintStore = ObjectIdentifier(paints)
-            propertyConsumers = [:]
-            consumers = [:]
-            paintsByDependency = [:]
+            uses = [:]
+            imageUsers = [:]
             source = scene.source
             ids = Set(scene.tree.layers.keys)
         } else if revision == scene.revision || revision == scene.baseRevision {
@@ -161,7 +131,7 @@ package final class CompiledScene {
             }
             let layer = scene.tree.get(id)
             let previous = view.tree.get(id)
-            updateProperties(id, from: previous, to: layer)
+            updateClip(id, from: previous, to: layer)
             let old = previous?.content
             let next = layer?.content
             if old != next {
@@ -170,36 +140,13 @@ package final class CompiledScene {
             }
             view.records[id] = layer.map(CompiledLayer.init)
         }
-        view.hasAllPaints = view.paints.count == consumers.count
+        view.hasAllPaints = view.paints.count == uses.count
         view.tree = scene.tree
         revision = scene.revision
         return ids.count
     }
 
-    private func updateProperties(_ id: UInt64, from previous: Layer?, to layer: Layer?) {
-        func material(_ layer: Layer?) -> BackdropMaterialRole? {
-            if let attachment = layer?.backdropAttachment { return attachment.materialRole }
-            if case .backdrop(let backdrop) = layer?.kind { return backdrop.materialRole }
-            return nil
-        }
-        func needsRaster(_ layer: Layer?) -> Bool {
-            if case .paint = layer?.content { return true }
-            return layer?.model.visualStyle?.shadow != nil
-        }
-        let old = material(previous)
-        let next = material(layer)
-        if old != next {
-            if let old { propertyConsumers[.material(old)]?.remove(id) }
-            if let next { propertyConsumers[.material(next), default: []].insert(id) }
-        }
-        let raster = needsRaster(layer)
-        if raster != needsRaster(previous) {
-            if raster {
-                propertyConsumers[.rasterScale, default: []].insert(id)
-            } else {
-                propertyConsumers[.rasterScale]?.remove(id)
-            }
-        }
+    private func updateClip(_ id: UInt64, from previous: Layer?, to layer: Layer?) {
         if let layer, let clip = layer.model.properties.clip {
             view.clips[id] = ComposeHelpers.scaledClipForBounds(
                 clip: clip,
@@ -212,39 +159,30 @@ package final class CompiledScene {
 
     private func insert(_ id: UInt64, into handle: PaintContentHandle, paints: PaintContentStore) {
         view.paintedLayers += 1
-        if consumers[handle] == nil {
-            let content = paints.content(handle)
-            view.paints[handle] = content
-            let entry = PaintConsumers(content)
-            for dependency in entry.dependencies {
-                paintsByDependency[dependency, default: []].insert(handle)
-            }
-            consumers[handle] = entry
+        if uses[handle] == nil {
+            let registration = view.lease?.registration(handle, in: paints)
+            if registration == nil { paintLookups += 1 }
+            view.paints.bind(handle, to: registration ?? paints.registration(handle))
         }
-        consumers[handle]?.layers.insert(id)
+        uses[handle, default: 0] += 1
+        if let paint = view.paints.dynamic[handle] {
+            for image in paint.imageDependencies { imageUsers[image, default: []].insert(id) }
+        }
     }
 
     private func remove(_ id: UInt64, from handle: PaintContentHandle) {
         view.paintedLayers -= 1
-        consumers[handle]?.layers.remove(id)
-        guard consumers[handle]?.layers.isEmpty == true,
-            let entry = consumers.removeValue(forKey: handle)
-        else { return }
-        view.paints[handle] = nil
-        for dependency in entry.dependencies {
-            paintsByDependency[dependency]?.remove(handle)
-            if paintsByDependency[dependency]?.isEmpty == true {
-                paintsByDependency[dependency] = nil
+        if let paint = view.paints.dynamic[handle] {
+            for image in paint.imageDependencies {
+                imageUsers[image]?.remove(id)
+                if imageUsers[image]?.isEmpty == true { imageUsers[image] = nil }
             }
         }
-    }
-
-    func affected(by dependency: SceneDependency) -> Set<UInt64> {
-        var ids = propertyConsumers[dependency] ?? []
-        for handle in paintsByDependency[dependency] ?? [] {
-            if let entry = consumers[handle] { ids.formUnion(entry.layers) }
+        uses[handle]! -= 1
+        if uses[handle] == 0 {
+            uses[handle] = nil
+            view.paints[handle] = nil
         }
-        return ids
     }
 
     /// Source bytes can change under an existing handle without a layer edit.
@@ -253,7 +191,7 @@ package final class CompiledScene {
         for mutation in mutations {
             switch mutation {
             case .replace(let id, _), .retry(let id), .evict(let id):
-                result.formUnion(affected(by: .image(id)))
+                if let users = imageUsers[id] { result.formUnion(users) }
             }
         }
         return result

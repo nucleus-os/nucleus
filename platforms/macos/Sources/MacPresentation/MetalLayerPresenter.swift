@@ -182,7 +182,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
         var outcome = OutputRenderOutcome.blocked
         observedSubmission = nil
-        let before = core.compiledRecordCount
+        let before = core.compilation
         let rendering = probe.map { _ in FrameTarget.nanoseconds(CACurrentMediaTime()) }
         var measurement: (renderer: UInt64, work: WindowFrameProbe.Work)?
         core.renderReady(backend: self, adopted: scene, timesPaintings: probe != nil) {
@@ -191,7 +191,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 measurement = (
                     telemetry.timings.totalNs,
                     telemetry.windowWork(
-                        compiled: core.compiledRecordCount &- before, probe: probe,
+                        from: before, to: core.compilation, probe: probe,
                         rendering: rendering,
                         reported: FrameTarget.nanoseconds(CACurrentMediaTime()))
                 )

@@ -8,9 +8,16 @@ package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
+package struct SceneCompilation {
+    var layers: UInt64 = 0
+    var paintLookups: UInt64 = 0
+    var nanoseconds: UInt64 = 0
+}
+
 extension RenderFrameTelemetry {
     package func windowWork(
-        compiled: UInt64, probe: WindowFrameProbe, rendering: UInt64, reported: UInt64
+        from before: SceneCompilation, to after: SceneCompilation,
+        probe: WindowFrameProbe, rendering: UInt64, reported: UInt64
     ) -> WindowFrameProbe.Work {
         var work = WindowFrameProbe.Work()
         work.queued = probe.queued
@@ -20,7 +27,10 @@ extension RenderFrameTelemetry {
         work.acquireNs = acquireTargetNs
         work.recordNs = recordNs
         work.finalizeNs = backendFinalizeNs
-        work.compiled = compiled
+        work.sceneNs = probe.sceneNs
+        work.compiled = after.layers &- before.layers
+        work.compileNs = after.nanoseconds &- before.nanoseconds
+        work.paintLookups = after.paintLookups &- before.paintLookups
         work.planned = operationCount
         work.reusedPlan = planning.reused
         work.visited = UInt64(planning.visited)

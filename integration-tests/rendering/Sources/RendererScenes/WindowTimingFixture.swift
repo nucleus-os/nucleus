@@ -103,6 +103,7 @@ package final class WindowTimingFixture {
                 total, queued - start, ui.publicationNs, ui.scheduleNs, ui.registrationNs,
                 ui.registrationsCreated, rendering - queued, work.planNs, work.damageNs,
                 work.resolveNs, work.paintingNs, work.compositeNs, work.snapNs, work.submitNs,
+                work.sceneNs, work.compileNs, work.acquireNs, work.recordNs, work.finalizeNs,
             ]
         }.sorted { $0[0] > $1[0] }
         guard let first = rows.first else { return "" }
@@ -113,6 +114,9 @@ package final class WindowTimingFixture {
         }
         let registrations = recording.publications.values.reduce(0) { $0 + $1.registrationsCreated }
         let snapshots = recording.publications.values.reduce(0) { $0 + $1.snapshotsAuthored }
+        let reads = recording.history.samples.values.reduce(UInt64(0)) {
+            $0 + ($1.run == 1 ? $1.work?.paintLookups ?? 0 : 0)
+        }
         let groups = Dictionary(grouping: recording.history.samples.values.filter { $0.run == 1 }) {
             recording.publications[$0.id]?.paintReplacements ?? 0
         }
@@ -133,7 +137,7 @@ package final class WindowTimingFixture {
         }.joined()
         return " joined=\(rows.count) registrations=\(registrations)"
             + " means=\(means(rows.count)) slow10=\(means(min(rows.count, 10)))"
-            + " snapshots=\(snapshots)" + edits
+            + " snapshots=\(snapshots) compiler_reads=\(reads)" + edits
     }
 
     /// Nearest rank. A missing callback or a change of display or mode

@@ -9,8 +9,11 @@ extension RenderCore {
     /// Bring the compiled scene, and the images it draws, up to `snapshot`
     /// before any frame of it is drafted.
     func synchronize(with snapshot: RenderSnapshot, through driver: FrameDriver) {
+        let start = ContinuousClock.now
         let updated = scene.update(snapshot, paints: resourceHost.paintContents)
-        compiledRecordCount &+= UInt64(updated)
+        compilation.nanoseconds &+= UInt64(start.duration(to: .now) / .nanoseconds(1))
+        compilation.layers &+= UInt64(updated)
+        compilation.paintLookups &+= UInt64(scene.paintLookups)
         if Trace.enabled { Trace.plot("swift.renderer.scene.compiled", UInt64(updated)) }
         driver.updateImages(of: scene)
     }

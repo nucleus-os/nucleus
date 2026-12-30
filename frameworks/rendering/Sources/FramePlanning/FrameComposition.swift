@@ -28,12 +28,25 @@ package struct FrameComposition: Sendable {
         package var isFlat = false
         /// Draw a painting's commands directly instead of sampling a texture.
         package fileprivate(set) var inPlace = false
+        var location: PlanOperations.Location?
+
+        package func command(in plan: FramePlan) -> PlanOp {
+            location?.command ?? plan.ops[operation]
+        }
+
+        // Location is an acceleration of the same position. Cold and
+        // retained plans with identical cuts have the same pieces.
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.operation == rhs.operation && lhs.area == rhs.area
+                && lhs.isFlat == rhs.isFlat && lhs.inPlace == rhs.inPlace
+        }
     }
 
     /// Append what drawing `operation` takes inside `visible`, which
     /// lies inside the output.
     private static func append(
-        _ operation: Int, command op: PlanOp, visible: Region, inPlace: Bool,
+        _ operation: Int, command op: PlanOp, location: PlanOperations.Location?,
+        visible: Region, inPlace: Bool,
         to pieces: inout [Piece]
     ) {
         guard let footprint = op.footprint else { return }
@@ -45,17 +58,19 @@ package struct FrameComposition: Sendable {
             for cut in visible.rectangles {
                 for side in band.rectangles {
                     guard let area = side.intersection(cut) else { continue }
-                    pieces.append(Piece(operation: operation, area: area))
+                    pieces.append(Piece(operation: operation, area: area, location: location))
                 }
                 if let middle = flat.intersection(cut) {
-                    pieces.append(Piece(operation: operation, area: middle, isFlat: true))
+                    pieces.append(
+                        Piece(operation: operation, area: middle, isFlat: true, location: location))
                 }
             }
             return
         }
         for cut in visible.rectangles {
             guard let area = footprint.intersection(cut) else { continue }
-            pieces.append(Piece(operation: operation, area: area, inPlace: inPlace))
+            pieces.append(
+                Piece(operation: operation, area: area, inPlace: inPlace, location: location))
         }
     }
 
@@ -63,7 +78,7 @@ package struct FrameComposition: Sendable {
     /// outside it, so that an encoder drawing all of it has to clip. Taken
     /// from where the two lie: a piece cannot claim otherwise.
     package func cuts(_ piece: Piece, in plan: FramePlan) -> Bool {
-        plan.ops[piece.operation].footprint?.intersection(output) != piece.area
+        piece.command(in: plan).footprint?.intersection(output) != piece.area
     }
 
     /// Identity of the lowered operations below a moving foreground. The
@@ -151,10 +166,10 @@ package struct FrameComposition: Sendable {
             self.valid = combined.rectangleCount > FrameDamage.maximumRectangles ? read : combined
             materialize = FrameComposition(
                 plan, output: output, repair: write, following: below, over: nil,
-                among: &backdrops, paints: paints)
+                among: &backdrops)
             foreground = FrameComposition(
                 plan, output: output, repair: repair, following: above, over: read,
-                among: &backdrops, paints: paints)
+                among: &backdrops)
         }
     }
 
@@ -350,7 +365,17 @@ package struct FrameComposition: Sendable {
     /// Visit what drawing `piece` samples: what its operation shows, or for a
     /// painting drawn in place, the images its commands draw.
     func forEachContent(of piece: Piece, in plan: FramePlan, _ visit: (Content) -> Void) {
-        let op = plan.ops[piece.operation]
+        if let handle = piece.location?.texture {
+            if piece.inPlace {
+                for image in images(inPlace: PaintContentHandle(raw: handle.raw)) {
+                    visit(.image(image))
+                }
+            } else {
+                visit(.texture(.init(role: .paint, handle: handle)))
+            }
+            return
+        }
+        let op = piece.command(in: plan)
         guard piece.inPlace else { return op.forEachContent(visit) }
         guard case .textureQuad(let quad) = op, let handle = quad.texture else { return }
         for image in images(inPlace: PaintContentHandle(raw: handle.raw)) { visit(.image(image)) }
@@ -372,8 +397,7 @@ package struct FrameComposition: Sendable {
         var walk = Walk(showing: whole, within: whole)
         walk.visit(plan.ops.indices, of: plan, on: output, among: backdrops, paints: paints)
         self.init(
-            plan, output: output, repair: shown, following: walk, over: nil, among: &backdrops,
-            paints: paints)
+            plan, output: output, repair: shown, following: walk, over: nil, among: &backdrops)
     }
 
     /// The same frame over `repair`, which is all an image acquired since
@@ -414,6 +438,8 @@ package struct FrameComposition: Sendable {
     private struct Walk {
         struct Reached {
             let operation: Int
+            let location: PlanOperations.Location?
+            let registration: PaintContentStore.Registration?
             var visible: Region
             var covered: UInt64 = 0
             var backdrop: BackdropDependency?
@@ -479,8 +505,18 @@ package struct FrameComposition: Sendable {
                     if let replaced = filter?.replaces { open.subtract(replaced) }
                     continue
                 }
-                let op = plan.ops.bound(command)
-                var use = Reached(operation: index, visible: started)
+                let location = plan.ops.locate(index, in: run)
+                let op = location?.command ?? command
+                let registration: PaintContentStore.Registration?
+                if case .textureQuad(let quad) = op, quad.role == .paint, let handle = quad.texture
+                {
+                    registration = paints.registration(for: .init(raw: handle.raw))
+                } else {
+                    registration = nil
+                }
+                var use = Reached(
+                    operation: index, location: location, registration: registration,
+                    visible: started)
                 if case .backdrop = op, filter == nil { continue }
                 use.backdrop = filter
                 if let filter, filter.blur == nil {
@@ -536,7 +572,7 @@ package struct FrameComposition: Sendable {
                             pending.append((filter.source, pyramid.reads))
                             sampled.formUnion(pyramid.reads)
                         }
-                    } else if let opaque = op.opaqueArea(showing: op.painting(of: paints)) {
+                    } else if let opaque = op.opaqueArea(showing: registration?.content) {
                         needed.subtract(opaque)
                     }
                 }
@@ -550,8 +586,7 @@ package struct FrameComposition: Sendable {
     /// `backdrops` are left with what each has once all is drawn.
     private init(
         _ plan: FramePlan, output: RegionRect, repair: Region?, following walk: Walk,
-        over restored: Region?, among backdrops: inout [Int: KnownBackdrop],
-        paints: FramePaints
+        over restored: Region?, among backdrops: inout [Int: KnownBackdrop]
     ) {
         let started = walk.started
         var reached = walk.reached
@@ -569,16 +604,18 @@ package struct FrameComposition: Sendable {
             let hidden = started.subtracting(restored)
             if !hidden.isEmpty { passes.append(.clear(hidden)) }
             if !restored.isEmpty { passes.append(.restore(restored)) }
-        } else if let bottom = reached.last?.operation,
+        } else if let bottom = reached.last,
             // What a filter samples has to be there before it.
-            filters.last.map({ $0.material.source > bottom }) ?? true,
-            case let first = plan.ops[bottom],
-            first.initializes(started, showing: first.painting(of: paints))
+            filters.last.map({ $0.material.source > bottom.operation }) ?? true,
+            case let first = bottom.location?.command ?? plan.ops[bottom.operation],
+            first.initializes(started, showing: bottom.registration?.content)
         {
             // A single solid background replaces both the clear and the
             // pieces we would otherwise draw around the foreground.
-            reached[reached.count - 1].visible = started
-            reached[reached.count - 1].covered = 0
+            if bottom.covered != 0 || bottom.visible != started {
+                reached[reached.count - 1].visible = started
+                reached[reached.count - 1].covered = 0
+            }
         } else if !started.isEmpty {
             passes.append(.clear(started))
         }
@@ -599,7 +636,7 @@ package struct FrameComposition: Sendable {
             run.removeAll()
         }
         for use in reached.reversed() {
-            let op = plan.ops[use.operation]
+            let op = use.location?.command ?? plan.ops[use.operation]
             covered += use.covered
             while let next = filters.last, next.material.source <= use.operation {
                 filters.removeLast()
@@ -622,7 +659,7 @@ package struct FrameComposition: Sendable {
                 continue
             }
             var inPlace = false
-            let painting = op.painting(of: paints)
+            let painting = use.registration?.content
             if case .textureQuad(let quad) = op, let direct = painting?.direct,
                 let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
                 quad.draws(direct)
@@ -633,7 +670,8 @@ package struct FrameComposition: Sendable {
                 }
             }
             Self.append(
-                use.operation, command: op, visible: use.visible, inPlace: inPlace, to: &run)
+                use.operation, command: op, location: use.location,
+                visible: use.visible, inPlace: inPlace, to: &run)
             if inPlace { continue }
             switch op {
             case .textureQuad(let quad):
@@ -741,7 +779,7 @@ package struct FrameComposition: Sendable {
         passes.reduce(0) { count, pass in
             guard case .draw(let pieces) = pass else { return count }
             return pieces.reduce(count) { count, piece in
-                guard !piece.isFlat, case .shadowQuad = plan.ops[piece.operation] else {
+                guard !piece.isFlat, case .shadowQuad = piece.command(in: plan) else {
                     return count
                 }
                 return count + piece.area.pixelCount

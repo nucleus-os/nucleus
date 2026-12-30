@@ -14,9 +14,9 @@ private extension GlyphAtlas {
             reference: .init(role: .paint, handle: .init(raw: label.revision)),
             extent: label.extent, glyphLayout: label.content.glyphLayout)
         guard let key = Run(request, scale: label.scale) else { return nil }
-        if let glyphs = cached(key, work: &work) { return glyphs }
+        if let hit = cached(key, work: &work) { return hit.glyphs }
         guard painter.range(of: label.content) == .standard else { return nil }
-        return place(key, of: label, by: painter, work: &work)
+        return place(key, of: label, by: painter, work: &work)?.glyphs
     }
 }
 
@@ -126,7 +126,7 @@ private extension GlyphAtlas {
             var shown: [FrameComposition.Content: PaintedImages<Int>.Shown] = [:]
             _ = images.resolve(
                 composition, of: plan, paints: paints, target: target, by: painter, into: &shown)
-            return shown[composition.paintings[0].content]?.glyphs
+            return shown[composition.paintings[0].content]?.glyphRun?.glyphs
         }
 
         let first = try #require(try draw(16))
@@ -163,33 +163,44 @@ private extension GlyphAtlas {
     }
 
     @Test func pagesSurviveReadersButNeverARejectedWrite() throws {
-        let storage = ImageStorage(limits: .init(budget: 128, ceiling: 128))
+        let storage = ImageStorage(limits: .init(budget: 256, ceiling: 256))
         let painter = Painter()
         let atlas = GlyphAtlas<Int>(storage: storage, side: 4)
         var work = PaintWork()
         #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
         atlas.settle(submitted: false)
         storage.settle(submitted: nil)
-        #expect(atlas.page == nil && storage.takenBytes == 0)
+        #expect(atlas.page(0) == nil && storage.takenBytes == 0)
         #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
         #expect(work.glyphMisses == 2)
-        let first = try #require(atlas.page)
+        let first = try #require(atlas.page(0))
         atlas.settle(submitted: true)
         storage.settle(submitted: 1)
         #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
-        #expect(atlas.resolve(label(2, red: 0), by: painter, work: &work) == nil)
-        #expect(atlas.page == first)
+        #expect(atlas.resolve(label(2, red: 0), by: painter, work: &work) != nil)
+        let second = try #require(atlas.page(1))
+        #expect(atlas.page(0) == first && first != second)
         atlas.settle(submitted: true)
         storage.settle(submitted: 2)
-        #expect(storage.retiringBytes == 64)
+        #expect(storage.retiringBytes == 0)
         #expect(atlas.resolve(label(2, red: 0), by: painter, work: &work) != nil)
-        #expect(atlas.page != first && storage.takenBytes == 128)
+        #expect(work.glyphMisses == 3 && storage.takenBytes == 128)
+        #expect(atlas.resolve(label(3, red: 0.25), by: painter, work: &work) != nil)
+        #expect(atlas.resolve(label(4, red: 0.5), by: painter, work: &work) == nil)
+        #expect(atlas.page(0) == first)
         atlas.settle(submitted: true)
         storage.settle(submitted: 3)
+        #expect(atlas.page(0) == nil && atlas.page(1) == second)
+        #expect(storage.retiringBytes == 64)
         storage.finished(through: 2)
-        #expect(storage.takenBytes == 64)
+        #expect(storage.takenBytes == 128)
+        #expect(atlas.resolve(label(4, red: 0.5), by: painter, work: &work) != nil)
+        #expect(atlas.page(0) != first)
+        atlas.settle(submitted: false)
+        storage.settle(submitted: nil)
+        #expect(atlas.page(0) == nil && atlas.page(1) == second)
         storage.finished(through: 3)
         storage.relieve()
-        #expect(atlas.page == nil && storage.takenBytes == 0)
+        #expect(atlas.page(1) == nil && atlas.page(2) == nil && storage.takenBytes == 0)
     }
 }

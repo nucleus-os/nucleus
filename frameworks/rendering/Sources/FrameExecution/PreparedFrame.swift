@@ -208,17 +208,20 @@ extension FrameContent {
             for request in summary.paintRequests {
                 let handle = PaintContentHandle(raw: request.reference.handle.raw)
                 resourceLookups += 1
-                paints[handle] = source.paintContent(for: handle)
+                if let registry = source.paintRegistry {
+                    paints.bind(handle, to: registry.registration(handle))
+                } else {
+                    paints[handle] = source.paintContent(for: handle)
+                }
             }
         }
         for (handle, content) in paints.dynamic {
             if content.direct != nil && !apart.isDisjoint(with: content.imageDependencies) {
                 paints[handle] = content.keepingTexture(for: apart)
             }
-            for command in content.commands
-            where command.effectHandle != 0 && effects[command.effectHandle] == nil {
+            for effect in content.effectHandles where effects[effect] == nil {
                 resourceLookups += 1
-                effects[command.effectHandle] = source.runtimeEffect(for: command.effectHandle)
+                effects[effect] = source.runtimeEffect(for: effect)
             }
         }
     }

@@ -39,10 +39,26 @@ final class SnapshotReturns: Sendable {
 package final class SnapshotLease: Sendable {
     private let retire: @Sendable () -> Void
     package let images: [UInt64: ImageSource]
+    private let registry: ObjectIdentifier
+    private let changes: [PaintContentHandle: PaintContentStore.Registration]
 
-    fileprivate init(images: [UInt64: ImageSource], retire: @escaping @Sendable () -> Void) {
+    fileprivate init(
+        images: [UInt64: ImageSource], registry: PaintContentStore,
+        changes: [PaintContentHandle: PaintContentStore.Registration],
+        retire: @escaping @Sendable () -> Void
+    ) {
         self.images = images
+        self.registry = ObjectIdentifier(registry)
+        self.changes = changes
         self.retire = retire
+    }
+
+    /// The compiler may be starting cold or resuming after skipped
+    /// publications. This delta covers only the names this revision touched.
+    package func registration(
+        _ handle: PaintContentHandle, in store: PaintContentStore
+    ) -> PaintContentStore.Registration? {
+        registry == ObjectIdentifier(store) ? changes[handle] : nil
     }
 
     deinit { retire() }
@@ -64,6 +80,9 @@ final class SnapshotStorage {
 
     struct Root: Sendable {
         var links: Links = []
+        // Return the delta with the root. The final reader can hand off
+        // even a cold scene without dropping every registration itself.
+        var changes: [PaintContentHandle: PaintContentStore.Registration] = [:]
         var bytes: UInt64 = 0
     }
 
@@ -176,13 +195,17 @@ final class SnapshotStorage {
 
     /// Source changes can keep both the layer revision and image handle.
     /// Reuse the immutable catalog across pure geometry and material edits.
-    func trackImages(_ changes: Set<UInt64>, in tree: LayerTree) {
+    func trackImages(
+        _ changes: Set<UInt64>, in tree: LayerTree,
+        pinned: (PaintContentHandle, PaintContentStore.Registration) -> Void = { _, _ in }
+    ) {
         for id in changes {
             var next: [UInt64] = []
             if case .paint(let paint) = tree.layers.bindings[id] {
                 // Publication already pinned the painting. A producer can
                 // also drain changes without publishing a snapshot.
                 if let pin = entries[.paint(paint)]?.value as? PaintContentStore.Pin {
+                    pinned(paint, pin.registration)
                     next = pin.content.imageDependencies
                 } else {
                     next = host.paintContents.content(paint)?.imageDependencies ?? []
@@ -268,11 +291,17 @@ final class SnapshotStorage {
                     + UInt64(contexts.count) * UInt64(MemoryLayout<ContextID>.stride)
             }
         }
-        trackImages(snapshot.changed, in: snapshot.tree)
+        trackImages(snapshot.changed, in: snapshot.tree) { handle, registration in
+            root.changes[handle] = registration
+        }
+        root.bytes +=
+            UInt64(root.changes.capacity)
+            * UInt64(MemoryLayout<(PaintContentHandle, PaintContentStore.Registration)>.stride)
         let images = captureImages(into: &root.links)
         usage.revisions += 1
         usage.bytes += root.bytes
-        return SnapshotLease(images: images) { [self, root] in
+        return SnapshotLease(images: images, registry: host.paintContents, changes: root.changes) {
+            [self, root] in
             let wake = returns.state.withLock { state in
                 state.roots.append(root)
                 defer { state.wake = nil }

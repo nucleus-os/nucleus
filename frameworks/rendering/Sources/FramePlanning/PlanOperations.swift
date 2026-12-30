@@ -6,6 +6,36 @@ internal import RenderModel
 /// always needs a visit because it can add reads lower in the stack.
 package struct PlanOperations: RandomAccessCollection, Sendable {
     private static let capacity = 16
+    /// An immutable leaf and the binding selected for this repair. Only
+    /// the small leaf is borrowed. No copy of the command or the tree.
+    struct Location: Sendable {
+        let geometry: [PlanOp]
+        let slot: Int
+        let texture: PlanTextureHandle?
+
+        var command: PlanOp {
+            let op = geometry[slot]
+            if case .textureQuad(var quad) = op {
+                quad.texture = texture
+                return .textureQuad(quad)
+            }
+            return op
+        }
+    }
+
+    func locate(_ index: Int, in run: Run) -> Location? {
+        // A flat stream already addresses the bound command directly.
+        guard root != nil else { return nil }
+        let slot = index - run.start
+        let texture: PlanTextureHandle?
+        if case .textureQuad(let quad) = run.geometry[slot] {
+            texture = paint(quad.layerId)
+        } else {
+            texture = nil
+        }
+        return Location(geometry: run.geometry, slot: slot, texture: texture)
+    }
+
     /// A leaf to examine back to front, or a disjoint branch to skip.
     struct Run: Sendable {
         var start: Int
@@ -291,6 +321,13 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
     }
 
     func range(of owner: Int) -> Range<Int> { root!.range(of: owner) }
+
+    func paintOfOwner(_ owner: Int) -> PlanTextureHandle? {
+        for index in range(of: owner) {
+            if case .textureQuad(let quad) = self[index] { return quad.texture }
+        }
+        return nil
+    }
 
     func visitPaints(_ visit: (TextureQuad, PlanTextureHandle) -> Void) {
         func walk(_ page: Page) {

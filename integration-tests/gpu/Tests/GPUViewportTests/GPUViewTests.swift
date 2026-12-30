@@ -107,6 +107,10 @@ private final class MacRenderer: GPUViewTestRenderer {
 /// `GPUView` on Metal. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func glyphResidency() throws {
+        try TablePixels.compareResidency { try MacRenderer(side: 1024, scale: 2) }
+    }
+
     @Test(arguments: [1, 2]) func glyphsMatchIsolatedText(scale: Int) throws {
         try TablePixels.compareText(scale: scale) {
             try MacRenderer(side: 512 * scale, scale: scale)

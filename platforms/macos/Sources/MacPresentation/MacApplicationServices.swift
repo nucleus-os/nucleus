@@ -133,11 +133,14 @@ package final class MacApplicationServices {
         contexts[id] = context == 0 ? [] : [RenderModel.ContextID(raw: context)]
         roots[id] = root.map { [$0] } ?? []
         store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+        let start = ContinuousClock.now
         guard let scene = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
             if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
             return true
         }
+        let duration = start.duration(to: .now)
         var probe = WindowFrameProbe.capture?(id, input)
+        probe?.sceneNs = UInt64(duration / .nanoseconds(1))
         probe?.queued = FrameTarget.nanoseconds(CACurrentMediaTime())
         executor.send(.publish(id, scene, probe, headroom, target))
         return false

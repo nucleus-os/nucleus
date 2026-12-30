@@ -16,7 +16,8 @@ struct RetainedPlan: Sendable {
             2 * placement + MemoryLayout<Range<Int>>.stride
             + MemoryLayout<LayerAppearance>.stride * 4
         let command =
-            MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
+            MemoryLayout<PlanOp>.stride + 2 * MemoryLayout<Int>.stride
+            + MemoryLayout<PaintContentHandle>.stride
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
         // Restricted roots may share a larger handle index than they draw.
         let binding = MemoryLayout<LayerContent>.stride
@@ -54,6 +55,15 @@ struct RetainedPlan: Sendable {
     /// A visibility change can shift the operation indices that follow.
     var firstChange = Int.max
     var visibilityChanged = false
+    /// Built at the first partial view. Keep updating it across transitions
+    /// back to full visibility so crossing the same edge stays incremental.
+    var membership: FramePaints.Membership?
+
+    mutating func selectPaints(in ops: PlanOperations) {
+        var selected = FramePaints.Membership()
+        ops.visitPaints { _, handle in selected.add(handle.raw) }
+        membership = selected
+    }
 
     init?(
         _ plan: FramePlan, snapshot: RenderSnapshot, target: RenderTarget,
@@ -129,14 +139,20 @@ extension CompiledView {
             // damage mapping still needs ordinary lowering.
             var rebound = Set<UInt64>()
             if index.revision == snapshot.baseRevision, let damage {
+                var outside = Set<UInt64>()
                 for id in changes where snapshot.damage[id]?.bindingOnly == true {
                     guard let change = damage[id], change.flags.content,
                         change.localContentRects == nil, !index.localPaint.contains(id),
-                        !index.sampled.contains(id), !snapshot.tree.layers.changed.contains(id),
-                        index.positions[id] != nil
+                        !index.sampled.contains(id), !snapshot.tree.layers.changed.contains(id)
                     else { continue }
-                    rebound.insert(id)
+                    if index.positions[id] != nil {
+                        rebound.insert(id)
+                    } else if index.entries != nil {
+                        // A name alone cannot enter an unchanged set of roots.
+                        outside.insert(id)
+                    }
                 }
+                changes.subtract(outside)
                 changes.subtract(rebound)
             }
             if changes.allSatisfy({ index.positions[$0] != nil }),
@@ -144,7 +160,8 @@ extension CompiledView {
                     changes, scene: self, target: target, frame: frame,
                     entries: index.entries, damage: damage),
                 let next = previous.replacing(
-                    patch, snapshot: snapshot, index: index, rebound: rebound)
+                    patch, snapshot: snapshot, index: index, rebound: rebound,
+                    paintedLayers: paintedLayers)
             {
                 return next
             }
@@ -157,7 +174,12 @@ extension CompiledView {
             result.retained = RetainedPlan(
                 result, snapshot: snapshot, target: target,
                 contexts: rootContexts, roots: rootLayerIDs)
-            if result.retained != nil { result.seal(bindings: snapshot.tree.layers.bindings) }
+            if result.retained != nil {
+                result.seal(bindings: snapshot.tree.layers.bindings)
+                if result.counters.textureQuads != paintedLayers {
+                    result.retained?.selectPaints(in: result.ops)
+                }
+            }
         }
         return result
     }
@@ -179,7 +201,7 @@ extension FramePlan {
     /// clipped painting may appear or disappear without hiding other layers.
     fileprivate func replacing(
         _ patch: Self, snapshot: RenderSnapshot, index: RetainedPlan,
-        rebound: Set<UInt64>
+        rebound: Set<UInt64>, paintedLayers: UInt64
     )
         -> Self?
     {
@@ -277,6 +299,22 @@ extension FramePlan {
         result.work.rebound = next.rebound.count
         result.ops.replace(replacements, from: patch.ops, work: &result.work)
         result.ops.bindings = snapshot.tree.layers.bindings
+        if next.membership != nil {
+            // A placement can leave the clip, enter it, or change paint
+            // alongside geometry. Inspect only its old and new commands.
+            func update(_ layer: UInt64) {
+                guard let owner = index.positions[layer] else { return }
+                let before = ops.paintOfOwner(owner)
+                let after = result.ops.paintOfOwner(owner)
+                guard before != after else { return }
+                if let before { next.membership?.remove(before.raw) }
+                if let after { next.membership?.add(after.raw) }
+            }
+            for id in next.changed { update(id.layer) }
+            for layer in next.rebound { update(layer) }
+        } else if result.counters.textureQuads != paintedLayers {
+            next.selectPaints(in: result.ops)
+        }
         result.resourceSummary.seal(result.ops)
         guard
             RetainedPlan.fits(

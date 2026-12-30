@@ -2006,6 +2006,17 @@ within their own backend. Both returned to zero registered paints.
 The fixture treats a completed 64 × 64 readback as acknowledgement.
 It measures neither visible presentation nor GPU timing.
 
+### Partial scene selection
+
+Run `benchmark.core.linux-x86_64` and inspect the three
+[`partial-scene` rows](../../integration-tests/rendering/Benchmarks/HeadlessBenchmarks/RenderModelBenchmarks.swift).
+Keep 128 visible roots and their initial reader. For 128 updates, exchange
+two paint names between one visible and one unrelated root. Require two
+compiled layers, one visible rebinding, zero compiler registry reads and
+the same 128 draws per step. Check both readers' access to both names.
+Compare phase totals separately from creating the scene and compiling
+its first revision. This CPU control makes no claim about presentation.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

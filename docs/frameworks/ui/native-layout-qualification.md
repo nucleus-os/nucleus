@@ -1938,6 +1938,77 @@ fall back to painting. The [label tests](../../../frameworks/ui/Tests/UITests/Te
 cover changes to color, style and font generation, plus transformed
 manual drawing.
 
+### Scene compilation and glyph residency
+
+**December 30, 2026 UTC.** Repeat the [table and controls](#large-table-updates)
+on the same M2 Ultra at 5120 × 2880 and i9-13900KF with RTX 4090
+rendering and driving HDMI-A-2 at 3840 × 2160. Both used fixed 120 Hz,
+automatic clocks, ordinary desktop load and no profiler. Start with
+the [previous renderer](#resolving-glyphs-and-recording-labels) with
+the additional counters enabled, then run the revised renderer twice.
+
+The [fixture](../../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+appends scene publication, scene compilation, target acquisition,
+recording and backend finalization to `means` and `slow10` in ns.
+Publication includes admission. Recording includes composition.
+Use the same ten slowest callback-to-submit samples for all stage
+means within one launch. These intervals overlap other counters.
+
+Each baseline created zero registrations but read the registry 45,642
+times in the compiler over 250 steps. Sharing descriptions already
+pinned by each revision brought `compiler_reads` to zero on both hosts.
+This counter excludes snapshot pins and frame-time resource reads.
+The [partial scene control](../../graphics/render-benchmarking.md#partial-scene-selection)
+checks how this scales with unrelated layers.
+
+| Host and run | Slowest ten, mean publication / compilation | 360 edits, median total | All steps, total median / p99 / max |
+| --- | ---: | ---: | ---: |
+| Mac baseline `20261230T145550.427Z-1271422666` | 0.93 / 1.02 | 5.33 | 4.00 / 5.62 / 5.63 |
+| Mac `20261230T151124.497Z-146589384` | 0.82 / 0.34 | 5.04 | 3.71 / 5.36 / 5.39 |
+| Mac repeat `20261230T151337.692Z-2462156281` | 0.83 / 0.33 | 5.00 | 3.67 / 5.26 / 5.50 |
+| Linux baseline `20261230T145545.391Z-1241600572` | 0.59 / 0.73 | 4.68 | 3.56 / 5.26 / 5.30 |
+| Linux `20261230T151119.332Z-730473547` | 0.61 / 0.31 | 4.33 | 3.31 / 4.73 / 5.01 |
+| Linux repeat `20261230T151333.562Z-1353828677` | 0.58 / 0.30 | 4.25 | 3.25 / 4.49 / 4.66 |
+
+Times are in ms. Total measures callback to submission. Each revised
+run submitted all 250 updates within 8.33 ms with zero plan rebuilds,
+full view snapshots, new registrations, label repaints or glyph misses.
+The Mac supplied drawable times and Linux supplied estimates. Neither
+reported refresh sequences for the table. These results cover the two
+measured machines only.
+
+**Controls.** Median / p99 callback to submit in ms on the same
+revised launches. The final column gives median movement to display
+time in ms for the active scroll.
+
+| Host | Small edit | With unrelated content | Active scroll | Scroll to display |
+| --- | ---: | ---: | ---: | ---: |
+| Mac | 2.14 / 2.92 | 2.07 / 2.95 | 0.38 / 2.21 | 23.94 |
+| Mac repeat | 2.19 / 2.87 | 2.12 / 3.11 | 2.23 / 3.73 | 15.74 |
+| Linux | 0.71 / 1.08 | 0.72 / 1.09 | 0.81 / 1.55 | 9.38 estimated |
+| Linux repeat | 0.67 / 1.07 | 0.70 / 1.01 | 0.82 / 1.37 | 9.33 estimated |
+
+Mac supplied drawable times for 695 of 696 moves on both launches.
+The first launch submitted much earlier and showed the result about
+one refresh later. Median time from submission to display was 23.57 ms
+versus 13.56 ms on repeat. The cause remains open. Pair submission and
+drawable times when investigating the difference.
+
+**Glyph pressure.** The [foreground comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+cycles through eight variants of twenty labels at 2×. Compare both
+retained isolated painting and direct drawing to a fresh isolated
+renderer for each variant. One page missed on every step and fell
+back to painting every fourth step on Metal
+(`20261230T150534.650Z-2072760485`) and Vulkan
+(`20261230T150635.992Z-2279212731`). Vulkan also differed from fresh
+pixels on both retained routes (`20261230T150713.482Z-1602966955`).
+Replaying positioned glyphs with the current foreground fixed that
+discrepancy before expanding the atlas (`20261230T150759.242Z-4138383831`).
+The [atlas](../../graphics/rendering-architecture.md#glyph-composition)
+now admits up to three pages on demand. Require no direct label repaints
+and no misses on the second cycle. The [atlas tests](../../../frameworks/rendering/Tests/FrameExecutionTests/GlyphAtlasTests.swift)
+exercise eviction and recording failure separately.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac

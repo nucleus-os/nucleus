@@ -41,21 +41,9 @@ package struct AtlasGlyph {
     }
 }
 
-/// One append-only page per device. The ink is already premultiplied in
-/// the painter's color space, including its foreground-dependent coverage.
-/// Replacing a page retires it through the same ledger as other paintings.
+/// Keep each run on a single page. Spill into at most two further
+/// optional pages, each admitted and evicted by the shared image ledger.
 final class GlyphAtlas<Image> {
-    private struct Ink: Hashable {
-        let face: UInt32
-        let options: UInt32
-        let glyph: UInt32
-        let size: Float
-        let scale: Double
-        let phaseX: Float
-        let phaseY: Float
-        let color: SIMD4<Float>
-    }
-
     struct Run: Hashable {
         let revision: UInt64
         let layout: UInt64
@@ -82,6 +70,82 @@ final class GlyphAtlas<Image> {
             hasher.combine(revision)
             hasher.combine(scale)
         }
+    }
+
+    private let storage: ImageStorage
+    private let side: Int32
+    private static var maximumPages: Int { 3 }
+    private var pages: [GlyphPage<Image>]
+    private var recording: UInt64 = 1
+
+    init(storage: ImageStorage, side: Int32 = 1024) {
+        self.storage = storage
+        self.side = side
+        pages = [GlyphPage(storage: storage, side: side)]
+    }
+
+    func page(_ index: Int) -> Image? { pages.indices.contains(index) ? pages[index].page : nil }
+
+    func cached(_ key: Run, work: inout PaintWork) -> FrameDraws.GlyphRun? {
+        for index in pages.indices {
+            let page = pages[index]
+            if let glyphs = page.cached(key, work: &work) {
+                page.used = recording
+                return .init(page: index, glyphs: glyphs)
+            }
+        }
+        return nil
+    }
+
+    func place(
+        _ key: Run, of production: PaintProduction,
+        by painter: some ContentPainter<Image>, work: inout PaintWork
+    ) -> FrameDraws.GlyphRun? {
+        // A run that straddles the end of a page starts over on the
+        // next page. Earlier slots remain valid for other runs.
+        for index in 0..<Self.maximumPages {
+            if index == pages.count { pages.append(GlyphPage(storage: storage, side: side)) }
+            let page = pages[index]
+            if page.full { continue }
+            if let glyphs = page.place(key, of: production, by: painter, work: &work) {
+                page.used = recording
+                return .init(page: index, glyphs: glyphs)
+            }
+            if !page.full || page.page == nil { return nil }
+        }
+        return nil
+    }
+
+    func settle(submitted: Bool) {
+        for page in pages { page.settle(submitted: submitted) }
+        // Only now have the encoders finished binding all the pages.
+        // The ledger keeps a retired image charged until its readers finish.
+        if pages.count == Self.maximumPages && pages.allSatisfy(\.full) {
+            pages.min { $0.used < $1.used }?.discard()
+        }
+        recording &+= 1
+    }
+
+    func discard() {
+        for page in pages { page.discard() }
+    }
+}
+
+/// The ink is premultiplied in the painter's color space, including
+/// foreground-dependent coverage. Each page is append-only.
+private final class GlyphPage<Image> {
+    typealias Run = GlyphAtlas<Image>.Run
+    var used: UInt64 = 0
+
+    private struct Ink: Hashable {
+        let face: UInt32
+        let options: UInt32
+        let glyph: UInt32
+        let size: Float
+        let scale: Double
+        let phaseX: Float
+        let phaseY: Float
+        let color: SIMD4<Float>
     }
 
     private struct Footprint {
@@ -126,7 +190,8 @@ final class GlyphAtlas<Image> {
     private var runs: [Run: [FrameDraws.Glyph]] = [:]
     private var order: [Run] = []
     private var oldest = 0
-    private var full = false
+    private(set) var full = false
+    private var failed = false
     private var wrote = false
 
     init(storage: ImageStorage, side: Int32 = 1024) {
@@ -149,7 +214,7 @@ final class GlyphAtlas<Image> {
         _ key: Run, of production: PaintProduction,
         by painter: some ContentPainter<Image>, work: inout PaintWork
     ) -> [FrameDraws.Glyph]? {
-        guard !full, !storage.isShort,
+        guard !full, !failed, !storage.isShort,
             key.width == production.width, key.height == production.height,
             let command = production.content.commands.first,
             command.overridesForeground, command.alpha == 1, command.color.a == 1,
@@ -234,7 +299,7 @@ final class GlyphAtlas<Image> {
                 if let lease {
                     storage.read(lease)
                     guard case .made = painter.image(of: production, as: drawing) else {
-                        full = true
+                        failed = true
                         return nil
                     }
                 } else {
@@ -244,7 +309,7 @@ final class GlyphAtlas<Image> {
                         evict: { [weak self] _ in self?.reset() }
                     ) { painter.image(of: production, as: drawing) }
                     guard case .made(let result) = made else {
-                        full = true
+                        failed = true
                         return nil
                     }
                     lease = result.lease
@@ -272,7 +337,7 @@ final class GlyphAtlas<Image> {
     }
 
     func settle(submitted: Bool) {
-        if full || (wrote && !submitted) { discard() }
+        if failed || (full && lease == nil) || (wrote && !submitted) { discard() }
         wrote = false
     }
 
@@ -285,6 +350,8 @@ final class GlyphAtlas<Image> {
         lease = nil
         page = nil
         full = false
+        failed = false
+        used = 0
         wrote = false
         shelves = PageShelves(side: shelves.side)
         ink.removeAll()
