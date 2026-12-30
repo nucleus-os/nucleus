@@ -226,8 +226,11 @@ style also controls its size and placement in the parent's layout. The
 default view shrink factor is one. A label measures, reports baselines
 and draws with the shaped text for the final width.
 
-Each UI context can reuse the most recent 4,096 insertions of short
-single-line label layouts. Both the text and font family must fit 64
+Each UI context keeps up to 4,096 short single-line label layouts.
+On a shared lookup hit, move the slot to the newest end of the
+[ring](../../../frameworks/ui/Sources/NucleusUI/LabelLayouts.swift)
+by changing its links. When full, replace the least recently used slot.
+Both the text and font family must fit 64
 UTF-8 bytes each. The key checks the original text bytes, scaled font,
 proposed width, alignment and line break mode. Never store failed layouts
 or editor contents in this history. Natural and constrained measurements

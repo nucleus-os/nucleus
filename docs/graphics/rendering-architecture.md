@@ -267,8 +267,12 @@ blend against transparent pixels before the result meets the background.
 Each renderer can admit one 1,024 × 1,024 page (4 MiB) and up to 8,192
 ink descriptions. Metal fills unused space through the shared texture's
 processor mapping. Vulkan records missing ink through Graphite before
-composition. Both encoders draw the same ordered, clipped, exact-texel
-quads. A hit needs no paint target or producer submission for that label.
+composition. Keep each run together through repair selection. Clip the
+repair piece to the label, then intersect its local pixels with the ink
+in paint order. Write visible quads straight into the frame's quad array
+and join the whole span to a batch once. Both encoders draw the same
+ordered, clipped, exact-texel quads. A hit needs no paint target or
+producer submission for that label.
 If space runs out, use ordinary painting and retire the full page after
 recording. Discard a page written by an aborted recording. Eviction drops
 all dependent placements. The image ledger accounts for old pages until

@@ -23,6 +23,10 @@ public enum LayoutScheduler {
     /// clean subtrees, so a steady-state frame with nothing dirty costs one
     /// flag check per root.
     public static func run(roots: [View]) {
+        _ = run(roots: roots, measure: false)
+    }
+
+    static func run(roots: [View], measure: Bool) -> UInt64 {
         for root in roots {
             root.updateSubtreeProperties()
         }
@@ -39,8 +43,10 @@ public enum LayoutScheduler {
         // Display strictly after layout: `draw(in:)` reads `bounds`, which
         // layout may have just changed. Running them per-view interleaved is
         // what let a view paint at a stale size for one frame.
+        let start = measure ? ContinuousClock.now : nil
         for root in roots {
             root.displayIfNeeded()
         }
+        return start.map { UInt64($0.duration(to: .now) / .nanoseconds(1)) } ?? 0
     }
 }

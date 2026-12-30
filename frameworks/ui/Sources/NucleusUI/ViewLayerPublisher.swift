@@ -95,13 +95,14 @@ package final class ViewLayerPublisher: ~Sendable {
         // Layout and display produce pure semantic snapshots. No visual mutation
         // occurs until the commit sink accepts the journal assembled below.
         let started = ViewPublicationMetrics.measureTime ? ContinuousClock.now : nil
-        LayoutScheduler.run(roots: roots.map(\.view))
+        let display = LayoutScheduler.run(roots: roots.map(\.view), measure: started != nil)
         #if PUBLICATION_PHASES
         PublicationPhases.end(.schedule)
         #endif
 
         var metrics = ViewPublicationMetrics()
         if let started {
+            metrics.displayNs = display
             metrics.scheduleNs = UInt64(started.duration(to: .now) / .nanoseconds(1))
         }
         let sameRoots = publishedRootViewIDs.elementsEqual(roots.lazy.map(\.view.id))

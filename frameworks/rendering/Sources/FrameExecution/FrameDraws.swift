@@ -611,6 +611,7 @@ package struct FrameDraws: Sendable {
         case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
         case decoded(Decoded, Source, clip: RegionRect?, opaque: RegionRect?)
         case styled(Styled, opaque: RegionRect?)
+        case glyphs([Glyph], origin: SIMD2<Int32>, clip: RegionRect)
 
         /// Whether nothing beneath shows in any pixel of `area`.
         func isHiding(_ area: RegionRect) -> Bool {
@@ -618,13 +619,15 @@ package struct FrameDraws: Sendable {
             case .quad(_, _, _, clip: _, let opaque), .decoded(_, _, clip: _, let opaque),
                 .styled(_, let opaque):
                 opaque?.intersection(area) == area
+            case .glyphs: false
             }
         }
 
         /// The part of `area` it draws.
         func clipped(to area: RegionRect) -> RegionRect? {
             switch self {
-            case .quad(_, _, _, let clip?, opaque: _), .decoded(_, _, let clip?, opaque: _):
+            case .quad(_, _, _, let clip?, opaque: _), .decoded(_, _, let clip?, opaque: _),
+                .glyphs(_, _, let clip):
                 clip.intersection(area)
             case .quad, .decoded, .styled: area
             }
@@ -652,6 +655,7 @@ package struct FrameDraws: Sendable {
                 return (area, quad)
             }
             switch self {
+            case .glyphs: return nil
             case .quad(let quad, let program, let source, let clip, let opaque):
                 return unmasked(quad).map {
                     ($0.area, .quad($0.quad, program, source, clip: clip, opaque: opaque))
@@ -702,24 +706,8 @@ package struct FrameDraws: Sendable {
                 guard let whole = mapping.destination.exactPixels,
                     whole.width == size.width, whole.height == size.height
                 else { preconditionFailure("glyphs require a one-to-one mapping") }
-                let local = RegionRect(x: 0, y: 0, width: size.width, height: size.height)
-                for glyph in shown.glyphs {
-                    guard let visible = glyph.area.intersection(local) else { continue }
-                    let at = RegionRect(
-                        x: whole.x + visible.x, y: whole.y + visible.y,
-                        width: visible.width, height: visible.height)
-                    guard let part = at.intersection(clip ?? whole) else { continue }
-                    var quad = Quad(color: SIMD4(repeating: 1))
-                    let x = Float(glyph.area.x + glyph.dx)
-                    let y = Float(glyph.area.y + glyph.dy)
-                    quad.texels = SIMD4(
-                        x + 0.5, y + 0.5, x + Float(glyph.area.width) - 0.5,
-                        y + Float(glyph.area.height) - 0.5)
-                    quad.column = SIMD4(1, 0, Float(glyph.dx) - Float(whole.x), 0)
-                    quad.row = SIMD4(0, 1, Float(glyph.dy) - Float(whole.y), 0)
-                    quad.features = [.image, .exact]
-                    draws.append(.quad(quad, .quad, .glyphs, clip: part, opaque: nil))
-                }
+                guard let visible = whole.intersection(clip ?? whole) else { return }
+                draws.append(.glyphs(shown.glyphs, origin: SIMD2(whole.x, whole.y), clip: visible))
                 return
             }
             /// Draw the part of the content that an image of `size` holds.
@@ -946,6 +934,30 @@ package struct FrameDraws: Sendable {
 
     private mutating func append(_ draw: Draw, over area: RegionRect) {
         switch draw {
+        case .glyphs(let glyphs, let origin, _):
+            // Clip once in the run's coordinates. Every visible glyph blends
+            // from the same page, so they join the batch together, in order.
+            let local = RegionRect(
+                x: area.x - origin.x, y: area.y - origin.y, width: area.width, height: area.height)
+            let first = quads.count
+            for glyph in glyphs {
+                guard var part = glyph.area.intersection(local) else { continue }
+                part.x += origin.x
+                part.y += origin.y
+                var quad = Quad(area: Self.edges(part), color: SIMD4(repeating: 1))
+                let x = Float(glyph.area.x + glyph.dx)
+                let y = Float(glyph.area.y + glyph.dy)
+                quad.texels = SIMD4(
+                    x + 0.5, y + 0.5, x + Float(glyph.area.width) - 0.5,
+                    y + Float(glyph.area.height) - 0.5)
+                quad.column = SIMD4(1, 0, Float(glyph.dx) - Float(origin.x), 0)
+                quad.row = SIMD4(0, 1, Float(glyph.dy) - Float(origin.y), 0)
+                quad.features = [.image, .exact]
+                quads.append(quad)
+            }
+            if first < quads.count {
+                join(.quad, replaces: false, source: .glyphs, at: first, count: quads.count - first)
+            }
         case .quad(var quad, let program, let source, clip: _, opaque: _):
             let isHiding = draw.isHiding(area)
             if isHiding, source == nil { return fill(area, with: quad.color) }
@@ -973,22 +985,24 @@ package struct FrameDraws: Sendable {
         decoded.append(record)
     }
 
-    /// Count the next record, which is number `index` of its kind, in the last
+    /// Count consecutive records starting at `index` of their kind in the last
     /// batch if one draw can take both, and in a new one otherwise. Order
     /// stays, whichever images repeat. A color reads no image, so it goes with
     /// any.
     private mutating func join(
-        _ program: Program, replaces: Bool, source: Source?, at index: Int
+        _ program: Program, replaces: Bool, source: Source?, at index: Int, count: Int = 1
     ) {
         if !needsBreak, let last = batches.last, last.program == program,
             last.replaces == replaces,
             last.source == source || last.source == nil || source == nil
         {
             batches[batches.count - 1].source = last.source ?? source
-            batches[batches.count - 1].count += 1
+            batches[batches.count - 1].count += count
         } else {
             batches.append(
-                Batch(program: program, replaces: replaces, source: source, first: index, count: 1))
+                Batch(
+                    program: program, replaces: replaces, source: source, first: index, count: count
+                ))
         }
         needsBreak = false
     }

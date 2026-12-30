@@ -599,6 +599,38 @@ import Testing
         #expect(Self.texel(draws.quads[1], 20, 11) == SIMD2(17.5, 23.5))
     }
 
+    @Test func aGlyphRunJoinsOnlyItsVisibleQuadsAcrossRepairPieces() throws {
+        let plan = Self.plan(
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4),
+                dst: PlanRect(x: 10, y: 10, w: 20, h: 8), src: nil, alpha: 1))
+        var shown = FrameDraws.Shown(width: 20, height: 8)
+        shown.glyphs = [
+            .init(area: RegionRect(x: -1, y: 0, width: 6, height: 8), dx: 30, dy: 5),
+            .init(area: RegionRect(x: 5, y: 0, width: 5, height: 8), dx: 12, dy: 6),
+            .init(area: RegionRect(x: 10, y: 0, width: 3, height: 8), dx: 40, dy: 7),
+            .init(area: RegionRect(x: 13, y: 0, width: 9, height: 8), dx: 60, dy: 8),
+        ]
+        let repair = Region(rectangles: [
+            RegionRect(x: 12, y: 11, width: 6, height: 5),
+            RegionRect(x: 25, y: 11, width: 5, height: 5),
+        ])
+        let draws = try Self.draws(plan, repair: repair, shown: shown).draws
+        let batches = draws.batches.filter { $0.source == .glyphs }
+        try #require(batches.count == 1)
+        let batch = batches[0]
+        try #require(batch.count == 3)
+        let ink = draws.quads[batch.first..<(batch.first + batch.count)]
+        #expect(
+            ink.map(\.area) == [
+                SIMD4(12, 11, 15, 16), SIMD4(15, 11, 18, 16), SIMD4(25, 11, 30, 16),
+            ])
+        #expect(
+            ink.map { Self.texel($0, $0.area.x, $0.area.y) } == [
+                SIMD2(32.5, 6.5), SIMD2(17.5, 7.5), SIMD2(75.5, 9.5),
+            ])
+    }
+
     /// A painting on a page shows as it would from an image of its own, never
     /// reads what lies beside it, and shares a batch with others there.
     @Test(arguments: [Float(0), 0.25])

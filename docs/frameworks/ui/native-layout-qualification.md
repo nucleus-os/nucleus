@@ -1616,7 +1616,10 @@ reports `rebound` as median / p99 / maximum paint replacements that
 skipped lowering. Each `edits` group gives replacements per frame,
 timed frames, frames over 8,333,333 ns, maximum staged bytes and median
 nanoseconds for UI publication, planning, damage and total callback to
-submission. Group by accepted replacements. Staging counts occupied
+submission. The [glyph run measurements](#glyph-runs-and-layout-reuse)
+append median display recording, content resolution and draw preparation
+in nanoseconds. Display recording is part of UI publication. Group by
+accepted replacements. Staging counts occupied
 Swift values in the traversal, snapshots, cache upserts and transaction
 journals by stride. It excludes spare capacity and referenced payloads.
 
@@ -1795,6 +1798,71 @@ redraws a label during acceptance and verifies that the following commit
 still publishes that edit. The [host claim check](../../../frameworks/ui/Tests/UITests/PaintRegistrationTests.swift)
 keeps the queued mutation alive after the layer releases its painting.
 Returning a snapshot from another actor leaves reclamation to the owner.
+
+### Glyph runs and layout reuse
+
+**December 30, 2026 UTC.** Repeat the [table and controls](#large-table-updates)
+on the same M2 Ultra (Metal, 5120 × 2880) and i9-13900KF with RTX 4090
+(Vulkan, 3840 × 2160). Both GPUs drove their displays at fixed 120 Hz,
+with automatic clocks and ordinary desktop load. Compare with
+[publication with plain handles](#publication-with-plain-handles).
+
+**Where Linux varied.** For diagnosis, sample the CPU number and thread
+CPU time at entry to and return from the render core. Group by edit
+count and the core type at both ends. On this machine Linux reports
+CPUs 0–15 as performance cores and 16–31 as efficiency cores. Exclude
+mixed endpoints from this comparison. Endpoints cannot show every
+migration or explain clock selection.
+
+In the first launch of `20261230T095320.349Z-2160699208`, 240 edits
+took a median 2.15 ms in the renderer on performance cores (117 frames)
+and 4.18 ms on efficiency cores (5 frames). Thread CPU times were 2.16
+and 4.18 ms. The extra time went into execution. The second launch
+included a 360-edit frame at 8.87 ms, with 5.76 ms in the renderer on
+an efficiency core. In contrast, the 8.78 ms frame in the second launch
+of `20261230T095221.317Z-958827447` took 5.59 ms before enqueue and
+2.91 ms in the renderer. Core placement alone cannot explain both.
+
+**Two sources of work.** In the first diagnostic launch with label timers,
+360 edits took a median 0.75 ms in display recording, including 0.16 ms
+finding paragraphs and 0.16 ms drawing text. Paragraph time reached
+0.54 ms on step 150. Replaying the table keys through the previous
+4,096-entry insertion order predicts 74 warmed misses, including 32 on
+step 100 and 22 on step 150. The [shared history](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+now refreshes recency on a shared hit at the same capacity.
+
+The [composer](../../graphics/rendering-architecture.md#glyph-composition)
+now clips and batches a run together. With only that change and the same
+diagnostic timers (`20261230T095452.004Z-2121150550`), median draw
+preparation for 240 edits went from 0.58 to 0.28 ms on performance
+cores and from 1.16 to 0.72 ms on efficiency cores (115 and 7 frames
+afterward). For 360 edits on performance cores it went from 0.86 to
+0.40 ms. These are host intervals. No scheduling policy changed.
+
+**Physical results.** Remove per-label timers and CPU sampling. With both
+changes, all four launches submitted 250 of 250 updates within 8.33 ms.
+There were no plan rebuilds, full view snapshots, new registrations,
+label repaints or glyph misses. Times are in ms. Each 360-edit column
+gives medians for the 31 largest updates. Display recording is part of
+UI time and the stage medians need not sum to the total.
+
+| Host and run | 360 edits, display / UI | 360 edits, resolve / prepare draws | 360 edits, total | All steps, total median / p99 / max |
+| --- | ---: | ---: | ---: | ---: |
+| Mac `20261230T095742.844Z-765311123` | 0.54 / 1.45 | 0.51 / 0.29 | 5.76 | 4.22 / 5.96 / 6.02 |
+| Mac `20261230T095926.791Z-2703870038` | 0.59 / 1.48 | 0.53 / 0.29 | 5.64 | 4.09 / 5.85 / 6.74 |
+| Linux `20261230T095737.539Z-97800756` | 0.71 / 1.55 | 0.39 / 0.41 | 5.36 | 4.05 / 5.86 / 6.11 |
+| Linux `20261230T095921.734Z-3442915290` | 0.74 / 1.64 | 0.40 / 0.41 | 5.46 | 4.10 / 6.77 / 6.93 |
+
+**Controls in the second runs.** Small text, the same edit with unrelated
+content and active scrolling took 2.10 / 3.03, 2.12 / 3.03 and
+2.30 / 3.52 ms on Mac and 0.70 / 1.13, 0.70 / 1.23 and 0.81 / 1.46 ms
+on Linux (median / p99). The Linux text control with unrelated content
+had a higher p99 than the preceding 0.98 ms observation. Neither the
+control timings nor the Linux table tail establish a stable bound.
+Mac supplied drawable times for all 500 table submissions and 694 of
+696 scroll moves. Linux supplied estimates. Neither host supplied
+refresh sequences for the table. Modest integrated graphics remain
+unmeasured.
 
 ### Final surface traffic
 

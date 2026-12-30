@@ -184,6 +184,7 @@ package enum TablePixels {
             print(
                 "Table layouts=\(creations) registered=\(registered) shared=\(hits) maxExtraCandidates=\(extra)"
             )
+            #expect(creations == 0)
             #expect(registered == 0)
             #expect(hits == 52_560)
             try publisher.invalidate()

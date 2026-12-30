@@ -178,6 +178,34 @@ import Testing
         #expect(backend.releaseCount == 6)
     }
 
+    @Test func sharedLabelHitsProtectReusedLayoutsAcrossEviction() {
+        let context = Application.currentUIContext
+        context.labelLayouts = LabelLayouts(capacity: 3)
+        let backend = RecordingBackend()
+        context.services.textSystem.installBackend(backend)
+        func measure(_ word: String) { _ = Label(word).intrinsicContentSize }
+
+        // Revisit the middle and oldest slots from new labels. The live
+        // label still owns the layout the history will evict.
+        measure("a")
+        measure("b")
+        let live = Label("c")
+        _ = live.intrinsicContentSize
+        for word in ["b", "a", "d", "a", "b"] { measure(word) }
+        _ = live.intrinsicContentSize
+        #expect(backend.creationCount == 4)
+        #expect(backend.releaseCount == 0)
+        measure("c")
+        #expect(backend.creationCount == 5)
+        #expect(backend.releaseCount == 1)
+
+        backend.generation += 1
+        for word in ["a", "b", "a", "b"] { measure(word) }
+        #expect(backend.creationCount == 7)
+        #expect(backend.releaseCount == 4)
+        withExtendedLifetime(live) {}
+    }
+
     @Test func oneMeasuredResourceServicesEveryGeometryQuery() throws {
         let system = TextSystem()
         let backend = RecordingBackend()

@@ -7,6 +7,7 @@ package struct ViewPublicationMetrics: Sendable, Equatable {
     @MainActor package static var measureTime = false
     package var publicationNs: UInt64 = 0
     package var scheduleNs: UInt64 = 0
+    package var displayNs: UInt64 = 0
     package var registrationNs: UInt64 = 0
     package var nodesVisited: UInt64 = 0
     package var cleanSubtreesSkipped: UInt64 = 0

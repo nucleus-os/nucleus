@@ -128,6 +128,8 @@ package final class WindowTimingFixture {
             return " edits=\(count)/\(times.count)/\(misses)/\(ui.map(\.stagedBytes).max() ?? 0)"
                 + "/\(median(ui.map(\.publicationNs)))/\(median(work.map(\.planNs)))"
                 + "/\(median(work.map(\.damageNs)))/\(median(times))"
+                + "/\(median(ui.map(\.displayNs)))/\(median(work.map(\.resolveNs)))"
+                + "/\(median(work.map(\.compositeNs)))"
         }.joined()
         return " joined=\(rows.count) registrations=\(registrations)"
             + " means=\(means(rows.count)) slow10=\(means(min(rows.count, 10)))"
