@@ -7,7 +7,7 @@ struct RetainedPlan: Sendable {
     /// Admission budget for one optional ordered plan. Charge the fixed
     /// records and bounded content histories even for a sparse edit. This
     /// measures payload, not allocator overhead or the GPU image budget.
-    static func fits(appearances: Int, operations: Int) -> Bool {
+    static func fits(appearances: Int, operations: Int, bindings: Int) -> Bool {
         let budget = 32 * 1024 * 1024
         let placement =
             MemoryLayout<DrawnAppearance>.stride
@@ -17,10 +17,11 @@ struct RetainedPlan: Sendable {
             + MemoryLayout<LayerAppearance>.stride * 4
         let command =
             MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
-            + MemoryLayout<PlanTextureHandle>.stride
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
-        return appearances <= budget / layer
-            && operations <= (budget - appearances * layer) / command
+        // Restricted roots may share a larger handle index than they draw.
+        let binding = MemoryLayout<LayerContent>.stride + MemoryLayout<ObjectIdentifier>.stride
+        return bindings <= budget / binding && appearances <= (budget - bindings * binding) / layer
+            && operations <= (budget - bindings * binding - appearances * layer) / command
     }
 
     final class Version: Sendable {}
@@ -43,6 +44,8 @@ struct RetainedPlan: Sendable {
     // An explicit nil masks a base drawing that scrolled out of view.
     var edits = LayerIndex<DrawnAppearance?>()
     var changed: Set<LayerAppearance> = []
+    /// Full paint changes with the same content footprint and order.
+    var rebound: Set<UInt64> = []
     /// The first operation whose appearance changed from the predecessor.
     /// A visibility change can shift the operation indices that follow.
     var firstChange = Int.max
@@ -55,7 +58,10 @@ struct RetainedPlan: Sendable {
         // The stable topology path needs one placement per layer and
         // complete visibility. A hidden operation, remote expansion, or
         // external producer needs the full contribution and coverage walk.
-        guard Self.fits(appearances: plan.appearances.count, operations: plan.ops.count),
+        guard
+            Self.fits(
+                appearances: plan.appearances.count, operations: plan.ops.count,
+                bindings: snapshot.tree.layers.bindings.count),
             (roots?.count ?? 0) <= plan.appearances.count,
             snapshot.tree.layers.changed.count <= plan.appearances.count,
             plan.work.visited == plan.appearances.count,
@@ -114,11 +120,27 @@ extension CompiledView {
             changes.formUnion(snapshot.tree.layers.changed)
             changes.formUnion(index.localPaint)
             if let damage { changes.formUnion(damage.keys) }
+            // Only the publisher can prove a content-only transition.
+            // A skipped revision, a sample on either side or a local
+            // damage mapping still needs ordinary lowering.
+            var rebound = Set<UInt64>()
+            if index.revision == snapshot.baseRevision, let damage {
+                for id in changes where snapshot.damage[id]?.bindingOnly == true {
+                    guard let change = damage[id], change.flags.content,
+                        change.localContentRects == nil, !index.localPaint.contains(id),
+                        !index.sampled.contains(id), !snapshot.tree.layers.changed.contains(id),
+                        index.positions[id] != nil
+                    else { continue }
+                    rebound.insert(id)
+                }
+                changes.subtract(rebound)
+            }
             if changes.allSatisfy({ index.positions[$0] != nil }),
                 let patch = PresentationWalk.lowerChanges(
                     changes, scene: self, target: target, frame: frame,
                     entries: index.entries, damage: damage),
-                let next = previous.replacing(patch, snapshot: snapshot, index: index)
+                let next = previous.replacing(
+                    patch, snapshot: snapshot, index: index, rebound: rebound)
             {
                 return next
             }
@@ -131,7 +153,7 @@ extension CompiledView {
             result.retained = RetainedPlan(
                 result, snapshot: snapshot, target: target,
                 contexts: rootContexts, roots: rootLayerIDs)
-            if result.retained != nil { result.seal() }
+            if result.retained != nil { result.seal(bindings: snapshot.tree.layers.bindings) }
         }
         return result
     }
@@ -151,7 +173,10 @@ extension FramePlan {
 
     /// Keep coverage decisions valid. Above the last opaque operation a
     /// clipped painting may appear or disappear without hiding other layers.
-    fileprivate func replacing(_ patch: Self, snapshot: RenderSnapshot, index: RetainedPlan)
+    fileprivate func replacing(
+        _ patch: Self, snapshot: RenderSnapshot, index: RetainedPlan,
+        rebound: Set<UInt64>
+    )
         -> Self?
     {
         guard !patch.needsExtendedRange, patch.resourceSummary.backdrops.isEmpty else { return nil }
@@ -166,6 +191,7 @@ extension FramePlan {
         next.revision = snapshot.revision
         next.sampled = snapshot.tree.layers.changed
         next.changed = []
+        next.rebound = rebound
         next.firstChange = .max
         next.visibilityChanged = false
         next.localPaint = []
@@ -175,6 +201,9 @@ extension FramePlan {
         for owner in patch.appearances.indices {
             let appearance = patch.appearances[owner]
             let id = appearance.id
+            // A changed ancestor lowers its entire subtree, including
+            // descendants whose own edits only replaced their paint.
+            if !next.rebound.isEmpty { next.rebound.remove(id.layer) }
             guard id.index == 0, let placement = index.positions[id.layer],
                 appearances[placement].window == appearance.window
             else { return nil }
@@ -238,13 +267,20 @@ extension FramePlan {
             next.changed.insert(id)
         }
         guard cursor == patch.ops.count else { return nil }
-        result.ops.replace(replacements, from: patch.ops, work: &result.work)
-        result.resourceSummary.seal(result.ops)
-        if next.visibilityChanged {
-            guard RetainedPlan.fits(appearances: appearances.count, operations: result.ops.count),
-                result.resourceSummary.rebaseFilters(from: ops, to: result.ops)
-            else { return nil }
+        if let first = next.rebound.lazy.compactMap({ index.positions[$0] }).min() {
+            next.firstChange = min(next.firstChange, ops.range(of: first).lowerBound)
         }
+        result.work.rebound = next.rebound.count
+        result.ops.replace(replacements, from: patch.ops, work: &result.work)
+        result.ops.bindings = snapshot.tree.layers.bindings
+        result.resourceSummary.seal(result.ops)
+        guard
+            RetainedPlan.fits(
+                appearances: appearances.count, operations: result.ops.count,
+                bindings: result.ops.bindings.count),
+            !next.visibilityChanged
+                || result.resourceSummary.rebaseFilters(from: ops, to: result.ops)
+        else { return nil }
         result.retained = next
         return result
     }
@@ -262,6 +298,13 @@ extension FramePlan {
         }
         var changes = FrameDamage.Changes(bounds: bounds)
         guard !frame.fullDamage && preservesContents else { return changes.whole }
+        for layer in retained.rebound {
+            let id = LayerAppearance(layer: layer)
+            guard let value = retained.edits[layer] ?? base[id] else { continue }
+            changes.add(
+                value.contentArea ?? value.coverage, order: value.order,
+                isContent: value.contentArea != nil)
+        }
         for id in retained.changed {
             switch (previous.drawing(id), drawing(id)) {
             case (.some(let before), .some(let after)):

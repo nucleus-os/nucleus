@@ -54,6 +54,7 @@ package final class SnapshotLease: Sendable {
 final class SnapshotStorage {
     enum Key: Hashable, Sendable {
         case buffer(UInt)
+        case binding(ObjectIdentifier)
         case paint(PaintContentHandle)
         case texture(SnapshotHandle)
         case effect(UInt64)
@@ -169,7 +170,7 @@ final class SnapshotStorage {
     func trackImages(_ changes: Set<UInt64>, in tree: LayerTree) {
         for id in changes {
             var next: [UInt64] = []
-            if case .paint(let paint) = tree.get(id)?.presentedContent() {
+            if case .paint(let paint) = tree.layers.bindings[id] {
                 next = host.paintContents.content(paint)?.imageDependencies ?? []
             }
             let old = imagesByLayer[id] ?? []
@@ -313,7 +314,16 @@ final class SnapshotStorage {
         deinit { service.release(handle) }
     }
 
-    func capture(_ content: LayerContent, into keys: inout [Key]) {
+    func capture(_ binding: ContentBindings.Binding, into keys: inout [Key]) {
+        retain(
+            .binding(ObjectIdentifier(binding)), value: binding,
+            bytes: UInt64(MemoryLayout<LayerContent>.stride), into: &keys
+        ) { children in
+            capture(binding.content, into: &children)
+        }
+    }
+
+    private func capture(_ content: LayerContent, into keys: inout [Key]) {
         switch content {
         case .none: break
         case .paint(let handle):

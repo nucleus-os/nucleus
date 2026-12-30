@@ -12,11 +12,12 @@ package struct ViewPublicationMetrics: Sendable, Equatable {
     package var cleanSubtreesSkipped: UInt64 = 0
     package var snapshotsAuthored: UInt64 = 0
     package var translationsAuthored: UInt64 = 0
+    package var paintReplacements: UInt64 = 0
     #if PUBLICATION_PHASES
     package var stagedLookups = 0
-    package var stagedBytes = 0
     package var retainedCacheCapacity = 0
     #endif
+    package var stagedBytes = 0
     package var dirtyStructure: UInt64 = 0
     package var dirtyGeometry: UInt64 = 0
     package var dirtyVisibility: UInt64 = 0

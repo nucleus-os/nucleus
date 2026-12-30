@@ -128,11 +128,10 @@ import Testing
         let first = draft(initial, store: store, compiler: compiler, history: .init())
         var history = CompositionHistory()
         history.drawing = .init(first.plan)
+        let held = compiler.view
         var edit = Transaction(contextId: compositorContextId)
         for id in stride(from: 1, through: 1920, by: 16) {
-            var update = LayerPropertyUpdate(nodeId: UInt64(id))
-            update.content = .paint(.init(raw: 2))
-            edit.propertyUpdates.append(update)
+            edit.paintReplacements.append(.init(nodeId: UInt64(id), paint: .init(raw: 2)))
         }
         try store.ingest(edit).get()
         let snapshot = try #require(store.publish())
@@ -141,7 +140,12 @@ import Testing
             tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
         #expect(next.plan.reused)
         #expect(next.plan.work.copied == 0)
-        #expect(next.plan.work.copiedBindings == 1920)
+        #expect(next.plan.work.rebound == 120)
+        #expect(compiler.view.records.detachedStorage(from: held.records)?.records == 0)
+        #expect(next.plan.work.visited == 0 && next.plan.work.lowered == 0)
+        #expect(snapshot.tree.layers.detachedStorage(from: initial.tree.layers)?.records == 0)
+        #expect(next.plan.ops.bindings.changes(from: snapshot.tree.layers.bindings).isEmpty)
+        #expect(next.plan.ops.bindings.changes(from: first.plan.ops.bindings) == snapshot.changed)
         #expect(next.plan.drawn == fresh.drawn)
         #expect(
             next.plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
@@ -154,6 +158,90 @@ import Testing
             #expect(old.texture?.raw == UInt64(index + 1))
             #expect(bound.texture?.raw == 2)
         }
+    }
+
+    @Test func movingParentIncludesReboundDescendant() throws {
+        let store = try make(3, painted: true)
+        var attach = Transaction(contextId: compositorContextId)
+        attach.inserted = [LayerInserted(nodeId: 2, parentId: 1, index: 0)]
+        try store.ingest(attach).get()
+        let compiler = CompiledScene()
+        let first = draft(
+            try #require(store.publish()), store: store, compiler: compiler, history: .init())
+        var history = CompositionHistory()
+        history.drawing = .init(first.plan)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+        var edit = Transaction(contextId: compositorContextId)
+        var move = LayerPropertyUpdate(nodeId: 1)
+        move.position = .init(x: 12, y: 24)
+        edit.propertyUpdates = [move]
+        edit.paintReplacements = [.init(nodeId: 2, paint: .init(raw: 3))]
+        try store.ingest(edit).get()
+        let snapshot = try #require(store.publish())
+        let next = draft(snapshot, store: store, compiler: compiler, history: history)
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
+        let expected = fresh.damage(since: first.plan.drawn, preservesContents: true)
+        #expect(next.plan.reused && next.plan.work.visited == 2)
+        #expect(next.plan.work.rebound == 0)
+        #expect(next.plan.drawn == fresh.drawn)
+        #expect(next.repair.damage.repair == expected.repair)
+    }
+
+    @Test func damageAndBindingsSurviveMixedAndSkippedEdits() throws {
+        let store = try make(31, painted: true)
+        let compiler = CompiledScene()
+        let initial = try #require(store.publish())
+        let first = draft(initial, store: store, compiler: compiler, history: .init())
+        var history = CompositionHistory()
+        history.drawing = .init(first.plan)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+
+        func compare(_ snapshot: RenderSnapshot) -> FramePlan {
+            let next = draft(snapshot, store: store, compiler: compiler, history: history)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame
+            )
+            let damage = fresh.damage(since: history.layers, preservesContents: true)
+            #expect(next.plan.drawn == fresh.drawn)
+            #expect(next.repair.damage.repair == damage.repair)
+            #expect(
+                next.plan.resourceSummary.textureReferences
+                    == fresh.resourceSummary.textureReferences)
+            history.drawing = .init(next.plan)
+            return next.plan
+        }
+
+        var change = Transaction(contextId: compositorContextId)
+        change.paintReplacements = [
+            .init(nodeId: 1, paint: .init(raw: 2)),
+            .init(nodeId: 2, paint: .init(raw: 3), damage: [.init(w: 1, h: 1)]),
+            .init(nodeId: 3, paint: .init(raw: 4)),
+        ]
+        try store.ingest(change).get()
+        var move = Transaction(contextId: compositorContextId)
+        var update = LayerPropertyUpdate(nodeId: 3)
+        update.position = .init(x: 48, y: 32)
+        move.propertyUpdates = [update]
+        try store.ingest(move).get()
+        let mixed = try #require(store.publish())
+        #expect(mixed.damage[3]?.bindingOnly == false)
+        let patched = compare(mixed)
+        #expect(patched.work.rebound == 1 && patched.work.visited == 2)
+        #expect(patched.drawing(.init(layer: 1))?.content == .all)
+
+        change.paintReplacements = [.init(nodeId: 1, paint: .init(raw: 5))]
+        try store.ingest(change).get()
+        let skipped = try #require(store.publish())
+        change.paintReplacements = [.init(nodeId: 17, paint: .init(raw: 6))]
+        try store.ingest(change).get()
+        let latest = try #require(store.publish())
+        #expect(latest.tree.layers.detachedIDs(from: mixed.tree.layers) == [1, 17])
+        #expect(latest.tree.layers.detachedIDs(from: skipped.tree.layers) == [17])
+        #expect(!compare(latest).reused)
+        #expect(first.plan.resourceSummary.textureReferences.count == 32)
     }
 
     @Test func replacementPreservesOldPaintsAndSharingKeepsThePlan() throws {
@@ -172,9 +260,7 @@ import Testing
         #expect(subset.reusable && compiler.view.paintings(for: subset, from: paints) == nil)
         func replace(_ handle: PaintContentHandle, after prior: FramePlan) throws -> FrameDraft {
             var edit = Transaction(contextId: compositorContextId)
-            var update = LayerPropertyUpdate(nodeId: 65)
-            update.content = .paint(handle)
-            edit.propertyUpdates = [update]
+            edit.paintReplacements = [.init(nodeId: 65, paint: handle)]
             try store.ingest(edit).get()
             let snapshot = try #require(store.publish())
             var history = CompositionHistory()
@@ -288,9 +374,10 @@ import Testing
     }
 
     @Test func targetRootAndLockChangesReplaceHistory() throws {
-        #expect(RetainedPlan.fits(appearances: 10_100, operations: 10_100))
-        #expect(!RetainedPlan.fits(appearances: .max, operations: 1))
-        #expect(!RetainedPlan.fits(appearances: 1, operations: .max))
+        #expect(RetainedPlan.fits(appearances: 10_100, operations: 10_100, bindings: 10_100))
+        #expect(!RetainedPlan.fits(appearances: .max, operations: 1, bindings: 1))
+        #expect(!RetainedPlan.fits(appearances: 1, operations: .max, bindings: 1))
+        #expect(!RetainedPlan.fits(appearances: 1, operations: 1, bindings: .max))
         let store = try make(32)
         let compiler = CompiledScene()
         let snapshot = try #require(store.publish())

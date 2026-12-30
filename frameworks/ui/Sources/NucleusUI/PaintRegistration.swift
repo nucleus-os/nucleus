@@ -1,38 +1,22 @@
 package import Layers
 
-/// Registered paint content plus the layer update that binds it.
-///
-/// Owning: it holds the registered `PaintContent`, which owns the text layouts
-/// it draws, alive until it is deallocated. A caller must keep it alive until the
-/// update has been appended to a transaction or applied to a layer — releasing
-/// early would drop the content's last reference before the compositor reads it.
+/// Keep the registered content and its text layouts alive until the
+/// transaction or layer has acquired its own reference.
 @MainActor
-package final class RegisteredPaint {
-    /// The property update binding the registered content, ready to apply.
-    package let update: Layers.LayerPropertyUpdate
+package struct RegisteredPaint {
+    let content: PaintContent?
 
-    private let content: PaintContent?
-
-    init(update: Layers.LayerPropertyUpdate, content: PaintContent?) {
-        self.update = update
-        self.content = content
-    }
-
-    isolated deinit {
-        withExtendedLifetime(content) {}
+    /// Only a first binding, a clear or a general property edit needs this.
+    package var update: Layers.LayerPropertyUpdate {
+        Layers.LayerPropertyUpdate(content: content.map(LayerContent.paint) ?? LayerContent.none)
     }
 }
 
 /// Lowering and registration for one recorded drawing, independent of the view
 /// tree.
 ///
-/// This is the single path from a `PaintRecording` to a `Layers.LayerPropertyUpdate`.
-/// `ViewLayerPublisher` calls it from its diff path; the React Native mount
-/// path calls the same unit rather than duplicating the lowering, which is what
-/// let the parallel committer exist in the first place.
-///
-/// Host-facing SPI, not product API: a client authoring a `View` subclass sees
-/// `GraphicsContext` and never a recording, layer, context, or registrar.
+/// The view publisher and the embedder share the same registration.
+/// Each chooses how to bind the result in its own transaction.
 package enum PaintRegistration {
     /// Register `recording` at the given authored size and return the update
     /// that binds it. An empty recording produces the clear-content update, so
@@ -47,9 +31,7 @@ package enum PaintRegistration {
         textSystem: TextSystem
     ) throws(LayerError) -> RegisteredPaint {
         guard !recording.isEmpty else {
-            return RegisteredPaint(
-                update: Layers.LayerPropertyUpdate(content: LayerContent.none),
-                content: nil)
+            return RegisteredPaint(content: nil)
         }
 
         // Resolve recording-local text-layout indices to registry handles. A
@@ -92,8 +74,6 @@ package enum PaintRegistration {
             height: height,
             resources: leases,
             in: context)
-        return RegisteredPaint(
-            update: Layers.LayerPropertyUpdate(content: .paint(content)),
-            content: content)
+        return RegisteredPaint(content: content)
     }
 }

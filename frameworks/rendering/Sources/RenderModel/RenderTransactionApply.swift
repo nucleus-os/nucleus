@@ -155,6 +155,19 @@ package struct LayerPropertyUpdate: Sendable {
     package init(nodeId: UInt64) { self.nodeId = nodeId }
 }
 
+/// Replace an existing painting without authoring layer properties.
+package struct PaintReplacement: Sendable {
+    package let nodeId: UInt64
+    package let paint: PaintContentHandle
+    package let damage: [RenderRect]?
+
+    package init(nodeId: UInt64, paint: PaintContentHandle, damage: [RenderRect]? = nil) {
+        self.nodeId = nodeId
+        self.paint = paint
+        self.damage = damage
+    }
+}
+
 /// One producer commit: structural, property, and animation deltas for one
 /// context.
 package struct Transaction: Sendable {
@@ -167,6 +180,7 @@ package struct Transaction: Sendable {
     package var removed: [LayerRemoved] = []
     package var detached: [LayerDetached] = []
     package var propertyUpdates: [LayerPropertyUpdate] = []
+    package var paintReplacements: [PaintReplacement] = []
     package var animationsAdded: [AnimationRecord] = []
     package var animationsRemoved: [AnimationRemoval] = []
     package var linkChanges: [PropertyLinkChange] = []
@@ -180,7 +194,7 @@ package struct Transaction: Sendable {
     package var isEmpty: Bool {
         created.isEmpty && inserted.isEmpty && removed.isEmpty && detached.isEmpty
             && propertyUpdates.isEmpty && animationsAdded.isEmpty && animationsRemoved.isEmpty
-            && linkChanges.isEmpty && completionToken == 0
+            && paintReplacements.isEmpty && linkChanges.isEmpty && completionToken == 0
     }
 }
 
@@ -192,6 +206,7 @@ package enum TransactionApplier: Sendable {
     package enum ApplyError: Error, Equatable, Sendable {
         case insertion(nodeID: UInt64, parentID: UInt64, reason: LayerTreeError)
         case propertyUpdateMissingLayer(nodeID: UInt64)
+        case invalidPaintReplacement(nodeID: UInt64)
         case invalidTopology(nodeID: UInt64)
         case link(PropertyLinkError)
     }
@@ -409,14 +424,36 @@ package enum TransactionApplier: Sendable {
                 : .parent(insertion.parentId)
         }
 
+        // A binding is proof of an existing node. Only a removal can
+        // invalidate that proof through an ancestor. Never mix two ways
+        // of authoring content on one node in the same transaction.
+        if !txn.paintReplacements.isEmpty {
+            var conflicts = topology.createdIDs
+            for update in txn.propertyUpdates {
+                if case .unchanged = update.content { continue }
+                conflicts.insert(update.nodeId)
+            }
+            for edit in txn.paintReplacements {
+                guard !edit.paint.isNone, !conflicts.contains(edit.nodeId),
+                    case .paint = tree.layers.bindings[edit.nodeId]
+                else { throw .invalidPaintReplacement(nodeID: edit.nodeId) }
+            }
+        }
+
         // The parent relation is now final. An earlier walk proved its entire
         // path reaches a root without crossing a removal. Only revisiting a
         // node in the current walk denotes a cycle.
-        guard !txn.propertyUpdates.isEmpty else { return }
+        let properties = txn.propertyUpdates.count
+        let count = properties + (removalRoots.isEmpty ? 0 : txn.paintReplacements.count)
+        guard count != 0 else { return }
         // Include the parent and root so a single leaf does not grow the table.
-        var visitedBy = [UInt64: Int](minimumCapacity: txn.propertyUpdates.count + 2)
-        for (walk, update) in txn.propertyUpdates.enumerated() {
-            var current: UInt64? = update.nodeId
+        var visitedBy = [UInt64: Int](minimumCapacity: count + 2)
+        for walk in 0..<count {
+            let target =
+                walk < properties
+                ? txn.propertyUpdates[walk].nodeId
+                : txn.paintReplacements[walk - properties].nodeId
+            var current: UInt64? = target
             while let nodeID = current {
                 if let previous = visitedBy.updateValue(walk, forKey: nodeID) {
                     guard previous != walk else {
@@ -427,7 +464,7 @@ package enum TransactionApplier: Sendable {
                 diagnostics.validationAncestorSteps &+= 1
                 if removalRoots.contains(nodeID) {
                     throw ApplyError.propertyUpdateMissingLayer(
-                        nodeID: update.nodeId)
+                        nodeID: target)
                 }
                 switch topology.parent(
                     of: nodeID,
@@ -436,9 +473,9 @@ package enum TransactionApplier: Sendable {
                 case .known(let parent):
                     current = parent
                 case .missing:
-                    if nodeID == update.nodeId {
+                    if nodeID == target {
                         throw ApplyError.propertyUpdateMissingLayer(
-                            nodeID: update.nodeId)
+                            nodeID: target)
                     }
                     throw ApplyError.invalidTopology(nodeID: nodeID)
                 }
@@ -498,6 +535,10 @@ package enum TransactionApplier: Sendable {
             }
             tree.layers.update(index) { applyPropertyUpdate(pu, to: &$0) }
         }
+        for edit in txn.paintReplacements {
+            diagnostics.applyDictionaryProbes &+= 1
+            tree.layers.replacePaint(edit)
+        }
     }
 
     // MARK: Created
@@ -534,14 +575,13 @@ package enum TransactionApplier: Sendable {
                 if case .none = initialContent {
                     // No content supplied; leave existing content untouched.
                 } else {
-                    node.model.content = initialContent
-                    node.presentation.content = initialContent
+                    node.content = initialContent
                     node.damage.markContent(nil)
                 }
                 node.damage.flags.structure = true
                 if boundsChanged {
                     node.damage.flags.backingReallocate = true
-                    if case .paint = node.model.content {
+                    if case .paint = node.content {
                         node.damage.markContent(nil)
                     }
                 }
@@ -558,8 +598,7 @@ package enum TransactionApplier: Sendable {
             node.model.properties.clip = created.clip
             node.model.properties.bounds = created.bounds
             node.model.visualStyle = created.visualStyle
-            node.model.content = initialContent
-            node.presentation.content = initialContent
+            node.content = initialContent
             if hasPaint {
                 node.damage.markContent(nil)
             }
@@ -611,7 +650,7 @@ package enum TransactionApplier: Sendable {
                     node.model.properties.clip!.rect.2 = b.w
                     node.model.properties.clip!.rect.3 = b.h
                 }
-                if case .paint = node.model.content {
+                if case .paint = node.content {
                     node.damage.flags.backingReallocate = true
                     node.damage.markContent(nil)
                 }
@@ -737,8 +776,7 @@ package enum TransactionApplier: Sendable {
         }
     }
 
-    /// Content delta — writes `model.content` and the `presentation.content`
-    /// mirror in lockstep. Paint always replaces. An external surface
+    /// Paint always replaces. An external surface
     /// republished on the same layer changes nothing unless the update
     /// carries content damage: a producer's new frame of the surface damages
     /// that. A snapshot rebind to the same handle is suppressed. Mirrors the
@@ -753,39 +791,35 @@ package enum TransactionApplier: Sendable {
         case .paint(let handle):
             if !handle.isNone {
                 var replaced: [PaintContentHandle] = []
-                if case .paint(let shown) = node.model.content { replaced = [shown] }
-                node.model.content = .paint(handle)
-                node.presentation.content = .paint(handle)
+                if case .paint(let shown) = node.content { replaced = [shown] }
+                node.content = .paint(handle)
                 node.damage.markContent(localDamage, from: replaced)
             }
         case .external(let newId):
             let same: Bool = {
-                if case .external(let cur) = node.model.content { return cur == newId }
+                if case .external(let cur) = node.content { return cur == newId }
                 return false
             }()
             if same {
                 if let localDamage { node.damage.markContent(localDamage) }
             } else {
-                node.model.content = .external(newId)
-                node.presentation.content = .external(newId)
+                node.content = .external(newId)
                 node.damage.markContent(nil)
             }
         case .snapshot(let handle):
             let same: Bool = {
-                if case .snapshot(let cur) = node.model.content { return cur == handle }
+                if case .snapshot(let cur) = node.content { return cur == handle }
                 return false
             }()
             if !same {
-                node.model.content = .snapshot(handle)
-                node.presentation.content = .snapshot(handle)
+                node.content = .snapshot(handle)
                 node.damage.markContent(nil)
             }
         case .none:
-            if case .none = node.model.content {
+            if case .none = node.content {
                 // already cleared
             } else {
-                node.model.content = .none
-                node.presentation.content = .none
+                node.content = .none
             }
         case .unchanged:
             break
@@ -808,7 +842,7 @@ package enum TransactionApplier: Sendable {
                 node.model.properties.clip!.rect.2 = newBounds.w
                 node.model.properties.clip!.rect.3 = newBounds.h
             }
-            if case .paint = node.model.content {
+            if case .paint = node.content {
                 node.damage.flags.backingReallocate = true
                 node.damage.markContent(nil)
             }

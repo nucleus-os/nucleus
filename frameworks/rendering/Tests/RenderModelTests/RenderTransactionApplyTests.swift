@@ -32,10 +32,7 @@ extension Result where Success == Void {
         let n1 = tree.get(1)
         #expect(n1?.model.properties.position == Point2D(x: 5, y: 6), "created-position")
         #expect(n1?.model.properties.opacity == 0.8, "created-opacity")
-        #expect(n1?.model.content == .paint(PaintContentHandle(raw: 7)), "created-content")
-        #expect(
-            n1?.presentation.content == .paint(PaintContentHandle(raw: 7)), "created-content-mirror"
-        )
+        #expect(n1?.content == .paint(PaintContentHandle(raw: 7)), "created-content")
         #expect(
             n1?.damage.flags.content == true && n1?.damage.flags.structure == true, "created-damage"
         )
@@ -49,7 +46,7 @@ extension Result where Success == Void {
         TransactionApplier.apply(t2, to: &tree)
         let n1b = tree.get(1)
         #expect(n1b?.model.properties.bounds == Bounds(w: 200, h: 80), "recreate-bounds")
-        #expect(n1b?.model.content == .paint(PaintContentHandle(raw: 7)), "recreate-keeps-content")
+        #expect(n1b?.content == .paint(PaintContentHandle(raw: 7)), "recreate-keeps-content")
         #expect(n1b?.damage.flags.backingReallocate == true, "recreate-backing-realloc")
 
         // --- insert: child wiring + root routing ---
@@ -180,16 +177,15 @@ extension Result where Success == Void {
         #expect(
             tree2.get(50)?.model.visualStyle?.shadow?.blurRadius == 2, "pu-shadow-creates-style")
 
-        // --- content delta + mirror, same-handle suppression ---
+        // --- content delta, same-handle suppression ---
         var t13 = Transaction(contextId: ctx)
         var pu13 = LayerPropertyUpdate(nodeId: 50)
         pu13.content = .external(ClientSurfaceID(raw: 9))
         t13.propertyUpdates.append(pu13)
         TransactionApplier.apply(t13, to: &tree2)
         #expect(
-            tree2.get(50)?.model.content == .external(ClientSurfaceID(raw: 9))
-                && tree2.get(50)?.presentation.content == .external(ClientSurfaceID(raw: 9)),
-            "pu-content-mirror")
+            tree2.get(50)?.content == .external(ClientSurfaceID(raw: 9)),
+            "pu-content")
         let modelAfterContent = tree2.get(50)!.model
         // The same surface again changes nothing; with content damage it is
         // a new frame of the surface, damaged there.
@@ -223,7 +219,7 @@ extension Result where Success == Void {
         t15.propertyUpdates.append(pu15)
         TransactionApplier.apply(t15, to: &tree2)
         #expect(
-            tree2.get(50)?.model.content == LayerContent.none
+            tree2.get(50)?.content == LayerContent.none
                 && tree2.get(50)?.presentation.contentSample == ContentSample(),
             "pu-content-clear-resets-sample")
 

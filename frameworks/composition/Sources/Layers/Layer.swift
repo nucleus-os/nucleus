@@ -401,11 +401,13 @@ package class Layer: ~Sendable {
         if let shadow = properties.shadow {
             descriptor.shadow = shadow
         }
-        if let content = properties.content {
-            content.retainHandle()
-            descriptor.initialContent.releaseHandle()
-            descriptor.initialContent = content
-        }
+        if let content = properties.content { applyContent(content) }
+    }
+
+    package func applyContent(_ content: LayerContent) {
+        content.retainHandle()
+        descriptor.initialContent.releaseHandle()
+        descriptor.initialContent = content
     }
 
     package func attach(to parent: Layer?, at index: UInt32) {

@@ -121,6 +121,9 @@ package final class CompiledScene {
         view.lease = scene.lease
         var ids: Set<UInt64>
         view.coalesced = nil
+        let adjacent =
+            source === scene.source && revision == scene.baseRevision
+            && view.paintStore == ObjectIdentifier(paints)
         if source !== scene.source || view.paintStore != ObjectIdentifier(paints) {
             view = CompiledView(lease: scene.lease)
             view.paintStore = ObjectIdentifier(paints)
@@ -145,11 +148,22 @@ package final class CompiledScene {
         }
         pending = nil
         for id in ids {
+            if adjacent, scene.damage[id]?.bindingOnly == true,
+                !view.tree.layers.changed.contains(id), !scene.tree.layers.changed.contains(id),
+                case .paint(let old) = view.tree.layers.bindings[id],
+                case .paint(let next) = scene.tree.layers.bindings[id]
+            {
+                if old != next {
+                    remove(id, from: old)
+                    insert(id, into: next, paints: paints)
+                }
+                continue
+            }
             let layer = scene.tree.get(id)
             let previous = view.tree.get(id)
             updateProperties(id, from: previous, to: layer)
-            let old = previous?.presentedContent()
-            let next = layer?.presentedContent()
+            let old = previous?.content
+            let next = layer?.content
             if old != next {
                 if case .paint(let handle) = old { remove(id, from: handle) }
                 if case .paint(let handle) = next { insert(id, into: handle, paints: paints) }
@@ -169,7 +183,7 @@ package final class CompiledScene {
             return nil
         }
         func needsRaster(_ layer: Layer?) -> Bool {
-            if case .paint = layer?.presentedContent() { return true }
+            if case .paint = layer?.content { return true }
             return layer?.model.visualStyle?.shadow != nil
         }
         let old = material(previous)

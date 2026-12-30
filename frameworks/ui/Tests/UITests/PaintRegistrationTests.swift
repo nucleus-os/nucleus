@@ -386,7 +386,8 @@ private final class PayloadPaintView: View {
         _ = try publisher.publish(roots: [root])
 
         #expect(publisher.lastMetrics.nodesVisited == 2)
-        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 0)
+        #expect(publisher.lastMetrics.paintReplacements == 1)
         #expect(publisher.lastMetrics.recordingsHashed == 1)
         #expect(publisher.lastMetrics.paintPayloadBytesHashed > 0)
         #expect(

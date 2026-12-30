@@ -1549,7 +1549,7 @@ On 360 edits, UI publication averaged 3.41 ms. Scheduling including
 display recording took 0.90, traversal and snapshots 0.40, staging 0.82,
 commit 0.76 and accepted state, cache and cleanup 0.53. The publisher
 visited 363 views and authored 360 snapshots. Its staged values occupied
-830,752 bytes by Swift stride. Even a hit on registered paint travels
+830,752 bytes by Swift stride. Even a hit on registered paint traveled
 through a complete view snapshot and a general property mutation.
 
 **Storage control, `20261230T081217.773Z-2672542101`.** The
@@ -1597,18 +1597,83 @@ and just before enqueue. Join by submission and emit after the last
 frame. Keep the [single-leaf control](../../graphics/render-benchmarking.md#held-revision-publication)
 alongside this scattered case.
 
-**Next experiment.** Carry a same-size paint replacement as a compact
-binding and damage change from the view through transaction acceptance.
-Separate its storage and resource references from unchanged geometry,
-hierarchy and animation state. Preserve atomic rejection, skipped revisions
-and old readers. Count staged bytes, detached records and retained resources
-alongside complete-frame timings by edit count. Repeat the fresh-pixel,
-small-edit and scroll controls on both hosts. On the largest updates
-render work after handoff already takes about half the interval. In the
-ordinary run those updates averaged 1.36 ms planning, 0.94 ms deciding
-damage and 0.83 ms constructing draws. Across all 250 frames the median
-plan copied 1,918 paint bindings. Trace those copies and the repair walk
-separately.
+On the largest updates in the ordinary run, planning averaged 1.36 ms,
+damage and repair 0.94 ms and draw construction 0.83 ms. Across all 250
+frames the median plan copied 1,918 paint bindings.
+
+### Publication and planning with shared bindings
+
+**December 30, 2026 UTC.** Carry the replacement from
+[view publication](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+through the [retained plan](../../graphics/rendering-architecture.md#per-output-frame-plans).
+Use the same [table and controls](#large-table-updates) on the M2 Ultra
+and i9-13900KF with the RTX 4090, at the same 5120 × 2880 and 3840 × 2160
+backing sizes respectively, fixed 120 Hz, automatic clocks and ordinary
+desktop load. No profiler was attached.
+
+The [timing fixture](../../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+reports `rebound` as median / p99 / maximum paint replacements that
+skipped lowering. Each `edits` group gives replacements per frame,
+timed frames, frames over 8,333,333 ns, maximum staged bytes and median
+nanoseconds for UI publication, planning, damage and total callback to
+submission. Group by accepted replacements. Staging counts occupied
+Swift values in the traversal, snapshots, cache upserts and transaction
+journals by stride. It excludes spare capacity and referenced payloads.
+
+**Physical observations.** Each row covers 250 updates. The first pair
+kept compact names inline in the separate binding index. The next pair
+shared each binding independently, allowing snapshot accounting to stop
+at an unchanged name on a detached page. Times are median / p99 ms.
+
+| Host and storage | Run | Planning | Damage and repair | Callback to submit | Over 8.33 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Mac inline | `20261230T083138.474Z-801589764` | 0.061 / 0.102 | 0.72 / 0.95 | 4.59 / 6.87 | 0 |
+| Linux inline | `20261230T083041.691Z-3525105666` | 0.090 / 0.230 | 0.83 / 1.37 | 5.25 / 10.19 | 8 |
+| Mac shared | `20261230T083642.252Z-609597070` | 0.063 / 0.102 | 0.60 / 0.75 | 4.42 / 6.33 | 0 |
+| Linux shared | `20261230T083637.366Z-3777165946` | 0.092 / 0.167 | 0.73 / 1.23 | 5.13 / 8.96 | 4 |
+
+The shared runs grouped by edit count follow. Each time is the median
+in ms. Every update lowered the marker alone and copied its four
+geometry slots. The labels required zero full view snapshots and zero
+per-plan binding arrays. The publishing index still copies references
+on detached paths. Only changed bindings acquire new identities.
+
+| Labels | Steps | Staged bytes | Mac UI / total | Linux UI / total | Linux over 8.33 ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 120 | 93 | 37,912 | 0.54 / 2.67 | 0.69 / 3.34 | 0 |
+| 240 | 126 | 74,392 | 1.13 / 4.52 | 1.39 / 5.27 | 2 |
+| 360 | 31 | 110,872 | 1.70 / 6.03 | 1.93 / 6.75 | 2 |
+
+On 360 Linux edits median planning took 0.124 ms and damage and
+repair 0.926 ms. The repair still tested 1,922 candidates to draw 362
+commands. That remaining walk and the capture and release of index
+pages are separate costs. The timings do not isolate the cost of the
+extra indirection. The sharing guarantee is structural.
+
+The [sibling test](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
+checks one edit per leaf with an older plan and compiler view held.
+The [storage tests](../../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
+reject invalid batches and release a replaced painting when its last
+reader leaves. Require the live publication to keep the new painting
+until its own retirement and the ledger to return to zero.
+
+**Fresh redraws.** Run the [table comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+with `--filter GPUViewTests` in `apple-gpu.GPUViewportTests.macos-arm64`
+(`20261230T083932.550Z-2106194029`) and `gpu-drm.linux-x86_64`
+(`20261230T083927.698Z-2160807274`). All 1,000 warmed comparisons at
+1× and 2× matched the independently published full redraw byte for byte.
+Each 250-step run reused 52,560 registered paintings and created 74
+text layouts. Both scales required zero plan rebuilds, full view
+snapshots, new registrations, glyph misses and label repaints.
+Every replacement skipped lowering.
+
+**Controls.** In the shared runs the small text edit, the same edit with
+more unrelated content and the 696 active scroll moves took respectively
+2.28 / 3.03, 2.33 / 3.01 and 2.33 / 3.57 ms on Mac and
+0.69 / 1.05, 0.75 / 1.02 and 0.88 / 1.35 ms on Linux (median / p99).
+The Mac returned drawable times for 695 scroll moves. Linux display
+times were estimates. These are callback-to-submit observations. Neither
+platform supplied refresh sequence gaps for the table.
 
 ### Final surface traffic
 

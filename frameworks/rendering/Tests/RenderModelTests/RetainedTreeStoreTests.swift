@@ -195,7 +195,7 @@ import Testing
         #expect(store.snapshot().roots(for: ctx) == [1], "ingest-root")
         #expect(store.snapshot().get(2)?.parent == 1, "ingest-child-parent")
         #expect(
-            store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)),
+            store.snapshot().get(2)?.content == .paint(PaintContentHandle(raw: 9)),
             "ingest-content")
 
         // A handed-out value snapshot remains isolated from the live store even
@@ -211,7 +211,7 @@ import Testing
         #expect(!store.hasPendingDamage, "presented-damage-cleared")
         // The tree itself is unchanged — only damage bookkeeping was reset.
         #expect(
-            store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 9)),
+            store.snapshot().get(2)?.content == .paint(PaintContentHandle(raw: 9)),
             "presented-keeps-content")
         #expect(store.revision == 1, "presented-keeps-revision")
 

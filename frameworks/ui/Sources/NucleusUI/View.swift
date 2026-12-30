@@ -970,7 +970,6 @@ open class View: Responder, Accessible, ~Sendable {
     package var layerContent: ViewLayerContent {
         ViewLayerContent(
             recording: cachedRecording,
-            damage: cachedPaintDamage,
             presentation: layerPresentation,
             shadow: shadow == .none ? nil : shadow,
             external: externalLayerFrame

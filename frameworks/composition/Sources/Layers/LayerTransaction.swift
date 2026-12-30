@@ -2,6 +2,20 @@ package import NucleusAnimation
 internal import NucleusComposition
 internal import NucleusGraphics
 
+/// An existing layer changing from one painting to another. Keep the
+/// journal compact and share its buffer with the committed batch.
+package struct LayerPaintReplacement: Sendable {
+    package let layer: LayerID
+    package let paint: PaintContent
+    package let damage: GeometryRect?
+
+    package init(layer: LayerID, paint: PaintContent, damage: GeometryRect?) {
+        self.layer = layer
+        self.paint = paint
+        self.damage = damage
+    }
+}
+
 package struct LayerTransactionBatch: Sendable {
     package var contextID: ContextID
     package var transactionID: UInt64
@@ -14,6 +28,7 @@ package struct LayerTransactionBatch: Sendable {
     package var removed: [LayerID]
     package var detached: [LayerID]
     package var propertyUpdates: [(layer: LayerID, properties: LayerPropertyUpdate)]
+    package var paintReplacements: [LayerPaintReplacement]
     package var animationsAdded: [(layer: LayerID, animation: Animation)]
     package var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)]
     /// What properties follow from now on, in order; nil means nothing.
@@ -62,6 +77,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
     package var groupSequence: UInt32
     package var completionToken: UInt64
     package var mutations: [LayerMutation]
+    package var paintReplacements: [LayerPaintReplacement] = []
     private var propertyCapacity = 0
     private var completed: Bool
 
@@ -213,6 +229,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
     /// made on the layer model. Once you set `position`, it stays set.
     package mutating func abort() {
         mutations.removeAll()
+        paintReplacements.removeAll()
         completed = true
     }
 
@@ -298,6 +315,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
             removed: removed,
             detached: detached,
             propertyUpdates: properties,
+            paintReplacements: paintReplacements,
             animationsAdded: animationsAdded,
             animationsRemoved: animationsRemoved,
             linkChanges: linkChanges

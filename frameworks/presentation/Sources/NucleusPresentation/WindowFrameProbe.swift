@@ -55,7 +55,7 @@ package struct WindowFrameProbe: Sendable {
         package var visited: UInt64 = 0
         package var lowered: UInt64 = 0
         package var copied: UInt64 = 0
-        package var copiedBindings: UInt64 = 0
+        package var rebound: UInt64 = 0
         package var coverage: UInt64 = 0
         package var lookups: UInt64 = 0
         package var compared: UInt64 = 0

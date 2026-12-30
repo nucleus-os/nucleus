@@ -48,6 +48,9 @@ package struct InvalidationFlags: Equatable, Sendable {
 
 /// Per-node damage state. Mirrors `DamageState`.
 package struct DamageState: Equatable, Sendable {
+    /// Proven by the publishing table only when no stable state changed
+    /// since the preceding publication. Valid for that one edge only.
+    package internal(set) var bindingOnly = false
     package var flags = InvalidationFlags()
     /// Layer-local logical rectangles that cover what the content changed since
     /// the last presented frame. `nil` while `flags.content` is true means
@@ -132,6 +135,9 @@ package struct Layer: Sendable {
     package var foregroundVibrancy: ForegroundVibrancyMode = .inherit
     package var model = ModelState()
     package var presentation = PresentationState()
+    /// LayerTable joins the stable node with its independently stored
+    /// binding and pending damage when a caller needs a complete layer.
+    package var content: LayerContent = .none
     package var damage = DamageState()
     /// In-flight animations driving this node's presentation overrides. Folded
     /// in by the producer feed and advanced each frame by `RetainedTreeStore.tick`
@@ -193,17 +199,12 @@ package struct Layer: Sendable {
         EffectiveLayer.cornerRadii(model: model, presentation: presentation)
     }
 
-    /// Renderer-authoritative content for this layer. Mirrors `presentedContent`.
-    package func presentedContent() -> LayerContent {
-        presentation.content
-    }
-
     /// Whether this layer draws anything that contributes its own extent (vs
     /// being a pure structural container). Mirrors `layerContributesOwnExtent`.
     package func contributesOwnExtent() -> Bool {
         if model.visualStyle != nil { return true }
         if case .backdrop = kind { return true }
-        switch presentedContent() {
+        switch content {
         case .none: return false
         default: return true
         }

@@ -67,11 +67,13 @@ private final class MacRenderer: GPUViewTestRenderer {
     func capture() throws -> GPUViewTestPixels {
         session.drain()
         var reused: Bool?
+        var rebound = 0
         var glyphs: UInt64 = 0
         var misses: UInt64 = 0
         var repainted: UInt64 = 0
         let rendered = scene.renderReady(backend: presenter) {
             reused = $0.telemetry?.planning.reused
+            rebound = $0.telemetry?.planning.rebound ?? 0
             glyphs = $0.telemetry?.glyphCount ?? 0
             misses = $0.telemetry?.glyphMissCount ?? 0
             repainted = $0.telemetry?.paintRepaintCount ?? 0
@@ -89,7 +91,7 @@ private final class MacRenderer: GPUViewTestRenderer {
         core.releaseRetiredGpuResources()
         return GPUViewTestPixels(
             bytes: bytes, width: side, reusedPlan: reused, glyphs: glyphs, glyphMisses: misses,
-            repainted: repainted)
+            repainted: repainted, rebound: rebound)
     }
 
     func shutDown() {

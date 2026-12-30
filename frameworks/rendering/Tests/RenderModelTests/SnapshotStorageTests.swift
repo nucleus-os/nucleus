@@ -16,6 +16,62 @@ import Testing
         return store
     }
 
+    @Test func paintJournalRejectsAtomicallyAndPinsOnlyLiveRevisions() throws {
+        let store = try populated(3, limits: SnapshotLimits())
+        let paints = store.resourceHost.paintContents
+        func register(_ width: Float) -> PaintContentHandle {
+            paints.register([PaintCommand(kind: .rect, w: width, h: 1)], width: 8, height: 8)
+        }
+        let old = register(1)
+        let next = register(2)
+        var setup = Transaction(contextId: compositorContextId)
+        var initial = LayerPropertyUpdate(nodeId: 2)
+        initial.content = .paint(old)
+        setup.propertyUpdates = [initial]
+        try store.ingest(setup).get()
+        var held = store.publish()
+        let revision = store.revision
+        let area = RenderRect(x: 0, y: 0, w: 2, h: 1)
+        var replace = Transaction(contextId: compositorContextId)
+        replace.paintReplacements = [.init(nodeId: 2, paint: next, damage: [area])]
+        for id: UInt64 in [2, 3, 99] {
+            var bad = replace
+            bad.paintReplacements.append(.init(nodeId: id, paint: id == 2 ? .none : old))
+            #expect(throws: TransactionApplier.ApplyError.self) { try store.ingest(bad).get() }
+        }
+        var conflict = replace
+        conflict.propertyUpdates = [initial]
+        #expect(throws: TransactionApplier.ApplyError.self) { try store.ingest(conflict).get() }
+        var removal = replace
+        removal.removed = [LayerRemoved(nodeId: 1)]
+        #expect(throws: TransactionApplier.ApplyError.self) { try store.ingest(removal).get() }
+        #expect(store.revision == revision)
+        #expect(store.snapshot().layers.changed.isEmpty)
+        #expect(store.snapshot().get(2)?.content == .paint(old))
+
+        try store.ingest(replace).get()
+        var latest = store.publish()
+        paints.release(old)
+        paints.release(next)
+        #expect(paints.count == 2)
+        #expect(latest?.changed == [2])
+        #expect(latest?.damage[2]?.bindingOnly == true)
+        #expect(latest?.damage[2]?.paintings == [old])
+        #expect(latest?.damage[2]?.localContentRects == [area])
+        #expect(held?.tree.get(2)?.content == .paint(old))
+        let retainedNames = try #require(held?.tree.layers.bindings)
+        held = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(paints.content(old) == nil)
+        #expect(paints.content(next) != nil)
+        #expect(latest?.tree.get(2)?.content == .paint(next))
+        latest = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(paints.count == 0)
+        #expect(store.snapshotUsage.bytes == 0)
+        #expect(retainedNames[2] == .paint(old))
+    }
+
     /// Every reader has room for a revision of its own.
     @Test func moreReadersHoldMoreRevisions() throws {
         let store = try populated(4, limits: SnapshotLimits(revisions: 2))
@@ -181,7 +237,7 @@ import Testing
         #expect(store.snapshotUsage.restorationBytes == 0)
         host.snapshots.releaseAll()
         #expect(host.snapshots.resolve(handle, in: retired) == nil)
-        #expect(held?.tree.get(1)?.presentedContent() == .snapshot(handle))
+        #expect(held?.tree.get(1)?.content == .snapshot(handle))
         held = nil
         while store.reclaimSnapshots() > 0 {}
         #expect(retired.take() == [texture])

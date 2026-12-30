@@ -57,7 +57,7 @@ func inspectReader(_ pointer: UnsafeMutableRawPointer, _ latest: Bool) -> Bool {
     guard let children = snapshot.tree.get(1)?.children,
         children.count == reader.count - 1,
         snapshot.damage[2] == reader.damage,
-        snapshot.tree.get(3)?.presentedContent() == .paint(reader.paint),
+        snapshot.tree.get(3)?.content == .paint(reader.paint),
         snapshot.lease?.images[reader.image] == (latest ? replacement : original)
     else { return false }
     for (index, child) in children.enumerated() where child != UInt64(index + 2) {

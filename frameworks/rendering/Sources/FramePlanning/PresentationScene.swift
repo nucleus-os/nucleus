@@ -49,7 +49,7 @@ func lowerLayerInput(
         ? grid : nil
     // A client's buffer has the pixels of its size alone, wherever it lies.
     let isSized =
-        switch layer.presentedContent() {
+        switch layer.content {
         case .external, .snapshot: true
         case .paint: false
         case .none: layer.model.properties.framesClient

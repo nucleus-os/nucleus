@@ -96,7 +96,7 @@ private final class RecordingExternalImages: ExternalImageService {
         _ = try fixture.publisher.publish(roots: [fixture.root])
         #expect(fixture.images.made.isEmpty)
         let layer = try #require(layerID(of: fixture.view, in: fixture))
-        #expect(fixture.sink.tree.get(layer)?.model.content == RenderModel.LayerContent.none)
+        #expect(fixture.sink.tree.get(layer)?.content == RenderModel.LayerContent.none)
     }
 
     @Test func aFramePublishesTheSurfaceAsTheLayersContent() throws {
@@ -108,7 +108,7 @@ private final class RecordingExternalImages: ExternalImageService {
         #expect(fixture.images.made == [7])
         let layer = try #require(layerID(of: fixture.view, in: fixture))
         #expect(
-            fixture.sink.tree.get(layer)?.model.content
+            fixture.sink.tree.get(layer)?.content
                 == .external(RenderModel.ClientSurfaceID(raw: 7)))
     }
 

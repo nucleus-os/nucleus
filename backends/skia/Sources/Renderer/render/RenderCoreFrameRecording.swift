@@ -26,7 +26,7 @@ extension RenderFrameTelemetry {
         work.visited = UInt64(planning.visited)
         work.lowered = UInt64(planning.lowered)
         work.copied = UInt64(planning.copied)
-        work.copiedBindings = UInt64(planning.copiedBindings)
+        work.rebound = UInt64(planning.rebound)
         work.coverage = UInt64(planning.coverageChecks)
         work.lookups = UInt64(resourceLookups)
         work.compared = UInt64(damageComparisons)

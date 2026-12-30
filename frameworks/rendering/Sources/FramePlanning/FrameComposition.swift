@@ -474,12 +474,13 @@ package struct FrameComposition: Sendable {
                 }
                 if needed.isEmpty, pending.isEmpty { break }
                 candidates += 1
-                let op = run[index - run.start]
+                let command = run.geometry[index - run.start]
                 let filter = backdrops[index]?.filter
-                guard op.reaches(needed) else {
+                guard command.reaches(needed) else {
                     if let replaced = filter?.replaces { open.subtract(replaced) }
                     continue
                 }
+                let op = plan.ops.bound(command)
                 var use = Reached(operation: index, visible: started)
                 if case .backdrop = op, filter == nil { continue }
                 use.backdrop = filter

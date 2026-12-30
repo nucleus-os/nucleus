@@ -277,10 +277,19 @@ can decline the write or assign multiple frames. The view owns the last
 accepted frame across detachment and root retirement. Layer publication
 captures that frame. A translation with stable identity, attachment,
 order and other property generations can carry just the new frame,
-clip rule and action policy alongside its dirty generations. Keep full
-snapshots for resizes, external images, backdrops, property links, pending
-animation requests and mixed edits. Preserve native order across both
-representations and use the same geometry update for both. A rejected
+clip rule and action policy alongside its dirty generations.
+
+Replacing a nonempty recording at the same size on an existing painted
+layer needs only the layer ID, new registered painting and optional local
+damage. The accessibility label can change with the recording. Keep the
+accepted paint claim and descriptor until the sink accepts the entire
+transaction. Use local damage only against the recording it describes.
+An intervening rejected edit can require repainting the whole layer.
+
+Keep full snapshots for first bindings, clears, resizes, external images,
+backdrops, property links, pending animation requests and mixed visual
+edits. Preserve native order and use the same geometry update for
+translations and full snapshots. A rejected
 transaction preserves the last accepted layer state and leaves the
 pending damage available for retry. Release provisional layers and
 retire captured animation additions with completion handles before

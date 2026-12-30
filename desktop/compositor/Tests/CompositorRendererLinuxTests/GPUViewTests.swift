@@ -55,6 +55,7 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 
     func capture() throws -> GPUViewTestPixels {
         var reused: Bool?
+        var rebound = 0
         var glyphs: UInt64 = 0
         var misses: UInt64 = 0
         var repainted: UInt64 = 0
@@ -62,6 +63,7 @@ private final class LinuxRenderer: GPUViewTestRenderer {
             scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side
         ) {
             reused = $0.telemetry?.planning.reused
+            rebound = $0.telemetry?.planning.rebound ?? 0
             glyphs = $0.telemetry?.glyphCount ?? 0
             misses = $0.telemetry?.glyphMissCount ?? 0
             repainted = $0.telemetry?.paintRepaintCount ?? 0
@@ -70,7 +72,7 @@ private final class LinuxRenderer: GPUViewTestRenderer {
         node.core.releaseRetiredGpuResources()
         return .init(
             bytes: image.pixels, width: image.width, reusedPlan: reused, glyphs: glyphs,
-            glyphMisses: misses, repainted: repainted)
+            glyphMisses: misses, repainted: repainted, rebound: rebound)
     }
 
     func shutDown() {

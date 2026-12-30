@@ -146,6 +146,9 @@ extension ViewLayerPublisher {
             guard let index = visualLayers.index(forKey: update.view.id) else { continue }
             if case .translation(_, let frame, _, _) = update.change {
                 visualLayers.values[index].frame = frame
+            } else if case .bound(let entry) = update.change {
+                visualLayers.values[index].layer.applyContent(.paint(entry.content))
+                visualLayers.values[index].paint = entry
             }
             visualLayers.values[index].dirtyGenerations = update.dirty
             visualLayers.values[index].subtreeDirtyGenerations = update.subtree

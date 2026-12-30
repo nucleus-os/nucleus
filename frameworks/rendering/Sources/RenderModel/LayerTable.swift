@@ -36,13 +36,6 @@ package struct LayerIndex<Record: Sendable>: Sendable {
             return shift == 0 ? records[slot] : branches[slot].lookup(id)
         }
 
-        mutating func update(_ id: UInt64, _ body: (inout Record) -> Void) {
-            let mask = bit(id)
-            precondition(covers(id) && occupied & mask != 0)
-            let slot = offset(mask)
-            if shift == 0 { body(&records[slot]) } else { branches[slot].update(id, body) }
-        }
-
         mutating func insert(_ record: Record, id: UInt64) -> Bool {
             if occupied == 0 {
                 self = Page(prefix: id, occupied: 1 << (id & 15), records: [record])
@@ -93,7 +86,7 @@ package struct LayerIndex<Record: Sendable>: Sendable {
         // Match compressed prefixes even when insertion or deletion split
         // or collapsed a branch. A shared buffer proves the whole page
         // unchanged. Detached leaves conservatively contribute all 16 slots.
-        func collectDetached(from other: Page, into ids: inout Set<UInt64>) where Record == Layer {
+        func collectDetached(from other: Page, into ids: inout Set<UInt64>) {
             guard occupied != 0 else { return }
             if other.shift > shift, other.covers(prefix) {
                 let mask = other.bit(prefix)
@@ -109,7 +102,13 @@ package struct LayerIndex<Record: Sendable>: Sendable {
                     return
                 }
             }
-            for layer in records { ids.insert(layer.id) }
+            if shift == 0 {
+                var bits = occupied
+                while bits != 0 {
+                    ids.insert((prefix & ~15) | UInt64(bits.trailingZeroBitCount))
+                    bits &= bits - 1
+                }
+            }
             for child in branches { child.collectDetached(from: other, into: &ids) }
         }
     }
@@ -132,10 +131,6 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     /// Visit the occupied slots in ascending key order.
     fileprivate func visit(_ body: (Record) -> Void) { root.visit(body) }
 
-    fileprivate mutating func update(_ id: UInt64, _ body: (inout Record) -> Void) {
-        root.update(id, body)
-    }
-
     fileprivate mutating func insert(_ record: Record, id: UInt64) -> Bool {
         guard root.insert(record, id: id) else { return false }
         count += 1
@@ -150,11 +145,9 @@ package struct LayerIndex<Record: Sendable>: Sendable {
 
     /// Recover skipped publications without retaining a delta log. Walk
     /// both ways to include tombstones as well as insertions.
-    fileprivate func detachedIDs(from old: Self) -> Set<UInt64> where Record == Layer {
-        var ids = Set<UInt64>()
+    fileprivate func collectDetached(from old: Self, into ids: inout Set<UInt64>) {
         root.collectDetached(from: old.root, into: &ids)
         old.root.collectDetached(from: root, into: &ids)
-        return ids
     }
 
     private static func sharesStorage<T>(_ a: [T], _ b: [T]) -> Bool {
@@ -197,19 +190,14 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     }
 
     @MainActor
-    fileprivate func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key])
-    where Record == Layer {
+    fileprivate func capture(
+        in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key],
+        record: (Record, inout [SnapshotStorage.Key]) -> Void
+    ) {
         func visit(_ page: Page, _ keys: inout [SnapshotStorage.Key]) {
             if page.shift == 0 {
                 storage.buffer(page.records, page: true, into: &keys) { children in
-                    for layer in page.records {
-                        layer.children.capture(in: storage, into: &children)
-                        storage.buffer(layer.animations, into: &children)
-                        storage.buffer(layer.presentation.linked.entries, into: &children)
-                        storage.buffer(
-                            layer.presentation.backgroundEffectRegions.rects, into: &children)
-                        storage.capture(layer.presentedContent(), into: &children)
-                    }
+                    for item in page.records { record(item, &children) }
                 }
             } else {
                 storage.buffer(page.branches, page: true, into: &keys) { children in
@@ -221,10 +209,47 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     }
 }
 
+/// A copied index page shares each unchanged binding with its readers.
+/// A binding carries a name only. The snapshot ledger owns the resource
+/// behind that name, so retaining a plan cannot pin a resource.
+package struct ContentBindings: Sendable {
+    final class Binding: Sendable {
+        let content: LayerContent
+        init(_ content: LayerContent) { self.content = content }
+    }
+
+    private var index = LayerIndex<Binding>()
+    package init() {}
+    package var count: Int { index.count }
+
+    package fileprivate(set) subscript(_ id: UInt64) -> LayerContent? {
+        get { index[id]?.content }
+        set { index[id] = newValue.map(Binding.init) }
+    }
+
+    /// A skipped publication compares only the slots under detached
+    /// paths. Include deleted names and ignore shared siblings.
+    package func changes(from old: Self) -> Set<UInt64> {
+        var ids = Set<UInt64>()
+        index.collectDetached(from: old.index, into: &ids)
+        return ids.filter { index[$0] !== old.index[$0] }
+    }
+
+    @MainActor
+    fileprivate func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
+        index.capture(in: storage, into: &keys) { binding, children in
+            storage.capture(binding, into: &children)
+        }
+    }
+}
+
 /// Only the model tracks changes between publications. Compiled views
 /// share the same storage rules without keeping another change history.
 package struct LayerTable: Sendable {
     private var index = LayerIndex<Layer>()
+    package private(set) var bindings = ContentBindings()
+    private var pending: [UInt64: DamageState] = [:]
+    var hasPendingDamage: Bool { !pending.isEmpty }
     package var count: Int { index.count }
     package var isEmpty: Bool { count == 0 }
     /// Writes since publication drained the model changes. On a presentation
@@ -245,7 +270,7 @@ package struct LayerTable: Sendable {
     package var values: [Layer] {
         var result = [Layer]()
         result.reserveCapacity(count)
-        index.visit { result.append($0) }
+        index.visit { result.append(joined($0)) }
         return result
     }
 
@@ -253,7 +278,9 @@ package struct LayerTable: Sendable {
     func index(forKey id: UInt64) -> UInt64? { index.contains(id) ? id : nil }
 
     package func detachedIDs(from old: Self) -> Set<UInt64> {
-        index.detachedIDs(from: old.index)
+        var ids = bindings.changes(from: old.bindings)
+        index.collectDetached(from: old.index, into: &ids)
+        return ids
     }
 
     package func detachedStorage(from old: Self) -> (pages: UInt64, records: UInt64, bytes: UInt64)?
@@ -263,17 +290,37 @@ package struct LayerTable: Sendable {
 
     @MainActor
     func capture(in storage: SnapshotStorage, into keys: inout [SnapshotStorage.Key]) {
-        index.capture(in: storage, into: &keys)
+        index.capture(in: storage, into: &keys) { layer, children in
+            layer.children.capture(in: storage, into: &children)
+            storage.buffer(layer.animations, into: &children)
+            storage.buffer(layer.presentation.linked.entries, into: &children)
+            storage.buffer(layer.presentation.backgroundEffectRegions.rects, into: &children)
+        }
+        bindings.capture(in: storage, into: &keys)
+    }
+
+    private func joined(_ stable: Layer) -> Layer {
+        var layer = stable
+        layer.content = bindings[layer.id] ?? .none
+        if let damage = pending[layer.id] { layer.damage = damage }
+        return layer
     }
 
     package subscript(_ id: UInt64) -> Layer? {
-        get { index[id] }
+        get { index[id].map(joined) }
         set {
-            guard let layer = newValue else {
+            guard var layer = newValue else {
                 _ = removeValue(forKey: id)
                 return
             }
             precondition(layer.id == id)
+            if layer.content != (bindings[id] ?? .none) {
+                bindings[id] = layer.content == .none ? nil : layer.content
+            }
+            layer.content = .none
+            layer.damage.bindingOnly = false
+            pending[id] = layer.damage.flags.any() ? layer.damage : nil
+            layer.damage = DamageState()
             if index.insert(layer, id: id) {
                 if !changed.contains(id) { created.insert(id) }
             }
@@ -282,12 +329,22 @@ package struct LayerTable: Sendable {
     }
 
     mutating func update(_ id: UInt64, _ body: (inout Layer) -> Void) {
-        var animating = false
-        index.update(id) { layer in
-            body(&layer)
-            animating = !layer.animations.isEmpty
-        }
-        noteChange(id, animating: animating)
+        var layer = self[id]!
+        body(&layer)
+        self[id] = layer
+    }
+
+    /// Apply after validation. Repeated replacements accumulate local
+    /// damage until publication. Any ordinary write invalidates the proof
+    /// that the preceding revision has identical geometry.
+    mutating func replacePaint(_ edit: PaintReplacement) {
+        let id = edit.nodeId
+        guard case .paint(let old) = bindings[id] else { preconditionFailure() }
+        if old != edit.paint { bindings[id] = .paint(edit.paint) }
+        var damage = pending[id] ?? DamageState()
+        if changed.insert(id).inserted { damage.bindingOnly = true }
+        damage.markContent(edit.damage, from: edit.damage == nil ? [] : [old])
+        pending[id] = damage
     }
 
     private mutating func noteChange(_ id: UInt64, animating: Bool) {
@@ -298,7 +355,10 @@ package struct LayerTable: Sendable {
     }
 
     mutating func removeValue(forKey id: UInt64) -> Layer? {
-        guard let layer = index.remove(id) else { return nil }
+        guard let stable = index.remove(id) else { return nil }
+        let layer = joined(stable)
+        bindings[id] = nil
+        pending[id] = nil
         noteChange(id, animating: false)
         if created.remove(id) != nil { changed.remove(id) }
         return layer
@@ -308,11 +368,10 @@ package struct LayerTable: Sendable {
         created = []
         let ids = changed
         changed = []
-        for id in ids {
-            guard let damage = index[id]?.damage, damage.flags.any() else { continue }
+        for (id, damage) in pending {
             if damage.flags.structure || damage.flags.content { consume(id, damage) }
-            index.update(id) { $0.damage = DamageState() }
         }
+        pending = [:]
         return ids
     }
 }

@@ -148,10 +148,17 @@ The same walk rebuilds the plan for an uncertain match, a change to
 occlusion or a filter, remote content, capture roots or session lock.
 
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
-group sixteen appearances per leaf. A leaf keeps the ordered geometry
-apart from the paint handles that change as labels update. Rebinding a
-painting copies just the handle slots and leaves bounds, coverage and
-opacity intact. A clipped layer keeps its position
+group sixteen appearances per leaf. Retained texture commands name their
+layer. Each plan shares the publication's immutable binding index and
+resolves a painting when a command reaches the repair or an explicit
+resource query needs it. An earlier plan still resolves its own names.
+
+For a full paint replacement on the direct successor, reuse the existing
+content footprint and order. The drawing key combines the composition
+with the current painting. No command page or drawing record needs an
+edit. A moving ancestor still lowers its subtree, including any replaced
+paintings. A sampled layer, a skipped base or a local damage mapping on
+either side takes the normal walk. A clipped layer keeps its position
 even when it emits no commands. The branch counts locate current commands
 without rewriting later pages. A non-opaque painting above the last
 opaque draw can enter or leave the clip. Damage its new or old area and

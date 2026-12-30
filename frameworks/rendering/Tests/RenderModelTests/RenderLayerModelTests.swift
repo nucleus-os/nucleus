@@ -18,19 +18,12 @@ import Testing
         notId.c0.x = 2
         #expect(M44.identity == M44.identity && M44.identity != notId, "m44-identity-eq")
 
-        // ModelState defaults + reset clears content.
-        var ms = ModelState()
-        #expect(
-            ms.content == .none && ms.visualStyle == nil,
-            "model-state-default")
-        ms.content = .paint(PaintContentHandle(raw: 4))
-        ms.reset()
-        #expect(ms.content == .none, "model-state-reset")
+        #expect(ModelState().visualStyle == nil, "model-state-default")
 
         // Presentation defaults.
         let ps0 = PresentationState()
         #expect(
-            ps0.override_ == nil && ps0.readiness == .noBacking && ps0.content == .none
+            ps0.override_ == nil && ps0.readiness == .noBacking
                 && !ps0.backgroundEffect, "pres-state-default")
 
         // effective*: with no override, fall through to the model.

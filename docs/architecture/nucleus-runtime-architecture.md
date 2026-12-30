@@ -685,10 +685,21 @@ links separately. Recompile the union of those writes in both samples
 so returning to the model removes old overrides. Time alone cannot
 identify a scroll reading. Across publications add the model delta
 when its base matches. Otherwise compare shared pages in both directions
-or rebuild for a new source. Model layers, compiled records and sparse
-clips share the [same page structure](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift).
+or rebuild for a new source. Model layers, content bindings, compiled
+records and sparse clips have independent indices using the
+[same page structure](../../frameworks/rendering/Sources/RenderModel/LayerTable.swift).
 A held view keeps its pages and publication lease until its last reader
 finishes.
+
+An existing painting can be replaced by a compact entry in the
+[layer transaction](../../frameworks/composition/Sources/Layers/LayerTransaction.swift).
+Validate every target and any ancestor removals before writing. A layer
+cannot also receive a creation or a general content write in that batch.
+The binding names one immutable resource. The publishing table stages
+damage separately and joins both with the stable node for a full read.
+Any stable write before publication cancels the proof of a binding-only
+edit. On an adjacent revision the compiler can update just the old and
+new paint consumers, provided neither animation sample wrote that layer.
 
 Index immutable paint lists by image, text and runtime effect. Track
 material roles and scale-dependent raster producers separately. Image
@@ -1164,8 +1175,12 @@ the publication. A detached output or changed lock generation invalidates a
 prepared frame. Layer capture is unavailable while locked.
 
 The [storage owner](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
-accounts for shared layer and order pages, animation and region arrays,
+accounts for shared layer, binding and order pages, animation and region arrays,
 paint payloads, coverage indexes, shader sources and image descriptions.
+An unchanged binding on a detached page shares its accounting entry.
+Only the first live reference follows the binding to the resource.
+An output can keep the names for comparison after the publication
+lease returns. Those names alone hold no resource references.
 A retained native Swift array keeps its storage identity valid until the
 owner removes the accounting entry. A shared page contributes one charge
 and one set of child edges regardless of reader count. Each revision

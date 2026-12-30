@@ -44,6 +44,8 @@ extension ViewLayerPublisher {
         enum Change {
             case descendants
             case snapshot(Int)
+            case paint(LayerID, PaintCacheEntry, PaintRecording, Rect?)
+            case bound(PaintCacheEntry)
             case translation(
                 layer: LayerID, frame: GeometryRect, clipped: Bool, policy: ActionPolicy)
         }
@@ -55,17 +57,26 @@ extension ViewLayerPublisher {
         var change: Change = .descendants
     }
 
-    private func translation(of view: View, from state: borrowing VisualLayerCache)
+    private func isolatedChange(of view: View, from state: borrowing VisualLayerCache)
         -> TraversalUpdate.Change?
     {
-        var previous = state.dirtyGenerations
-        previous.geometry = view.dirtyGenerations.geometry
-        guard previous == view.dirtyGenerations,
-            state.external == nil, view.externalLayerFrame == nil,
+        guard state.external == nil, view.externalLayerFrame == nil,
             view.semanticLayerKind != .backdrop,
             view.animations?.requests.isEmpty != false,
             view.propertyLinks.isEmpty
         else { return nil }
+        var previous = state.dirtyGenerations
+        if previous.content != view.dirtyGenerations.content {
+            let base = previous.content
+            previous.content = view.dirtyGenerations.content
+            previous.accessibility = view.dirtyGenerations.accessibility
+            guard previous == view.dirtyGenerations, let old = state.paint,
+                !view.cachedRecording.isEmpty, view.frame.canonicalized == state.frame
+            else { return nil }
+            return .paint(state.layer.id, old, view.cachedRecording, paintDamage(view, from: base))
+        }
+        previous.geometry = view.dirtyGenerations.geometry
+        guard previous == view.dirtyGenerations else { return nil }
         // An arrangement override can hold or replace a proposed frame.
         // Resizes still need the paint and backing-size checks.
         let frame = view.frame.canonicalized
@@ -150,9 +161,16 @@ extension ViewLayerPublisher {
                 subtree: view.subtreeDirtyGenerations,
                 children: childIDs)
             if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
-                let state, let change = translation(of: view, from: state)
+                let state, let change = isolatedChange(of: view, from: state)
             {
-                metrics.dirtyGeometry &+= 1
+                if case .paint = change {
+                    metrics.dirtyContent &+= 1
+                    if state.dirtyGenerations.accessibility != view.dirtyGenerations.accessibility {
+                        metrics.dirtyAccessibility &+= 1
+                    }
+                } else {
+                    metrics.dirtyGeometry &+= 1
+                }
                 update.change = change
                 if case .translation = change { metrics.translationsAuthored &+= 1 }
             } else if hierarchyChanged || ownChanged {
@@ -228,6 +246,15 @@ extension ViewLayerPublisher {
         }
     }
 
+    // A rejected or skipped recording can leave this publisher more
+    // than one paint behind. The last delta only covers one step.
+    private func paintDamage(_ view: View, from acceptedContent: UInt64?) -> Rect? {
+        guard let damage = view.cachedPaintDamage, acceptedContent == view.paintDamageBase,
+            view.cachedRecording.supportsLocalizedDamage
+        else { return nil }
+        return damage.canonicalized
+    }
+
     func makeSnapshot(
         _ view: View,
         acceptedContent: UInt64?,
@@ -265,11 +292,7 @@ extension ViewLayerPublisher {
             layerKind: view.semanticLayerKind,
             backdropMaterial: backdropMaterial,
             recording: content.recording,
-            // A rejected or skipped recording can leave this publisher more
-            // than one paint behind. The last delta only covers one step.
-            paintDamage: content.damage != nil && acceptedContent == view.paintDamageBase
-                && content.recording.supportsLocalizedDamage
-                ? content.damage?.canonicalized : nil,
+            paintDamage: paintDamage(view, from: acceptedContent),
             external: content.external,
             role: presentation.role,
             backdropGroup: presentation.backdropGroup,

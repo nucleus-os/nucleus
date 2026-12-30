@@ -314,12 +314,7 @@ package final class RetainedTreeStore {
 
     /// True when any retained node carries unconsumed invalidation. The aggregate
     /// the render-demand predicate reads alongside `presentDirty`.
-    package var hasPendingDamage: Bool {
-        for id in tree.layers.changed where tree.layers[id]?.damage.flags.any() == true {
-            return true
-        }
-        return false
-    }
+    package var hasPendingDamage: Bool { tree.layers.hasPendingDamage }
 
     /// True when any retained node has an in-flight animation, or a loop
     /// shows. Continuous

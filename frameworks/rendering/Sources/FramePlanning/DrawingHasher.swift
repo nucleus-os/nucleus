@@ -32,15 +32,24 @@ struct DrawingHasher {
         }
     }
 
-    /// Mix in `op`. Which paint it draws is left out unless `paint`: a paint
-    /// replaced by one that says what it changed repairs only that. A material
-    /// shows something else where it samples what lies behind its window.
-    mutating func combine(_ op: PlanOp, paint: Bool, samplesBehindWindow: Bool = false) {
+    /// Composition stays fixed across a paint replacement. Fold the
+    /// ordered paint identities in separately so a retained appearance
+    /// with one paint can reproduce the same key without walking commands.
+    private var paints: UInt64 = 0
+    var drawing: UInt64 { state ^ paints }
+
+    static func paintKey(_ raw: UInt64) -> UInt64 { raw &* 0x9e37_79b9_7f4a_7c15 }
+
+    mutating func combine(_ op: PlanOp, samplesBehindWindow: Bool = false) {
         switch op {
         case .textureQuad(let quad):
             combine(UInt64(1))
             combine(UInt64(bitPattern: Int64(quad.role.hashValue)))
-            if paint || quad.role != .paint { combine(quad.texture?.raw ?? 0) }
+            if quad.role == .paint {
+                paints = Self.paintKey(paints ^ (quad.texture?.raw ?? 0))
+            } else {
+                combine(quad.texture?.raw ?? 0)
+            }
             combine(quad.dst)
             combine(quad.unclippedPaintDestination ?? quad.dst)
             combine(quad.src)

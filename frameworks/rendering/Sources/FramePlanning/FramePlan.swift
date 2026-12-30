@@ -688,7 +688,7 @@ package struct FramePlan: Sendable {
         package internal(set) var lowered = 0
         package internal(set) var coverageChecks = 0
         package internal(set) var copied = 0
-        package internal(set) var copiedBindings = 0
+        package internal(set) var rebound = 0
     }
     package internal(set) var work = Work()
     package internal(set) var frame = FrameInfo()
@@ -720,9 +720,14 @@ package struct FramePlan: Sendable {
     }
     func drawing(_ id: LayerAppearance) -> DrawnAppearance? {
         guard let retained, retained.predecessor != nil else { return base[id] }
-        var value = retained.edits[id.layer] ?? base[id]
+        guard var value = retained.edits[id.layer] ?? base[id] else { return nil }
+        if value.contentArea != nil {
+            value.drawing = value.composition ^ DrawingHasher.paintKey(ops.paint(id.layer).raw)
+        }
         // The previous frame's content damage was consumed on acceptance.
-        if !retained.changed.contains(id) { value?.content = .none }
+        if !retained.changed.contains(id) {
+            value.content = retained.rebound.contains(id.layer) ? .all : .none
+        }
         return value
     }
     package internal(set) var resourceSummary = FrameResourceSummary()
@@ -802,10 +807,10 @@ package struct FramePlan: Sendable {
     }
 
     /// The order is now fixed. Release walk-only state before retaining it.
-    mutating func seal() {
+    mutating func seal(bindings: ContentBindings) {
         appearanceCounts = [:]
         work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
-        work.copiedBindings += ops.count
+        ops.bindings = bindings
         resourceSummary.seal(ops)
         owners = []
     }
@@ -904,7 +909,6 @@ package struct FramePlan: Sendable {
             guard let owner else { continue }
             var coverage: RegionRect?
             var contentArea: RegionRect?
-            var drawing = DrawingHasher()
             var composition = DrawingHasher()
             for index in start..<end {
                 let op = ops[index]
@@ -915,12 +919,11 @@ package struct FramePlan: Sendable {
                     }
                 }
                 let samplesBehind = behind.contains(index)
-                drawing.combine(op, paint: true, samplesBehindWindow: samplesBehind)
-                composition.combine(op, paint: false, samplesBehindWindow: samplesBehind)
+                composition.combine(op, samplesBehindWindow: samplesBehind)
             }
             guard let coverage else { continue }
             base[appearances[owner].id] = DrawnAppearance(
-                coverage: coverage, drawing: drawing.state, composition: composition.state,
+                coverage: coverage, drawing: composition.drawing, composition: composition.state,
                 order: owner, window: appearances[owner].window,
                 content: appearances[owner].content, contentArea: contentArea)
         }

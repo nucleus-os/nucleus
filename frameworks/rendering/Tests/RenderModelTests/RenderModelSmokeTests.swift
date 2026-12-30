@@ -34,7 +34,7 @@ import Testing
         #expect(store.snapshot().get(2)?.parent == 1, "ingest-child-parent")
         #expect(store.snapshot().get(1)?.children == [2], "ingest-parent-children")
         #expect(
-            store.snapshot().get(2)?.model.content == .paint(PaintContentHandle(raw: 7)),
+            store.snapshot().get(2)?.content == .paint(PaintContentHandle(raw: 7)),
             "ingest-content")
         #expect(
             store.snapshot().get(1)?.model.properties.bounds == Bounds(w: 320, h: 240),

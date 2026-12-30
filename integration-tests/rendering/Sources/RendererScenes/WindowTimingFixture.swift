@@ -112,8 +112,26 @@ package final class WindowTimingFixture {
             }.joined(separator: "/")
         }
         let registrations = recording.publications.values.reduce(0) { $0 + $1.registrationsCreated }
+        let snapshots = recording.publications.values.reduce(0) { $0 + $1.snapshotsAuthored }
+        let groups = Dictionary(grouping: recording.history.samples.values.filter { $0.run == 1 }) {
+            recording.publications[$0.id]?.paintReplacements ?? 0
+        }
+        let edits = groups.keys.sorted().compactMap { count -> String? in
+            guard count > 0, let samples = groups[count] else { return nil }
+            let ui = samples.compactMap { recording.publications[$0.id] }
+            let work = samples.compactMap(\.work)
+            let times = samples.compactMap(\.duration)
+            func median(_ values: [UInt64]) -> UInt64 {
+                values.isEmpty ? 0 : values.sorted()[(values.count - 1) / 2]
+            }
+            let misses = times.count { $0 > 8_333_333 }
+            return " edits=\(count)/\(times.count)/\(misses)/\(ui.map(\.stagedBytes).max() ?? 0)"
+                + "/\(median(ui.map(\.publicationNs)))/\(median(work.map(\.planNs)))"
+                + "/\(median(work.map(\.damageNs)))/\(median(times))"
+        }.joined()
         return " joined=\(rows.count) registrations=\(registrations)"
             + " means=\(means(rows.count)) slow10=\(means(min(rows.count, 10)))"
+            + " snapshots=\(snapshots)" + edits
     }
 
     /// Nearest rank. A missing callback or a change of display or mode
@@ -148,7 +166,7 @@ package final class WindowTimingFixture {
             " work=\(work.count) rebuilt=\(work.filter { !$0.reusedPlan }.count)"
             + " plan_ns=\(distribution(work.map(\.planNs))) damage_ns=\(distribution(work.map(\.damageNs)))"
             + " lowered=\(distribution(work.map(\.lowered))) copied=\(distribution(work.map(\.copied)))"
-            + " copied_bindings=\(distribution(work.map(\.copiedBindings)))"
+            + " rebound=\(distribution(work.map(\.rebound)))"
             + " drawn=\(distribution(work.map(\.drawn))) painted=\(distribution(work.map(\.painted)))"
             + " repair_pixels=\(distribution(work.map(\.damagePixels)))"
             + " candidates=\(distribution(work.map(\.candidates)))"

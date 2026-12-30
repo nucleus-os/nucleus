@@ -25,7 +25,7 @@ import Testing
         // contributesOwnExtent: a bare container with no content does not.
         #expect(!node.contributesOwnExtent(), "extent-container-none")
         // A container with content does.
-        node.presentation.content = .paint(PaintContentHandle(raw: 9))
+        node.content = .paint(PaintContentHandle(raw: 9))
         #expect(node.contributesOwnExtent(), "extent-content")
         // A backdrop kind contributes regardless of content.
         var bd = Layer(id: 2, kind: .backdrop(BackdropKindParams(shape: .rect((0, 0, 1, 1)))))

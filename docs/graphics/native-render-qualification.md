@@ -134,7 +134,7 @@ between incremental compilation and drawing. Compare the following with
 the full walk on each backend.
 
 1. Count appearances visited, operations lowered and copied, coverage
-   checks, paint bindings copied, resource lookups, damage comparisons
+   checks, paints rebound without lowering, resource lookups, damage comparisons
    and repair candidates.
    Separate plan creation from time waiting for a render opportunity.
    Include a tiny change with a large visible but unrelated sibling.
@@ -163,17 +163,22 @@ one visit, one operation lowered, one coverage check, two appearances
 compared and 16 candidates. The copy counter now charges a touched leaf
 once at the larger of its two command counts. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
-tested against the repair, excluding internal bounds tests. Charge
-geometry and binding slots independently. A leaf with sixteen new
-handles and unchanged placement copies sixteen bindings and zero
-geometry slots. Exercise one edit per leaf in the
+tested against the repair, excluding internal bounds tests.
+Exercise one paint replacement per leaf in the sibling control.
+Require zero detached stable layer and compiled records, zero visits,
+zero commands lowered or copied and 120 changed binding identities
+among 1,920 layers. Check that the plan shares all binding identities
+with its own publication and that the old plan still resolves the old
+handles. Exercise the
 [large table](../frameworks/ui/native-layout-qualification.md#large-table-updates)
-and verify zero full plans across every warmed step on both GPUs.
+and verify zero full plans and one rebind per changed label across
+every warmed step on both GPUs.
 
 During repair the walk resolves a command leaf once and examines its
 operations in reverse order. A disjoint branch skips to its first index.
-A retained edit supplies pairs of old and new appearances directly to
-the same damage calculation. A painting that crosses the clip contributes
+A full paint replacement supplies the retained content area directly
+to damage. A geometry edit supplies the old and new appearances.
+A painting that crosses the clip contributes
 its one visible side. A change in tree order still needs the full walk.
 Compare against the full walk with changes on either side
 of page boundaries and pending filter reads crossing them.

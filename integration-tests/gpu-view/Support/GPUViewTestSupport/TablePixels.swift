@@ -131,6 +131,12 @@ package enum TablePixels {
                 _ = try publisher.publish(roots: [scene.root])
                 let pixels = try live.capture()
                 try #require(pixels.reusedPlan == true, "no retained plan at step \(step)")
+                let metrics = publisher.lastMetrics
+                try #require(metrics.snapshotsAuthored == 0, "full snapshot at step \(step)")
+                try #require(metrics.paintReplacements == metrics.contentCacheHits)
+                try #require(
+                    pixels.rebound == Int(metrics.paintReplacements),
+                    "paint re-lowered at step \(step)")
                 try #require(pixels.glyphs > 0, "no direct glyphs at step \(step)")
                 try #require(pixels.glyphMisses == 0, "cold glyphs at step \(step)")
                 try #require(pixels.repainted == 0, "repainted labels at step \(step)")
@@ -169,6 +175,7 @@ package enum TablePixels {
             let creations = text.layoutCreationCount - before
             print("Table layouts=\(creations) registered=\(registered) shared=\(hits)")
             #expect(registered == 0)
+            #expect(hits == 52_560)
             try publisher.invalidate()
         }
     }

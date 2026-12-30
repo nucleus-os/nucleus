@@ -176,7 +176,7 @@ package final class ViewLayerPublisher: ~Sendable {
             siblingReorders: siblingReorders,
             placements: placementSnapshots,
             removedViewIDs: removedViewIDs,
-            traversalUpdates: traversalUpdates,
+            traversalUpdates: &traversalUpdates,
             rootParent: rootParent,
             rootSiblingIndex: rootSiblingIndex,
             metrics: &metrics
@@ -331,7 +331,7 @@ package final class ViewLayerPublisher: ~Sendable {
         siblingReorders: [SiblingReorder],
         placements: [PlacementSnapshot],
         removedViewIDs: [ViewID],
-        traversalUpdates: [TraversalUpdate],
+        traversalUpdates: inout [TraversalUpdate],
         rootParent: Layer?,
         rootSiblingIndex: UInt32,
         metrics: inout ViewPublicationMetrics
@@ -548,10 +548,38 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.topology)
             #endif
-            for entry in traversalUpdates {
+            transaction.paintReplacements.reserveCapacity(
+                max(0, Int(metrics.dirtyContent) - snapshots.count))
+            for position in traversalUpdates.indices {
+                let entry = traversalUpdates[position]
                 let snapshot: ViewLayerSnapshot
                 switch entry.change {
                 case .descendants: continue
+                case .bound: preconditionFailure("Paint already staged")
+                case .paint(let layer, let previous, let recording, let damage):
+                    if recording == previous.key.recording {
+                        traversalUpdates[position].change = .descendants
+                        continue
+                    }
+                    let paint = try bind(
+                        recording, width: previous.key.width, height: previous.key.height,
+                        replacing: previous, editedLabel: entry.view is Label,
+                        cacheDelta: &cacheDelta, metrics: &metrics)
+                    transaction.paintReplacements.append(
+                        .init(layer: layer, paint: paint.content, damage: damage))
+                    traversalUpdates[position].change = .bound(paint)
+                    didMutate = true
+                    metrics.paintReplacements &+= 1
+                    if damage != nil {
+                        metrics.localizedPaintUpdates &+= 1
+                        metrics.damageRegions &+= 1
+                    } else {
+                        metrics.fullPaintUpdates &+= 1
+                    }
+                    #if PUBLICATION_PHASES
+                    PublicationPhases.end(.content)
+                    #endif
+                    continue
                 case .translation(let layer, let frame, let clipped, let policy):
                     let update = geometryUpdate(frame: frame, clipped: clipped, policy: policy)
                     transaction.mutations.append(.properties(layer: layer, update))
@@ -688,13 +716,14 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.completion)
             metrics.stagedLookups = cacheDelta.diagnostics.visualLookups
+            metrics.retainedCacheCapacity = visualLayers.capacity
+            #endif
             metrics.stagedBytes =
                 snapshots.count * MemoryLayout<ViewLayerSnapshot>.stride
                 + traversalUpdates.count * MemoryLayout<TraversalUpdate>.stride
                 + cacheDelta.visualUpserts.count * MemoryLayout<VisualLayerCache>.stride
                 + transaction.mutations.count * MemoryLayout<LayerMutation>.stride
-            metrics.retainedCacheCapacity = visualLayers.capacity
-            #endif
+                + transaction.paintReplacements.count * MemoryLayout<LayerPaintReplacement>.stride
 
             try transaction.commit(.publication)
             metrics.commits &+= 1

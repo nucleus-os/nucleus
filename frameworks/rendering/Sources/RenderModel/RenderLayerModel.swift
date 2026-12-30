@@ -129,23 +129,13 @@ package struct ModelProperties: Equatable, Sendable {
 package struct ModelState: Equatable, Sendable {
     package var properties = ModelProperties()
     package var visualStyle: VisualStyle?
-    /// `none` for pure structural layers; otherwise paint/external/snapshot.
-    package var content: LayerContent = .none
 
     package init(
         properties: ModelProperties = ModelProperties(),
-        visualStyle: VisualStyle? = nil,
-        content: LayerContent = .none
+        visualStyle: VisualStyle? = nil
     ) {
         self.properties = properties
         self.visualStyle = visualStyle
-        self.content = content
-    }
-
-    /// Releases content back to `none`. Mirrors `ModelState.deinit` (value-type
-    /// here, so this is an explicit reset rather than a destructor).
-    package mutating func reset() {
-        content = .none
     }
 }
 
@@ -274,8 +264,6 @@ package struct PresentationState: Equatable, Sendable {
     /// What the layer's links give it, above the override and the model.
     package var linked = LinkedValues()
     package var readiness: PresentationReadiness = .noBacking
-    /// Renderer-authoritative content mirrored from `model.content`.
-    package var content: LayerContent = .none
     package var contentSample = ContentSample()
     package var backgroundEffect: Bool = false
     package var backgroundEffectRegions = BackgroundEffectRegions()
@@ -283,14 +271,12 @@ package struct PresentationState: Equatable, Sendable {
     package init(
         override_: PresentationOverride? = nil,
         readiness: PresentationReadiness = .noBacking,
-        content: LayerContent = .none,
         contentSample: ContentSample = ContentSample(),
         backgroundEffect: Bool = false,
         backgroundEffectRegions: BackgroundEffectRegions = BackgroundEffectRegions()
     ) {
         self.override_ = override_
         self.readiness = readiness
-        self.content = content
         self.contentSample = contentSample
         self.backgroundEffect = backgroundEffect
         self.backgroundEffectRegions = backgroundEffectRegions

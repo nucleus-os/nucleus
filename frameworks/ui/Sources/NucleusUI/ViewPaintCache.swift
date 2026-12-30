@@ -42,13 +42,13 @@ extension ViewLayerPublisher {
     /// this identity once the recording has been compared at lookup.
     final class PaintCacheEntry {
         let key: PaintCacheKey
-        let registered: RegisteredPaint
+        let content: PaintContent
         var users = 0
         var recent = false
 
-        init(_ key: PaintCacheKey, _ registered: RegisteredPaint) {
+        init(_ key: PaintCacheKey, _ content: PaintContent) {
             self.key = key
-            self.registered = registered
+            self.content = content
         }
     }
 
@@ -129,6 +129,29 @@ extension ViewLayerPublisher {
         let sameSize = state.paint?.key.width == width && state.paint?.key.height == height
         if sameSize, state.paint?.key.recording == recording { return }
 
+        let entry = try bind(
+            recording, width: width, height: height, replacing: state.paint,
+            editedLabel: sameSize && snapshot.view is Label,
+            cacheDelta: &cacheDelta, metrics: &metrics)
+        var update = LayerPropertyUpdate(content: .paint(entry.content))
+        if sameSize, let damage = snapshot.paintDamage {
+            update.contentDamage = [damage]
+            metrics.localizedPaintUpdates &+= 1
+            metrics.damageRegions &+= 1
+        } else {
+            metrics.fullPaintUpdates &+= 1
+        }
+        transaction.mutations.append(.properties(layer: state.layer.id, update))
+        state.paint = entry
+        didMutate = true
+    }
+
+    func bind(
+        _ recording: PaintRecording, width: Float, height: Float,
+        replacing previous: PaintCacheEntry?,
+        editedLabel: Bool, cacheDelta: inout PublicationCacheDelta,
+        metrics: inout ViewPublicationMetrics
+    ) throws(LayerError) -> PaintCacheEntry {
         let cacheKey = paintCacheKey(
             recording: recording,
             width: width,
@@ -155,35 +178,21 @@ extension ViewLayerPublisher {
             if let started {
                 metrics.registrationNs &+= UInt64(started.duration(to: .now) / .nanoseconds(1))
             }
-            entry = PaintCacheEntry(cacheKey, registered)
+            guard let content = registered.content else {
+                preconditionFailure("An empty recording cannot enter the paint cache")
+            }
+            entry = PaintCacheEntry(cacheKey, content)
             cacheDelta.paintInsertions[cacheKey] = entry
             metrics.contentRegistrations &+= 1
             metrics.registrationsCreated &+= 1
         }
-        if let previous = state.paint {
-            cacheDelta.change(previous, by: -1, edited: sameSize && snapshot.view is Label)
-        }
+        if let previous { cacheDelta.change(previous, by: -1, edited: editedLabel) }
         cacheDelta.change(entry, by: 1)
-        var update = entry.registered.update
-        if sameSize, let damage = snapshot.paintDamage {
-            update.contentDamage = [damage]
-            metrics.localizedPaintUpdates &+= 1
-            metrics.damageRegions &+= 1
-        } else {
-            update.contentDamage = nil
-            metrics.fullPaintUpdates &+= 1
-        }
-        transaction.mutations.append(
-            .properties(
-                layer: state.layer.id,
-                update
-            ))
-        state.paint = entry
-        didMutate = true
         metrics.paintBytes &+=
             UInt64(recording.payload.count)
             &+ UInt64(recording.commands.count)
             &* UInt64(MemoryLayout<PaintCommand>.stride)
+        return entry
     }
 
     /// Publish a client surface as the layer's content. A new frame of the same

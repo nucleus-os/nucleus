@@ -372,13 +372,14 @@ private final class DamagePaintView: View {
         view.setNeedsDisplay(Rect(x: 10, y: 12, width: 20, height: 16))
         _ = try publisher.publish(roots: [view])
 
-        let update = try #require(
-            sink.transactions.last?.propertyUpdates.first {
-                $0.properties.content != nil
-            })
+        let batch = try #require(sink.transactions.last)
+        #expect(batch.propertyUpdates.isEmpty)
+        #expect(batch.paintReplacements.count == 1)
+        let update = try #require(batch.paintReplacements.first)
+        #expect(update.damage == GeometryRect(x: 10, y: 12, width: 20, height: 16))
         #expect(
-            update.properties.contentDamage
-                == [GeometryRect(x: 10, y: 12, width: 20, height: 16)])
+            sink.tree.get(update.layer.rawValue)?.content == .paint(.init(raw: update.paint.handle))
+        )
         #expect(publisher.lastMetrics.localizedPaintUpdates == 1)
         #expect(publisher.lastMetrics.damageRegions == 1)
     }
@@ -392,7 +393,7 @@ private final class DamagePaintView: View {
         _ = try publisher.publish(roots: [view])
         let layer = try #require(publisher.visualLayer(for: view))
         let held = sink.tree
-        let accepted = try #require(held.get(layer.id.rawValue)?.model.content)
+        let accepted = try #require(held.get(layer.id.rawValue)?.content)
 
         view.color = Color(1, 0, 0, 1)
         view.setNeedsDisplay(Rect(x: 1, y: 2, width: 10, height: 10))
@@ -401,26 +402,24 @@ private final class DamagePaintView: View {
         sink.rejectsCommits = false
         #expect(publisher.retainedPaintRegistrationCount == 1)
         #expect(sink.transactions.count == 1)
-        #expect(sink.tree.get(layer.id.rawValue)?.model.content == accepted)
+        #expect(sink.tree.get(layer.id.rawValue)?.content == accepted)
 
         view.color = Color(0, 1, 0, 1)
         view.setNeedsDisplay(Rect(x: 51, y: 32, width: 10, height: 10))
         _ = try publisher.publish(roots: [view])
-        let update = try #require(
-            sink.transactions.last?.propertyUpdates.first { $0.properties.content != nil })
-        #expect(update.properties.contentDamage == nil)
+        let update = try #require(sink.transactions.last?.paintReplacements.first)
+        #expect(update.damage == nil)
+        #expect(layer.descriptor.initialContent == .paint(update.paint))
         #expect(publisher.lastMetrics.fullPaintUpdates == 1)
         #expect(publisher.retainedPaintRegistrationCount == 1)
-        #expect(held.get(layer.id.rawValue)?.model.content == accepted)
-        #expect(sink.tree.get(layer.id.rawValue)?.model.content != accepted)
+        #expect(held.get(layer.id.rawValue)?.content == accepted)
+        #expect(sink.tree.get(layer.id.rawValue)?.content != accepted)
 
         view.color = Color(0, 0, 1, 1)
         view.setNeedsDisplay(Rect(x: 16, y: 32, width: 10, height: 10))
         _ = try publisher.publish(roots: [view])
-        let next = try #require(
-            sink.transactions.last?.propertyUpdates.first { $0.properties.content != nil })
-        #expect(
-            next.properties.contentDamage == [GeometryRect(x: 16, y: 32, width: 10, height: 10)])
+        let next = try #require(sink.transactions.last?.paintReplacements.first)
+        #expect(next.damage == GeometryRect(x: 16, y: 32, width: 10, height: 10))
         _ = try publisher.publish(roots: [view])
         #expect(publisher.lastMetrics.commits == 0)
     }

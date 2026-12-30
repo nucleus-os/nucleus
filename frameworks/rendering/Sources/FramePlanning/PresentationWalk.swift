@@ -315,7 +315,7 @@ package enum PresentationWalk {
         _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget,
         _ plan: inout FramePlan
     ) {
-        guard let content = contentTexture(input.layer.presentedContent()) else { return }
+        guard let content = contentTexture(input.layer.content) else { return }
         let sample = input.layer.presentation.contentSample
         if sample.srcSize.0 > 0, sample.srcSize.1 > 0,
             sample.logicalSize.w > 0, sample.logicalSize.h > 0
@@ -377,7 +377,7 @@ package enum PresentationWalk {
     ) -> DrawnAppearance.ContentChange {
         guard input.layer.damage.flags.content else { return .none }
         guard let damage = input.layer.damage.localContentRects else { return .all }
-        let isPaint = contentTexture(input.layer.presentedContent())?.role == .paint
+        let isPaint = contentTexture(input.layer.content)?.role == .paint
         let scale = Float(target.fractionalScale)
         // Off the pixel grid the painting is filtered, or drawn there without
         // an image. Either blends one pixel more: of the image or the target.
