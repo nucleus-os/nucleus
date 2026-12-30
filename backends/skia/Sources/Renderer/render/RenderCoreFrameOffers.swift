@@ -55,7 +55,7 @@ extension RenderCore {
     func copiesTakenByOffer(outputID: UInt64) -> TakenFrameCopies? {
         admission.copiesTakenByOffer(
             outputID: outputID,
-            waiting: awaitingAnswer[outputID]?.directCopies.map(\.id) ?? [])
+            waiting: awaitingAnswer[outputID]?.directCopies.map { $0.id } ?? [])
     }
 
     /// The display's one answer to `offer`. An answer about a frame that is no

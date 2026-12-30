@@ -1155,6 +1155,62 @@ and a card beneath glass 450 µs. Their records are 506 to 512 and 538 µs.
 Everything moving, which has no blur, took 260 µs against 293, so these show
 no loss and prove no gain.
 
+**A text edit by stage.** No stage of an edit takes more than a fifth of it, so
+2 ms at p99 needs several to shrink. Time Profiler recorded the five edit
+scenes (`20261230T021105.631Z-3494437166`), and the run's log gave each edit's
+callback and submission. The table counts the samples between them, for 960
+text and wrap edits.
+
+| Work on the Mac | µs per edit | Share |
+| --- | ---: | ---: |
+| Metal encoding and commit | 501 | 20% |
+| Painting text | 281 | 11% |
+| Publishing views | 222 | 9% |
+| Damage and repair | 211 | 8% |
+| Bringing the renderer's scene up to date | 197 | 8% |
+| Layout | 136 | 5% |
+| Planning | 127 | 5% |
+| Frame graph and draw layout | 109 | 4% |
+| Settling and beginning a frame | 94 | 4% |
+| Handing the scene to the renderer | 82 | 3% |
+| The rest of the render thread, in pieces under 30 µs, and its wakeups | 481 | 19% |
+| The rest of the main thread | 115 | 4% |
+
+The Swift runtime and the allocator cut across these stages. They take 790 of
+the render thread's 2,002 µs and 205 of the main thread's 555:
+
+| µs per edit | Render | Main |
+| --- | ---: | ---: |
+| Looking up type metadata | 306 | 19 |
+| Copying and destroying values | 176 | 26 |
+| Reference counting | 166 | 69 |
+| Allocating and freeing | 101 | 58 |
+| Hashing | 28 | 18 |
+| Exclusivity checks | 11 | 5 |
+
+The render thread's types are generic over the GPU and its images, and the
+main thread's are not. Where the compiler does not specialize such code, the
+runtime looks its types up at every call. The time at
+[module boundaries](../../collider/collider-build-qualification.md#time-at-module-boundaries)
+leaves most of this out, because much of that code is called within its own
+module.
+
+Two lookups were key paths into a type generic over the GPU, `map(\.id)` over
+a frame's copies, which are nearly always none. The runtime made each anew for
+every frame. The profile put them at 85 µs. Closures replaced them. Before are
+the two runs after the blur change. After are
+`20261230T021509.081Z-1085737970` and `20261230T021610.375Z-1387659145`.
+
+| Mac | Before | After |
+| --- | ---: | ---: |
+| Instructions per step, geometric mean of six scenes | 1 / 1.003 | 0.979 / 0.985 |
+| All text edits, callback to submit p50, ms | 2.41 / 2.49 | 2.30 / 2.37 |
+| All text edits, p99, ms | 3.58 / 3.37 | 3.51 / 3.41 |
+
+About 220 µs of lookups remain on the render thread. `LayerIndex` has the
+largest share, near 50 µs, and the rest is spread over the stores of images.
+Specialize those before tuning any one stage.
+
 **Scroll damage.** In samples of the scroll
 (`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went
 to finding where a changed rectangle shows in a blur. Each rectangle

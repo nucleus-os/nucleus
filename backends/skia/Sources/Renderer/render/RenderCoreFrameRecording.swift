@@ -143,7 +143,7 @@ extension RenderCore {
         let serial: UInt64
         switch compose(
             prepared, into: target, finalPassTarget: finalPassTarget,
-            copies: ready.map(\.composed), with: composer)
+            copies: ready.map { $0.composed }, with: composer)
         {
         case .submitted(let frame, let number): (drawn, serial) = (frame, number)
         case .failed(let failure):
@@ -566,7 +566,7 @@ extension RenderCore {
             return OutputFrameReport(
                 outputID: outputID, outcome: .unchanged,
                 copies: TakenFrameCopies(
-                    ids: taken.map(\.id), frame: admission.shownFrame(outputID: outputID),
+                    ids: taken.map { $0.id }, frame: admission.shownFrame(outputID: outputID),
                     damage: nil))
         }
         if claim.scansOut, prepared.copies.isEmpty, prepared.cursor.image == nil,

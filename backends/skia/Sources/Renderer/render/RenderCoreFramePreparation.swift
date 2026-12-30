@@ -39,9 +39,11 @@ extension RenderCore {
             return FrameAdmission.ClaimFacts(
                 scene: scene.view, resourceHost: resourceHost,
                 nextContentGeneration: nextContentGeneration,
+                // A key path into a type generic over the GPU would be made
+                // anew at run time for every frame, copies or none.
                 copies: (pendingFrameCopies[outputID] ?? [])
                     .filter { $0.request.lockGeneration <= publication.scene.lockGeneration }
-                    .map(\.id),
+                    .map { $0.id },
                 cursor: cursor, scansOut: scansOut, drawnApart: drawnApart)
         }
     }
