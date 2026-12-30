@@ -85,6 +85,24 @@ Record the Collider runs, compiler and browser versions, exercised paths
 and any missing evidence. Distinguish submission, queue completion and
 observed presentation. Record worker experiments separately.
 
+**Shared glyph measurement, December 30, 2026 UTC.** The browser links
+[shared drawing](../../../backends/skia/Sources/SkiaGraphiteBridge/Drawing.cpp)
+with its own device bridge. Keep CPU raster surface creation with drawing.
+The glyph coverage measurement needs it even when the device uses WebGPU.
+Both application links failed in `20261230T151907.023Z-1538057703` when
+only the native device bridge provided that function.
+
+With Swift 6.4.4 and Chrome Headless Shell 159.0.8154.59,
+`20261230T152305.743Z-330170429` passed the portable frame comparison,
+returning application (cached), WebGPU rendering and GPU view checks.
+These checks cover linking, frame preparation and browser pixels.
+The [multi-page glyph comparisons](../../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency)
+ran on native devices. After moving the constructors, the glyph pressure
+and isolated text comparisons passed again on Metal
+(`20261230T152314.221Z-2784841543`) and Vulkan
+(`20261230T152309.385Z-1750591048`). Browser atlas pressure and
+presentation timing remain unmeasured.
+
 ## Threaded rendering investigation
 
 Use these checks for [Web render concurrency](web-render-concurrency-plan.md).
