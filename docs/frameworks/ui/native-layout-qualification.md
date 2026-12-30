@@ -1623,7 +1623,8 @@ journals by stride. It excludes spare capacity and referenced payloads.
 **Physical observations.** Each row covers 250 updates. The first pair
 kept compact names inline in the separate binding index. The next pair
 shared each binding independently, allowing snapshot accounting to stop
-at an unchanged name on a detached page. Times are median / p99 ms.
+at an unchanged name on a detached page. Repeat on the final implementation
+with the cache holding nonempty paintings directly. Times are median / p99 ms.
 
 | Host and storage | Run | Planning | Damage and repair | Callback to submit | Over 8.33 ms |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -1631,8 +1632,10 @@ at an unchanged name on a detached page. Times are median / p99 ms.
 | Linux inline | `20261230T083041.691Z-3525105666` | 0.090 / 0.230 | 0.83 / 1.37 | 5.25 / 10.19 | 8 |
 | Mac shared | `20261230T083642.252Z-609597070` | 0.063 / 0.102 | 0.60 / 0.75 | 4.42 / 6.33 | 0 |
 | Linux shared | `20261230T083637.366Z-3777165946` | 0.092 / 0.167 | 0.73 / 1.23 | 5.13 / 8.96 | 4 |
+| Mac repeat | `20261230T084331.859Z-1143309637` | 0.064 / 0.107 | 0.61 / 0.76 | 4.45 / 6.56 | 0 |
+| Linux repeat | `20261230T084054.527Z-3212043648` | 0.091 / 0.148 | 0.73 / 1.08 | 5.15 / 7.54 | 1 |
 
-The shared runs grouped by edit count follow. Each time is the median
+The first shared runs grouped by edit count follow. Each time is the median
 in ms. Every update lowered the marker alone and copied its four
 geometry slots. The labels required zero full view snapshots and zero
 per-plan binding arrays. The publishing index still copies references
@@ -1674,6 +1677,16 @@ more unrelated content and the 696 active scroll moves took respectively
 The Mac returned drawable times for 695 scroll moves. Linux display
 times were estimates. These are callback-to-submit observations. Neither
 platform supplied refresh sequence gaps for the table.
+
+**Repeat.** Both hosts cleared 8.33 ms at p99. The largest updates took
+6.16 ms on Mac and 6.82 ms on Linux at the median, with all 31 per host
+inside the work budget. The slowest Linux frame took 8.42 ms on 240 edits.
+The two shared runs straddle the Linux p99 budget. Keep that tail open.
+Staged bytes and structural work were unchanged. The repeat's small,
+larger and scroll controls measured 2.23 / 2.97, 2.18 / 2.83 and
+2.29 / 3.69 ms on Mac and 0.73 / 1.06, 0.72 / 0.94 and 0.87 / 1.17 ms
+on Linux. The Mac timed 694 of 696 scroll moves. Both repeats reported
+all 250 table submissions.
 
 ### Final surface traffic
 
