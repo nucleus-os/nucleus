@@ -1864,6 +1864,19 @@ Mac supplied drawable times for all 500 table submissions and 694 of
 refresh sequences for the table. Modest integrated graphics remain
 unmeasured.
 
+**Independent redraws.** Repeat `GPUViewTests` in the [same GPU lanes](#publication-and-planning-with-shared-bindings).
+Metal (`20261230T100058.229Z-3830066134`) and Vulkan
+(`20261230T100040.740Z-1645036860`) matched the [fresh reference](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+byte for byte on all 250 warmed steps at each of 1× and 2× per host.
+Each replay reused all 52,560 registrations. New layouts fell from 74
+to zero, now required by the test. There were no plan rebuilds, glyph
+misses or label repaints. Repair considered at most four commands
+beyond the edited labels.
+
+Linux debug run `20261230T100040.719Z-3869452917` passed 1,016 UI and
+190 frame execution tests. They cover [layout eviction and live references](../../../frameworks/ui/Tests/UITests/TextSystemTests.swift)
+and [batch counts, order and texels across repair pieces](../../../frameworks/rendering/Tests/FrameExecutionTests/FrameDrawsTests.swift).
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
