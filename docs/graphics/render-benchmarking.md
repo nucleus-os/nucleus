@@ -2066,7 +2066,10 @@ overhead, unused capacity, out-of-line resources and temporary copies.
 The larger ID range adds one branch page. Both runs preserved the
 original opacity and reported 512 changed identities. This checks a
 single leaf in a wide group. Test late-sibling search, deep edits and
-reclamation under a stalled renderer separately. Cold construction
+reclamation under a stalled renderer separately. Pair it with the
+[scattered table edits](../frameworks/ui/native-layout-qualification.md#linux-publication-of-scattered-edits)
+to detect copies and resource walks across otherwise unchanged leaves.
+Cold construction
 still needs attention. The 10,000-layer sparse transaction case
 including setup took 9.57 ms against 6.46 ms in an earlier dictionary
 run. The measured reparent inside that case took 2.07 µs against

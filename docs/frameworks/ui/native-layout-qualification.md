@@ -1490,8 +1490,9 @@ The Mac met the 8.33 ms work budget with a maximum of 8.11 ms and 249
 drawable times. One table drawable and two of 720 scroll submissions
 were untimed. Linux missed the work budget at p99. Its ten slowest frames
 spent 6.38 ms on average before enqueue, including 3.87 ms in publication,
-and 0.22 ms between enqueue and render entry. Separate mutation, layer
-transaction and publication work there before further changes to text.
+and 0.22 ms between enqueue and render entry. The
+[Linux publication trace](#linux-publication-of-scattered-edits) separates
+the work within those intervals.
 The Linux tail varied even before direct text. These single launches do
 not resolve the difference in p99 between reuse and direct. All Linux
 times for displayed frames were estimates. Neither host proves visible
@@ -1514,6 +1515,100 @@ on all 1,000 table frames. Each replay reused 52,560 registrations and
 created 74 layouts. Linux unit run `20261230T075715.689Z-3506092329`
 covered failed publication, font replacement, bounded eviction, subpixel
 identity, overlap, damage clipping, aborted writes and readers in flight.
+
+### Linux publication of scattered edits
+
+**December 30, 2026 UTC.** The largest updates missed even with warm
+glyphs. Group the [table](#large-table-updates) by actual label changes
+before looking at the slowest frames. Run `ApplicationSceneTests/aTableChanges`
+in `session-seat.linux-x86_64` with the display coordinated as above.
+Both diagnostic launches used the i9-13900KF, automatic clocks, ordinary
+desktop load and RTX 4090 rendering and scanout at 3840 × 2160, fixed
+120 Hz on HDMI-A-2. Both took every step with zero rebuilds, registrations,
+repaints or slot fills. Count intervals over 8.33 ms from the application
+callback to submission. Wayland supplied estimated display times.
+
+**Ordinary storage, `20261230T080901.240Z-1136250647`.** Medians in ms.
+The first four timing columns span a frame. The last two are nested
+within the first. Compute each column on its own samples.
+
+| Labels changed | Frames over budget | Callback to enqueue | Handoff | Render entry to submit | Total | UI publication | Scene snapshot |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 120 | 1 / 93 | 2.56 | 0.11 | 2.19 | 4.90 | 1.27 | 0.78 |
+| 240 | 13 / 126 | 3.83 | 0.15 | 3.65 | 7.65 | 2.35 | 0.87 |
+| 360 | 31 / 31 | 4.89 | 0.21 | 4.91 | 10.01 | 3.30 | 0.94 |
+
+Setting the values and moving the marker took 0.15 ms on average.
+From entry to the edits through enqueue, elapsed time exceeded main
+thread CPU time by 2.5 µs on average and 17 µs at p99. The earlier
+interval from the Wayland callback to edit entry took 0.31 ms at the
+median and reached 5.04 ms once. This trace cannot assign that earlier
+delay to a thread or a wait.
+
+On 360 edits, UI publication averaged 3.41 ms. Scheduling including
+display recording took 0.90, traversal and snapshots 0.40, staging 0.82,
+commit 0.76 and accepted state, cache and cleanup 0.53. The publisher
+visited 363 views and authored 360 snapshots. Its staged values occupied
+830,752 bytes by Swift stride. Even a hit on registered paint travels
+through a complete view snapshot and a general property mutation.
+
+**Storage control, `20261230T081217.773Z-2672542101`.** The
+[retained table](../../../frameworks/rendering/Sources/RenderModel/LayerTable.swift)
+holds up to 16 records per leaf. The ordinary run admitted 130 new
+pages covering all 1,925 records on every update. At 960 bytes per record,
+the populated leaf slots alone account for 1,848,000 bytes per step.
+The [snapshot ledger](../../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+visits each new leaf's records to hold their children and resources.
+Later it walks the references again to release them.
+
+To isolate locality, swap the bottom two four-bit digits of the key used
+inside `LayerTable` only. Preserve layer IDs, enumeration order, hierarchy,
+label edits, paint order and the renderer's own indices. The fixture's
+periodic edits now share leaves. This deliberately favorable arrangement
+is specific to this experiment. The control also timed the manual table
+layout hook. It ran once per step and averaged 0.10 ms.
+
+| Same 250 steps | Ordinary | Grouped |
+| --- | ---: | ---: |
+| Records on new leaves, mean | 1,925 | 212 |
+| New snapshot charge, mean bytes | 1,899,848 | 255,222 |
+| Apply after validation, mean ms | 0.265 | 0.125 |
+| Admit and reclaim, mean ms | 0.488 | 0.213 |
+| Capture resources, mean ms | 0.349 | 0.172 |
+| Edit entry to enqueue, mean CPU ms | 3.23 | 2.57 |
+| Callback to submit, median / p99 ms | 7.44 / 13.35 | 6.67 / 11.85 |
+| 360 edits, median ms and misses | 10.01 and 31 / 31 | 9.20 and 31 / 31 |
+
+Apply, admission and capture together fell by 0.59 ms on
+average. Two individual launches establish the structural difference.
+Repeat under matched conditions before claiming a tail improvement.
+Even subtracting those three entire intervals frame by frame from the
+ordinary run leaves all 31 large updates over budget.
+
+**Reproduction.** Both launches used temporary probes on `b7f3ff384`.
+Use the [publication phase boundaries](../../../frameworks/composition/Sources/Layers/PublicationPhases.swift)
+around the synchronous UI publication. Mark lowering and ingest in the
+[commit sink](../../../frameworks/rendering/Sources/RenderHost/RenderCommitSink.swift),
+splitting at the applier's validation timestamp. Split scene publication
+at storage admission, damage drain and capture. Count records inside
+the new-leaf capture closure and difference ledger bytes across capture.
+Sample `CLOCK_MONOTONIC` and `CLOCK_THREAD_CPUTIME_ID` at edit entry
+and just before enqueue. Join by submission and emit after the last
+frame. Keep the [single-leaf control](../../graphics/render-benchmarking.md#held-revision-publication)
+alongside this scattered case.
+
+**Next experiment.** Carry a same-size paint replacement as a compact
+binding and damage change from the view through transaction acceptance.
+Separate its storage and resource references from unchanged geometry,
+hierarchy and animation state. Preserve atomic rejection, skipped revisions
+and old readers. Count staged bytes, detached records and retained resources
+alongside complete-frame timings by edit count. Repeat the fresh-pixel,
+small-edit and scroll controls on both hosts. On the largest updates
+render work after handoff already takes about half the interval. In the
+ordinary run those updates averaged 1.36 ms planning, 0.94 ms deciding
+damage and 0.83 ms constructing draws. Across all 250 frames the median
+plan copied 1,918 paint bindings. Trace those copies and the repair walk
+separately.
 
 ### Final surface traffic
 
