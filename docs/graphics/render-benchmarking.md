@@ -2017,6 +2017,21 @@ the same 128 draws per step. Check both readers' access to both names.
 Compare phase totals separately from creating the scene and compiling
 its first revision. This CPU control makes no claim about presentation.
 
+On December 30, 2026, run `20261230T151432.902Z-3637035142` passed all
+three sizes on the i9-13900KF with automatic clocks. Each cell gives
+the median of three totals in ms for 128 warm updates, excluding setup.
+
+| Layers | Ingest | Publish | Compile | Plan | Select paintings |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.129 | 0.851 | 0.213 | 0.390 | 0.021 |
+| 10,000 | 0.142 | 0.945 | 0.243 | 0.397 | 0.021 |
+| 100,000 | 0.171 | 1.319 | 0.220 | 0.391 | 0.021 |
+
+Planning and selection varied by less than 0.01 ms across the three
+sizes. Publication still grew. These roots draw static rectangles.
+Dynamic images, filters and changes to the selected roots need
+separate coverage. See the [physical table and controls](../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency).
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

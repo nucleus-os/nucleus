@@ -2009,6 +2009,20 @@ now admits up to three pages on demand. Require no direct label repaints
 and no misses on the second cycle. The [atlas tests](../../../frameworks/rendering/Tests/FrameExecutionTests/GlyphAtlasTests.swift)
 exercise eviction and recording failure separately.
 
+**Verification.** Metal `20261230T151453.781Z-31893888` and Vulkan
+`20261230T151432.925Z-182894083` passed the pressure check, the mixed
+script and emoji comparisons, and the fresh table check. All 1,000
+table frames matched byte for byte across 250 steps at 1× and 2× on
+each host. Each replay reused 52,560 registrations, created no text
+layouts or registrations and examined at most four extra repair
+candidates per step.
+
+Linux debug run `20261230T151432.902Z-704128797` passed 1,583 tests
+across UI, render model, frame planning, frame execution, render host
+and renderer. The [partial plan tests](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
+exercise shared and hidden paintings, changes to visibility and
+earlier readers.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
