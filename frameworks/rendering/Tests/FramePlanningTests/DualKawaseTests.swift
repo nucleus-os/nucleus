@@ -168,6 +168,31 @@ import Testing
         }
     }
 
+    /// Where filtered pixels show is exactly where drawing samples them, at
+    /// both ends of an output and between them.
+    @Test(arguments: [
+        (64, 48, Float(3)), (61, 37, 3), (97, 53, 2.2), (90, 70, 3.75), (40, 30, 0), (33, 1, 3),
+        (1, 29, 1), (7, 5, 40),
+    ])
+    func filteredPixelsShowWhereTheyAreSampled(width: Int32, height: Int32, offset: Float) {
+        let blur = DualKawase(levels: 1, offset: offset)
+        let half = DualKawase.halfSize(of: RegionRect(x: 0, y: 0, width: width, height: height))
+        for x in 0..<half.width {
+            for length in Set([1, min(5, half.width - x), half.width - x]) {
+                let area = RegionRect(x: x, y: 0, width: length, height: half.height)
+                let sampling = (0..<width).filter {
+                    blur.filtered(
+                        under: RegionRect(x: $0, y: 0, width: 1, height: height),
+                        width: width, height: height
+                    ).intersection(area) != nil
+                }
+                let shown = blur.result(from: area, width: width, height: height)
+                #expect(Array(shown.x..<shown.x + shown.width) == sampling, "\(area)")
+                #expect(shown.y == 0 && shown.height == height)
+            }
+        }
+    }
+
     /// A small change under a large material leaves most of it alone.
     @Test func aChangeReachesNoFartherThanTheBlur() {
         let area = DualKawase(levels: 2, offset: 3).filtered(

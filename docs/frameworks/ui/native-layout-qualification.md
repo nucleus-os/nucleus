@@ -1024,7 +1024,61 @@ retirement of completed paints. It took 542 µs for Large text and
 423 µs for Motion. Time these pieces separately and account for
 painter submission, which precedes that interval. During scrolling
 the damage and repair walk alone took 721 µs median per move on Mac
-and 192 µs on Linux. Check that work across both backends.
+and 192 µs on Linux. The next section separates both.
+
+### Composer and scroll damage
+
+**December 30, 2026 UTC. A shorter path can lower the Mac's clocks
+instead of its latency.** Judge a change there by instructions and energy
+as well as time. The [core placement](#mac-core-placement) results explain why.
+
+**Composer.** Medians in µs from the repeat above. Graphite submission
+has no span of its own. It is the composer's total less its other parts.
+
+| Host and edit | Settle | Paint | Draw layout | Graphite submission | Encode to present |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac Large text | 57 | 333 | 159 | 486 | 543 |
+| Mac Large move | 42 | 61 | 59 | 13 | 337 |
+| Linux Large text | 17 | 53 | 38 | 100 | 59 |
+| Linux Large move | 15 | 4 | 20 | 35 | 45 |
+
+Planning, damage and draw layout took about 3 to 5 times as long on the
+Mac as on Linux. Encoding took 7 to 9 times as long. In stack samples
+of the five edit scenes (`20261230T000050.166Z-1783376523`) about a tenth
+of the time under Metal submission was in Nucleus or the Swift runtime.
+Creating render encoders took 22% and waiting on the drawable's queue 11%.
+The rest was spread over small Metal calls. Most of it recurs in a move
+with two passes. Fewer passes or submissions can lower it. Tuning the
+encoder's own code cannot. A changed title adds about 0.75 ms of painting
+and Graphite submission on the Mac, nearly half of the composer's time.
+
+**Scroll damage.** In samples of the scroll
+(`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went
+to finding where a changed rectangle shows in a blur. Each rectangle
+searched the whole width and height of every blur level. The
+[blur](../../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
+now solves for each edge and corrects it with the same sampling test. Both
+gave the same rectangle in 400,000 random cases. Sixteen rows took 2.6 µs
+instead of 32 on Linux. Compare the repeat above with
+`20261230T000628.116Z-3269870007` on the Mac, one run each.
+
+| Mac scroll | Before | After |
+| --- | ---: | ---: |
+| Damage median per move, µs | 721 | 413 |
+| Million instructions per step | 10.10 | 8.54 |
+| Process CPU per step, ms | 3.95 | 3.94 |
+| Mean clock, GHz | 1.89 | 1.67 |
+| Performance-core instructions | 43.4% | 0.6% |
+| Process energy counter, mJ | 910 | 485 |
+| Move callback to submit p50 / p99, ms | 2.75 / 3.84 | 2.60 / 4.25 |
+
+A second launch before the change (`20261230T000404.744Z-3075732823`)
+reported 903 mJ and the same instructions. The single run after it
+establishes less work. It does not establish a latency gain. Linux
+on its display is unmeasured. Instructions per step in the five edit
+scenes changed by less than 2% in either direction. Edited and fresh
+scenes matched on Vulkan in `20261230T000854.345Z-1047636398` and on Metal,
+with its API and GPU validation, in `20261230T000804.851Z-4214686458`.
 
 ### Final surface traffic
 

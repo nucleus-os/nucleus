@@ -163,57 +163,89 @@ package struct DualKawase: Hashable, Sendable {
         return grids
     }
 
-    /// The pixels of `destination` that sample any of `area` of `source`. The
-    /// samples of later pixels never lie before those of earlier ones, so the
-    /// first and the last are found along each axis by halving.
+    /// The pixels of `destination` that sample any of `area` of `source`.
     private func showing(
         _ area: RegionRect, of source: RegionRect, in destination: RegionRect, isDescent: Bool
     ) -> RegionRect {
-        func reads(_ x: Int32, _ y: Int32) -> RegionRect {
-            samples(
-                for: RegionRect(x: x, y: y, width: 1, height: 1), of: destination, from: source,
-                isDescent: isDescent)
-        }
-        /// The first of `count` pixels that `holds`, which all after it do.
-        func first(_ count: Int32, _ holds: (Int32) -> Bool) -> Int32 {
-            var (low, high) = (Int32(0), count)
-            while low < high {
-                let middle = low + (high - low) / 2
-                if holds(middle) { high = middle } else { low = middle + 1 }
-            }
-            return low
-        }
-        let left = first(destination.width) { reads($0, 0).x + reads($0, 0).width > area.x }
-        let right = first(destination.width) { reads($0, 0).x >= area.x + area.width }
-        let top = first(destination.height) { reads(0, $0).y + reads(0, $0).height > area.y }
-        let bottom = first(destination.height) { reads(0, $0).y >= area.y + area.height }
-        return RegionRect(x: left, y: top, width: right - left, height: bottom - top)
+        let x = Axis(of: destination.width, from: source.width, by: offset, isDescent: isDescent)
+            .showing(area.x..<(area.x + area.width))
+        let y = Axis(of: destination.height, from: source.height, by: offset, isDescent: isDescent)
+            .showing(area.y..<(area.y + area.height))
+        return RegionRect(x: x.start, y: y.start, width: x.length, height: y.length)
     }
 
     /// The pixels of `source` that drawing `area` of `destination` samples.
     private func samples(
         for area: RegionRect, of destination: RegionRect, from source: RegionRect, isDescent: Bool
     ) -> RegionRect {
-        func axis(
-            _ start: Int32, _ length: Int32, of destination: Int32, from source: Int32
-        ) -> (start: Int32, length: Int32) {
-            let ratio = Double(source) / Double(destination)
+        let x = Axis(of: destination.width, from: source.width, by: offset, isDescent: isDescent)
+            .samples(for: area.x..<(area.x + area.width))
+        let y = Axis(of: destination.height, from: source.height, by: offset, isDescent: isDescent)
+            .samples(for: area.y..<(area.y + area.height))
+        return RegionRect(x: x.start, y: y.start, width: x.length, height: y.length)
+    }
+
+    /// What the pixels of a step's destination sample along one axis. The
+    /// samples of later pixels never lie before those of earlier ones.
+    private struct Axis {
+        let destination: Int32
+        let source: Int32
+        /// How many pixels of the source one of the destination covers.
+        let ratio: Double
+        let reach: Double
+        /// A device places a sample no finer than this.
+        static let slack = 1.0 / 256
+
+        init(of destination: Int32, from source: Int32, by offset: Float, isDescent: Bool) {
+            self.destination = destination
+            self.source = source
+            ratio = Double(source) / Double(destination)
             // The straight samples of an ascent lie twice as far as the
             // diagonal ones.
-            let reach = Double(offset) * (isDescent ? ratio / 2 : 1)
-            // A device places a sample no finer than this.
-            let slack = 1.0 / 256
-            let first = (Double(start) + 0.5) * ratio - reach - slack
-            let last = (Double(start) + Double(length) - 0.5) * ratio + reach + slack
-            // A sample blends the pixels whose centers lie around it.
-            func pixel(_ position: Double) -> Int32 {
-                Int32(min(max((position - 0.5).rounded(.down), 0), Double(source - 1)))
-            }
-            let start = pixel(first)
-            return (start, pixel(last + 1) - start + 1)
+            reach = Double(offset) * (isDescent ? ratio / 2 : 1)
         }
-        let x = axis(area.x, area.width, of: destination.width, from: source.width)
-        let y = axis(area.y, area.height, of: destination.height, from: source.height)
-        return RegionRect(x: x.start, y: y.start, width: x.length, height: y.length)
+
+        /// A sample blends the pixels whose centers lie around it.
+        private func pixel(_ position: Double) -> Int32 {
+            Int32(min(max((position - 0.5).rounded(.down), 0), Double(source - 1)))
+        }
+
+        /// The first pixel of the source that drawing `place` samples.
+        private func first(for place: Int32) -> Int32 {
+            pixel((Double(place) + 0.5) * ratio - reach - Self.slack)
+        }
+
+        /// The last one.
+        private func last(for place: Int32) -> Int32 {
+            pixel((Double(place) + 0.5) * ratio + reach + Self.slack + 1)
+        }
+
+        func samples(for places: Range<Int32>) -> (start: Int32, length: Int32) {
+            let start = first(for: places.lowerBound)
+            return (start, last(for: places.upperBound - 1) - start + 1)
+        }
+
+        /// The pixels of the destination that sample any of `pixels`.
+        func showing(_ pixels: Range<Int32>) -> (start: Int32, length: Int32) {
+            let margin = reach + Self.slack
+            let start = earliest(near: (Double(pixels.lowerBound) - 0.5 - margin) / ratio) {
+                last(for: $0) >= pixels.lowerBound
+            }
+            let end = earliest(near: (Double(pixels.upperBound) + 0.5 + margin) / ratio) {
+                first(for: $0) >= pixels.upperBound
+            }
+            return (start, end - start)
+        }
+
+        /// The first pixel of the destination that `holds`, which all after it
+        /// do. `position` solves for its center. The search from there only
+        /// makes up for rounding and for the ends of the source, so it takes
+        /// a step or two however large the destination is.
+        private func earliest(near position: Double, _ holds: (Int32) -> Bool) -> Int32 {
+            var place = Int32(min(max((position - 0.5).rounded(.up), 0), Double(destination)))
+            while place > 0 && holds(place - 1) { place -= 1 }
+            while place < destination && !holds(place) { place += 1 }
+            return place
+        }
     }
 }
