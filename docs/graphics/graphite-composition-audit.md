@@ -19,8 +19,8 @@ hide its largest new cost.
 ## Where a texture can appear by accident
 
 [DirectPainting](../../frameworks/rendering/Sources/RenderModel/DirectPainting.swift)
-admits up to 32 rectangles, rounded rectangles and images. Text and paths
-always keep a texture.
+admits up to 32 rectangles, rounded rectangles and images. Text takes
+a separate path during paint resolution.
 [FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 checks the placement too. Overlapping commands need isolation when the
 group fades or a rounded mask cuts it. For an accepted `inPlace` piece it
@@ -33,23 +33,23 @@ draws the same paintings in place.
 
 Keep simple eligible commands in the native draw stream. For example, a
 list of colored rules should need no paint targets. Keep the existing
-text shaping stack and let Graphite paint the glyphs using its
-[atlas](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/AtlasProvider.cpp).
-Each label gets a place of its own on a
-[page](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift)
-that small paintings share, so one that changes or moves leaves its
-neighbors as they are, and overlapping glyphs under a fade take the
-opacity once.
+text shaping stack. Metal and Vulkan now sample eligible runs from a
+[native atlas](rendering-architecture.md#glyph-composition). Where a
+label needs isolation it can still occupy a place on a
+[shared page](../../frameworks/rendering/Sources/FrameExecution/PaintedImages.swift).
+Overlapping glyphs under a fade take the opacity once.
 
 [Frame storage](../../frameworks/rendering/Sources/FrameExecution/FrameStores.swift)
-charges the image and the submission even if every glyph hits its atlas.
+accounts for the page and its readers. An isolated label can require
+a producer submission even if every glyph hits Graphite's own
+[atlas](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/AtlasProvider.cpp).
 Glyphs drawn into a transparent image can differ from the same glyphs over
 an opaque one in edge coverage and rounding.
 
 ## Which work the encoder inherits
 
 The reusable renderer can exploit the narrower set of operations in
-composition. Graphite still handles paths, glyphs and application shaders.
+composition. Graphite still handles paths, recorded glyph ink and application shaders.
 
 | Source observation | Consequence for the native encoder |
 | --- | --- |

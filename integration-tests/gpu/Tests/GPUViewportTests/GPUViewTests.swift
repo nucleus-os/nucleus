@@ -28,9 +28,11 @@ private final class MacRenderer: GPUViewTestRenderer {
     private let clientImages: MacExternalImages
 
     private let side: Int
+    private let scale: Double
 
-    init(side: Int = 64, rotatingSurfaces: Bool = false) throws {
+    init(side: Int = 64, scale: Int = 2, rotatingSurfaces: Bool = false) throws {
         self.side = side
+        self.scale = Double(scale)
         let metal = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: metal))
         let host = SwiftResourceHost()
@@ -56,16 +58,23 @@ private final class MacRenderer: GPUViewTestRenderer {
 
     func attachOutput() {
         core.attachOutputGeometry(
-            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
-            logicalHeight: Double(side) / 2, pixelWidth: UInt32(side), pixelHeight: UInt32(side),
-            fractionalScale: 2)
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / scale,
+            logicalHeight: Double(side) / scale, pixelWidth: UInt32(side),
+            pixelHeight: UInt32(side),
+            fractionalScale: scale)
     }
 
     func capture() throws -> GPUViewTestPixels {
         session.drain()
         var reused: Bool?
+        var glyphs: UInt64 = 0
+        var misses: UInt64 = 0
+        var repainted: UInt64 = 0
         let rendered = scene.renderReady(backend: presenter) {
             reused = $0.telemetry?.planning.reused
+            glyphs = $0.telemetry?.glyphCount ?? 0
+            misses = $0.telemetry?.glyphMissCount ?? 0
+            repainted = $0.telemetry?.paintRepaintCount ?? 0
         }
         try #require(rendered)
         presenter.waitForPresentation()
@@ -78,7 +87,9 @@ private final class MacRenderer: GPUViewTestRenderer {
         }
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-        return GPUViewTestPixels(bytes: bytes, width: side, reusedPlan: reused)
+        return GPUViewTestPixels(
+            bytes: bytes, width: side, reusedPlan: reused, glyphs: glyphs, glyphMisses: misses,
+            repainted: repainted)
     }
 
     func shutDown() {
@@ -92,8 +103,16 @@ private final class MacRenderer: GPUViewTestRenderer {
 /// `GPUView` on Metal. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
-    @Test func tableMatchesFreshScene() throws {
-        try TablePixels.compare(make: { try MacRenderer(side: TablePixels.side) }) {
+    @Test(arguments: [1, 2]) func glyphsMatchIsolatedText(scale: Int) throws {
+        try TablePixels.compareText(scale: scale) {
+            try MacRenderer(side: 512 * scale, scale: scale)
+        }
+    }
+
+    @Test(arguments: [1, 2]) func tableMatchesFreshScene(scale: Int) throws {
+        try TablePixels.compare(make: {
+            try MacRenderer(side: TablePixels.side * scale, scale: scale)
+        }) {
             $0.detachOutput()
         }
     }

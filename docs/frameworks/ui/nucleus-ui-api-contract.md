@@ -237,6 +237,18 @@ layouts across eviction. A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
+The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
+interns registered paint by full recording and size. Equal hashes still
+require equal recordings. Accepted appearances share a reference, and
+only an accepted transaction changes the counts. When a same-size
+`Label` edit releases the last user of a short, single-foreground label,
+the publisher can keep its registration among 4,096 recent entries.
+Removal alone adds nothing. Eviction preserves live users. Replacing the
+font collection or backend expires that history on the next publication
+that reconciles paint. Invalidating the publisher releases its claims.
+Each renderer budgets [glyph images](../../graphics/rendering-architecture.md#glyph-composition)
+independently.
+
 A view owns one ordered set of native children. Layout membership is a
 slot on that attachment. `addSubview` and `setBody` leave placement to
 `layout()`. Use `addArrangedSubview` or `setArrangedBody` for automatic

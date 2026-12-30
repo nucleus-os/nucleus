@@ -31,10 +31,7 @@ extension ViewLayerPublisher {
         var shadow: Shadow?
         var backdropGroup: BackdropGroup
         var backdropMaterial: BackdropMaterial?
-        var paintWidth: Float?
-        var paintHeight: Float?
-        var paintRecording: PaintRecording
-        var paintCacheKey: PaintCacheKey?
+        var paint: PaintCacheEntry?
         var external: ExternalLayerFrame?
         var animationGeneration: UInt64
         var dirtyGenerations: ViewDirtyGenerations
@@ -60,8 +57,16 @@ extension ViewLayerPublisher {
         var placementUpserts: [WindowID: PlacementLayerCache] = [:]
         var placementRemovals: Set<WindowID> = []
         var hiddenLayerCountDelta = 0
-        var paintInsertions: [PaintCacheKey: [PaintCacheEntry]] = [:]
-        var paintReferenceChanges: [PaintReferenceChange] = []
+        var paintInsertions: [PaintCacheKey: PaintCacheEntry] = [:]
+        var paintReferenceChanges: [ObjectIdentifier: PaintReferenceChange] = [:]
+
+        mutating func change(_ entry: PaintCacheEntry, by delta: Int, edited: Bool = false) {
+            let id = ObjectIdentifier(entry)
+            var change = paintReferenceChanges[id] ?? PaintReferenceChange(entry: entry)
+            change.delta += delta
+            change.edited = change.edited || edited
+            paintReferenceChanges[id] = change
+        }
 
         func visual(
             _ id: ViewID,

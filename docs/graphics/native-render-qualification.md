@@ -5893,6 +5893,12 @@ sustained boost are unmeasured. Reopen the decision if one of them loses.
 Their hosts make the composer with every device and offer no other. The
 desktop's own shell is one of these applications.
 
+The Vulkan and Metal comparisons here predate the
+[direct glyph measurements](../frameworks/ui/native-layout-qualification.md#direct-text-on-large-updates).
+Keep the original GPU cycle and duration comparisons tied to that revision.
+Repeat with the same GPU counters before attributing a change in device cost
+to glyph composition.
+
 **Comparison.** Graphite and the composer drew the same nine
 [scenes](#applications-on-the-rtx-4090) in turn on an RTX 4090, at one
 revision, before the option was removed. Native took 15–38% fewer GPU cycles

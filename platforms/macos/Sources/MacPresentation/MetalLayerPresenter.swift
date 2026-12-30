@@ -185,7 +185,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         let before = core.compiledRecordCount
         let rendering = probe.map { _ in FrameTarget.nanoseconds(CACurrentMediaTime()) }
         var measurement: (renderer: UInt64, work: WindowFrameProbe.Work)?
-        core.renderReady(backend: self, adopted: scene) {
+        core.renderReady(backend: self, adopted: scene, timesPaintings: probe != nil) {
             outcome = $0.outcome
             if let probe, let rendering, let telemetry = $0.telemetry {
                 measurement = (

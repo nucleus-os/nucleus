@@ -578,6 +578,27 @@ import Testing
         #expect(quad.features == [.image, .exact])
     }
 
+    @Test func clippingGlyphsKeepsTheSameTexelsAndBatch() throws {
+        func label(_ id: UInt64, _ x: Float) -> TextureQuad {
+            TextureQuad(
+                role: .paint, texture: .init(raw: id),
+                dst: PlanRect(x: x, y: 10, w: 10, h: 8), src: nil, alpha: 1)
+        }
+        var shown = FrameDraws.Shown(width: 10, height: 8)
+        shown.glyphs = [
+            .init(area: RegionRect(x: -1, y: -2, width: 12, height: 12), dx: 17, dy: 22)
+        ]
+        let plan = Self.plan(label(4, 10), label(5, 20))
+        let repair = Region(RegionRect(x: 15, y: 11, width: 8, height: 6))
+        let draws = try Self.draws(plan, repair: repair, shown: shown).draws
+        #expect(draws.batches.map(\.source) == [.glyphs])
+        try #require(draws.quads.count == 2)
+        #expect(draws.quads[0].area == SIMD4(15, 11, 20, 17))
+        #expect(draws.quads[1].area == SIMD4(20, 11, 23, 17))
+        #expect(Self.texel(draws.quads[0], 15, 11) == SIMD2(22.5, 23.5))
+        #expect(Self.texel(draws.quads[1], 20, 11) == SIMD2(17.5, 23.5))
+    }
+
     /// A painting on a page shows as it would from an image of its own, never
     /// reads what lies beside it, and shares a batch with others there.
     @Test(arguments: [Float(0), 0.25])

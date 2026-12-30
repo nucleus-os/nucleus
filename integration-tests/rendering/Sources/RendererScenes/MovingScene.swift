@@ -245,7 +245,7 @@ package final class MovingScene: View {
     private func frameDidArrive() {
         guard step > 0 || isReady() else { return }
         step += 1
-        timing?.moving(step, during: (Self.first + 1)...Self.last)
+        timing?.moving(step, during: (Self.first + 1)...Self.last, in: window?.windowScene)
         placeMark()
         switch part {
         case .card, .all, .shadows, .glass, .beneath: setNeedsLayout()

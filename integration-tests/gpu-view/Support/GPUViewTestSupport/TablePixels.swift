@@ -12,7 +12,7 @@ import TextBackend
 /// history. Share neither the resource registry nor text layouts.
 @MainActor
 package enum TablePixels {
-    package static let side = 2880
+    package static let side = 1440
 
     @MainActor private final class Scene {
         let root = View()
@@ -20,7 +20,7 @@ package enum TablePixels {
         let mark = View()
 
         init(_ step: Int) {
-            let extent = Double(side) / 2
+            let extent = Double(side)
             table = LabelTable(at: step)
             root.frame = Rect(width: extent, height: extent)
             table.frame = root.bounds
@@ -57,6 +57,51 @@ package enum TablePixels {
         }
     }
 
+    /// Force isolation with a corner mask outside the ink. Include touching
+    /// glyphs, marks, fallback fonts and glyphs with intrinsic color.
+    package static func compareText<R: GPUViewTestRenderer>(scale: Int, make: () throws -> R) throws
+    {
+        let samples = [
+            "0123456789", "WAVY office fi", "Italic fj", "e\u{301} a\u{308}", "سَلَام",
+            "שָׁלוֹם", "重叠", "🙂", "A👩‍🔬B", "jÁfÅ", "fꜛg", "///---",
+        ]
+        func rendered(isolated: Bool) throws -> GPUViewTestPixels {
+            let renderer = try make()
+            defer { renderer.shutDown() }
+            renderer.attachOutput()
+            return try withUI(renderer) { context in
+                let root = View()
+                root.frame = Rect(width: 512, height: 512)
+                root.backgroundColor = Color(0.24, 0.18, 0.51, 1)
+                for (row, text) in samples.enumerated() {
+                    for col in 0..<2 {
+                        let label = Label(text)
+                        label.frame = Rect(
+                            x: Double(col * 256), y: Double(row * 42), width: 256, height: 42)
+                        label.fontSize = col == 0 ? 13 : 27
+                        label.textColor = col == 0 ? Color(0.82, 0.54, 0.65, 1) : Color(1, 1, 1, 1)
+                        if isolated { label.cornerRadius = 0.5 }
+                        root.addSubview(label)
+                    }
+                }
+                let publisher = ViewLayerPublisher(context: context)
+                _ = try publisher.publish(roots: [root])
+                let pixels = try renderer.capture()
+                try publisher.invalidate()
+                return pixels
+            }
+        }
+        let actual = try rendered(isolated: false)
+        let expected = try rendered(isolated: true)
+        try #require(actual.glyphs > 0 && actual.glyphMisses > 0 && expected.glyphs == 0)
+        for row in samples.indices {
+            let stride = 42 * scale * 512 * scale * 4
+            let range = (row * stride)..<((row + 1) * stride)
+            let matches = actual.bytes[range].elementsEqual(expected.bytes[range])
+            #expect(matches, "glyphs differ from isolated painting for \(samples[row])")
+        }
+    }
+
     package static func compare<R: GPUViewTestRenderer>(
         make: () throws -> R, detach: (R) -> Void
     ) throws {
@@ -86,6 +131,9 @@ package enum TablePixels {
                 _ = try publisher.publish(roots: [scene.root])
                 let pixels = try live.capture()
                 try #require(pixels.reusedPlan == true, "no retained plan at step \(step)")
+                try #require(pixels.glyphs > 0, "no direct glyphs at step \(step)")
+                try #require(pixels.glyphMisses == 0, "cold glyphs at step \(step)")
+                try #require(pixels.repainted == 0, "repainted labels at step \(step)")
                 hits += publisher.lastMetrics.contentCacheHits
                 registered += publisher.lastMetrics.contentRegistrations
                 let advanced = !previous.bytes.elementsEqual(pixels.bytes)
@@ -95,19 +143,32 @@ package enum TablePixels {
                 let expected = try withUI(reference) { fresh in
                     let oracle = ViewLayerPublisher(context: fresh)
                     let root = Scene(step)
+                    // The half-point corner is entirely outside the
+                    // number's ink. A mask requires one composited label.
+                    for cell in root.table.subviews { cell.cornerRadius = 0.5 }
                     _ = try oracle.publish(roots: [root.root])
                     let result = try reference.capture()
                     try oracle.invalidate()
                     return result
                 }
                 detach(reference)
+                try #require(expected.glyphs == 0)
                 try #require(
                     expected.reusedPlan == false, "reference retained a plan at step \(step)")
                 let equal = pixels.bytes.elementsEqual(expected.bytes)
+                if !equal {
+                    let first = pixels.bytes.indices.first {
+                        pixels.bytes[$0] != expected.bytes[$0]
+                    }!
+                    let x = first / 4 % pixels.width
+                    let y = first / 4 / pixels.width
+                    print("First difference (\(x),\(y))", pixels.pixel(x, y), expected.pixel(x, y))
+                }
                 try #require(equal, "table differs from a fresh scene at step \(step)")
             }
             let creations = text.layoutCreationCount - before
             print("Table layouts=\(creations) registered=\(registered) shared=\(hits)")
+            #expect(registered == 0)
             try publisher.invalidate()
         }
     }

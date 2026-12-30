@@ -11,6 +11,9 @@
 #include <limits>
 
 #include "include/core/SkPicture.h"
+#include "include/core/SkTextBlob.h"
+#include "include/core/SkTypeface.h"
+#include "include/utils/SkNoDrawCanvas.h"
 #include "include/utils/SkPaintFilterCanvas.h"
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkData.h"
@@ -1063,6 +1066,150 @@ extern "C" bool nucleus_skia_borrow_text_layout(
         return borrow != nullptr
             && body != nullptr
             && borrow(handle, bodyContext, body);
+    });
+}
+
+struct LabelRun::Impl {
+    SkFont font;
+    SkPaint paint;
+    float scale;
+    float width;
+    std::vector<PositionedGlyph> glyphs;
+    std::vector<SkPoint> positions;
+};
+
+namespace {
+// Read exactly one draw from the picture that also drives general painting.
+// Metrics or character advances cannot substitute for the shaped positions.
+class ReadLabel final : public SkNoDrawCanvas {
+public:
+    explicit ReadLabel(LabelRun::Impl& result)
+        : SkNoDrawCanvas(SkIRect::MakeLTRB(-16384, -16384, 16384, 16384)), out(result) {}
+
+    void onDrawTextBlob(const SkTextBlob* blob, float x, float y, const SkPaint& paint) override {
+        if (x != 0 || y != 0 || !getTotalMatrix().isIdentity() ||
+            paint.getStyle() != SkPaint::kFill_Style || !paint.isSrcOver() ||
+            paint.getShader() || paint.getMaskFilter() || paint.getColorFilter() ||
+            paint.getPathEffect() || paint.getImageFilter()) return;
+        SkTextBlob::Iter iter(*blob);
+        SkTextBlob::Iter::ExperimentalRun run, extra;
+        if (!iter.experimentalNext(&run) || iter.experimentalNext(&extra) ||
+            run.count < 1 || run.count > 64) return;
+        const auto& font = run.font;
+        if (!font.getTypeface() || font.getScaleX() != 1 || font.getSkewX() != 0 ||
+            !(font.getSize() > 0 && font.getSize() * out.scale <= 96)) return;
+        const uint32_t flags = uint32_t(font.getEdging()) | (uint32_t(font.getHinting()) << 2)
+            | (font.isForceAutoHinting() << 4) | (font.isEmbeddedBitmaps() << 5)
+            | (font.isSubpixel() << 6) | (font.isLinearMetrics() << 7)
+            | (font.isEmbolden() << 8) | (font.isBaselineSnap() << 9)
+            | (paint.isAntiAlias() << 10) | (paint.isDither() << 11);
+        out.font = font;
+        out.paint = paint;
+        auto scaled = font;
+        scaled.setSize(font.getSize() * out.scale);
+        std::array<SkRect, 64> bounds;
+        const auto n = static_cast<size_t>(run.count);
+        scaled.getBounds({run.glyphs, n}, {bounds.data(), n}, &paint);
+        for (size_t i = 0; i < n; ++i) {
+            const auto position = run.positions[i];
+            const float px = position.x() * out.scale, py = position.y() * out.scale;
+            const auto box = bounds[i];
+            if (!(std::abs(px) <= 16384 && std::abs(py) <= 16384) ||
+                !box.isFinite() || box.width() > 128 || box.height() > 128 ||
+                std::abs(box.left()) > 256 || std::abs(box.top()) > 256) {
+                out.glyphs.clear();
+                return;
+            }
+            if (box.isEmpty()) continue;
+            // Include hinting and the subpixel antialias fringe. The slot
+            // starts at an integer translation of the original glyph.
+            const auto area = box.makeOffset(px, py).makeOutset(2, 2).roundOut();
+            out.positions.push_back(position);
+            out.glyphs.push_back({
+                font.getTypeface()->uniqueID(), flags, run.glyphs[i],
+                font.getSize(), px - std::floor(px), py - std::floor(py),
+                area.left(), area.top(), area.width(), area.height()});
+        }
+    }
+
+private:
+    LabelRun::Impl& out;
+};
+
+void readLabel(uintptr_t picture, float width, void* context) noexcept {
+    auto& result = *static_cast<LabelRun::Impl*>(context);
+    const auto* source = reinterpret_cast<const SkPicture*>(picture);
+    if (!source || !(width > 0) || result.width / width != result.scale ||
+        source->approximateOpCount() != 1) return;
+    if (!interopOr(false, [&] {
+        ReadLabel reader(result);
+        source->playback(&reader);
+        return true;
+    })) result.glyphs.clear();
+}
+} // namespace
+
+LabelRun::LabelRun(uint64_t layout, float width, float scale) noexcept {
+    interopVoid([&] {
+        auto result = std::make_shared<Impl>();
+        result->width = width;
+        result->scale = scale;
+        if (nucleus_skia_borrow_text_layout(layout, result.get(), &readLabel) &&
+            !result->glyphs.empty()) impl_ = std::move(result);
+    });
+}
+
+int32_t LabelRun::count() const noexcept {
+    return impl_ ? static_cast<int32_t>(impl_->glyphs.size()) : 0;
+}
+
+PositionedGlyph LabelRun::at(int32_t index) const noexcept {
+    return index >= 0 && index < count() ? impl_->glyphs[index] : PositionedGlyph{};
+}
+
+bool LabelRun::inkRows(int32_t index, Color color,
+                       std::span<uint8_t> rows [[clang::noescape]]) const noexcept {
+    const auto slot = at(index);
+    if (slot.width <= 0 || slot.width > 255 || slot.height <= 0 ||
+        rows.size() != static_cast<size_t>(slot.height * 2)) return false;
+    return interopOr(false, [&] {
+        // Measure once per new slot without a device readback. Use the
+        // same integer translation and paint as the atlas writer.
+        std::vector<uint32_t> pixels(slot.width * slot.height);
+        auto surface = makeRasterSurface(pixels.data(), slot.width, slot.height, slot.width * 4);
+        if (!surface.isValid() || !surface.getCanvas().drawGlyph(*this, index, 0, 0, color))
+            return false;
+        for (int y = 0; y < slot.height; ++y) {
+            int left = slot.width, right = 0;
+            for (int x = 0; x < slot.width; ++x) {
+                if (!pixels[y * slot.width + x]) continue;
+                if (!x || !y || x == slot.width - 1 || y == slot.height - 1) return false;
+                left = std::min(left, x);
+                right = x + 1;
+            }
+            rows[2 * y] = static_cast<uint8_t>(left);
+            rows[2 * y + 1] = static_cast<uint8_t>(right);
+        }
+        return true;
+    });
+}
+
+bool Canvas::drawGlyph(const LabelRun &run, int32_t index, int32_t x, int32_t y,
+                       Color color) const noexcept {
+    if (!isValid() || index < 0 || index >= run.count()) return false;
+    return interopOr(false, [&] {
+        auto& data = *run.impl_;
+        const auto& slot = data.glyphs[index];
+        const SkGlyphID glyph = slot.glyph;
+        auto paint = data.paint;
+        paint.setColor(SkColor4f{color.r, color.g, color.b, color.a}, nullptr);
+        auto* canvas = impl_->canvas;
+        SkAutoCanvasRestore saved(canvas, true);
+        canvas->clipIRect(SkIRect::MakeXYWH(x, y, slot.width, slot.height));
+        canvas->translate(x - slot.x, y - slot.y);
+        canvas->scale(data.scale, data.scale);
+        canvas->drawGlyphs({&glyph, 1}, {&data.positions[index], 1}, {0, 0}, data.font, paint);
+        return true;
     });
 }
 

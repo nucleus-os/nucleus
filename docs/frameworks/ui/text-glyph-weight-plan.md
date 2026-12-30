@@ -7,10 +7,11 @@ Status: active.
 Text on Linux has the weight and contrast it has on macOS at the same size,
 color, and scale. The Skia text backend achieves it from what the glyph
 itself knows (its font, size, the output's scale, and its own foreground
-color), the way CoreText's smoothing does: never from the luminance of what
-lies behind it, which the renderer does not know when it draws a layer's
-content, and never through a second glyph atlas or a compositor text path.
-Glyph advances and layout metrics do not change.
+color). The renderer can draw the ink before it knows the background.
+Apply the same smoothing to isolated paintings and
+[native atlas slots](../../graphics/rendering-architecture.md#glyph-composition),
+including their coverage measurements. Keep weight policy in rasterization.
+Glyph advances and layout metrics stay fixed.
 
 ## State today
 
@@ -42,7 +43,9 @@ Set the text surface properties explicitly (grayscale geometry, and the
 contrast and gamma the measurements call for) and enable FreeType's stem
 darkening if the measurements show stems lighter than macOS's, tuning its
 curve parameters only if its defaults do not match. Correct the backend's
-comment to say what sets them.
+comment to say what sets them. Repeat the
+[direct and isolated pixel comparisons](native-layout-qualification.md#direct-text-on-large-updates)
+for each change. A change to smoothing can change which glyphs touch.
 
 Gate: the Phase 1 fixtures match macOS within tolerance at every size,
 weight, scale, and polarity, on an sRGB output and on a wide-gamut HDR one; glyph advances and paragraph layout are

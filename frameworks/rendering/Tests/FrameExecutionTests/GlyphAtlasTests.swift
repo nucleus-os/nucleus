@@ -1,0 +1,131 @@
+import NucleusGraphics
+import RenderModel
+import Testing
+
+@testable import FrameExecution
+@testable import FramePlanning
+
+@Suite struct GlyphAtlasTests {
+    private final class Run: AtlasRun {
+        let count = 2
+        var phase: Float = 0
+        var face: UInt32 = 1
+        var advance: Int32 = 5
+        var measurements = 0
+
+        func inkRows(_ index: Int) -> [UInt8]? {
+            measurements += 1
+            return [1, 3, 1, 3, 1, 3, 1, 3]
+        }
+
+        func glyph(_ index: Int) -> AtlasGlyph {
+            AtlasGlyph(
+                face: face, options: 0, glyph: 7, size: 14,
+                phaseX: phase, phaseY: 0,
+                area: RegionRect(x: Int32(index) * advance, y: 0, width: 4, height: 4))
+        }
+    }
+
+    private final class Painter: ContentPainter {
+        let run = Run()
+        var reads = 0
+        var writes: [RegionRect] = []
+
+        func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
+            .init()
+        }
+
+        func range(of content: PaintContentStore.Content) -> ContentRange { .standard }
+
+        func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
+            reads += 1
+            return run
+        }
+
+        func image(
+            of production: PaintProduction, as drawing: PaintedImages<Int>.Drawing
+        ) -> MadeImage<Int> {
+            guard let place = drawing.place, drawing.glyph != nil else { return .unsupported }
+            writes.append(place.area)
+            return .made(place.page ?? writes.count)
+        }
+    }
+
+    private func label(_ id: UInt64, red: Float = 1, scale: Double = 1) -> PaintProduction {
+        var command = PaintCommand(kind: .textLayout, w: 16, h: 8, textLayoutHandle: id)
+        command.color = Color(r: red, g: 1, b: 1, a: 1)
+        command.overridesForeground = true
+        return PaintProduction(
+            layerID: id, revision: id,
+            content: .init(commands: [command], width: 16, height: 8), scale: scale,
+            extent: .init(width: UInt32(16 * scale), height: UInt32(8 * scale)), localDamage: nil)
+    }
+
+    @Test func placementAndInkHaveSeparateIdentities() throws {
+        let storage = ImageStorage(limits: .init(budget: 4096, ceiling: 4096))
+        let painter = Painter()
+        let atlas = GlyphAtlas<Int>(storage: storage, side: 32)
+        var work = PaintWork()
+        let first = try #require(atlas.resolve(label(1), by: painter, work: &work))
+        #expect(first.count == 2 && first[0].dx == first[1].dx + 5)
+        #expect(atlas.resolve(label(1), by: painter, work: &work) == first)
+        #expect(painter.reads == 1)
+        #expect(atlas.resolve(label(2), by: painter, work: &work) == first)
+        #expect(painter.reads == 2 && painter.writes.count == 1)
+        _ = atlas.resolve(label(3, red: 0.5), by: painter, work: &work)
+        _ = atlas.resolve(label(4, scale: 2), by: painter, work: &work)
+        painter.run.phase = 0.25
+        _ = atlas.resolve(label(5), by: painter, work: &work)
+        painter.run.face = 2
+        _ = atlas.resolve(label(6), by: painter, work: &work)
+        #expect(Set(painter.writes).count == 5)
+        #expect(work.glyphMisses == 5 && work.glyphs == 14)
+        #expect(atlas.resolve(label(7, scale: 1.5), by: painter, work: &work) == nil)
+    }
+
+    @Test func onlyOverlappingInkSharesOneSlot() {
+        let storage = ImageStorage(limits: .init(budget: 4096, ceiling: 4096))
+        let painter = Painter()
+        let atlas = GlyphAtlas<Int>(storage: storage, side: 32)
+        var work = PaintWork()
+        painter.run.advance = 1
+        #expect(atlas.resolve(label(1), by: painter, work: &work)?.count == 1)
+        #expect(painter.writes.first?.width == 5)
+        painter.run.advance = 2
+        #expect(atlas.resolve(label(2), by: painter, work: &work)?.count == 2)
+        painter.run.advance = 1
+        #expect(atlas.resolve(label(3), by: painter, work: &work)?.count == 1)
+        #expect(painter.run.measurements == 1 && painter.writes.count == 2)
+    }
+
+    @Test func pagesSurviveReadersButNeverARejectedWrite() throws {
+        let storage = ImageStorage(limits: .init(budget: 128, ceiling: 128))
+        let painter = Painter()
+        let atlas = GlyphAtlas<Int>(storage: storage, side: 4)
+        var work = PaintWork()
+        #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
+        atlas.settle(submitted: false)
+        storage.settle(submitted: nil)
+        #expect(atlas.page == nil && storage.takenBytes == 0)
+        #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
+        #expect(work.glyphMisses == 2)
+        let first = try #require(atlas.page)
+        atlas.settle(submitted: true)
+        storage.settle(submitted: 1)
+        #expect(atlas.resolve(label(1), by: painter, work: &work) != nil)
+        #expect(atlas.resolve(label(2, red: 0), by: painter, work: &work) == nil)
+        #expect(atlas.page == first)
+        atlas.settle(submitted: true)
+        storage.settle(submitted: 2)
+        #expect(storage.retiringBytes == 64)
+        #expect(atlas.resolve(label(2, red: 0), by: painter, work: &work) != nil)
+        #expect(atlas.page != first && storage.takenBytes == 128)
+        atlas.settle(submitted: true)
+        storage.settle(submitted: 3)
+        storage.finished(through: 2)
+        #expect(storage.takenBytes == 64)
+        storage.finished(through: 3)
+        storage.relieve()
+        #expect(atlas.page == nil && storage.takenBytes == 0)
+    }
+}

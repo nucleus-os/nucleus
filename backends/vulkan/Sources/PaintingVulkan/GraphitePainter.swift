@@ -94,12 +94,29 @@ import VulkanC
 
     // MARK: - Drawing
 
+    package func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
+        PaintProducer.glyphs(of: production)
+    }
+
+    var paintingNs: UInt64 = 0
+
     package func draw(
         _ production: PaintProduction, as drawing: PaintedImages<CompositionImage>.Drawing,
         into image: CompositionImage
     ) throws(CompositionError) {
+        let start = driver.timesPaintings ? ContinuousClock.now : nil
+        defer {
+            if let start { paintingNs &+= UInt64(start.duration(to: .now) / .nanoseconds(1)) }
+        }
         if let place = drawing.place {
             let canvas = try unsafe page(image, isNew: place.page == nil)
+            if let glyph = drawing.glyph {
+                guard
+                    unsafe PaintProducer.drawGlyph(
+                        glyph, at: place.area, on: canvas)
+                else { throw .painterFailed }
+                return
+            }
             unsafe PaintProducer.draw(
                 production, as: drawing.key, at: place.area, isClear: place.isClear,
                 from: sources, on: canvas)

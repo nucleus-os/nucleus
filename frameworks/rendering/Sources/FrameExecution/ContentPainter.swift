@@ -20,6 +20,9 @@ package protocol ContentPainter<Image> {
     /// enough for a page.
     func writer(of production: PaintProduction, range: ContentRange) -> PageWriter
 
+    /// Only when the painter can fill individual slots of the atlas.
+    func glyphs(of production: PaintProduction) -> (any AtlasRun)?
+
     /// Draw what `drawing` asks for of `production`, into an image of its own or
     /// where it says on a page. Returns whichever image that is.
     func image(
@@ -28,6 +31,8 @@ package protocol ContentPainter<Image> {
 }
 
 extension ContentPainter {
+    package func glyphs(of production: PaintProduction) -> (any AtlasRun)? { nil }
+
     package func writer(of production: PaintProduction, range: ContentRange) -> PageWriter {
         .recording
     }
@@ -41,6 +46,7 @@ extension PaintedImages {
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
+        var glyphs: [FrameDraws.Glyph] = []
         /// How to read a client's colors; nil where they are the working space's.
         private let decoding: ColorDecoding?
 
@@ -61,10 +67,12 @@ extension PaintedImages {
 
         /// What there is to draw from.
         package var layout: FrameDraws.Shown {
-            .init(
+            var shown = FrameDraws.Shown(
                 width: width, height: height,
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place, decoding: decoding)
+            shown.glyphs = glyphs
+            return shown
         }
     }
 
@@ -115,6 +123,15 @@ extension PaintedImages {
                 let production = request.production(
                     content: content, scale: target.fractionalScale)
                 let range = painter.range(of: content)
+                if request.allowsGlyphs, range == .standard,
+                    let glyphs = atlas.resolve(production, by: painter, work: &work)
+                {
+                    drawsInPlace(layerID: production.layerID, outputID: output)
+                    var result = Shown(
+                        width: production.width, height: production.height, parts: [])
+                    result.glyphs = glyphs
+                    return .drawn(result)
+                }
                 return paint(
                     production,
                     pictures: painter.dependencies(on: request.images, headroom: target.headroom),
@@ -132,7 +149,8 @@ extension PaintedImages {
                 }
             }
             switch shown {
-            case .drawn(let shown) where !shown.parts.isEmpty: images[request.content] = shown
+            case .drawn(let shown) where !shown.parts.isEmpty || !shown.glyphs.isEmpty:
+                images[request.content] = shown
             case .drawn, .failed: isComplete = false
             case .refused: return .refused
             }

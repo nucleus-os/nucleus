@@ -647,7 +647,9 @@ and incoming graphics state. Reuse restores the outgoing state and rebases
 payload, text and effect references into the ordered view recording. These
 slots stay on the main actor. Custom overrides always record the entire view.
 Layer transactions continue to publish complete comparable values. The
-paragraph registry remains the only glyph resource owner.
+paragraph registry owns the shaped text. A renderer can retain
+[rasterized glyphs](../graphics/rendering-architecture.md#glyph-composition)
+without retaining a paragraph or font.
 
 [PaintReplayIndex](../../frameworks/rendering/Sources/RenderModel/PaintReplayIndex.swift)
 indexes consecutive ranges in recording coordinates for bounded lists of
@@ -717,7 +719,10 @@ write. The view keeps the Graphite surface alive. A partial repaint
 samples the preceding revision into a fresh surface. No writer returns
 to a backing before its previous readers finish.
 
-The native composer packs small, simple paintings onto shared
+For [eligible text](../graphics/rendering-architecture.md#glyph-composition),
+the native composer places glyphs from an append-only atlas. The two
+devices share placement, grouping, clipping and retirement rules.
+The native composer packs other small, simple paintings onto shared
 [pages](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift).
 Each row groups nearby heights to accommodate fractional scaling. The
 row spacing leaves less than an eighth of a painting's height in padding.

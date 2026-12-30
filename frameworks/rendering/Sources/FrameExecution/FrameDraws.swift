@@ -94,6 +94,7 @@ package struct FrameDraws: Sendable {
         case content(FrameComposition.Content, tile: Int = 0)
         /// The page of that number, whichever of its paintings are shown.
         case page(UInt64)
+        case glyphs
         case image(FrameGraph.Resource)
     }
 
@@ -120,9 +121,17 @@ package struct FrameDraws: Sendable {
         }
     }
 
+    struct Glyph: Equatable, Sendable {
+        let area: RegionRect
+        /// Integer offsets from the label's origin to the atlas texels.
+        let dx: Int32
+        let dy: Int32
+    }
+
     /// What shows some content: one image of all its pixels, an image for each
     /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
+        var glyphs: [Glyph] = []
         /// The pixels of all of it.
         package let size: ImageSize
         /// Empty where one image holds everything.
@@ -689,6 +698,30 @@ package struct FrameDraws: Sendable {
             let (mapping, isCut) = texture.placing(width: size.width, height: size.height)
             let clip = isCut ? texture.dst.centeredRect : nil
             if isCut, clip == nil { return }
+            if !shown.glyphs.isEmpty {
+                guard let whole = mapping.destination.exactPixels,
+                    whole.width == size.width, whole.height == size.height
+                else { preconditionFailure("glyphs require a one-to-one mapping") }
+                let local = RegionRect(x: 0, y: 0, width: size.width, height: size.height)
+                for glyph in shown.glyphs {
+                    guard let visible = glyph.area.intersection(local) else { continue }
+                    let at = RegionRect(
+                        x: whole.x + visible.x, y: whole.y + visible.y,
+                        width: visible.width, height: visible.height)
+                    guard let part = at.intersection(clip ?? whole) else { continue }
+                    var quad = Quad(color: SIMD4(repeating: 1))
+                    let x = Float(glyph.area.x + glyph.dx)
+                    let y = Float(glyph.area.y + glyph.dy)
+                    quad.texels = SIMD4(
+                        x + 0.5, y + 0.5, x + Float(glyph.area.width) - 0.5,
+                        y + Float(glyph.area.height) - 0.5)
+                    quad.column = SIMD4(1, 0, Float(glyph.dx) - Float(whole.x), 0)
+                    quad.row = SIMD4(0, 1, Float(glyph.dy) - Float(whole.y), 0)
+                    quad.features = [.image, .exact]
+                    draws.append(.quad(quad, .quad, .glyphs, clip: part, opaque: nil))
+                }
+                return
+            }
             /// Draw the part of the content that an image of `size` holds.
             func append(
                 _ mapping: SourceMapping, of size: ImageSize, tile: Int, clip: RegionRect?,

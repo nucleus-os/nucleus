@@ -110,6 +110,7 @@ import SkiaGraphiteBridge
                 stores.storage.shortages == shortages ? .outdated : .exhausted, isPainted: false)
         }
         let settled = ContinuousClock.now
+        painter.paintingNs = 0
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             try resolve(
@@ -139,6 +140,7 @@ import SkiaGraphiteBridge
         work.scale = frame.target.fractionalScale
         var timings = RenderFrameTimings()
         timings.resolveNs = elapsedNanoseconds(settled, ContinuousClock.now)
+        timings.paintingNs = painter.paintingNs
         stores.drew(drawing)
         try submit(
             graph, of: frame.plan, over: (0, 0, 0, 1), work, as: serial,
@@ -338,6 +340,7 @@ import SkiaGraphiteBridge
                 switch input {
                 case .image(let resource): images[resource]
                 case .page(let number): stores.paintings.page(number)?.texture
+                case .glyphs: stores.paintings.glyphPage?.texture
                 case .content(let content, let tile):
                     contents[content].flatMap {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image.texture : nil

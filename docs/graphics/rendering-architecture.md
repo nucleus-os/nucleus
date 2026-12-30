@@ -190,7 +190,8 @@ commands or a device resource.
 
 ## Painting and composition
 
-Graphite paints text, paths, complex graphics and application shaders.
+Skia shapes text and supplies glyph ink. Graphite paints paths, complex
+graphics, application shaders and text that needs a recorded surface.
 A native composition encoder samples the resulting textures alongside imported
 images and retained groups. It draws ordinary fills, edges, shadows,
 materials, transformed layers, pointer blends and the final output
@@ -222,6 +223,38 @@ CPU fence wait to join encoders. If a paint operation depends on the
 destination, represent the read in the graph and implement its composition
 semantics before moving that path. Render pass count, queue submission
 count and frames in flight are independent.
+
+### Glyph composition
+
+Metal and Vulkan share one [atlas policy](../../frameworks/rendering/Sources/FrameExecution/GlyphAtlas.swift).
+Consider a standard-range, opaque foreground on a single plain text command
+at 1× or 2×. Every visible use of that painting must allow the same
+pixel-for-pixel mapping. A crop in source coordinates, transformed sampling,
+a rounded mask, vibrancy or a fade keeps the isolated painting. Ordinary
+damage clips can cut through a glyph. Other painters can decline the run.
+
+The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
+borrows the recorded paragraph synchronously and copies one positioned
+run of up to 64 glyphs. Placement follows the original shaped positions.
+The atlas keeps placements for up to 4,096 immutable paint, layout and
+scale combinations. It retains neither text nor fonts. Ink depends on
+typeface, font size and raster settings, glyph, scale, subpixel position
+and foreground. Store premultiplied color so a hit preserves the painter's
+edge coverage. On first use, a CPU raster gives conservative ink spans
+per row. Join overlapping spans into one slot in paint order. The key
+includes each member and its offset within the group. This lets adjacent
+digits reuse a slot even across strings, while marks that touch a base
+blend against transparent pixels before the result meets the background.
+
+Each renderer can admit one 1,024 × 1,024 page (4 MiB) and up to 8,192
+ink descriptions. Metal fills unused space through the shared texture's
+processor mapping. Vulkan records missing ink through Graphite before
+composition. Both encoders draw the same ordered, clipped, exact-texel
+quads. A hit needs no paint target or producer submission for that label.
+If space runs out, use ordinary painting and retire the full page after
+recording. Discard a page written by an aborted recording. Eviction drops
+all dependent placements. The image ledger accounts for old pages until
+their last readers finish. See the [paired checks](../frameworks/ui/native-layout-qualification.md#direct-text-on-large-updates).
 
 ### Pixel contract
 

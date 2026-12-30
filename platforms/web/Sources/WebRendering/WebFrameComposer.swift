@@ -167,6 +167,7 @@ final class WebFrameComposer {
                 switch input {
                 case .image(let resource): images[resource]
                 case .page(let number): stores.paintings.page(number)?.image
+                case .glyphs: stores.paintings.glyphPage?.image
                 case .content(let content, let tile):
                     contents[content].flatMap {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image.image : nil

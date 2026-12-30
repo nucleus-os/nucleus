@@ -37,8 +37,8 @@ package final class ViewLayerPublisher: ~Sendable {
     weak var semanticContext: UIContext?
     var visualLayers: [ViewID: VisualLayerCache] = [:]
     var placementLayers: [WindowID: PlacementLayerCache] = [:]
-    var paintCache: [PaintCacheKey: [PaintCacheEntry]] = [:]
-    var retainedPaintRegistrationCountStorage = 0
+    var paintCache: [PaintCacheKey: PaintCacheEntry] = [:]
+    var recentLabels = LabelPaints()
     var publishedRootViewIDs: [ViewID] = []
     /// The links the renderer holds, by the view that follows.
     var linkedViews: [ViewID: PublishedLinks] = [:]
@@ -94,12 +94,16 @@ package final class ViewLayerPublisher: ~Sendable {
 
         // Layout and display produce pure semantic snapshots. No visual mutation
         // occurs until the commit sink accepts the journal assembled below.
+        let started = ViewPublicationMetrics.measureTime ? ContinuousClock.now : nil
         LayoutScheduler.run(roots: roots.map(\.view))
         #if PUBLICATION_PHASES
         PublicationPhases.end(.schedule)
         #endif
 
         var metrics = ViewPublicationMetrics()
+        if let started {
+            metrics.scheduleNs = UInt64(started.duration(to: .now) / .nanoseconds(1))
+        }
         let sameRoots = publishedRootViewIDs.elementsEqual(roots.lazy.map(\.view.id))
         if sameRoots,
             canSkipPublication(
@@ -185,6 +189,9 @@ package final class ViewLayerPublisher: ~Sendable {
         if !sameRoots { publishedRootViewIDs = roots.map(\.view.id) }
         metrics.layersRetained = UInt64(visualLayers.count)
         metrics.layersHidden = UInt64(hiddenVisualLayerCount)
+        if let started {
+            metrics.publicationNs = UInt64(started.duration(to: .now) / .nanoseconds(1))
+        }
         lastMetrics = metrics
         publishMetrics(metrics)
 
@@ -264,7 +271,7 @@ package final class ViewLayerPublisher: ~Sendable {
     }
 
     package var retainedPaintRegistrationCount: Int {
-        retainedPaintRegistrationCountStorage
+        paintCache.count
     }
 
     package var publishedVisualLayerCount: Int {
@@ -277,7 +284,7 @@ package final class ViewLayerPublisher: ~Sendable {
             placementLayers.removeAll()
             linkedViews.removeAll()
             paintCache.removeAll()
-            retainedPaintRegistrationCountStorage = 0
+            recentLabels = LabelPaints()
             publishedRootViewIDs.removeAll()
             hiddenVisualLayerCount = 0
             lastMetrics = ViewPublicationMetrics()
@@ -304,7 +311,7 @@ package final class ViewLayerPublisher: ~Sendable {
             placementLayers.removeAll()
             linkedViews.removeAll()
             paintCache.removeAll()
-            retainedPaintRegistrationCountStorage = 0
+            recentLabels = LabelPaints()
             self.rootLayer = nil
             rootCreated = false
             rootAttached = false
@@ -416,10 +423,7 @@ package final class ViewLayerPublisher: ~Sendable {
                     shadow: nil,
                     backdropGroup: .none,
                     backdropMaterial: snapshot.layerKind == .backdrop ? initialBackdrop : nil,
-                    paintWidth: nil,
-                    paintHeight: nil,
-                    paintRecording: PaintRecording(),
-                    paintCacheKey: nil,
+                    paint: nil,
                     external: nil,
                     animationGeneration: 0,
                     dirtyGenerations: ViewDirtyGenerations(),
@@ -666,12 +670,7 @@ package final class ViewLayerPublisher: ~Sendable {
             metrics.cacheRemovals = UInt64(
                 cacheDelta.visualRemovals.count
                     + cacheDelta.placementRemovals.count)
-            metrics.paintCacheKeysReconciled = UInt64(
-                Set(cacheDelta.paintInsertions.keys)
-                    .union(
-                        cacheDelta.paintReferenceChanges.map(\.key)
-                    )
-                    .count)
+            metrics.paintCacheKeysReconciled = UInt64(cacheDelta.paintReferenceChanges.count)
 
             guard didMutate else {
                 transaction.abort()

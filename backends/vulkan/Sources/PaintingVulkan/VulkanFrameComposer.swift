@@ -103,6 +103,7 @@ import VulkanC
         let clock = ContinuousClock()
         let started = clock.now
         let output = frame.outputID
+        painter.paintingNs = 0
         let drawn = try submit(as: serial) { () throws(FrameRenderer.Failure) in
             try painting(frame.content, for: output, with: source) {
                 () throws(FrameRenderer.Failure) in
@@ -114,6 +115,7 @@ import VulkanC
         }
         gpu.composerDidAcquire(drawn.clients.acquired, at: serial)
         var timings = drawn.timings
+        timings.paintingNs = painter.paintingNs
         timings.planNs = frame.planNs
         timings.damageNs = frame.damageNs
         timings.resourceSummaryNs = frame.plan.resourceSummaryConstructionNs

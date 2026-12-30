@@ -72,6 +72,59 @@ import SkiaGraphiteBridge
 /// `PaintedImages` decides which are drawn, what of an older image still holds
 /// and how long each is kept.
 @safe package enum PaintProducer {
+    @safe private final class Glyphs: AtlasRun {
+        let run: nucleus.skia.LabelRun
+        let count: Int
+        let color: Color
+
+        init?(_ command: PaintCommand, scale: Float) {
+            unsafe self.run = nucleus.skia.LabelRun(
+                command.textLayoutHandle, command.w * scale, scale)
+            count = unsafe Int(run.count())
+            color = command.color
+            if count == 0 { return nil }
+        }
+
+        func inkRows(_ index: Int) -> [UInt8]? {
+            let height = unsafe run.at(Int32(index)).height
+            var rows = [UInt8](repeating: 0, count: 2 * Int(height))
+            var destination = rows.mutableSpan
+            guard unsafe run.inkRows(Int32(index), PaintRasterizer.paintColor(color), &destination)
+            else { return nil }
+            return rows
+        }
+
+        func glyph(_ index: Int) -> AtlasGlyph {
+            let ink = unsafe run.at(Int32(index))
+            return AtlasGlyph(
+                face: ink.face, options: ink.options, glyph: ink.glyph, size: ink.size,
+                phaseX: ink.phaseX, phaseY: ink.phaseY,
+                area: RegionRect(x: ink.x, y: ink.y, width: ink.width, height: ink.height))
+        }
+    }
+
+    package static func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
+        guard let command = label(of: production) else { return nil }
+        return Glyphs(command, scale: Float(production.scale))
+    }
+
+    package static func drawGlyph(
+        _ glyph: AtlasDrawing,
+        at area: RegionRect, on canvas: nucleus.skia.Canvas
+    ) -> Bool {
+        guard let glyphs = glyph.run as? Glyphs else { return false }
+        let color = PaintRasterizer.paintColor(glyphs.color)
+        for index in glyph.indices {
+            let original = unsafe glyphs.run.at(Int32(index))
+            guard
+                unsafe canvas.drawGlyph(
+                    glyphs.run, Int32(index), area.x + original.x - glyph.bounds.x,
+                    area.y + original.y - glyph.bounds.y, color)
+            else { return false }
+        }
+        return true
+    }
+
     /// Cover `canvas`, which has the pixels `key` holds of `production`: all
     /// of them drawn, or `previous` with its damage alone drawn again. The
     /// canvas can take another drawing afterwards.

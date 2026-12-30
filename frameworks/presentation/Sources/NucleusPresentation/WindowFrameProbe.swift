@@ -62,6 +62,8 @@ package struct WindowFrameProbe: Sendable {
         package var candidates: UInt64 = 0
         package var drawn: UInt64 = 0
         package var painted: UInt64 = 0
+        package var glyphs: UInt64 = 0
+        package var glyphMisses: UInt64 = 0
         package var damagePixels: UInt64 = 0
         package var targetPixels: UInt64 = 0
         package var directTarget = false
@@ -72,6 +74,8 @@ package struct WindowFrameProbe: Sendable {
         package var damageNs: UInt64 = 0
         package var accumulatorNs: UInt64 = 0
         package var resolveNs: UInt64 = 0
+        package var paintingNs: UInt64 = 0
+        package var snapNs: UInt64 = 0
         package var compositeNs: UInt64 = 0
         package var submitNs: UInt64 = 0
         /// Host clock boundaries for the publication, followed by this

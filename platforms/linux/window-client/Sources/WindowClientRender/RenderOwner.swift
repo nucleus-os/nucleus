@@ -417,7 +417,9 @@ private final class RenderOwner {
         let before = core.compiledRecordCount
         var measurement: (serial: UInt64, renderer: UInt64, work: WindowFrameProbe.Work)?
         let rendering = frame.probe.map { _ in renderNow() }
-        let submitted = core.renderReady(backend: presenter, adopted: publication) { report in
+        let submitted = core.renderReady(
+            backend: presenter, adopted: publication, timesPaintings: frame.probe != nil
+        ) { report in
             if let probe = frame.probe, let rendering, let telemetry = report.telemetry {
                 measurement = (
                     telemetry.frameSerial, telemetry.timings.totalNs,

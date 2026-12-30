@@ -72,6 +72,8 @@ package struct PaintWork: Equatable, Sendable {
     package var partial: UInt64 = 0
     /// Paintings whose commands were drawn where they are shown.
     package var inPlace: UInt64 = 0
+    package var glyphs: UInt64 = 0
+    package var glyphMisses: UInt64 = 0
 
     package init(whole: UInt64 = 0, partial: UInt64 = 0, inPlace: UInt64 = 0) {
         self.whole = whole
@@ -105,14 +107,16 @@ package final class PaintedImages<Image> {
         /// Where on a page all of it is to be drawn; nil for an image of its
         /// own.
         package let place: PaintPlace<Image>?
+        package let glyph: AtlasDrawing?
 
         init(
             key: PaintKey, previous: (image: Image, damage: PlanRect)? = nil,
-            place: PaintPlace<Image>? = nil
+            place: PaintPlace<Image>? = nil, glyph: AtlasDrawing? = nil
         ) {
             self.key = key
             self.previous = previous
             self.place = place
+            self.glyph = glyph
         }
     }
 
@@ -305,9 +309,14 @@ package final class PaintedImages<Image> {
     private var unfinished: [(recording: UInt64, serial: UInt64)] = []
     /// The layers with something that no submitted recording has drawn yet.
     private var undrawnLayers: [UInt64] = []
-    private var work = PaintWork()
+    var work = PaintWork()
+    let atlas: GlyphAtlas<Image>
+    package var glyphPage: Image? { atlas.page }
 
-    package init(storage: ImageStorage) { self.storage = storage }
+    package init(storage: ImageStorage) {
+        self.storage = storage
+        atlas = GlyphAtlas(storage: storage)
+    }
 
     /// How many paintings there are.
     package var count: Int { layers.values.reduce(0) { $0 + $1.count } }
@@ -659,6 +668,7 @@ package final class PaintedImages<Image> {
     /// content an image replaced went when it was made, so one that was never
     /// drawn is next drawn whole.
     package func settle(submitted serial: UInt64?) {
+        atlas.settle(submitted: serial != nil)
         if let serial { unfinished.append((recording, serial)) }
         recording += 1
         for layer in undrawnLayers {
@@ -678,6 +688,7 @@ package final class PaintedImages<Image> {
 
     /// The device's context is gone, with every image made in it.
     package func removeAll() {
+        atlas.discard()
         for layer in layers.values {
             for entry in layer.whole { storage.release(entry.lease) }
             for entries in layer.tiles.values {

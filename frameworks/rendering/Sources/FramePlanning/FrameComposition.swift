@@ -643,6 +643,9 @@ package struct FrameComposition: Sendable {
                 guard known.insert(.texture(reference)).inserted else {
                     if let place = painted[reference] {
                         var request = paintings[place]
+                        request.allowsGlyphs =
+                            request.allowsGlyphs && quad.allowsGlyphs
+                            && request.extent == quad.paintExtent
                         request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
                         if let extent = quad.paintExtent {
                             let held = request.extent ?? extent
@@ -661,7 +664,8 @@ package struct FrameComposition: Sendable {
                             layerID: quad.layerId, reference: reference,
                             localDamage: quad.localPaintDamage, shown: shown,
                             extent: quad.paintExtent,
-                            images: needImages(of: PaintContentHandle(raw: handle.raw))))
+                            images: needImages(of: PaintContentHandle(raw: handle.raw)),
+                            allowsGlyphs: quad.allowsGlyphs))
                 } else {
                     imports.append(reference)
                 }

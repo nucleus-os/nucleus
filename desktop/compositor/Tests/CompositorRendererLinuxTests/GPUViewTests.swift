@@ -21,9 +21,11 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     private let output: ScanoutBuffer
 
     private let side: Int
+    private let scale: Double
 
-    init(side: Int = 64) throws {
+    init(side: Int = 64, scale: Int = 2) throws {
         self.side = side
+        self.scale = Double(scale)
         node = try ExternalImageDmaBufTests.NodeCore(applicationName: "GPUViewTests")
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -45,19 +47,30 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 
     func attachOutput() {
         node.core.attachOutputGeometry(
-            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
-            logicalHeight: Double(side) / 2, pixelWidth: UInt32(side), pixelHeight: UInt32(side),
-            fractionalScale: 2)
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / scale,
+            logicalHeight: Double(side) / scale, pixelWidth: UInt32(side),
+            pixelHeight: UInt32(side),
+            fractionalScale: scale)
     }
 
     func capture() throws -> GPUViewTestPixels {
         var reused: Bool?
+        var glyphs: UInt64 = 0
+        var misses: UInt64 = 0
+        var repainted: UInt64 = 0
         let image = try ExternalImageDmaBufTests().captureComposition(
             scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side
-        ) { reused = $0.telemetry?.planning.reused }
+        ) {
+            reused = $0.telemetry?.planning.reused
+            glyphs = $0.telemetry?.glyphCount ?? 0
+            misses = $0.telemetry?.glyphMissCount ?? 0
+            repainted = $0.telemetry?.paintRepaintCount ?? 0
+        }
         node.core.waitForGpuIdle()
         node.core.releaseRetiredGpuResources()
-        return .init(bytes: image.pixels, width: image.width, reusedPlan: reused)
+        return .init(
+            bytes: image.pixels, width: image.width, reusedPlan: reused, glyphs: glyphs,
+            glyphMisses: misses, repainted: repainted)
     }
 
     func shutDown() {
@@ -70,8 +83,16 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 /// `GPUView` on Vulkan. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
-    @Test func gpuDRM_tableMatchesFreshScene() throws {
-        try TablePixels.compare(make: { try LinuxRenderer(side: TablePixels.side) }) {
+    @Test(arguments: [1, 2]) func gpuDRM_glyphsMatchIsolatedText(scale: Int) throws {
+        try TablePixels.compareText(scale: scale) {
+            try LinuxRenderer(side: 512 * scale, scale: scale)
+        }
+    }
+
+    @Test(arguments: [1, 2]) func gpuDRM_tableMatchesFreshScene(scale: Int) throws {
+        try TablePixels.compare(make: {
+            try LinuxRenderer(side: TablePixels.side * scale, scale: scale)
+        }) {
             $0.detachOutput()
         }
     }

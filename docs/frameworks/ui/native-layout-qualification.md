@@ -1334,7 +1334,7 @@ including waits between callbacks.
 | Linux original | 151 | 6.01 / 6.78 | 2.83 / 3.98 | 19.59 / 28.72 | 26.60 |
 | Linux repeat | 0 | 0.95 / 1.49 | 0.75 / 1.03 | 9.55 / 14.34 | 13.87 |
 
-**Both miss the 8.33 ms work budget at p99.** On Mac, instructions
+**Both repeats above missed the 8.33 ms work budget at p99.** On Mac, instructions
 per step fell from 201.5 to 82.3 million. Of 250 submissions, 216
 drawables reported a presentation time and 34 were untimed. All 250
 Linux reports were Wayland estimates. Neither run supplies refresh
@@ -1385,8 +1385,8 @@ Layout hits bypass the native shaper. The UI context holds up to
 and one current recording per entry. This bounds entry count and input
 size. It does not measure native heap bytes or extend the lifetime of
 GPU paintings. The counts distinguish layout reuse, registration and
-actual repainting. Measure registration and rasterization separately
-before adding any longer-lived painting store.
+actual repainting. The [next comparison](#direct-text-on-large-updates)
+separates registration from painting.
 
 The original Vulkan comparison failed on 24 steps. One glyph's local
 position of 49.124969 pixels rounded to 643.125 at page offset 594,
@@ -1426,6 +1426,94 @@ The Metal (`20261230T071340.195Z-2331767885`) and Vulkan
 (`20261230T071338.079Z-3111098191`) table replays again matched all
 250 fresh frames with zero full plans on the live renderer. Layout and
 paint registration counts were unchanged on both.
+
+### Direct text on large updates
+
+Use the [same table, hosts and controls](#large-table-updates) at fixed
+120 Hz. The [timing fixture](../../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+joins a publication and the renderer report by window and submission.
+Compare the mean of all joined frames with the mean of the ten longest
+callback-to-submit intervals, using those same ten frames for every stage.
+`means` and `slow10` report nanoseconds in this order, except for the count.
+
+1. Callback to submit, callback to enqueue, UI publication, layout schedule,
+   registration, new registration count.
+2. Enqueue to render entry, planning, damage, resolution, painting.
+3. Composition draw construction, producer submission, native submission.
+
+Scheduling and registration are inside publication. Painting is inside
+resolution. It measures host time producing paint images, including CPU
+rasterization on the Mac and recording the painter on Vulkan. Producer
+submission includes the handoff to the native queue. These are overlapping
+host intervals. They leave GPU execution, energy and scanout unmeasured.
+Individual paint and registration timers run only with a timing probe.
+
+**December 30, 2026 UTC.** Compare the instrumented starting point with
+the same application retaining [accepted registrations](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+and then with [glyph composition](../../graphics/rendering-architecture.md#glyph-composition).
+All figures below are ms. Each pair in the stage table gives the overall
+mean and the mean on the ten slowest frames.
+
+| Host and run | Callback to submit | Publication | Inside registration | Plan | Damage | Resolve | Inside painting | Native submit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac start `20261230T072544.572Z-3380220291` | 7.17 / 10.93 | 1.79 / 3.09 | 0.12 / 0.20 | 0.63 / 1.03 | 0.48 / 0.66 | 2.27 / 3.27 | 1.13 / 1.71 | 0.18 / 0.29 |
+| Mac reuse `20261230T072916.511Z-3243405043` | 6.57 / 9.94 | 1.23 / 2.16 | 0 / 0 | 0.63 / 1.02 | 0.49 / 0.67 | 2.30 / 3.34 | 1.14 / 1.74 | 0.16 / 0.28 |
+| Mac direct `20261230T075919.451Z-3725057184` | 5.00 / 7.78 | 1.34 / 2.28 | 0 / 0 | 0.72 / 1.18 | 0.55 / 0.78 | 0.29 / 0.45 | 0 / 0 | 0.29 / 0.45 |
+| Linux start `20261230T072612.760Z-1383888666` | 9.20 / 14.78 | 2.86 / 4.58 | 0.25 / 0.37 | 0.91 / 1.45 | 0.70 / 0.91 | 1.42 / 2.46 | 0.58 / 1.05 | 0.11 / 0.15 |
+| Linux reuse `20261230T073032.987Z-1945425044` | 8.13 / 12.16 | 2.13 / 3.49 | 0 / 0 | 0.85 / 1.36 | 0.68 / 0.94 | 1.36 / 2.03 | 0.56 / 0.83 | 0.10 / 0.17 |
+| Linux direct `20261230T075914.894Z-4169429617` | 7.21 / 12.33 | 2.15 / 3.87 | 0 / 0 | 0.89 / 1.43 | 0.71 / 0.98 | 0.30 / 0.56 | 0 / 0 | 0.10 / 0.21 |
+
+Keeping registrations removed the cost of creating them again. It left
+240 labels to paint in the median update on both machines. The time
+spent producing those paintings was essentially unchanged.
+The direct runs joined all 250 updates on each host. Neither rebuilt a
+plan, registered paint, filled a slot or produced a whole label image.
+The median update resolved 1,200 glyph quads on Metal and 1,195 on
+Vulkan, including joined groups. Draw construction rose from 0.12 to
+0.19 ms on the Mac and from 0.26 to 0.51 ms on Linux relative to reuse.
+The producer handoff on Linux fell from 0.16 ms to less than 0.001 ms.
+On the Mac, instructions per step went from 82.0 million at the start
+to 76.3 million with registration reuse and 51.6 million with direct text.
+
+**Budget and controls.** The table columns give median / p99 callback
+to submission in ms. The last three columns use the same measure for
+active callbacks in the direct runs. The first Linux text edit followed
+a rest, leaving 119 active callbacks per 120 edits. Both hosts measured
+all 696 scroll moves.
+
+| Host | Start | Reuse | Direct | Elapsed ms/step, start → direct | Small text | Same edit with more content | Scroll |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac | 8.05 / 10.96 | 7.37 / 10.02 | 5.52 / 7.84 | 9.30 → 8.33 | 2.31 / 3.13 | 2.20 / 3.28 | 2.33 / 3.52 |
+| Linux | 9.68 / 15.42 | 8.80 / 12.34 | 7.44 / 13.07 | 13.94 → 11.30 | 0.81 / 1.45 | 0.81 / 2.10 | 0.90 / 1.73 |
+
+The Mac met the 8.33 ms work budget with a maximum of 8.11 ms and 249
+drawable times. One table drawable and two of 720 scroll submissions
+were untimed. Linux missed the work budget at p99. Its ten slowest frames
+spent 6.38 ms on average before enqueue, including 3.87 ms in publication,
+and 0.22 ms between enqueue and render entry. Separate mutation, layer
+transaction and publication work there before further changes to text.
+The Linux tail varied even before direct text. These single launches do
+not resolve the difference in p99 between reuse and direct. All Linux
+times for displayed frames were estimates. Neither host proves visible
+cadence or performance on modest hardware.
+
+**Pixel proof.** Run the same GPU lanes as above with `--filter GPUViewTests`.
+At both 1× and 2×, compare each of 250 warmed steps to an independently
+published full redraw. A half-point corner outside each number's ink
+forces the reference through isolated label painting. Require no atlas
+draws there. Require an advancing image, a retained plan, direct text,
+zero registrations, zero slot fills and zero repainted labels on the live
+side. Check mixed scripts, combining marks, emoji and overlapping ink
+against the same isolation rule. Comparing separate glyphs directly over
+the background first failed on Arabic. Grouping touching ink within a slot
+preserves the rounding of a single blend.
+
+The Metal (`20261230T075645.655Z-478772314`) and Vulkan
+(`20261230T075641.130Z-3887891253`) comparisons matched every byte
+on all 1,000 table frames. Each replay reused 52,560 registrations and
+created 74 layouts. Linux unit run `20261230T075715.689Z-3506092329`
+covered failed publication, font replacement, bounded eviction, subpixel
+identity, overlap, damage clipping, aborted writes and readers in flight.
 
 ### Final surface traffic
 

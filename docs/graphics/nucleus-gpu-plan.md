@@ -2,7 +2,8 @@
 
 Status: active. Phase 1 is complete within system architecture Phase 9.
 Phase 2 is active. Direct Vulkan drawing and Linux Slang packaging came
-forward for an interactive consumer. The compositor [draws through Graphite](native-render-qualification.md#graphite-composition),
+forward for an interactive consumer. The compositor has its own
+[native encoder](rendering-architecture.md#painting-and-composition),
 so no renderer work waits on this plan's drawing.
 
 ## Invariant

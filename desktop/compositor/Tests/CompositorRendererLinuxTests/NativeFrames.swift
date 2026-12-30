@@ -641,7 +641,7 @@ final class HeldProducer {
         ) { wanted in
             switch wanted {
             case .content(let sampled, tile: _): content ?? inputs.images[sampled]
-            case .page: nil
+            case .page, .glyphs: nil
             case .image(let resource):
                 source != nil && resource == .composition ? source : image
             }

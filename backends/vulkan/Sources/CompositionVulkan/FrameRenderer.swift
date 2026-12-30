@@ -405,6 +405,10 @@ package final class FrameRenderer {
     private struct Painting: ContentPainter {
         let renderer: FrameRenderer
 
+        func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
+            renderer.painter.glyphs(of: production)
+        }
+
         func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
             renderer.painter.dependencies(on: pictures, headroom: headroom)
         }
@@ -615,6 +619,7 @@ package final class FrameRenderer {
                         $0.parts.indices.contains(tile) ? $0.parts[tile].image : nil
                     }
                 case .page(let number): stores.paintings.page(number)
+                case .glyphs: stores.paintings.glyphPage
                 case .image(let image): work.images[image]
                 }
             }

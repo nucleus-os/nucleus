@@ -27,6 +27,8 @@ import Glibc
     let context: nucleus.skia.GraphiteContext
     /// Whether each pass of a timed submission is timed too.
     package let timesPasses: Bool
+    /// Only a window timing probe pays for a clock read around every paint.
+    package internal(set) var timesPaintings = false
     /// Records paintings and uploads. Only the driver snaps it.
     package let recorder: nucleus.skia.Recorder
     /// The bound on all that is kept for frames, by the composer too. What

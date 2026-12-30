@@ -432,6 +432,8 @@ package struct FramePaintRequest: Sendable {
     /// The decoded images the painting's commands draw. Only a composition
     /// given the painting knows them.
     package var images: [UInt64] = []
+    /// All appearances must admit the same pixel-for-pixel sampling.
+    package var allowsGlyphs = false
 
     /// What operations sample of it.
     package var content: FrameComposition.Content { .texture(reference) }
@@ -443,6 +445,11 @@ package struct FramePaintRequest: Sendable {
 }
 
 extension TextureQuad {
+    var allowsGlyphs: Bool {
+        alpha == 1 && blendMode == .srcOver && transform == .none && src == nil
+            && maskRRect == nil && foregroundVibrancy == nil && opaqueRect == nil
+    }
+
     /// The size of the painting where it lies on whole pixels.
     var paintExtent: PixelSize? {
         guard src == nil, let pixels = mapping.destination.wholePixels else { return nil }

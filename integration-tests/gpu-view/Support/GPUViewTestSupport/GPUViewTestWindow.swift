@@ -24,11 +24,21 @@ package struct GPUViewTestPixels {
     let width: Int
 
     let reusedPlan: Bool?
+    let glyphs: UInt64
+    let glyphMisses: UInt64
+    let repainted: UInt64
 
-    package init(bytes: [UInt8], width: Int, reusedPlan: Bool? = nil) {
+    package init(
+        bytes: [UInt8], width: Int, reusedPlan: Bool? = nil, glyphs: UInt64 = 0,
+        glyphMisses: UInt64 = 0,
+        repainted: UInt64 = 0
+    ) {
         self.bytes = bytes
         self.width = width
         self.reusedPlan = reusedPlan
+        self.glyphs = glyphs
+        self.glyphMisses = glyphMisses
+        self.repainted = repainted
     }
 
     func pixel(_ x: Int, _ y: Int) -> [UInt8] {

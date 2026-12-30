@@ -5,6 +5,7 @@ package struct RenderFrameTimings: Sendable, Equatable {
     package var planNs: UInt64 = 0
     package var resourceSummaryNs: UInt64 = 0
     package var resolveNs: UInt64 = 0
+    package var paintingNs: UInt64 = 0
     package var accumulatorNs: UInt64 = 0
     package var damageNs: UInt64 = 0
     package var compositeNs: UInt64 = 0
@@ -150,6 +151,8 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var directTarget = false
     package var fullDamage: Bool = false
     package var paintRepaintCount: UInt64 = 0
+    package var glyphCount: UInt64 = 0
+    package var glyphMissCount: UInt64 = 0
     package var partialPaintRepaintCount: UInt64 = 0
     /// Paintings drawn where they are shown, with no texture of their own.
     package var paintInPlaceCount: UInt64 = 0

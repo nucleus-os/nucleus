@@ -120,10 +120,20 @@ import SkiaGraphiteBridge
         return page
     }
 
+    func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
+        PaintProducer.glyphs(of: production)
+    }
+
+    var paintingNs: UInt64 = 0
+
     func image(
         of production: PaintProduction, as drawing: PaintedImages<PaintImage>.Drawing
     ) -> MadeImage<PaintImage> {
         let key = drawing.key
+        let start = driver.timesPaintings ? ContinuousClock.now : nil
+        defer {
+            if let start { paintingNs &+= UInt64(start.duration(to: .now) / .nanoseconds(1)) }
+        }
         if let place = drawing.place {
             let image: PaintImage
             let canvas: nucleus.skia.Canvas
@@ -150,6 +160,13 @@ import SkiaGraphiteBridge
                 unsafe canvas = surface.getCanvas()
                 unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
                 unsafe image.canvas = canvas
+            }
+            if let glyph = drawing.glyph {
+                guard
+                    unsafe PaintProducer.drawGlyph(
+                        glyph, at: place.area, on: canvas)
+                else { return .unsupported }
+                return .made(image)
             }
             unsafe PaintProducer.draw(
                 production, as: key, at: place.area, isClear: place.isClear,

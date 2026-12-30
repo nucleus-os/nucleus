@@ -16,6 +16,8 @@ package import RenderModel
 /// before may sample it, which drawing there has to wait for. The painter keeps
 /// the images it draws into or reads until the device is done with them.
 package protocol FramePainter: AnyObject {
+    func glyphs(of production: PaintProduction) -> (any AtlasRun)?
+
     /// Find `pictures`, which the paintings to be drawn next draw.
     func gather(_ pictures: [UInt64])
 

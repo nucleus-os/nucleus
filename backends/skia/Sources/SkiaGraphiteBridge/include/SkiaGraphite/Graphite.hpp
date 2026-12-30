@@ -575,6 +575,30 @@ TextLayoutBorrowInstallStatus installTextLayoutBorrow(
     TextLayoutBorrow borrow) noexcept;
 bool hasTextLayoutBorrow() noexcept;
 
+/// One glyph's raster identity and padded bounds in the label's pixels.
+struct PositionedGlyph {
+    uint32_t face = 0, options = 0, glyph = 0;
+    float size = 0, phaseX = 0, phaseY = 0;
+    int32_t x = 0, y = 0, width = 0, height = 0;
+};
+
+/// A copy of the positions and font of a plain run. No pointer into the
+/// paragraph, its picture or its text blob survives the synchronous borrow.
+class LabelRun {
+public:
+    struct Impl;
+    NUCLEUS_SKIA_OWNED_VALUE(LabelRun)
+    LabelRun(uint64_t layout, float width, float scale) noexcept;
+    int32_t count() const noexcept;
+    PositionedGlyph at(int32_t index) const noexcept;
+    bool inkRows(int32_t index, Color color,
+                 std::span<uint8_t> rows [[clang::noescape]]) const noexcept;
+
+private:
+    friend class Canvas;
+    std::shared_ptr<Impl> impl_;
+};
+
 /// A surface-backed canvas. Drawing commands are recorded into the surface's
 /// recorder until the next recording snap. The shared surface keeps the Skia
 /// objects alive, but not the externally owned Vulkan device, so this type
@@ -586,6 +610,8 @@ public:
     explicit Canvas(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     void clear(Color color) const noexcept;
+    bool drawGlyph(const LabelRun &run, int32_t index, int32_t x, int32_t y,
+                   Color color) const noexcept;
 
     // --- Save / clip stack ---
     void save() const noexcept;

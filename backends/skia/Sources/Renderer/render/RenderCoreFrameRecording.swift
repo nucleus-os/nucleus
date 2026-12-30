@@ -33,6 +33,8 @@ extension RenderFrameTelemetry {
         work.candidates = UInt64(repairCandidates)
         work.drawn = drawnOperationCount
         work.painted = paintRepaintCount
+        work.glyphs = glyphCount
+        work.glyphMisses = glyphMissCount
         work.damagePixels = damagePixelCount
         work.targetPixels = targetPixelCount
         work.directTarget = directTarget
@@ -43,6 +45,8 @@ extension RenderFrameTelemetry {
         work.damageNs = timings.damageNs
         work.accumulatorNs = timings.accumulatorNs
         work.resolveNs = timings.resolveNs
+        work.paintingNs = timings.paintingNs
+        work.snapNs = timings.frameSnapNs
         work.compositeNs = timings.compositeNs
         work.submitNs = timings.submitNs
         return work
@@ -314,6 +318,8 @@ extension RenderCore {
         telemetry.fullDamage = prepared.damage.full
         if let work = composer?.kept.takePaintWork() {
             telemetry.paintRepaintCount = work.paintings
+            telemetry.glyphCount = work.glyphs
+            telemetry.glyphMissCount = work.glyphMisses
             telemetry.partialPaintRepaintCount = work.partial
             telemetry.fullPaintRepaintCount = work.whole
             telemetry.paintInPlaceCount = work.inPlace
@@ -362,9 +368,12 @@ extension RenderCore {
     @discardableResult
     package func renderReady<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]? = nil, adopted publication: ScenePublication,
+        timesPaintings: Bool = false,
         report: (OutputFrameReport) -> Void = { _ in }
     ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
-        renderOutputs(
+        frameDriver?.timesPaintings = timesPaintings
+        defer { frameDriver?.timesPaintings = false }
+        return renderOutputs(
             backend: backend, outputs: outputs, adopted: publication, scanout: nil, report: report)
     }
 

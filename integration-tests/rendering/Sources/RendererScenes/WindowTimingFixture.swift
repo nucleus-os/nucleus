@@ -1,6 +1,7 @@
 import Foundation
 import NucleusPresentation
 import NucleusSynchronization
+internal import NucleusUI
 
 /// A single-window application marks the content it is about to publish.
 /// Record only the declared span and explicit responses to test input.
@@ -12,6 +13,7 @@ package final class WindowTimingFixture {
         var ended = false
         var finished = false
         var steps = Set<Int>()
+        var publications: [WindowFrameProbe.ID: ViewPublicationMetrics] = [:]
     }
 
     private let recording = Lock(Recording())
@@ -19,15 +21,18 @@ package final class WindowTimingFixture {
     private var admitted = false
     private var step = 0
     private var steps: ClosedRange<Int>?
+    private weak var scene: WindowScene?
 
     package init?() {
         guard CommandLine.arguments.contains("--frame-timing") else { return nil }
+        ViewPublicationMetrics.measureTime = true
         WindowFrameProbe.capture = { [weak self] window, input in
             self?.capture(window: window, input: input)
         }
     }
 
-    func moving(_ step: Int, during steps: ClosedRange<Int>) {
+    func moving(_ step: Int, during steps: ClosedRange<Int>, in scene: WindowScene?) {
+        self.scene = scene
         self.step = step
         self.steps = steps
     }
@@ -44,20 +49,25 @@ package final class WindowTimingFixture {
         if let response, input.contains(response.occurred) { admitted = true }
         let marker = admitted ? response : nil
         guard measuring || marker != nil else { return nil }
+        let publication = scene?.lastPublicationMetrics
         return WindowFrameProbe { [recording] id, event in
             guard id.window == window else { return }
             let line: String? = recording.withLock { state in
                 state.history.record(
                     id, event, run: measuring ? 1 : nil, effects: marker.map { [$0.effect] } ?? [])
                 guard state.history.samples[id]?.end != nil else { return nil }
-                if measuring { state.steps.insert(markerStep) }
+                if measuring {
+                    state.steps.insert(markerStep)
+                    state.publications[id] = publication
+                }
                 if final { state.ended = true }
                 // A frame without a time settles sooner than those before it.
                 if state.ended, !state.finished,
                     state.history.samples.values.allSatisfy({ $0.run != 1 || $0.settled })
                 {
                     state.finished = true
-                    return Self.summary(state.history) + " steps=\(state.steps.count)"
+                    return Self.summary(state.history) + Self.stages(state)
+                        + " steps=\(state.steps.count)"
                 }
                 guard let marker, !state.answered.contains(marker.effect) else { return nil }
                 let prefix = "effect \(marker.effect) occurred=\(marker.occurred) "
@@ -77,6 +87,33 @@ package final class WindowTimingFixture {
             }
             if let line { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
         }
+    }
+
+    /// Compare the same slow frames across stages. Registration and schedule
+    /// are inside publication, painting is inside resolve.
+    private nonisolated static func stages(_ recording: Recording) -> String {
+        let rows = recording.history.samples.values.compactMap { sample -> [UInt64]? in
+            guard sample.run == 1, let total = sample.duration,
+                let start = sample.target?.callbackNanoseconds,
+                let ui = recording.publications[sample.id], let work = sample.work,
+                let queued = work.queued, let rendering = work.rendering,
+                queued >= start, rendering >= queued
+            else { return nil }
+            return [
+                total, queued - start, ui.publicationNs, ui.scheduleNs, ui.registrationNs,
+                ui.registrationsCreated, rendering - queued, work.planNs, work.damageNs,
+                work.resolveNs, work.paintingNs, work.compositeNs, work.snapNs, work.submitNs,
+            ]
+        }.sorted { $0[0] > $1[0] }
+        guard let first = rows.first else { return "" }
+        func means(_ count: Int) -> String {
+            first.indices.map { column in
+                String(rows.prefix(count).reduce(UInt64(0)) { $0 + $1[column] } / UInt64(count))
+            }.joined(separator: "/")
+        }
+        let registrations = recording.publications.values.reduce(0) { $0 + $1.registrationsCreated }
+        return " joined=\(rows.count) registrations=\(registrations)"
+            + " means=\(means(rows.count)) slow10=\(means(min(rows.count, 10)))"
     }
 
     /// Nearest rank. A missing callback or a change of display or mode
@@ -115,6 +152,8 @@ package final class WindowTimingFixture {
             + " drawn=\(distribution(work.map(\.drawn))) painted=\(distribution(work.map(\.painted)))"
             + " repair_pixels=\(distribution(work.map(\.damagePixels)))"
             + " candidates=\(distribution(work.map(\.candidates)))"
+            + " glyphs=\(distribution(work.map(\.glyphs)))"
+            + " glyph_misses=\(work.reduce(0) { $0 + $1.glyphMisses })"
         let prefix =
             "timing frames=\(samples.count) timed=\(times.count) "
             + "shown=\(completed.count - receipts) receipts=\(receipts) discarded=\(discarded) "

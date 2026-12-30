@@ -1,6 +1,7 @@
 import NucleusGraphics
 import Layers
-import NucleusUI
+@testable import NucleusUI
+import TextBackend
 import UITestSupport
 import Testing
 
@@ -246,6 +247,56 @@ private final class PayloadPaintView: View {
         #expect(
             registrar.registrationCount == afterFirst,
             "redrawing the same text must not re-register")
+    }
+
+    @Test func editedLabelsReuseAcceptedPaintWithinThePublisher() throws {
+        let (registrar, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        publisher.recentLabels = .init(capacity: 2)
+        let label = Label("100")
+        label.frame = Rect(x: 0, y: 0, width: 100, height: 20)
+        _ = try publisher.publish(roots: [label])
+        let first = registrar.registrationCount
+        label.text = "101"
+        _ = try publisher.publish(roots: [label])
+        label.text = "100"
+        _ = try publisher.publish(roots: [label])
+        #expect(registrar.registrationCount == first + 1)
+        #expect(publisher.lastMetrics.contentCacheHits == 1)
+        label.textColor = Color(1, 0, 0, 1)
+        _ = try publisher.publish(roots: [label])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        label.frame.width = 91
+        _ = try publisher.publish(roots: [label])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        for i in 1...12 {
+            label.text = "\(i)"
+            _ = try publisher.publish(roots: [label])
+            #expect(publisher.retainedPaintRegistrationCount <= 3)
+        }
+        try publisher.invalidate()
+        #expect(publisher.retainedPaintRegistrationCount == 0)
+    }
+
+    @Test func onlyAcceptedLabelEditsEnterTheCurrentFontHistory() throws {
+        let (registrar, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        let label = Label("100")
+        label.frame = Rect(width: 100, height: 20)
+        _ = try publisher.publish(roots: [label])
+        registrar.rejectRegistration = registrar.registrationCount + 1
+        label.text = "101"
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [label]) }
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        _ = try publisher.publish(roots: [label])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        #expect(publisher.retainedPaintRegistrationCount == 2)
+        try #require(SkiaTextLayoutBackend.install(in: testTextSystem()))
+        label.text = "100"
+        _ = try publisher.publish(roots: [label])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        try publisher.invalidate()
     }
 
     @Test func equalPaintAcrossViewsSharesOneBoundedRegistration() throws {

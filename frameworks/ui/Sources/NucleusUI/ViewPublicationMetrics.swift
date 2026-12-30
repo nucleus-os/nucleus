@@ -3,6 +3,11 @@ internal import Tracy
 #endif
 
 package struct ViewPublicationMetrics: Sendable, Equatable {
+    /// Only timing fixtures sample individual registrations.
+    @MainActor package static var measureTime = false
+    package var publicationNs: UInt64 = 0
+    package var scheduleNs: UInt64 = 0
+    package var registrationNs: UInt64 = 0
     package var nodesVisited: UInt64 = 0
     package var cleanSubtreesSkipped: UInt64 = 0
     package var snapshotsAuthored: UInt64 = 0

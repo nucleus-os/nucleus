@@ -9,21 +9,93 @@ internal import enum NucleusGraphics.PaintShading
 
 extension ViewLayerPublisher {
     struct PaintCacheKey: Hashable {
-        var widthBits: UInt32
-        var heightBits: UInt32
-        var digest: Int
+        let width: Float
+        let height: Float
+        let recording: PaintRecording
+        let digest: Int
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(width.bitPattern)
+            hasher.combine(height.bitPattern)
+            hasher.combine(digest)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.digest == rhs.digest && lhs.width.bitPattern == rhs.width.bitPattern
+                && lhs.height.bitPattern == rhs.height.bitPattern
+                && lhs.recording == rhs.recording
+        }
+
+        var labelGeneration: TextSystem.LayoutGeneration? {
+            guard recording.commands.count == 1, let command = recording.commands.first,
+                command.kind == .textLayout, command.overridesForeground,
+                recording.payload.isEmpty, recording.shaderSources.isEmpty,
+                recording.textLayouts.count == 1, let layout = recording.textLayouts.first,
+                layout.numberOfLines == 1, layout.text.utf8.count <= 64,
+                (layout.font.descriptor.familyName?.utf8.count ?? 0) <= 64
+            else { return nil }
+            return layout.storage?.generation
+        }
     }
 
-    struct PaintCacheEntry {
-        var recording: PaintRecording
-        var registered: RegisteredPaint
-        var acceptedReferenceCount: Int
+    /// Locally interned. Every appearance and every pending change uses
+    /// this identity once the recording has been compared at lookup.
+    final class PaintCacheEntry {
+        let key: PaintCacheKey
+        let registered: RegisteredPaint
+        var users = 0
+        var recent = false
+
+        init(_ key: PaintCacheKey, _ registered: RegisteredPaint) {
+            self.key = key
+            self.registered = registered
+        }
     }
 
     struct PaintReferenceChange {
-        var key: PaintCacheKey
-        var recording: PaintRecording
-        var delta: Int
+        let entry: PaintCacheEntry
+        var delta = 0
+        var edited = false
+    }
+
+    /// A label changing value can come back to this value. Removing a
+    /// view alone does not populate the history. Eviction only drops the
+    /// history's claim, never that of a currently displayed layer.
+    struct LabelPaints {
+        let capacity: Int
+        private var entries: [PaintCacheEntry] = []
+        private var oldest = 0
+        private var generation: TextSystem.LayoutGeneration?
+
+        init(capacity: Int = 4096) {
+            precondition(capacity > 0)
+            self.capacity = capacity
+        }
+
+        mutating func expire(for current: TextSystem.LayoutGeneration?) -> [PaintCacheEntry] {
+            guard current != generation else { return [] }
+            generation = current
+            let old = entries
+            for entry in old { entry.recent = false }
+            entries = []
+            oldest = 0
+            return old
+        }
+
+        mutating func remember(_ entry: PaintCacheEntry) -> PaintCacheEntry? {
+            guard !entry.recent, let generation, entry.key.labelGeneration == generation
+            else { return nil }
+            entry.recent = true
+            guard entries.count == capacity else {
+                entries.append(entry)
+                return nil
+            }
+            let old = entries[oldest]
+            entries[oldest] = entry
+            oldest = (oldest + 1) % capacity
+            old.recent = false
+            return old
+        }
     }
 
     func publishPaint(
@@ -39,7 +111,7 @@ extension ViewLayerPublisher {
         let recording = snapshot.recording
 
         if recording.isEmpty {
-            if !state.paintRecording.isEmpty {
+            if state.paint != nil {
                 stagePaintReferenceRemoval(
                     for: state,
                     cacheDelta: &cacheDelta)
@@ -48,21 +120,14 @@ extension ViewLayerPublisher {
                         layer: state.layer.id,
                         LayerPropertyUpdate(content: LayerContent.none)
                     ))
-                state.paintWidth = nil
-                state.paintHeight = nil
-                state.paintRecording = PaintRecording()
-                state.paintCacheKey = nil
+                state.paint = nil
                 didMutate = true
             }
             return
         }
 
-        guard
-            state.paintWidth != width || state.paintHeight != height
-                || state.paintRecording != recording
-        else {
-            return
-        }
+        let sameSize = state.paint?.key.width == width && state.paint?.key.height == height
+        if sameSize, state.paint?.key.recording == recording { return }
 
         let cacheKey = paintCacheKey(
             recording: recording,
@@ -70,50 +135,37 @@ extension ViewLayerPublisher {
             height: height)
         metrics.recordingsHashed &+= 1
         metrics.paintPayloadBytesHashed &+= UInt64(recording.payload.count)
-        let registered: RegisteredPaint
-        if let cached = cacheDelta.paintInsertions[cacheKey]?.first(where: {
-            $0.recording == recording
-        })
-            ?? paintCache[cacheKey]?.first(where: {
-                $0.recording == recording
-            })
-        {
-            registered = cached.registered
+        let entry: PaintCacheEntry
+        if let cached = paintCache[cacheKey] ?? cacheDelta.paintInsertions[cacheKey] {
+            entry = cached
             metrics.contentCacheHits &+= 1
         } else {
             guard let textSystem = semanticContext?.services.textSystem else {
                 throw LayerError.backendFailure(
                     detail: "paint publication has no semantic text system")
             }
-            registered = try PaintRegistration.register(
+            let started = ViewPublicationMetrics.measureTime ? ContinuousClock.now : nil
+            let registered = try PaintRegistration.register(
                 recording,
                 width: width,
                 height: height,
                 in: context,
                 textSystem: textSystem
             )
-            cacheDelta.paintInsertions[cacheKey, default: []].append(
-                PaintCacheEntry(
-                    recording: recording,
-                    registered: registered,
-                    acceptedReferenceCount: 0))
+            if let started {
+                metrics.registrationNs &+= UInt64(started.duration(to: .now) / .nanoseconds(1))
+            }
+            entry = PaintCacheEntry(cacheKey, registered)
+            cacheDelta.paintInsertions[cacheKey] = entry
             metrics.contentRegistrations &+= 1
             metrics.registrationsCreated &+= 1
         }
-        stagePaintReferenceRemoval(
-            for: state,
-            cacheDelta: &cacheDelta)
-        cacheDelta.paintReferenceChanges.append(
-            PaintReferenceChange(
-                key: cacheKey,
-                recording: recording,
-                delta: 1))
-        var update = registered.update
-        let canLocalize =
-            state.paintWidth == width
-            && state.paintHeight == height
-            && !state.paintRecording.isEmpty
-        if canLocalize, let damage = snapshot.paintDamage {
+        if let previous = state.paint {
+            cacheDelta.change(previous, by: -1, edited: sameSize && snapshot.view is Label)
+        }
+        cacheDelta.change(entry, by: 1)
+        var update = entry.registered.update
+        if sameSize, let damage = snapshot.paintDamage {
             update.contentDamage = [damage]
             metrics.localizedPaintUpdates &+= 1
             metrics.damageRegions &+= 1
@@ -126,10 +178,7 @@ extension ViewLayerPublisher {
                 layer: state.layer.id,
                 update
             ))
-        state.paintWidth = width
-        state.paintHeight = height
-        state.paintRecording = recording
-        state.paintCacheKey = cacheKey
+        state.paint = entry
         didMutate = true
         metrics.paintBytes &+=
             UInt64(recording.payload.count)
@@ -167,10 +216,7 @@ extension ViewLayerPublisher {
         }
         stagePaintReferenceRemoval(for: state, cacheDelta: &cacheDelta)
         transaction.mutations.append(.properties(layer: state.layer.id, update))
-        state.paintWidth = nil
-        state.paintHeight = nil
-        state.paintRecording = PaintRecording()
-        state.paintCacheKey = nil
+        state.paint = nil
         state.external = snapshot.external
         didMutate = true
     }
@@ -179,53 +225,29 @@ extension ViewLayerPublisher {
         for state: VisualLayerCache,
         cacheDelta: inout PublicationCacheDelta
     ) {
-        guard
-            let key = state.paintCacheKey,
-            !state.paintRecording.isEmpty
-        else { return }
-        cacheDelta.paintReferenceChanges.append(
-            PaintReferenceChange(
-                key: key,
-                recording: state.paintRecording,
-                delta: -1))
+        if let entry = state.paint { cacheDelta.change(entry, by: -1) }
     }
 
     func applyPaintCacheDelta(
         _ cacheDelta: PublicationCacheDelta
     ) {
-        var touchedKeys = Set(cacheDelta.paintInsertions.keys)
-        for (key, entries) in cacheDelta.paintInsertions {
-            paintCache[key, default: []].append(contentsOf: entries)
-            retainedPaintRegistrationCountStorage += entries.count
+        for (key, entry) in cacheDelta.paintInsertions { paintCache[key] = entry }
+        // Settle every new user before recycling any old entry. An entry
+        // evicted by one edit can be acquired by another in this transaction.
+        for change in cacheDelta.paintReferenceChanges.values {
+            change.entry.users += change.delta
+            precondition(change.entry.users >= 0, "paint reference count became negative")
         }
-        for change in cacheDelta.paintReferenceChanges {
-            touchedKeys.insert(change.key)
-            guard
-                let index = paintCache[change.key]?.firstIndex(where: {
-                    $0.recording == change.recording
-                })
-            else {
-                preconditionFailure("accepted paint reference has no cache entry")
+        var evicted = recentLabels.expire(
+            for: semanticContext?.services.textSystem.layoutGeneration)
+        for change in cacheDelta.paintReferenceChanges.values where change.entry.users == 0 {
+            let entry = change.entry
+            if change.edited, let old = recentLabels.remember(entry), old.users == 0 {
+                evicted.append(old)
             }
-            paintCache[change.key]?[index].acceptedReferenceCount += change.delta
+            if !entry.recent { paintCache[entry.key] = nil }
         }
-        for key in touchedKeys {
-            let countBeforeReclamation = paintCache[key]?.count ?? 0
-            paintCache[key]?.removeAll {
-                precondition(
-                    $0.acceptedReferenceCount >= 0,
-                    "paint cache reference count became negative")
-                return $0.acceptedReferenceCount == 0
-            }
-            retainedPaintRegistrationCountStorage -=
-                countBeforeReclamation - (paintCache[key]?.count ?? 0)
-            if paintCache[key]?.isEmpty == true {
-                paintCache[key] = nil
-            }
-        }
-        precondition(
-            retainedPaintRegistrationCountStorage >= 0,
-            "retained paint registration count became negative")
+        for old in evicted where !old.recent && old.users == 0 { paintCache[old.key] = nil }
     }
 
     func paintCacheKey(
@@ -276,8 +298,6 @@ extension ViewLayerPublisher {
             hasher.combine(layout.lines.count)
         }
         return PaintCacheKey(
-            widthBits: width.bitPattern,
-            heightBits: height.bitPattern,
-            digest: hasher.finalize())
+            width: width, height: height, recording: recording, digest: hasher.finalize())
     }
 }
