@@ -2370,6 +2370,41 @@ display work between generation and queue entry for on-time and late
 swaps with similar GPU completion times. The restored control passed
 (`20261230T221917.301Z-726205962`).
 
+#### Selected monitor input after idle
+
+The same Mac can stay one refresh late while the monitor is showing
+its output. On December 30, 2026 UTC the Dell S2725QC remained connected
+to the M2 Ultra over USB-C throughout. The monitor showed HDMI 2 during
+the preceding preparation tests and USB-C during the repeat. The Mac
+reported 2560 × 1440 logical, 5120 × 2880 backing at 120 Hz. Keep
+automatic clocks and ordinary desktop load. Times refer to the Mac
+display path. No optical measurement was made.
+
+Repeat both preparation orders above with USB-C selected
+(`20261230T223827.737Z-2500306218`, `20261230T224145.277Z-388616265`).
+Of 2,051 timed results, 2,042 agreed with display swaps within 1 µs.
+The first three columns of counts describe the first swap in each
+of 48 resumes. The last counts bursts where every timed clear was late.
+
+| Selected input | First on target | First a refresh late | Second appeared first | Sustained |
+| --- | ---: | ---: | ---: | ---: |
+| HDMI 2 | 13 | 24 | 11 | 3 |
+| USB-C | 14 | 28 | 6 | 0 |
+
+Without tracing, repeat three fresh launches per delay. At 4.5 ms,
+one HDMI 2 launch and all three USB-C launches stayed late
+(`20261230T224504.458Z-3007938513`). On USB-C all 125 timed clears
+were a refresh late. Median callback to presentation was 23.86–23.87 ms
+per launch at 8.33 ms intervals. All 135 submissions met their deadlines.
+At zero delay, two HDMI 2 launches and no USB-C launches stayed late
+(`20261230T224533.490Z-2976726700`). These sequential samples establish
+that both conditions can reproduce the backlog. They cannot establish
+whether input selection affects its frequency.
+
+With instrumentation removed, both original fixtures passed on USB-C
+(`20261230T224603.074Z-2716687183`). All 718 timed scroll edits were
+on target, with median edit to presentation of 15.73 ms.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
