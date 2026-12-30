@@ -2405,6 +2405,57 @@ With instrumentation removed, both original fixtures passed on USB-C
 (`20261230T224603.074Z-2716687183`). All 718 timed scroll edits were
 on target, with median edit to presentation of 15.73 ms.
 
+#### Built-in 60 Hz display after idle
+
+On December 30, 2026 UTC the M5 MacBook Air drove its own 2560 × 1664
+panel on AC power with automatic clocks and Low Power Mode off. Background
+work included Siri and ANE compilation. The Air ran macOS 27.4 and the
+Studio 27.3, both with Xcode 27C47 and Metal 32023.928. The Air's
+fullscreen window covered 1710 × 1074 points below the camera housing
+(3420 × 2148 backing). The test checks coverage from y = 38, the
+37.5-point safe area rounded up to the window boundary.
+
+Run `ApplicationSceneTests/scrollAfterIdle` on `mac-display.macos-arm64`
+with `--interrupt-desktop`. In Metal System Trace
+(`20261230T232642.132Z-631754654`), match each fixture present request
+to the next display swap of that surface before reuse. The trace covered
+442 requests after idle and ended before the last two swaps. Align the
+clocks by the median difference between swap and drawable times. All 438
+timed pairs agreed within 1 µs. Times below are ms after resume.
+
+| Scroll frame | Submitted | Target | Display swap | Drawable time |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 5.36 | 37.42 | 37.45 | none |
+| 2 | 21.72 | 54.09 | 54.11 | none |
+| 3 | 38.46 | 70.76 | 70.78 | 70.78 |
+
+The first frame reached the display path two refreshes after its
+callback. Waiting for a nonzero timestamp would overstate that delay
+by another two refreshes. These are display swaps, not optical timings.
+
+Without tracing, use `--repeat 3` separately for the scroll
+(`20261230T232834.696Z-1003187805`) and `ApplicationSceneTests/metalResume`
+(`20261230T233112.501Z-31672824`). In each launch the first two
+submissions were untimed. Count a timed frame as late beyond half a
+period past its target. Ranges below span the three launch medians.
+
+| Work after two seconds idle | Callback to submit | To presentation | Late / timed |
+| --- | ---: | ---: | ---: |
+| 720 scroll edits, times for moves from edit to presentation | 1.66–1.86 ms | 32.82–32.85 ms | 0 / 2,154 |
+| 90 Metal 4 clears, 1.5 ms preparation, from callback | 2.49–2.51 ms | 32.89–32.90 ms | 0 / 264 |
+
+Exclude a windowed control that targeted about 50 ms. Following the
+scroll immediately, the control could stay at 900 × 632 points. Move
+its settling interval before the fullscreen request and start the link
+on AppKit's fullscreen notification. Both fixtures passed together
+(`20261230T232955.683Z-3250636181`).
+
+The Air reproduced missing timestamps but showed no sustained extra
+refresh in these samples. Its normal target was already two periods
+ahead, as on the Studio. The machines differ in refresh rate, display
+path, silicon and OS. To isolate refresh rate, compare 60 and 120 Hz
+on the same Studio display before changing presentation policy.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac

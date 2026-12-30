@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -133,10 +134,12 @@ struct ApplicationSceneTests {
         try await app.awaitEnd()
     }
 
-    /// Whether a window of `process` covers the main display. Someone who
-    /// brings another application forward meanwhile makes this fail.
+    /// Fullscreen windows stop below the camera housing. Core Graphics reports
+    /// their top edge in whole points even when AppKit's inset is fractional.
     private static func fillsTheDisplay(_ process: Int32) -> Bool {
         let display = CGDisplayBounds(CGMainDisplayID())
+        let inset = NSScreen.screens.first?.safeAreaInsets.top ?? 0
+        let content = display.divided(atDistance: inset.rounded(.up), from: .minYEdge).remainder
         let windows =
             CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
             as? [[String: Any]] ?? []
@@ -145,7 +148,7 @@ struct ApplicationSceneTests {
                 let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                 let frame = CGRect(dictionaryRepresentation: bounds)
             else { return false }
-            return frame.contains(display)
+            return frame.contains(content)
         }
     }
 }

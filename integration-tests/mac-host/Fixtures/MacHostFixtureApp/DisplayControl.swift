@@ -9,7 +9,7 @@ import QuartzCore
 /// no scene or retry. After a single frame it looks at the window, since
 /// the system gives a frame that follows a rest no time.
 @MainActor
-final class DisplayControl: NSObject, @preconcurrency CAMetalDisplayLinkDelegate {
+final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalDisplayLinkDelegate {
     struct Case {
         /// Seconds at rest before the first frame.
         var rest: Double
@@ -56,6 +56,7 @@ final class DisplayControl: NSObject, @preconcurrency CAMetalDisplayLinkDelegate
     }
 
     private func show() {
+        window.delegate = self
         window.collectionBehavior = .fullScreenPrimary
         window.backgroundColor = NSColor(srgbRed: 0.09, green: 0.10, blue: 0.12, alpha: 1)
         layer.device = device
@@ -64,17 +65,19 @@ final class DisplayControl: NSObject, @preconcurrency CAMetalDisplayLinkDelegate
         window.contentView?.wantsLayer = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        window.toggleFullScreen(nil)
+        // Let the previous fixture's fullscreen Space close before entering ours.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            self.layer.contentsScale = self.window.backingScaleFactor
-            self.layer.drawableSize =
-                self.window.contentView!.convertToBacking(
-                    self.window.contentView!.bounds
-                ).size
-            self.link.preferredFrameLatency = 1
-            self.link.delegate = self
-            self.link.add(to: .main, forMode: .common)
+            self.window.toggleFullScreen(nil)
         }
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        let view = window.contentView!
+        layer.contentsScale = window.backingScaleFactor
+        layer.drawableSize = view.convertToBacking(view.bounds).size
+        link.preferredFrameLatency = 1
+        link.delegate = self
+        link.add(to: .main, forMode: .common)
     }
 
     private static func red(_ part: Int) -> Double { 0.09 + 0.01 * Double(part) }
