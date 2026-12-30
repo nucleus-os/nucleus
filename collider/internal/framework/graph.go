@@ -38,6 +38,9 @@ func NewGraph(declared Declarations) (Graph, error) {
 		if _, ok := modules[m.Name]; ok {
 			return Graph{}, fmt.Errorf("%s is declared twice", m.Name)
 		}
+		if m.HiddenStorage && !m.Public {
+			return Graph{}, fmt.Errorf("%s declares HiddenStorage, which only a public framework needs", m.Name)
+		}
 		modules[m.Name] = m
 	}
 	unit := func(m Module) string { return cmp.Or(m.Unit, m.Name) }

@@ -92,7 +92,8 @@ func TestUnitsMayNotImportEachOther(t *testing.T) {
 
 func TestDeclarationsMustNameWhatIsDeclared(t *testing.T) {
 	for name, declared := range map[string]Declarations{
-		"is declared twice": {Modules: []Module{{Name: "A"}, {Name: "A"}}},
+		"is declared twice":                   {Modules: []Module{{Name: "A"}, {Name: "A"}}},
+		"which only a public framework needs": {Modules: []Module{{Name: "A", HiddenStorage: true}}},
 
 		"which is not declared":       {Modules: []Module{{Name: "A", Imports: Imports("B")}}},
 		"product B is not a declared": {Modules: []Module{{Name: "A"}}, Products: []Import{{Name: "B"}}},

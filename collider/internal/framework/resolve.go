@@ -25,8 +25,11 @@ type Configuration struct {
 	Name  string
 	Swift []string
 	C     []string
-	// PackageOptimization applies only to first-party Swift libraries.
-	// Cross-module optimizations make imported binary modules inputs.
+	// PackageOptimization are the flags of the public frameworks in a
+	// product whose clients compile against their interfaces. They keep
+	// library evolution. The product's other first-party Swift libraries
+	// reach a client only as objects, so they compile as Bundled ones.
+	// Either way imported binary modules are inputs.
 	PackageOptimization []string
 	// Bundled builds first-party Swift for a product that ships with its
 	// own frameworks: without library evolution or textual interfaces.
@@ -95,8 +98,8 @@ func WindowsTests() Configuration {
 	return c
 }
 
-// PackageOptimization lets first-party libraries inline and lay out each
-// other's package declarations while clients outside the package keep
+// PackageOptimization lets first-party libraries inline and lay out a public
+// framework's package declarations while clients outside the package keep
 // resilient boundaries. The driver drops either flag, without a diagnostic,
 // unless it goes to the frontend.
 var PackageOptimization = []string{

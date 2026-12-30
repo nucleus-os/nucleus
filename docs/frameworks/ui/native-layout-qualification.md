@@ -1110,10 +1110,11 @@ of each thread in the edit scenes. Exclusivity checks were 0.5% and 1.2%.
 No function of ours accounted for more than 2% of the render thread this way
 in the edit scenes, so there is no single place to fix. Much of the rest
 is type metadata and copies through value witnesses where one library calls
-another. `LayerIndex` lookups are an example. This lane builds `release`,
-which keeps library boundaries that shipped builds optimize across. See the
-[policy comparison](../../collider/collider-build-qualification.md#mac-frames-under-each-policy)
-before reading these times as an application's.
+another. `LayerIndex` lookups are an example. The Mac times in this section
+and those before it come from `release` builds. The lane has since moved to
+the SDK's build, which uses 22% fewer instructions. Read an application's
+times from the
+[policy comparison](../../collider/collider-build-qualification.md#mac-frames-under-each-policy).
 
 ### Final surface traffic
 

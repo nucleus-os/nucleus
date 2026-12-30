@@ -914,7 +914,8 @@ own-seat lane takes this input and keys on it. The user manager launches
 the fixture in `app-graphical.slice` with that socket as its display.
 The application unit ends with the test unit. The test launches no session.
 
-On a Mac, `mac-display` is what `session-seat` is on Linux. Its suites use
+On a Mac, `mac-display` is what `session-seat` is on Linux. It builds in the
+`sdk` configuration, or in `debug` when asked. Its suites use
 `NSWorkspace` to launch apps that fill the logged-in user's display, so it runs only
 when named and confirmed with `--interrupt-desktop`, and alone.
 

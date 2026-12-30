@@ -117,10 +117,16 @@ func (build Build) compilation(module Module) compilation {
 			c.Swift = append([]string{"-enable-testing"}, c.Swift...)
 		}
 		if c.Kind == Library && c.Package == "" && !c.Client && len(build.Configuration.PackageOptimization) != 0 {
-			if !module.HiddenStorage {
+			c.BinaryImports = true
+			switch {
+			case !c.Public:
+				// It lays out the public frameworks' types directly. Swift
+				// 6.4.4 asserts when a body that does so goes to a client,
+				// so its clients take its layouts and no bodies.
+				c.Bundled, c.Swift = true, append(slices.Clone(c.Swift), "-disable-cmo")
+			case !module.HiddenStorage:
 				c.Swift = slices.Concat(build.Configuration.PackageOptimization, c.Swift)
 			}
-			c.BinaryImports = true
 		}
 		if c.Kind == Library && !c.Public && !c.Client && build.Configuration.PrivateNames {
 			c.Flags = append(slices.Clone(c.Flags), "-module-abi-name", "Nucleus_"+c.Module)

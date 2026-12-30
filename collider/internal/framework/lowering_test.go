@@ -258,6 +258,8 @@ func TestLoweringRejectsWhatItDoesNotKnow(t *testing.T) {
 		// Without library evolution an optimized compile writes its module too.
 		{module, []string{"-Onone"}, []string{"compile", "module"}},
 		{module, []string{"-O"}, []string{"compile"}},
+		// One that shares no bodies has nothing for that compile to add.
+		{module, []string{"-O", "-disable-cmo"}, []string{"compile", "module"}},
 		{module, []string{"-O", "-enable-library-evolution"}, []string{"compile", "module"}},
 	} {
 		commands, err := probe(nil, slices.Concat(test.base, test.args, []string{compile.Sources})...)

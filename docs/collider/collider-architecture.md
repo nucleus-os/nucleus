@@ -871,8 +871,11 @@ builds its objects and links no library. Its
 ABI name of its own. The `internal/applesdk` recipe packages macOS and
 `internal/linuxsdk` Linux, and neither imports the other. What they share,
 the selection of objects and names, is `internal/sdkarchive`.
-Package optimization for first-party Swift keys those compiles on
-imported binary modules. Each role ships
+It [compiles by role](../frameworks/native-framework-architecture.md#invariant):
+public frameworks with library evolution and package optimization, every
+other first-party Swift library without either. Both key on
+imported binary modules. The Mac's display lane builds in it too, so its
+frames are the ones an application built with the SDK draws. Each role ships
 [one archive](../distribution/swift-sdk-distribution.md#macos-sdk) and the
 public frameworks' textual interfaces. The separate source export for
 DocC stays out of the macOS distribution.
@@ -1445,9 +1448,8 @@ reaches:
 | Measures | nothing: it times code that uses a module whose files changed | lists it |
 
 `collider test --changed` also runs the host's `sdk.release-check` when the
-change reaches it. The SDK compiles its modules with package optimization,
-which no lane does, and only that check compares the interfaces with their
-baselines.
+change reaches it. Only the Mac's display lane also builds as the SDK does,
+and only that check compares the interfaces with their baselines.
 
 A benchmark judges a change only against another measurement, so the report
 names the ones whose program uses a changed module and runs none. The

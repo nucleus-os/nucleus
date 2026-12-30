@@ -389,7 +389,8 @@ func TestCatalogKeys(t *testing.T) {
 			switch name {
 			case "sdk.release", "sdk.resolution", "sdk.docs", "sdk.symbols.macos-arm64", "sdk.symbols.linux-x86_64", "sdk.symbols.windows-x86_64", "sdk.package.macos", "sdk.slice.macos", "sdk.release-check.macos-arm64", "sdk.surface.macos-arm64",
 				"sdk.package.linux", "sdk.slice.linux", "sdk.release-check.linux-x86_64", "sdk.surface.linux-x86_64",
-				"sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows":
+				"sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64", "sdk.package.windows",
+				"test.mac-display.macos-arm64":
 			default:
 				if !strings.Contains(name, ".sdk.") {
 					t.Errorf("the edit reached %s", name)

@@ -20,7 +20,8 @@ a client with plain `swift run`: no compiler or linker arguments, no
 - The archive holds implementation modules, Skia and native bridges.
   Only public modules have interfaces.
 - The interfaces are read by the client's compiler, so library evolution
-  stays on for the modules in the SDK.
+  stays on for the public modules. Implementation modules
+  [compile without it](../frameworks/native-framework-architecture.md#invariant).
 - The default Swift runtime is dynamic, as SwiftPM selects. Linux release
   packaging may link it statically. Windows supplies the dynamic runtime only,
   because Windows objects are compiled for one runtime or the other.
@@ -91,8 +92,8 @@ runs a client of the same stack without a stall in 800 runs.
 ## Phase 1 — Build the SDK's objects once on every role
 
 Complete. One [`sdk` configuration](../../collider/internal/catalog/sdkbuild.go)
-serves both native roles: `-O`, library evolution, package optimization and
-no test access. It stays apart from the development and `deployed`
+serves both native roles: `-O` and no test access, with library evolution and
+package optimization for the public frameworks. It stays apart from the development and `deployed`
 configurations, so an SDK setting rekeys neither. Linux builds objects and
 links no library. macOS keeps its framework install names until Phase 3
 replaces the frameworks. The same Linux objects link with either Swift

@@ -49,7 +49,7 @@ requires each task's key and its run to read one description on both roles.
 | Change | Reaches | Leaves |
 | --- | --- | --- |
 | None, or documentation only | Nothing | Every key |
-| SDK package optimization | First-party SDK Swift compiles of both roles and their consumers | Development, deployed, Android and DocC |
+| SDK package optimization | First-party SDK Swift compiles of every role and their consumers, the Mac display lane among them | Development, deployed, Android and DocC |
 | Mac SDK install path for one unit | Its SDK link and consumers of its tree | Compiles, interface reports and other configurations |
 | XCFramework staging implementation | Mac SDK slice, its checks and the release join | Framework builds, Linux slice and DocC |
 | Private body, compiler inputs unchanged for clients | The framework's compile and library on every role and configuration, the links of programs above it, their lanes | Every program's objects, every other framework's compile, the public-interface checks |
@@ -803,48 +803,110 @@ none. Record the processor's other load when repeating this.
 
 ### Mac frames under each policy
 
-**December 30, 2026 UTC. The Mac display lane measures a slower build than
-the SDK ships.** It builds `release`: resilient library boundaries, test
-access and no package optimization. Disposable local configurations built
-its fixture under other policies from the sources at `b8a00cdfe`. Each
-ran `scrollAfterIdle` and `mutationToPresentation` once on the M2 Ultra's
-display. Compare instructions, since
+**December 30, 2026 UTC. The SDK compiles by role, and the Mac display lane
+builds as it does.** The lane built `release` until then: resilient library
+boundaries, test access and no package optimization. Local configurations
+built its fixture under other policies from the sources at `b8a00cdfe`. Each
+ran `scrollAfterIdle` and `mutationToPresentation` on the M2 Ultra's
+display, once except for Role. Compare instructions, since
 [clocks vary](../frameworks/ui/native-layout-qualification.md#mac-core-placement).
 
 | Policy | Run |
 | --- | --- |
 | Release | `20261230T000628.116Z-3269870007` |
 | Release, `-enforce-exclusivity=unchecked` | `20261230T001610.223Z-4157310997` |
-| SDK: package optimization, no test access, static | `20261230T001734.343Z-2553565159` |
+| SDK until this change: package optimization, no test access, static | `20261230T001734.343Z-2553565159` |
 | SDK, unchecked | `20261230T001824.768Z-496133202` |
 | Mixed: SDK for public modules, Cross for the others | `20261230T002119.671Z-1314472869` |
 | Cross: no evolution, no test access, dynamic | `20261230T001514.783Z-3528882337` |
+| Role: SDK for public modules, no evolution and `-disable-cmo` for the others | `20261230T004353.420Z-3370740743`, `20261230T005114.955Z-1245074335` |
 
-| Million instructions per step | Release | Unchecked | SDK | SDK, unchecked | Mixed | Cross |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Small | 5.26 | 5.15 | 4.78 | 4.74 | 4.27 | 4.35 |
-| Large | 5.49 | 5.34 | 4.96 | 4.92 | 4.39 | 4.51 |
-| Rows | 5.95 | 5.87 | 5.33 | 5.26 | 4.67 | 4.72 |
-| Plain | 4.10 | 3.97 | 3.68 | 3.64 | 3.30 | 3.28 |
-| Motion | 2.98 | 2.89 | 2.72 | 2.70 | 2.44 | 2.38 |
-| Scroll | 8.54 | 8.21 | 7.55 | 7.47 | 6.23 | 6.25 |
-| Geometric mean against Release | 1 | 0.972 | 0.900 | 0.891 | 0.791 | 0.795 |
+| Million instructions per step | Release | Unchecked | SDK | SDK, unchecked | Mixed | Cross | Role |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 5.26 | 5.15 | 4.78 | 4.74 | 4.27 | 4.35 | 4.25 / 4.26 |
+| Large | 5.49 | 5.34 | 4.96 | 4.92 | 4.39 | 4.51 | 4.38 / 4.35 |
+| Rows | 5.95 | 5.87 | 5.33 | 5.26 | 4.67 | 4.72 | 4.63 / 4.63 |
+| Plain | 4.10 | 3.97 | 3.68 | 3.64 | 3.30 | 3.28 | 3.28 / 3.26 |
+| Motion | 2.98 | 2.89 | 2.72 | 2.70 | 2.44 | 2.38 | 2.40 / 2.40 |
+| Scroll | 8.54 | 8.21 | 7.55 | 7.47 | 6.23 | 6.25 | 6.20 / 6.22 |
+| Geometric mean against Release | 1 | 0.972 | 0.900 | 0.891 | 0.791 | 0.795 | 0.785 / 0.784 |
 
-Dropping exclusivity checks saves about 1% under the SDK's policy. Keep them.
-Mixed gives the whole gain of Cross and keeps library evolution where a
-client's compiler reads an interface. The SDK's other modules reach clients
-only as objects in its archive. Mixed compiled them with
-`-cross-module-optimization` and without evolution, including those marked
-`HiddenStorage`. It used 12% fewer instructions than the SDK's policy.
+**Role is the SDK's policy.** It uses 13% fewer instructions than the
+policy it replaced and keeps library evolution where a client's compiler
+reads an interface. The SDK's other modules reach clients only as objects
+in its archive. Dropping exclusivity checks saved about 1% under the earlier
+policy. Keep them.
 
-Median submission fell from 3.43 ms in Release to 3.15 in SDK and 2.86 in
-Mixed for Large text, and from 1.79 to 1.50 and 1.27 for Large moves. For
-scrolling moves it was 2.60, 2.57 and 2.36. These are single runs. Mixed
-still misses the Mac's submission targets.
+| Callback to submission, p50 / p99 ms | Release | SDK | Role, second run |
+| --- | ---: | ---: | ---: |
+| Large text | 3.43 / 4.22 | 3.15 / 4.22 | 2.81 / 3.80 |
+| Large move | 1.79 / 2.37 | 1.50 / 2.12 | 1.23 / 1.91 |
+| Motion | 1.85 / 2.89 | 1.56 / 2.52 | 1.32 / 2.18 |
+| Scroll move | 2.60 / 4.25 | 2.57 / 4.03 | 2.24 / 3.86 |
 
-The probe left out private module names and ran only these two tests.
-Before the SDK adopts Mixed, qualify every role, the external consumer
-checks, the pixel comparisons and what an edit rebuilds.
+It still misses the Mac's submission targets of 1 ms for Motion and 2 ms
+for text at p99.
+
+#### Bodies that name a resilient type
+
+An implementation module lays out the public frameworks' types directly.
+Swift 6.4.4 asserts in its `CrossModuleOptimization` pass when it then
+copies a body that uses one into the module's file (`createLoad` and
+`createEnum`, `isLoadableOrOpaque`). Apple's compiler asserts too.
+
+| Sharing mode of the implementation modules | SDK build | With test access |
+| --- | --- | --- |
+| `-enable-cmo-everything` | `Layers`, `RenderModel` and `TextBackend` fail | Not tried |
+| `-cross-module-optimization` | Passes on every role | `ControlProtocol`, `Layers` and `RenderModel` fail |
+| Default | Not tried | The same three and `CompositorInput` fail |
+| `-disable-cmo` | Passes on every role | Passes, except `CompositorInput` |
+
+`-cross-module-optimization` copies `public` bodies alone, so one new
+`public` function could stop the SDK's build. It also inlines none of the
+`package` functions these modules mostly declare, and measured no faster.
+`CompositorInput` fails in the LLVM verifier for the
+[recorded reason](#cross-module-optimization-across-native-frameworks)
+and ships only in the desktop. Repeat the four modes after a toolchain
+change. Prefer one that shares `package` bodies once it compiles.
+
+#### What qualified it
+
+The slices of Linux, macOS and Windows build, the last one with the Linux
+host's compiler. The Linux and macOS interface reports match their
+baselines. On Linux, plain SwiftPM built and ran a client of every facade,
+and built the UI basics sample, against the packaged archive. The whole
+Mac display lane passed. The pixel suites need test access, so a local
+configuration added it: edited and fresh scenes matched on Metal, with its
+API and GPU validation, in `20261230T004539.433Z-339309420` and on Vulkan in
+`20261230T004702.917Z-3235290136`. That Vulkan run compiled `CompositorInput`
+and `LinuxPrimitives` with `-cross-module-optimization`. Both runs kept
+`NucleusGPUView` resilient for a test helper that reads its storage.
+
+Changing one private function body in `RenderModel` recompiled that module
+and packaged the slice again. The other 88 tasks were reused
+(`20261230T004951.131Z-1290070189`).
+
+#### Time at module boundaries
+
+**No module is worth merging for speed.** Merging two modules can save no
+more than the time spent in a function whose direct caller lies in the
+other. Time Profiler recorded the six scenes in the `sdk` configuration
+while `20261230T004714.573Z-959402987` ran. The table counts samples whose
+innermost function of ours was called from another module, with the Swift
+runtime's work beneath it. That includes the function's own work, which a
+merge would keep.
+
+| Share of the thread | Render | Main |
+| --- | ---: | ---: |
+| Every module boundary | 9.1% | 5.2% |
+| The same without the runtime's work | 5.1% | 3.2% |
+| Among `RenderModel`, `FramePlanning` and `FrameExecution` | 3.5% | — |
+| Largest single function | 0.33% | 0.21% |
+
+To repeat it, record with `xctrace record --template "Time Profiler"
+--all-processes` during the lane, export the `time-profile` table and
+resolve each address against `nm -n` of the fixture. The mangled name gives
+the module. Reconsider a merge when one boundary passes 5% of a thread.
 
 ### Swift frontend comparison
 

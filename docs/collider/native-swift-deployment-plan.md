@@ -90,9 +90,10 @@ when Linux distribution resumes. Keep package production deferred.
 
 Change the [framework recipes](collider-architecture.md#frameworks) and
 their keys in the same step. Apply the qualified policy to first-party
-native Swift frameworks in every configuration but the SDK's, which keeps
-library evolution, package optimization and interfaces for
-[its clients](../distribution/prebuilt-swift-sdk-plan.md#invariant).
+native Swift frameworks in every configuration but the SDK's, whose public
+frameworks keep library evolution, package optimization and interfaces for
+[its clients](../distribution/prebuilt-swift-sdk-plan.md#invariant). Its
+implementation modules already compile without them.
 Elsewhere remove library evolution,
 package optimization flags, Swift interface emission and the
 [Mac interface reload](collider-architecture.md#mac-release-frameworks-on-a-newer-xcode).

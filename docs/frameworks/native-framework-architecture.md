@@ -24,7 +24,7 @@ that applications, engine users, and third-party developers build against.
   repository, and every change is diagnosed against the last release's
   baseline, so a break fails CI unless it is recorded. Applications
   bundle their matching runtime. The [prebuilt SDK plan](../distribution/prebuilt-swift-sdk-plan.md)
-  keeps library evolution in the SDK's modules. The
+  keeps library evolution in the SDK's public frameworks. The
   [native Swift deployment plan](../collider/native-swift-deployment-plan.md)
   changes Collider's own framework compilation and reuse rules in Phase 3.
   `@frozen` and `@inlinable` are decisions recorded with
@@ -37,25 +37,42 @@ that applications, engine users, and third-party developers build against.
   closure's argument or uses it as a generic `BitwiseCopyable` argument.
   Toolchains built without assertions skip that check, so Windows is the
   first to report it.
-- **Native package boundaries.** Every native framework
-  compiles with library evolution and `-package-name Nucleus`, except in
-  the Linux desktop's `deployed` programs, which ship as one image, and clients
-  inside the package compile against binary modules, never interfaces.
-  - Debug and sanitizer configurations keep resilient boundaries between
-    frameworks, so a compile is keyed by the `package` interfaces it imports:
-    an edit inside a framework recompiles that framework alone, and its
-    clients relink and retest.
-  - The `sdk` configuration passes `-allow-non-resilient-access` and
-    `-package-cmo` to the compiler's frontend, since the driver drops
-    them: frameworks inside the package access each other's types
-    directly and inline across modules, while clients outside it still see
-    resilient boundaries. An SDK compile is keyed by the binary modules
-    it imports, since their layouts compile in.
-    A type that stores a value from an `internal` import cannot be laid out
-    by a client that does not load that module: the compiler warns and leaves
-    the field out, which warnings as errors stop. Declare its library
-    `HiddenStorage`, which keeps that library's boundary resilient. Never
-    silence the warning.
+- **Native package boundaries.** Every native framework compiles with
+  `-package-name Nucleus`, and clients inside the package compile against
+  binary modules, never interfaces. What a build ships decides which
+  boundaries stay resilient.
+  - Release, debug and sanitizer configurations compile every framework with
+    library evolution, so a compile is keyed by the `package` interfaces it
+    imports: an edit inside a framework recompiles that framework alone, and
+    its clients relink and retest.
+  - The Linux desktop's `deployed` programs ship as one image, and none of
+    their frameworks has library evolution.
+  - The `sdk` configuration compiles by role. A public framework keeps
+    library evolution, since a client's compiler reads its interface, and
+    passes `-allow-non-resilient-access` and `-package-cmo` to the compiler's
+    frontend, since the driver drops them: frameworks inside the package
+    access its types directly and inline its bodies, while clients outside
+    it still see a resilient boundary. An implementation module reaches a
+    client only as objects, so it has no library evolution and every
+    framework above it compiles in its layouts. It shares no bodies
+    (`-disable-cmo`), because Swift 6.4.4 asserts when it copies a body that
+    uses a public framework's type. An edit inside one that leaves its
+    declarations alone therefore recompiles no other framework. An SDK
+    compile is keyed by the binary modules it imports.
+  - A public framework's type that stores a value from an `internal` import
+    cannot be laid out by a client that does not load that module: the
+    compiler reports the missing member as an error. Declare the framework
+    `HiddenStorage`, which keeps its boundary resilient inside the package
+    too. `GPUCore`, `GPUVulkan` and `GPUMetal` need it. Collider rejects it
+    on an implementation module, whose clients load all its layouts take.
+- **Public frameworks are few and high-level.** A public boundary is where
+  the optimizer stops for applications, and its ABI is permanent. Make a
+  module public only for an API an application calls. Keep code that runs for
+  every frame, view or layer in an implementation module and give the
+  public framework one call that does the whole job. Merge or move modules
+  for speed only when a profile of the `sdk` build shows time lost at that
+  boundary. The [boundary profile](../collider/collider-build-qualification.md#time-at-module-boundaries)
+  gives the method and the last result.
 - **A framework is a product.** For each configuration Collider builds a
   framework once as a product holding its interfaces, its binary modules for
   the pinned compiler, and its target link inputs, and every machine fetches it
@@ -264,12 +281,12 @@ Verify that a shared application needs no conditional imports.
   - Inline device frame entry and encoder recording methods so calls
     specialize to the concrete backend. Inline GPUProfile.zone so a
     disabled zone reduces to its body.
-- **Package optimization in the SDK build.** The `sdk`
-  configuration passes `-allow-non-resilient-access` and
-  `-package-cmo` to the frontend, and its compiles key on the binary modules they import.
-  Keep ordinary release builds keyed on package interfaces. The
+- **The SDK compiles by role.** The [package boundaries](#invariant) give
+  each role's settings. Keep ordinary release builds keyed on package
+  interfaces. Judge an application's speed on the `sdk` build, as the
+  Mac's display lane does. The
   [native release comparison](../architecture/system-architecture-qualification.md#native-release-comparison)
-  exercises both configurations.
+  predates it and exercises package optimization in every framework.
 - **Frameworks across compilers.** On macOS, a newer Xcode reuses
   attested release libraries and compiles their package interfaces in
   dependency order. Cache host modules with their interface sources.

@@ -113,9 +113,11 @@ type Module struct {
 	// @main, because the code under test needs the main thread run in a way
 	// an async main does not.
 	SuppliesEntry bool
-	// HiddenStorage excludes a library from package optimization: a type of
-	// its stores a value whose module its clients do not load, so a client
-	// that laid the type out directly would leave that field out.
+	// HiddenStorage excludes a public framework from package optimization: a
+	// type of its stores a value whose module its clients do not load, so a
+	// client that laid the type out directly would leave that field out. No
+	// other library needs it. Without library evolution, clients load all
+	// that a module's layouts take.
 	HiddenStorage bool
 }
 

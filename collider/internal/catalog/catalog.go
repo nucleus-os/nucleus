@@ -284,7 +284,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	for _, generator := range Generators {
 		tasks = append(tasks, generator.Check())
 	}
-	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
+	lanes := lanesFrom(graph, test, sdkBuild, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a
 	// change that breaks it fails before anyone runs it (collider run adds
 	// the other selections), then the lanes, one of which runs the runtime.
@@ -379,7 +379,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	if test.Name == framework.Release.Name {
 		apple := framework.Build{Graph: graph, Role: role.MacOS, Configuration: sdkBuild, Skia: macOSPrebuilt.Name}
 		linux := framework.Build{Graph: graph, Role: role.Linux, Configuration: sdkBuild, Skia: linuxPrebuilt.Name}
-		tasks = append(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS))...)
+		tasks = Merge(tasks, apple.Tasks(sdk.Products(graph, framework.MacOS)))
 		tasks = Merge(tasks, linux.Tasks(sdk.Products(graph, framework.Linux)))
 		tasks = append(tasks,
 			applesdk.Slice(apple, macOSSlice.Task, macOSPrebuilt.Name),
@@ -515,6 +515,10 @@ func EditorBuild(name string) (framework.Build, error) {
 // Lanes are every test, benchmark, and sanitizer run on both roles, with
 // the tests built in test: Release, or Debug for a developer debugging.
 func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
+	return lanesFrom(graph, test, sdkConfiguration, linuxSkia, macOSSkia)
+}
+
+func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
 	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
 	linux := func(configuration framework.Configuration) framework.Build {
 		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia}
@@ -545,8 +549,13 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		}
 		lanes = append(lanes, lane)
 	}
+	// Its frames are judged as an application built with the SDK draws them.
+	shipped := macOS
+	if test.Name == framework.Release.Name {
+		shipped.Configuration = sdkBuild
+	}
 	lanes = append(lanes, testlane.Lane{
-		Name: "test.mac-display." + role.MacOS, Build: macOS, Suites: displayTests, OwnDisplay: true,
+		Name: "test.mac-display." + role.MacOS, Build: shipped, Suites: displayTests, OwnDisplay: true,
 		Hardware: "this Mac's own GPU and display",
 	})
 	// The suites built for Windows run on the role's own runner. Swift

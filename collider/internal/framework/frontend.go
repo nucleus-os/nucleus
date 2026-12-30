@@ -108,6 +108,7 @@ var driverOptions = map[string]struct {
 	"-no-emit-module-separately-wmo":      {driverOnly, 0},
 	"-emit-imported-modules":              {driverOnly, 0},
 	"-cross-module-optimization":          {driverOnly, 0},
+	"-disable-cmo":                        {driverOnly, 0},
 	"-enable-batch-mode":                  {driverOnly, 0},
 	"-driver-batch-count":                 {driverOnly, 1},
 	"-emit-module-path":                   {driverOnly, 1},
@@ -240,11 +241,17 @@ func (in invocation) target() string {
 // such a library has an ABI to describe.
 func (in invocation) resilient() bool { return in.has("-enable-library-evolution") }
 
+// shares reports whether the module carries bodies the optimizer prepared
+// for its clients, as an optimized library's does unless it is resilient or
+// declines.
+func (in invocation) shares() bool {
+	return in.has("-O") && !in.resilient() && !in.has("-disable-cmo")
+}
+
 // combined reports whether one frontend writes the object and the module.
-// The driver combines them for an optimized library that is not resilient,
-// whose module carries bodies the optimizer prepared for its clients.
+// The driver combines them for a library that shares its bodies.
 func (in invocation) combined() bool {
-	return in.has("-no-emit-module-separately-wmo") || in.has("-O") && !in.resilient()
+	return in.has("-no-emit-module-separately-wmo") || in.shares()
 }
 
 // common are the arguments every frontend of the command takes: the given
@@ -339,7 +346,7 @@ func (in invocation) runtimeLibrary() []string {
 // imports, with a path for each output.
 func (in invocation) output(paths ...string) []string {
 	var args []string
-	if in.has("-O") && !in.resilient() && !in.has("-cross-module-optimization") {
+	if in.shares() && !in.has("-cross-module-optimization") {
 		args = append(args, "-enable-default-cmo")
 	}
 	if in.has("-parse-as-library") {
