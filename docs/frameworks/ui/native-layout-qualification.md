@@ -2317,12 +2317,58 @@ but the first swap was on time. Neither reuse nor a late first swap alone
 explains sustained lag.
 
 The trace establishes the order of events. It does not explain why the
-first swap slipped or why the link sometimes advanced its target. Test
-whether varying only the first clear's preparation time moves the first
-swap, tracking which surface remained on display through idle. Keep the
-drawable wait and verify any recovery against actual swap intervals.
+first swap slipped or why the link sometimes advanced its target. Keep
+the drawable wait and verify any recovery against actual swap intervals.
 The original 90-frame control passed after removing instrumentation
 (`20261230T215150.976Z-3400496041`).
+
+#### First clear preparation after idle
+
+**December 30, 2026 UTC.** Starting immediately did not guarantee the
+first swap or prevent sustained lag. Delaying the first clear far enough
+could instead leave its surface out of the recorded swaps altogether.
+
+Repeat the 45-frame control above eight times per process, three processes
+per trace. Change only the delay before encoding the first clear after
+each two-second rest. Keep the 30 warmup frames and subsequent clears at
+1.5 ms. Use the following orders in ms.
+
+- `20261230T221026.912Z-2517182757` used 0, 3, 1.5, 4.5, 3, 0, 4.5, 1.5.
+- `20261230T221418.865Z-1340716812` used 4.5, 1.5, 3, 0, 1.5, 4.5, 0, 3.
+
+Identify the first surface swapped after resume from the display trace.
+Stop attributing a request to a surface once another request reuses it.
+Of 2,044 nonzero drawable times, 2,040 matched a swap within 1 µs. The
+first clear reported no time. The table shows median ms from callback
+entry and counts out of twelve resumes per row.
+
+| Requested delay | Submitted | GPU finished | First surface on target | First surface one refresh late | Second surface appeared first |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.82 | 3.30 | 2 | 10 | 0 |
+| 1.5 | 3.65 | 5.12 | 4 | 8 | 0 |
+| 3 | 5.49 | 6.94 | 7 | 5 | 0 |
+| 4.5 | 7.48 | 9.01 | 0 | 1 | 11 |
+
+All 48 first submissions met the link deadline. In the 11 cases where
+the GPU finished after that deadline, the app requested the first
+surface again before the first recorded swap. That swap used the second
+surface at 33.13–33.25 ms. This association does not establish a GPU
+deadline. In the other 37 cases the first surface appeared around
+16.55 or 24.88 ms. Median time from the swap record's generation to
+display queue entry was 4.85 ms on target versus 7.68 ms when late.
+The last warmup surface remained the last recorded swap through idle
+in 45 of 48 cases, including every immediate start.
+
+The three fresh launches starting at 4.5 ms stayed late for all 41 timed
+frames each. None of the nine later resumes at that setting did. Without
+tracing, run only one burst per fresh process. One of three launches at
+4.5 ms (`20261230T221742.566Z-3292883071`) and two of three at zero
+(`20261230T221817.833Z-90247683`) stayed late for all 42 timed frames.
+These small, ordered samples cannot rank delays by likelihood of lag.
+Keep the host free of artificial delays. For further diagnosis compare
+display work between generation and queue entry for on-time and late
+swaps with similar GPU completion times. The restored control passed
+(`20261230T221917.301Z-726205962`).
 
 ### Final surface traffic
 
