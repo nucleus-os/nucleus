@@ -160,19 +160,22 @@ initial Linux run `20261229T194502.624Z-947160596`, 4,096 siblings cost
 4,097 operations lowered, 8,194 appearances compared and 4,097 repair
 candidates. With retained ordering, both 128 and 4,096 siblings cost
 one visit, one operation lowered, one coverage check, two appearances
-compared and 16 candidates. The copy counter now charges a touched leaf
+compared and 16 candidates. With coverage masks the same move tested one
+command in both sizes on Linux (`20261230T090648.990Z-1982988664`).
+The copy counter charges a touched leaf
 once at the larger of its two command counts. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
-tested against the repair, excluding internal bounds tests.
+tested against the repair, excluding branch bounds and band lookups.
 Exercise one paint replacement per leaf in the sibling control.
 Require zero detached stable layer and compiled records, zero visits,
 zero commands lowered or copied and 120 changed binding identities
 among 1,920 layers. Check that the plan shares all binding identities
 with its own publication and that the old plan still resolves the old
-handles. Exercise the
+handles. Compare passes with a flat walk using the same paintings.
+Require at most 150 candidates for these 120 changes. Exercise the
 [large table](../frameworks/ui/native-layout-qualification.md#large-table-updates)
-and verify zero full plans and one rebind per changed label across
-every warmed step on both GPUs.
+and verify zero full plans, one rebind per changed label and no more
+than 16 additional candidates on every warmed step on both GPUs.
 
 During repair the walk resolves a command leaf once and examines its
 operations in reverse order. A disjoint branch skips to its first index.
@@ -180,8 +183,9 @@ A full paint replacement supplies the retained content area directly
 to damage. A geometry edit supplies the old and new appearances.
 A painting that crosses the clip contributes
 its one visible side. A change in tree order still needs the full walk.
-Compare against the full walk with changes on either side
-of page boundaries and pending filter reads crossing them.
+Compare against the [full walk](../../frameworks/rendering/Tests/FramePlanningTests/FrameCompositionTests.swift)
+across pixel and page boundaries, with a stationary prefix ending inside
+a leaf, and with a pending filter read crossing into another leaf.
 
 In `20261229T234413.166Z-3178252329` on Linux, hiding and restoring 18 of
 4,097 paintings touched three leaves and charged 33 commands each way.

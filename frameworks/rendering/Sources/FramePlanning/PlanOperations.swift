@@ -10,7 +10,71 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
     struct Run: Sendable {
         var start: Int
         var geometry: [PlanOp] = []
-        var isEmpty: Bool { geometry.isEmpty }
+        var selection: UInt32?
+
+        func previous(before end: Int) -> Int? {
+            guard !geometry.isEmpty else { return nil }
+            guard let selection else { return end - 1 }
+            // A stationary prefix can split a leaf.
+            let width = UInt32.bitWidth
+            let remaining = selection & (UInt32.max >> (width - (end - start)))
+            return remaining == 0 ? nil : start + width - 1 - remaining.leadingZeroBitCount
+        }
+    }
+
+    /// One bit per command. Project its footprint onto both axes so even
+    /// repairs that cross every leaf can skip most of the command storage.
+    /// Sharing a band only nominates a command for the exact visibility test.
+    private struct Coverage: Sendable {
+        static let bands = 64
+        private var slots: [UInt32]
+
+        private static func span(
+            _ origin: Int32, _ size: Int32, in base: Int32, _ length: Int32
+        ) -> ClosedRange<Int> {
+            let first = Int64(origin) - Int64(base)
+            let last = first + Int64(size) - 1
+            let scale = Int64(bands)
+            return Int(first * scale / Int64(length))...Int(last * scale / Int64(length))
+        }
+
+        init?(_ commands: [PlanOp], within bounds: RegionRect) {
+            guard commands.count >= 4, commands.count <= UInt32.bitWidth else { return nil }
+            slots = [UInt32](repeating: 0, count: 2 * Self.bands)
+            for (offset, op) in commands.enumerated() {
+                guard let area = op.footprint else { continue }
+                guard area.intersection(bounds) == area else { return nil }
+                let bit = UInt32(1) << offset
+                for x in Self.span(area.x, area.width, in: bounds.x, bounds.width) {
+                    slots[x] |= bit
+                }
+                for y in Self.span(area.y, area.height, in: bounds.y, bounds.height) {
+                    slots[Self.bands + y] |= bit
+                }
+            }
+        }
+
+        func touching(_ rect: RegionRect, within bounds: RegionRect) -> UInt32 {
+            guard let area = rect.intersection(bounds) else { return 0 }
+            var horizontal = UInt32.max
+            if area.width < bounds.width {
+                horizontal = 0
+                for x in Self.span(area.x, area.width, in: bounds.x, bounds.width) {
+                    horizontal |= slots[x]
+                }
+            }
+            guard horizontal != 0, area.height < bounds.height else { return horizontal }
+            var vertical: UInt32 = 0
+            for y in Self.span(area.y, area.height, in: bounds.y, bounds.height) {
+                vertical |= slots[Self.bands + y]
+            }
+            return horizontal & vertical
+        }
+    }
+
+    static func coverageBytes(appearances: Int) -> Int {
+        let leaves = (appearances + capacity - 1) / capacity
+        return leaves * 2 * Coverage.bands * MemoryLayout<UInt32>.stride
     }
     /// A placement in the retained order and its new slice of commands.
     struct Edit {
@@ -18,7 +82,8 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         let source: Range<Int>
     }
     private struct Page: Sendable {
-        var commands = Run(start: 0)
+        var geometry: [PlanOp] = []
+        var coverage: Coverage?
         var owners: [Int] = []
         var children: [Page] = []
         var count = 0
@@ -32,7 +97,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         // Crossing a clip changes a leaf's length, never its siblings' keys.
         init(_ commands: ArraySlice<PlanOp>, _ owners: ArraySlice<Int?>, span: Range<Int>) {
             if span.count <= capacity {
-                self.commands.geometry = commands.map { $0.unbound }
+                geometry = commands.map { $0.unbound }
                 self.owners = owners.map { $0! }
             } else {
                 stride = capacity
@@ -50,7 +115,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         }
 
         mutating func measure() {
-            count = commands.geometry.count
+            count = geometry.count
             bounds = nil
             filter = false
             enabledBackdrop = false
@@ -62,11 +127,15 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                 enabledBackdrop = enabledBackdrop || child.enabledBackdrop
                 opaque = opaque && child.opaque
             }
-            for op in commands.geometry {
+            for op in geometry {
                 if let area = op.footprint { bounds = bounds?.union(area) ?? area }
                 if case .backdrop = op { filter = true }
                 enabledBackdrop = enabledBackdrop || op.enabledBackdrop
                 opaque = opaque && op.preservesOpacity
+            }
+            coverage = nil
+            if children.isEmpty, !filter, let bounds {
+                coverage = Coverage(geometry, within: bounds)
             }
         }
 
@@ -109,18 +178,18 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                         for (offset, source) in edit.source.enumerated() {
                             let index = first + offset
                             let op = patch[source].unbound
-                            if case .textureQuad(let old) = commands.geometry[index],
+                            if case .textureQuad(let old) = geometry[index],
                                 case .textureQuad(let new) = op, old == new
                             {
                                 continue
                             }
-                            commands.geometry[index] = op
+                            geometry[index] = op
                             geometryChanged = true
                         }
                     } else {
-                        commands.geometry.removeSubrange(first..<end)
+                        geometry.removeSubrange(first..<end)
                         for (offset, source) in edit.source.enumerated() {
-                            commands.geometry.insert(patch[source].unbound, at: first + offset)
+                            geometry.insert(patch[source].unbound, at: first + offset)
                         }
                         geometryChanged = true
                         owners.replaceSubrange(
@@ -128,7 +197,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                     }
                     end = first
                 }
-                let slots = Swift.max(count, commands.geometry.count)
+                let slots = Swift.max(count, geometry.count)
                 if geometryChanged { work.copied += slots }
             } else {
                 var rest = edits
@@ -150,6 +219,19 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
             at index: Int, start: Int, touching pixels: Region?,
             pending: [(source: Int, reads: RegionRect)]
         ) -> Run {
+            if let pixels, let coverage, let bounds {
+                // Only filters add reads during the walk, and a leaf with
+                // a filter never has an index. Include reads already queued
+                // even if they only take effect partway through this leaf.
+                var selection: UInt32 = 0
+                for rect in pixels.rectangles {
+                    selection |= coverage.touching(rect, within: bounds)
+                }
+                for read in pending {
+                    selection |= coverage.touching(read.reads, within: bounds)
+                }
+                return Run(start: start, geometry: geometry, selection: selection)
+            }
             if let pixels, !filter, let bounds,
                 !pixels.rectangles.contains(where: { $0.intersection(bounds) != nil }),
                 !pending.contains(where: { $0.reads.intersection(bounds) != nil })
@@ -157,9 +239,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                 return Run(start: start)
             }
             guard !children.isEmpty else {
-                var run = commands
-                run.start = start
-                return run
+                return Run(start: start, geometry: geometry)
             }
             var offset = index
             for child in children {
@@ -202,7 +282,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
     package var preservesOpacity: Bool { root?.opaque ?? flat.allSatisfy(\.preservesOpacity) }
     package subscript(position: Int) -> PlanOp {
         guard let leaf = root?.leaf(at: position) else { return flat[position] }
-        return bound(leaf.page.commands.geometry[leaf.offset])
+        return bound(leaf.page.geometry[leaf.offset])
     }
 
     func owner(at position: Int) -> Int? {
@@ -214,7 +294,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
 
     func visitPaints(_ visit: (TextureQuad, PlanTextureHandle) -> Void) {
         func walk(_ page: Page) {
-            for command in page.commands.geometry {
+            for command in page.geometry {
                 if case .textureQuad(let quad) = command {
                     visit(quad, paint(quad.layerId))
                 }

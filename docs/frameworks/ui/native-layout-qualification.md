@@ -1688,6 +1688,54 @@ larger and scroll controls measured 2.23 / 2.97, 2.18 / 2.83 and
 on Linux. The Mac timed 694 of 696 scroll moves. Both repeats reported
 all 250 table submissions.
 
+### Repair selection within command pages
+
+**December 30, 2026 UTC.** The [table and controls](#large-table-updates)
+use the same physical hosts, display modes, automatic clocks and ordinary
+desktop load as the [shared binding runs](#publication-and-planning-with-shared-bindings).
+Use optimized builds without profilers. Each table update touches every
+page. Compare exact command tests after the [coverage lookup](../../graphics/rendering-architecture.md#per-output-frame-plans)
+with the last shared binding runs, which tested all 1,922 commands.
+The damage timer includes region construction, composition and stationary
+prefix selection. It includes the lookup even though the candidate count
+excludes band and branch tests.
+
+| Host | Run | Damage and repair ms, median / p99 | Callback to submit ms, median / p99 / max |
+| --- | --- | ---: | ---: |
+| Mac | `20261230T090341.351Z-3051169472` | 0.48 / 0.63 | 4.44 / 6.36 / 6.87 |
+| Linux | `20261230T090336.520Z-2765423345` | 0.39 / 0.61 | 4.79 / 6.72 / 7.06 |
+| Mac repeat | `20261230T090938.838Z-1575942167` | 0.52 / 0.66 | 4.45 / 6.41 / 7.10 |
+| Linux repeat | `20261230T090934.765Z-1628757092` | 0.39 / 0.56 | 4.77 / 6.63 / 6.82 |
+
+The median update tested and drew 242 commands on each host. The maximum
+was 364 tested and 362 drawn. The repair pixel and draw count distributions
+were unchanged at the median, p99 and maximum. On the 31 largest updates
+per run, median damage and repair went from 0.73 to 0.59 and 0.63 ms
+on Mac and from 0.93 to 0.55 ms in both Linux runs. Median total work
+for those updates went from 6.16 to 6.17 and 6.11 ms on Mac and from
+6.82 to 6.36 and 6.42 ms on Linux. Each run submitted all 250 updates
+inside 8.33 ms with zero plan rebuilds.
+
+**Controls.** Median / p99 callback to submit in ms. Each Mac run
+reported drawable times for 695 of 696 scroll moves. Linux display
+times were estimates. Neither host supplied table refresh sequence gaps.
+
+| Host | Small text edit | Same edit with more content | Active scroll |
+| --- | ---: | ---: | ---: |
+| Mac | 2.28 / 2.99 | 2.29 / 3.11 | 2.29 / 3.63 |
+| Linux | 0.75 / 1.10 | 0.74 / 1.08 | 0.85 / 1.22 |
+| Mac repeat | 2.05 / 3.10 | 2.15 / 3.05 | 2.29 / 3.74 |
+| Linux repeat | 0.74 / 1.26 | 0.70 / 1.07 | 0.87 / 1.16 |
+
+**Independent redraws.** Repeat the [pixel comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+in the same GPU lanes as the shared binding runs. In
+`20261230T090556.717Z-1433024724` on Metal and
+`20261230T090602.718Z-2121244026` on Vulkan all 1,000 warmed frames
+matched the independently rendered bytes. At both 1× and 2× the
+maximum candidate count above the number of changed labels was four,
+including the background and marker. Each run had zero plan rebuilds,
+new paint registrations, glyph misses and label repaints.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac

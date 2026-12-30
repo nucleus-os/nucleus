@@ -30,13 +30,12 @@ package struct FrameComposition: Sendable {
         package fileprivate(set) var inPlace = false
     }
 
-    /// Append what drawing `operation` of `plan` takes inside `visible`, which
+    /// Append what drawing `operation` takes inside `visible`, which
     /// lies inside the output.
     private static func append(
-        _ operation: Int, of plan: FramePlan, visible: Region, inPlace: Bool,
+        _ operation: Int, command op: PlanOp, visible: Region, inPlace: Bool,
         to pieces: inout [Piece]
     ) {
-        let op = plan.ops[operation]
         guard let footprint = op.footprint else { return }
         // A window's shadow is one color but for a band along its edges, and
         // only the band needs its blur worked out. The whole shadow decides
@@ -460,13 +459,13 @@ package struct FrameComposition: Sendable {
                     run = plan.ops.run(
                         endingAt: end, touching: partial ? needed : nil,
                         pending: pending)
-                    if run.isEmpty {
-                        end = run.start
-                        continue
-                    }
                 }
-                end -= 1
-                let index = end
+                guard let index = run.previous(before: end) else {
+                    end = run.start
+                    continue
+                }
+                if index < operations.lowerBound { break }
+                end = index
                 pending.removeAll {
                     guard index < $0.source else { return false }
                     needed.formUnion($0.reads)
@@ -633,7 +632,7 @@ package struct FrameComposition: Sendable {
                 }
             }
             Self.append(
-                use.operation, of: plan, visible: use.visible, inPlace: inPlace, to: &run)
+                use.operation, command: op, visible: use.visible, inPlace: inPlace, to: &run)
             if inPlace { continue }
             switch op {
             case .textureQuad(let quad):

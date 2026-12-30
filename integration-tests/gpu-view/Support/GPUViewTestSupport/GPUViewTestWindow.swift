@@ -25,6 +25,7 @@ package struct GPUViewTestPixels {
 
     let reusedPlan: Bool?
     let rebound: Int
+    let candidates: Int
     let glyphs: UInt64
     let glyphMisses: UInt64
     let repainted: UInt64
@@ -32,12 +33,13 @@ package struct GPUViewTestPixels {
     package init(
         bytes: [UInt8], width: Int, reusedPlan: Bool? = nil, glyphs: UInt64 = 0,
         glyphMisses: UInt64 = 0,
-        repainted: UInt64 = 0, rebound: Int = 0
+        repainted: UInt64 = 0, rebound: Int = 0, candidates: Int = 0
     ) {
         self.bytes = bytes
         self.width = width
         self.reusedPlan = reusedPlan
         self.rebound = rebound
+        self.candidates = candidates
         self.glyphs = glyphs
         self.glyphMisses = glyphMisses
         self.repainted = repainted

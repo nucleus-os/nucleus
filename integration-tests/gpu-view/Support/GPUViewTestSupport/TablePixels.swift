@@ -125,6 +125,7 @@ package enum TablePixels {
             let before = text.layoutCreationCount
             var hits: UInt64 = 0
             var registered: UInt64 = 0
+            var extra = 0
             for step in (LabelTable.warm + 1)...LabelTable.last {
                 scene.table.advance(to: step)
                 scene.placeMark(step)
@@ -137,6 +138,13 @@ package enum TablePixels {
                 try #require(
                     pixels.rebound == Int(metrics.paintReplacements),
                     "paint re-lowered at step \(step)")
+                // The background, moving marker and any false positives
+                // together should cost at most one more leaf of tests.
+                let overhead = pixels.candidates - pixels.rebound
+                try #require(
+                    (0...16).contains(overhead),
+                    "repair examined \(pixels.candidates) commands at step \(step)")
+                extra = max(extra, overhead)
                 try #require(pixels.glyphs > 0, "no direct glyphs at step \(step)")
                 try #require(pixels.glyphMisses == 0, "cold glyphs at step \(step)")
                 try #require(pixels.repainted == 0, "repainted labels at step \(step)")
@@ -173,7 +181,9 @@ package enum TablePixels {
                 try #require(equal, "table differs from a fresh scene at step \(step)")
             }
             let creations = text.layoutCreationCount - before
-            print("Table layouts=\(creations) registered=\(registered) shared=\(hits)")
+            print(
+                "Table layouts=\(creations) registered=\(registered) shared=\(hits) maxExtraCandidates=\(extra)"
+            )
             #expect(registered == 0)
             #expect(hits == 52_560)
             try publisher.invalidate()

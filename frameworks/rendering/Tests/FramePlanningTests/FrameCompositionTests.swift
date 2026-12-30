@@ -39,6 +39,62 @@ import Testing
         .init(operation: operation, area: RegionRect(x: x, y: y, width: w, height: h))
     }
 
+    @Test(arguments: [1, 2, 3])
+    func partialRepairMatchesFlatWalkAcrossLeafAndPixelEdges(_ perLayer: Int) throws {
+        var flat = FramePlan(FrameInfo(width: 100, height: 100))
+        for layer in 0..<32 {
+            flat.beginAppearance(of: UInt64(layer + 1))
+            for part in 0..<perLayer {
+                let x = Float(layer % 8) * 12 - 0.25
+                let y = Float(layer / 8) * 24 + Float(part) * 7 + 0.5
+                flat.appendFillQuad(.init(dst: Self.rect(x, y, 10, 6), color: (1, 0, 0, 0.5)))
+            }
+        }
+        flat.cullOccludedOps()
+        var indexed = flat
+        _ = indexed.ops.indexForRepair(owners: flat.owners, appearances: flat.appearances.count)
+        // Exercise both axes, the high bit of a 32-command leaf and the
+        // ordinary walk for longer leaves.
+        for pixel in 0..<Int32(100) {
+            let stripe = Self.region(pixel, 0, 1, 100).union(Self.region(0, 99 - pixel, 100, 1))
+            let expected = FrameComposition(flat, output: Self.output, repair: stripe)
+            let actual = FrameComposition(indexed, output: Self.output, repair: stripe)
+            #expect(actual.passes == expected.passes)
+            if perLayer <= 2 { #expect(actual.candidates < flat.ops.count) }
+        }
+        let repair = Self.region(4, 0, 2, 96).union(Self.region(86, 0, 2, 96))
+        let prefix = try #require(
+            flat.stationaryPrefix(since: flat.drawn.filter { $0.key.layer <= 11 }))
+        func split(_ plan: FramePlan) throws -> FrameComposition.Group {
+            try #require(
+                .init(
+                    prefix, of: plan, output: Self.output, repair: repair, valid: Region(),
+                    paints: [:]))
+        }
+        let actual = try split(indexed)
+        let expected = try split(flat)
+        #expect(actual.materialize.passes == expected.materialize.passes)
+        #expect(actual.foreground.passes == expected.foreground.passes)
+    }
+
+    @Test func pendingBlurReadsReachCommandsOutsideTheRepair() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        for layer in 0..<16 {
+            plan.beginAppearance(of: UInt64(layer + 1))
+            let area = Self.rect(Float(layer * 6), 40, 5, 20)
+            plan.appendFillQuad(.init(dst: area, color: (1, 0, 0, 0.5)))
+        }
+        plan.beginAppearance(of: 90)
+        plan.appendBackdropExecSpec(Self.backdrop(Self.rect(40, 40, 20, 20), sigma: 2))
+        plan.cullOccludedOps()
+        let repair = Self.region(49, 49, 1, 1)
+        let expected = FrameComposition(plan, output: Self.output, repair: repair)
+        _ = plan.ops.indexForRepair(owners: plan.owners, appearances: plan.appearances.count)
+        let actual = FrameComposition(plan, output: Self.output, repair: repair)
+        #expect(actual.candidates > 2 && actual.candidates < plan.ops.count)
+        #expect(actual.passes == expected.passes)
+    }
+
     @Test func aBackdropReadsTheRestoredStackAndOnlyMissingPixelsAreRebuilt() throws {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         let area = Self.rect(0, 0, 100, 100)

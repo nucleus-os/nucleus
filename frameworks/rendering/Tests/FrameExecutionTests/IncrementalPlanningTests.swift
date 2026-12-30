@@ -128,6 +128,8 @@ import Testing
         let first = draft(initial, store: store, compiler: compiler, history: .init())
         var history = CompositionHistory()
         history.drawing = .init(first.plan)
+        history.isIntact = true
+        history.format = .init(width: 512, height: 512, range: .standard)
         let held = compiler.view
         var edit = Transaction(contextId: compositorContextId)
         for id in stride(from: 1, through: 1920, by: 16) {
@@ -141,6 +143,11 @@ import Testing
         #expect(next.plan.reused)
         #expect(next.plan.work.copied == 0)
         #expect(next.plan.work.rebound == 120)
+        let repair = next.repair.damage.repair
+        let fullWalk = FrameComposition(
+            fresh, output: next.plan.bounds, repair: repair, paints: next.content.paints)
+        #expect(next.repair.composition.passes == fullWalk.passes)
+        #expect(next.repair.composition.candidates <= 150)
         #expect(compiler.view.records.detachedStorage(from: held.records)?.records == 0)
         #expect(next.plan.work.visited == 0 && next.plan.work.lowered == 0)
         #expect(snapshot.tree.layers.detachedStorage(from: initial.tree.layers)?.records == 0)

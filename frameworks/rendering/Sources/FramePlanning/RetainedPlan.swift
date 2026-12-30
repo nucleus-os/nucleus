@@ -20,8 +20,12 @@ struct RetainedPlan: Sendable {
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
         // Restricted roots may share a larger handle index than they draw.
         let binding = MemoryLayout<LayerContent>.stride + MemoryLayout<ObjectIdentifier>.stride
-        return bindings <= budget / binding && appearances <= (budget - bindings * binding) / layer
-            && operations <= (budget - bindings * binding - appearances * layer) / command
+        guard bindings <= budget / binding, appearances <= (budget - bindings * binding) / layer
+        else { return false }
+        let available =
+            budget - bindings * binding - appearances * layer
+            - PlanOperations.coverageBytes(appearances: appearances)
+        return available >= 0 && operations <= available / command
     }
 
     final class Version: Sendable {}

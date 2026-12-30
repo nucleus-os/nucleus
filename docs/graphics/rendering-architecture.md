@@ -180,12 +180,23 @@ fits after resolving overlaps. Only damage may grow this way. Input and
 opacity coverage stay exact.
 
 A partial repair can skip a page only when it contains no filter and
-misses both the needed pixels and pending reads. An older frame keeps its
-pages. A version token
-identifies the immediate predecessor without retaining earlier versions.
+misses both the needed pixels and pending reads. Within a filter-free
+leaf of 4 to 32 commands, project each command's outward pixel bounds
+onto 64 bands per axis. Each band holds a bit per command. For each
+repair rectangle or pending read, intersect the two axes' masks and
+combine the results across rectangles. Walk the selected commands in
+reverse order and test each against the exact pixels still needed.
+Opaque coverage can shrink that set. Only a filter can add a new read,
+so leaves with filters always use the ordinary walk. Full repairs and
+leaves without masks also use that walk.
+
+Geometry edits rebuild the affected masks. Painting replacements share
+them with older frames. A version token identifies the immediate
+predecessor without retaining earlier versions.
 The optional index admits up to 32 MiB of estimated record payload per
-plan, including allowances for damage histories. This excludes allocation
-overhead and spare capacity. Larger plans keep ordinary damage history.
+plan, including damage histories and a 512-byte mask allowance per leaf.
+This excludes allocation overhead and spare capacity. Larger plans keep
+ordinary damage history.
 
 The [compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
 indexes immutable paint descriptions by handle for the lifetime of the
