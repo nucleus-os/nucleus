@@ -18,7 +18,7 @@ Keep the window, surface generation, output, target, scene revision and
 submission together through feedback. Compare timestamps only in a
 common monotonic domain. Preserve their source and uncertainty. Split
 samples when the output, mode or refresh policy changes. Keep unmatched,
-discarded and pending records distinguishable from presented frames.
+untimed, discarded and pending records distinguishable from presented frames.
 
 - **Frame time** runs from the host display callback that starts the
   work to completion of the renderer's submission call. Retain that
@@ -84,8 +84,8 @@ changing refresh policy breaks coverage. Only a host-supplied target
 supports variable-rate error.
 
 Both hosts passed the [physical frame budgets](render-benchmarking.md#window-timing-after-driver-replacement).
-Preserve the separate counts of timed, retired, shown, receipt-only and discarded
-frames and unknown gaps in the downstream report. The
+Preserve the separate counts of timed, retired, shown, receipt-only, untimed and
+discarded frames and unknown gaps in the downstream report. The
 [fixture](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
 admits a response only when its handler changed the marker and the
 publication carries the event. Keep that marker on replacement while

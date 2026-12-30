@@ -9,6 +9,7 @@ package final class WindowTimingFixture {
     private struct Recording: Sendable {
         var history = WindowFrameHistory(capacity: 512)
         var answered = Set<UInt64>()
+        var ended = false
         var finished = false
         var steps = Set<Int>()
     }
@@ -48,9 +49,13 @@ package final class WindowTimingFixture {
             let line: String? = recording.withLock { state in
                 state.history.record(
                     id, event, run: measuring ? 1 : nil, effects: marker.map { [$0.effect] } ?? [])
-                guard let sample = state.history.samples[id], sample.end != nil else { return nil }
+                guard state.history.samples[id]?.end != nil else { return nil }
                 if measuring { state.steps.insert(markerStep) }
-                if final, !state.finished, sample.completion != nil {
+                if final { state.ended = true }
+                // A frame without a time settles sooner than those before it.
+                if state.ended, !state.finished,
+                    state.history.samples.values.allSatisfy({ $0.run != 1 || $0.settled })
+                {
                     state.finished = true
                     return Self.summary(state.history) + " steps=\(state.steps.count)"
                 }
@@ -64,6 +69,7 @@ package final class WindowTimingFixture {
                     line = prefix + "latency_ns=\(latency) frame=\(first.serial) source=\(source)"
                 case .receipt(let first, let elapsed):
                     line = prefix + "receipt_ns=\(elapsed) frame=\(first.serial) source=receipt"
+                case .untimed(let first): line = prefix + "frame=\(first.serial) source=untimed"
                 case .noEffect, .unknown: return nil
                 }
                 state.answered.insert(marker.effect)
@@ -87,13 +93,17 @@ package final class WindowTimingFixture {
             if case .discarded = $0.feedback { return true }
             return false
         }.count
+        let untimed = samples.filter {
+            if case .untimed = $0.feedback { return true }
+            return false
+        }.count
         let missed = gaps.reduce(0, +)
         let unknown = samples.count - 1 - gaps.count
         let retired = samples.filter { $0.retirement?.success == true }.count
         let prefix =
             "timing frames=\(samples.count) timed=\(times.count) "
             + "shown=\(completed.count - receipts) receipts=\(receipts) discarded=\(discarded) "
-            + "retired=\(retired) missed=\(gaps.isEmpty ? "unknown" : String(missed)) "
+            + "untimed=\(untimed) retired=\(retired) missed=\(gaps.isEmpty ? "unknown" : String(missed)) "
             + "unknown_gaps=\(unknown) lost=\(history.lostEvents)"
         guard let first = samples.first, let presentation = completed.first,
             let output = presentation.output, !times.isEmpty
@@ -108,7 +118,7 @@ package final class WindowTimingFixture {
             + "max_ns=\(times[times.count - 1]) renderer_p99_ns=\(renderer)"
         guard history.lostEvents == 0, times.count == samples.count,
             samples.allSatisfy({ $0.id.generation == first.id.generation }),
-            receipts == 0, completed.count + discarded == samples.count,
+            receipts == 0, completed.count + discarded + untimed == samples.count,
             completed.allSatisfy({ $0.output == output && $0.refresh == presentation.refresh })
         else { return details + " budget=unknown" }
         let period: UInt64

@@ -6,7 +6,7 @@ package struct WindowFrameHistory: Sendable {
     package typealias Presentation = WindowFrameProbe.Presentation
 
     package enum Feedback: Sendable {
-        case pending, discarded, cancelled
+        case pending, untimed, discarded, cancelled
         case received(Presentation)
     }
 
@@ -26,6 +26,7 @@ package struct WindowFrameHistory: Sendable {
                 time: UInt64, success: Bool, composition: Range<UInt64>?
             )?
         package fileprivate(set) var feedback: Feedback = .pending
+        package var settled: Bool { if case .pending = feedback { false } else { true } }
 
         package var duration: UInt64? {
             guard let start = target?.callbackNanoseconds, let end, start <= end else { return nil }
@@ -138,10 +139,11 @@ package struct WindowFrameHistory: Sendable {
             if samples[id]?.retirement == nil {
                 samples[id]?.retirement = (time, success, composition)
             }
-        case .presented, .discarded, .cancelled:
+        case .presented, .untimed, .discarded, .cancelled:
             guard case .pending = samples[id]?.feedback else { return }
             switch event {
             case .presented(let result): samples[id]?.feedback = .received(result)
+            case .untimed: samples[id]?.feedback = .untimed
             case .discarded: samples[id]?.feedback = .discarded
             case .cancelled: samples[id]?.feedback = .cancelled
             default: break
@@ -153,11 +155,14 @@ package struct WindowFrameHistory: Sendable {
         case noEffect, unknown
         /// The first frame carrying the effect completed. Visibility is unknown.
         case receipt(ID, elapsed: UInt64)
+        /// The first frame carrying the effect settled without a time.
+        case untimed(ID)
         case shown(ID, latency: UInt64, source: WindowFrameProbe.Source, uncertainty: UInt64?)
     }
 
     /// Resolve a declared effect against its first completed submission.
-    /// A later showing can never upgrade an earlier receipt.
+    /// A later showing can never upgrade an earlier receipt or date an
+    /// earlier frame that has no time.
     package func response(window: UInt64, effect: UInt64?, occurred: UInt64) -> Response {
         guard let effect else { return .noEffect }
         guard lostEvents == 0 else { return .unknown }
@@ -168,6 +173,7 @@ package struct WindowFrameHistory: Sendable {
             switch sample.feedback {
             case .pending, .cancelled: return .unknown
             case .discarded: continue
+            case .untimed: return sample.end == nil ? .unknown : .untimed(sample.id)
             case .received(let feedback):
                 guard sample.end != nil, feedback.time >= occurred else { return .unknown }
                 if feedback.source == .receipt {

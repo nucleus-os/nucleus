@@ -35,7 +35,6 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var isPresented = false
     private var probe: WindowFrameProbe?
     private var observedSubmission: WindowFrameProbe.ID?
-    private var discardRetries = 0
     private var launchCheck: DesktopLaunchCheck?
 
     init(core: RenderCore<MetalRenderGPU>, outputID: UInt64, executor: MacRenderExecutor) {
@@ -56,7 +55,6 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         attachment = nil
         publication = nil
         probe = nil
-        discardRetries = 0
         changingRange = false
     }
 
@@ -80,19 +78,6 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         demand.requested = true
         demand.drawing = .redraw
         clock.add(to: .current, forMode: .default)
-    }
-
-    /// A retired drawable can still be discarded. Retry only the latest
-    /// still image, at most three times per publication. An obscured window
-    /// must eventually sleep even if every drawable is discarded.
-    func discarded(_ generation: UInt64, serial: UInt64) {
-        guard let attachment, attachment.generation == generation,
-            attachment.output.gate.usage.submitted == serial, !demand.requiresPresentation,
-            !sampling,
-            discardRetries < 3
-        else { return }
-        discardRetries += 1
-        redraw(generation)
     }
 
     func arm() {
@@ -125,9 +110,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                     && !old.isAnimating && !next.isAnimating
             } ?? false
         publication = scene
-        // A clean UI turn can race the discard of the last drawable.
-        // Keep that edit's observation and its remaining retry budget.
-        if !unchanged { discardRetries = 0 }
+        // A clean UI turn can come before the last edit is drawn. Keep that
+        // edit's observation.
         if !unchanged || probe != nil { self.probe = probe }
         demand.adopt(unchanged: unchanged)
         link?.isPaused = false
@@ -316,11 +300,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         }
         let check = launchCheck
         launchCheck = nil
-        if observation != nil || check != nil || !sampling {
+        if observation != nil || check != nil {
             drawable.addPresentedHandler {
                 [
                     output = attachment.output, generation = attachment.generation,
-                    display = attachment.display, executor, outputID
+                    display = attachment.display
                 ] drawable in
                 if let (probe, id) = observation {
                     probe.observe(
@@ -329,29 +313,26 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                             drawable.presentedTime, display: display?.id,
                             refresh: display?.refresh ?? .unknown))
                 }
-                guard output.gate.accepts(generation) else { return }
-                guard drawable.presentedTime > 0 else {
-                    if let check {
-                        if serial < 8 {
-                            output.retryLaunch(generation)
-                        } else {
-                            check.resolve("Metal discarded the launch drawables.")
-                        }
-                    } else {
-                        executor.send(.discarded(outputID, generation, serial))
-                    }
-                    return
+                guard let check, output.gate.accepts(generation) else { return }
+                if drawable.presentedTime > 0 {
+                    check.resolve()
+                } else if serial < 8 {
+                    output.retryLaunch(generation)
+                } else {
+                    check.resolve("Metal gave no time for the launch drawables.")
                 }
-                check?.resolve()
             }
         }
         return (drawable, completed)
     }
 
+    /// A layer that has rested for about a quarter of a second reports zero
+    /// for its next drawables, though the display scans them out. The layer
+    /// keeps the last one either way, so nothing is drawn again for it.
     static func feedback(
         _ seconds: Double, display: UInt64?, refresh: WindowFrameProbe.Refresh
     ) -> WindowFrameProbe.Event {
-        guard seconds.isFinite, seconds > 0 else { return .discarded }
+        guard seconds.isFinite, seconds > 0 else { return .untimed }
         return .presented(
             .init(
                 time: FrameTarget.nanoseconds(seconds), source: .drawable,

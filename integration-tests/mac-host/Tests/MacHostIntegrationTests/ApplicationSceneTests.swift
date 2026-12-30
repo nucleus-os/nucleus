@@ -45,7 +45,7 @@ struct ApplicationSceneTests {
         defer { app.stop() }
         let end = try await app.measurement("control end")
         print(app.log)
-        #expect(end == "control end complete=true")
+        #expect(end == "control end complete=true kept=true")
         #expect(app.frontmost && Self.fillsTheDisplay(app.processID))
         app.stop()
         try await app.awaitEnd()
@@ -84,7 +84,8 @@ struct ApplicationSceneTests {
             }
             print(result)
             #expect(result.hasSuffix("valid=true"))
-            if single { #expect(!result.contains("first_edit_ns=unknown")) }
+            // The display keeps a frame that has no time, so one edit takes one.
+            if single { #expect(result.contains(" submissions=1 ")) }
             #expect(app.frontmost)
             #expect(Self.fillsTheDisplay(app.processID))
             app.stop()

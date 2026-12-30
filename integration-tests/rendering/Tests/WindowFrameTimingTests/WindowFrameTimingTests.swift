@@ -41,7 +41,6 @@ import Testing
         return MetalLayerPresenter.feedback(
             Double(time) / 1e9, display: output, refresh: variable ? .variable : .fixed(period))
         #else
-        if time == 0 { return .discarded }
         return .presented(
             NucleusSurfaceFrameClock.evidence(
                 time: time, output: output, sequence: variable ? 0 : time / period,
@@ -99,7 +98,7 @@ import Testing
                 id(serial), submission(9 + serial), run: nil,
                 effects: serial == 2 ? [] : [1, 2])
         }
-        history.record(id(1), feedback(0), run: nil, effects: [])
+        history.record(id(1), .discarded, run: nil, effects: [])
         history.record(id(2), feedback(11 * period), run: nil, effects: [])
         history.record(id(3), .retired(time: 12 * period, success: true), run: nil, effects: [])
         history.record(id(4), feedback(13 * period), run: nil, effects: [])
@@ -121,6 +120,16 @@ import Testing
             #endif
         }
     }
+
+    #if os(macOS)
+    @Test func aDrawableWithoutATimeIsNotTakenForLost() {
+        var history = WindowFrameHistory(capacity: 1)
+        history.record(id(1), submission(10), run: nil, effects: [1])
+        history.record(id(1), feedback(0), run: nil, effects: [])
+        guard case .untimed(id(1)) = history.response(window: 1, effect: 1, occurred: 9 * period)
+        else { Issue.record("Expected a frame without a time"); return }
+    }
+    #endif
 
     @Test func completionAloneLeavesVisibilityUnresolved() {
         var history = WindowFrameHistory(capacity: 1)

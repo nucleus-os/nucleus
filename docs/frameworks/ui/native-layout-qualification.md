@@ -924,8 +924,11 @@ launch was fast from its first half second to its last, so the state was
 set before its edits began. That build left out exclusivity checks, yet
 its launches for every other scene stayed on efficiency cores.
 Keeping one other core busy did not bring the state about
-(`20261230T001925.807Z-1610044751`). Never compare builds by time without
-checking that their launches ran in the same state.
+(`20261230T001925.807Z-1610044751`). The state is no improvement to a
+person: its edits submit sooner and show a refresh later, about 24 ms
+after the callback instead of 15.7. In `20261230T034138.286Z-3946933779`
+717 of 720 did. Never compare builds by time without checking that their
+launches ran in the same state.
 
 **Effect on frames.** Group ordinary scroll frames by the process's
 performance-core instruction share over sampling windows of about 50 ms.
@@ -940,9 +943,8 @@ apart. See [incremental planning](../../graphics/native-render-qualification.md#
 
 **First frame after idle.** After two idle seconds the first two or three
 drawables reached submission 0.6 to 7.3 ms before their deadlines and
-were discarded. The first shown frame came 41 to 48 ms after the signal.
-Median submission in the first 100 ms matched the rest of the run, so
-investigate drawable delivery before CPU speed.
+reported no time. The first reported frame came 41 to 48 ms after the
+signal. The first frame itself [shows sooner](#resuming-after-idle).
 
 ### Resuming after idle
 
@@ -960,26 +962,55 @@ for settlement, then measure one second of process CPU at rest.
 `ApplicationSceneTests/metalResume` and `ApplicationSceneTests/editAfterIdle`.
 The [AppKit control](../../../integration-tests/mac-host/Fixtures/MacHostFixtureApp/DisplayControl.swift)
 uses a Metal 4 clear, a main-thread display link and no scene processing.
-After each pause it submits either twelve frames or one, without retries.
-Read callback, submission, deadline, target, presentation and time of
-feedback in host seconds. A reported zero is a discard. Missing feedback
-fails the control. In `20261229T233010.043Z-2778898382` the first three
-drawables were discarded and the fourth showed 53.28 ms after resume.
-The isolated drawable was discarded too. Keeping callbacks active
-without drawing still lost three (`20261229T233103.994Z-983474246`).
-The drop also occurred in a window (`20261229T233348.432Z-771120592`).
-Keep the link paused at rest. These results do not identify when the
-panel changed or why the host discarded a particular drawable.
+After each rest it submits either twelve frames or one, without retries.
+Read callback, submission, target and presentation in milliseconds since
+it resumed. Missing feedback fails the control. So does a window that
+does not hold a lone frame 150 ms later.
 
-**One Nucleus edit.** In `20261229T233656.692Z-3605704760` a clean UI turn
-published the same revision a second time. That cleared the edit probe
-and reset the retry budget. Submission 112 showed the edit without
-attribution. A clean turn now checks renderer invalidations, preserves
-an outstanding retry and leaves the original edit attached. In
-`20261229T233833.743Z-717103134` two discarded attempts and the successful
-third all identified revision 21. The first edit showed at 41.18 ms.
-The delivery delay remains open. Keep it separate from steady-state
-throughput.
+**A reported zero is not a lost frame.** After a rest macOS reports a
+[presented time](https://developer.apple.com/documentation/metal/mtldrawable/presentedtime)
+of zero for the first two or three drawables, and for a lone one. The
+display scans them out all the same. Rests of 0.02 to 0.2 seconds reported
+every time and rests of 0.25 seconds or more never reported the first
+(`20261230T034435.024Z-2897881233`, `20261230T034601.755Z-1889355145`).
+A link kept running (`20261229T233103.994Z-983474246`), an ordinary window
+(`20261229T233348.432Z-771120592`), a layer change on resume and
+`presentsWithTransaction` all reported zero too.
+
+A Metal System Trace names the surface of each present request and of each
+display swap. In the control (`20261230T034814.703Z-3165088756`) the lone
+frames after 0.5, 1 and 0.5 seconds reached the display 14.6 to 15.5 ms after
+their requests, like frames that report a time. The one after two seconds
+took 23.0 ms. In the Nucleus traces 1,435 of 1,438 reported times equaled
+the swap of their own surface. The other three have no swap recorded at the
+reported time. Times are ms after the signal.
+
+| One Nucleus edit after two seconds | Submitted | Reported | On the display |
+| --- | ---: | ---: | ---: |
+| Before, first submission | 10.0 | none | 30.9 |
+| Before, first retry | 14.8 | none | 47.6 |
+| Before, second retry | 32.2 | 55.9 | 55.9 |
+| Without retries, only submission | 9.9 | none | 22.8 |
+
+The scroll's first frame reached the display at 31.3 and 24.6 ms in the
+same runs (`20261230T035025.698Z-575834546`, `20261230T035733.606Z-274730146`).
+A first frame can land on its target or one refresh later. These few
+samples do not show how often, and removing the retries does not affect
+the first submission. The presenter used to draw a still image up to three
+more times when it saw a zero. It no longer does. An edit after a rest takes
+one submission and its record says `untimed`. Never read a delay from the
+first frame that reports a time. Records in this document before December
+30 call these frames discarded.
+
+The Mac's monitor also serves another machine, whose input was selected in
+the earlier runs. With the Mac's own input selected the control gave the
+same reports and similar times (`20261230T034036.332Z-979285799`,
+`20261230T034120.680Z-234487921`).
+
+**One edit, two publications.** In `20261229T233656.692Z-3605704760` a clean UI
+turn published the same revision a second time and cleared the edit's
+probe. A clean turn now checks renderer invalidations and leaves the
+original edit attached.
 
 ### Scrolling through a clip
 
@@ -1011,17 +1042,15 @@ edit exceeded 1 ms in the repeat. Process instructions fell from
 0.910 J. These runs establish the change in work at the edges.
 They do not establish a power saving or a gain on ordinary steps.
 
-| Repeat | Scroll edits shown | First frame after signal, ms | Process CPU for scroll, ms | Peak RSS, MiB | Rest CPU, ms in one second |
+| Repeat | Scroll edits timed | First timed frame after signal, ms | Process CPU for scroll, ms | Peak RSS, MiB | Rest CPU, ms in one second |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Mac drawable | 718 / 720 | 61.63 | 2,843 | 116.6 | 1.38 |
 | Linux Wayland estimate | 720 / 720 | 4.60 | 957 | 266.0 | 0.40 |
 
-On Mac the first three of 721 submissions were discarded before a
-newer edit showed. The isolated Nucleus edit survived two discards
-and showed at 39.28 ms. The Metal control reported three discards
-then presentation at 52.61 ms. It reported the isolated update as
-discarded. The Linux compositor recorded 720 presentations, one unchanged
-wake and no missed deadline during scroll.
+On Mac the first three of 721 submissions reported no time, so 61.63 ms
+is [not when the scroll first showed](#resuming-after-idle). The Linux
+compositor recorded 720 presentations, one unchanged wake and no missed
+deadline during scroll.
 
 **Standard list.** Both hosts reported all 1,800 edits. Mac had one
 16.67 ms interval each in Small and Motion. Linux had one 25 ms

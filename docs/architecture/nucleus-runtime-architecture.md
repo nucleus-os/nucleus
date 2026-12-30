@@ -2398,8 +2398,10 @@ window, attachment generation and submission. Record submission return,
 observed GPU retirement and drawable or Wayland feedback independently.
 A surface callback starts at receipt on the connection thread. A Metal
 frame starts on the display link that records its drawable. A still Linux
-publication leaves its tick to the UI. A discarded Mac drawable can request
-up to three redraws of the latest still publication on the same attachment.
+publication leaves its tick to the UI. macOS reports no time for the
+drawables that follow a rest, though the display scans them out. Record
+those as untimed, never as discarded, and draw nothing again for them.
+See [resuming after idle](../frameworks/ui/native-layout-qualification.md#resuming-after-idle).
 The [history](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameHistory.swift)
 bounds the recording, preserves uncertainty and requires explicit
 contributors to resolve input. Only a target named by the host can

@@ -205,7 +205,8 @@ package final class MutationWindow: View {
         let source = completed.first
         let output = source?.output
         let dropped = frames.filter { if case .discarded = $0.feedback { true } else { false } }
-        let pending = frames.filter { if case .pending = $0.feedback { true } else { false } }
+        let untimed = frames.filter { if case .untimed = $0.feedback { true } else { false } }
+        let pending = frames.filter { !$0.settled }
         let cancelled = frames.filter { if case .cancelled = $0.feedback { true } else { false } }
         let receipts = frames.filter { $0.completion?.source == .receipt }
         let retired = frames.filter { $0.retirement?.success == true }.count
@@ -214,8 +215,10 @@ package final class MutationWindow: View {
         let submittedCount = frames.filter { $0.end != nil }.count
         // This checks attribution and the fixture controls. The scaling and
         // timing gates compare the three reports outside the measured app.
+        // A Mac gives the only frame after a rest no time.
+        let lone = variant == .single && !frames.isEmpty && untimed.count == frames.count
         var valid =
-            clean && history.lostEvents == 0 && output != nil && pending.isEmpty
+            clean && history.lostEvents == 0 && (output != nil || lone) && pending.isEmpty
             && retired == submittedCount
             && frames.allSatisfy { $0.id.generation == frames.first?.id.generation }
             && completed.allSatisfy {
@@ -239,7 +242,7 @@ package final class MutationWindow: View {
                     {
                     case .shown(_, let time, _, _): latency.append(time)
                     case .receipt(_, let elapsed): receipt.append(elapsed)
-                    case .unknown, .noEffect: break
+                    case .untimed, .unknown, .noEffect: break
                     }
                 }
                 for sample in attempts {
@@ -267,7 +270,8 @@ package final class MutationWindow: View {
             let submitted = attempts.filter { $0.end != nil }
             let revisions = Set(submitted.compactMap(\.revision))
             valid =
-                valid && (!latency.isEmpty || !receipt.isEmpty) && work.count == submitted.count
+                valid && (!latency.isEmpty || !receipt.isEmpty || lone)
+                && work.count == submitted.count
                 && revisions.count == group.count
             valid = valid && work.allSatisfy { $0.targetPixels > 0 && $0.passes > 0 }
             if variant == .plain || variant == .motion {
@@ -338,7 +342,7 @@ package final class MutationWindow: View {
                 return String(time - resumed)
             }
             // A newer edit can be the first one shown. Never credit an
-            // earlier discarded edit with that time.
+            // earlier edit with that time.
             let first = edits.first.flatMap { byEdit[$0.start] } ?? []
             result += " first_edit_ns=\(delay(first.compactMap { $0.shown?.time }.min()))"
             result += " first_frame_ns=\(delay(presented.compactMap { $0.shown?.time }.min()))"
@@ -353,7 +357,8 @@ package final class MutationWindow: View {
         }
         result += " interval_ns=\(Self.times(intervals)) intervals=\(intervals.count)"
         result += " retired=\(retired) shown=\(presented.count) receipts=\(receipts.count)"
-        result += " discarded=\(dropped.count) cancelled=\(cancelled.count)"
+        result += " untimed=\(untimed.count) discarded=\(dropped.count)"
+        result += " cancelled=\(cancelled.count)"
         result += " pending=\(pending.count) lost=\(history.lostEvents)"
         result += " missed=\(misses) gaps=\(gaps.count)/\(max(0, frames.count - 1))"
         result += " source=\(String(describing: source?.source)) output=\(output ?? 0)"
@@ -384,6 +389,7 @@ package final class MutationWindow: View {
         let outcome: String
         switch sample.feedback {
         case .received(let result): outcome = "\(result.source),\(result.time)"
+        case .untimed: outcome = "untimed,"
         case .discarded: outcome = "discarded,"
         case .cancelled: outcome = "cancelled,"
         case .pending: outcome = "pending,"

@@ -159,6 +159,24 @@ import Testing
         }
     }
 
+    @Test func laterVisibilityCannotDateAnUntimedFrame() {
+        var history = WindowFrameHistory(capacity: 2)
+        history.record(id(1), .untimed, run: nil, effects: [5])
+        guard case .unknown = history.response(window: 1, effect: 5, occurred: 8) else {
+            Issue.record("The submission is still pending")
+            return
+        }
+        for serial: UInt64 in 1...2 {
+            history.record(
+                id(serial), submit(serial * 10, target: serial * 10 + 5), run: nil, effects: [5])
+        }
+        history.record(id(2), shown(25), run: nil, effects: [])
+        guard case .untimed(id(1)) = history.response(window: 1, effect: 5, occurred: 8) else {
+            Issue.record("The first frame can have shown before the second")
+            return
+        }
+    }
+
     @Test func laterVisibilityCannotRedateAReceipt() {
         var history = WindowFrameHistory(capacity: 3)
         for serial: UInt64 in 1...3 {

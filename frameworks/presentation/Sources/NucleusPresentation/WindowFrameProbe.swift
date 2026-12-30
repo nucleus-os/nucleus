@@ -95,6 +95,9 @@ package struct WindowFrameProbe: Sendable {
         /// when available. Earlier work on independent queues is outside this span.
         case retired(time: UInt64, success: Bool, composition: Range<UInt64>? = nil)
         case presented(Presentation)
+        /// The system took the frame and gave no time for it. It can have
+        /// shown.
+        case untimed
         case discarded, cancelled
     }
 
