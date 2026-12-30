@@ -111,6 +111,7 @@ package final class WindowTimingFixture {
             " work=\(work.count) rebuilt=\(work.filter { !$0.reusedPlan }.count)"
             + " plan_ns=\(distribution(work.map(\.planNs))) damage_ns=\(distribution(work.map(\.damageNs)))"
             + " lowered=\(distribution(work.map(\.lowered))) copied=\(distribution(work.map(\.copied)))"
+            + " copied_bindings=\(distribution(work.map(\.copiedBindings)))"
             + " drawn=\(distribution(work.map(\.drawn))) painted=\(distribution(work.map(\.painted)))"
             + " repair_pixels=\(distribution(work.map(\.damagePixels)))"
             + " candidates=\(distribution(work.map(\.candidates)))"

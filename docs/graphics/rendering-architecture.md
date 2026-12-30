@@ -139,11 +139,19 @@ direct predecessor, topology, output transform, entry roots and lock
 generation. Recompute affected branches through their actual ancestors,
 including both animation samples and the output's pending damage. Keep
 original order numbers when propagating damage through material reads.
+When an output takes a newer publication before drawing the previous
+one, the compiler can supply their combined changes. Keep a single set
+from the last compiled revision, only while the publications are
+contiguous and topology is unchanged. Only that exact predecessor may
+use the set. Each output still accounts for its own outstanding damage.
 The same walk rebuilds the plan for an uncertain match, a change to
 occlusion or a filter, remote content, capture roots or session lock.
 
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
-group sixteen appearances per leaf. A clipped layer keeps its position
+group sixteen appearances per leaf. A leaf keeps the ordered geometry
+apart from the paint handles that change as labels update. Rebinding a
+painting copies just the handle slots and leaves bounds, coverage and
+opacity intact. A clipped layer keeps its position
 even when it emits no commands. The branch counts locate current commands
 without rewriting later pages. A non-opaque painting above the last
 opaque draw can enter or leave the clip. Damage its new or old area and
@@ -159,9 +167,14 @@ order from its commands. A restricted output never gains access to more
 resources by sharing a handle. Composition selects the paintings actually
 needed by the repair and combines the extents of repeated uses.
 
-A partial repair can skip a
-page only when it contains no filter and misses both the needed pixels
-and pending reads. An older frame keeps its pages. A version token
+A damage region over budget tries joining repeated horizontal and vertical
+spans as well as neighbors in sweep order. Keep the smallest cover that
+fits after resolving overlaps. Only damage may grow this way. Input and
+opacity coverage stay exact.
+
+A partial repair can skip a page only when it contains no filter and
+misses both the needed pixels and pending reads. An older frame keeps its
+pages. A version token
 identifies the immediate predecessor without retaining earlier versions.
 The optional index admits up to 32 MiB of estimated record payload per
 plan, including allowances for damage histories. This excludes allocation

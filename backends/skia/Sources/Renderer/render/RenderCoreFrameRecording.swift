@@ -26,6 +26,7 @@ extension RenderFrameTelemetry {
         work.visited = UInt64(planning.visited)
         work.lowered = UInt64(planning.lowered)
         work.copied = UInt64(planning.copied)
+        work.copiedBindings = UInt64(planning.copiedBindings)
         work.coverage = UInt64(planning.coverageChecks)
         work.lookups = UInt64(resourceLookups)
         work.compared = UInt64(damageComparisons)
@@ -57,6 +58,7 @@ extension RenderCore {
     /// Take `publication` as what frames show from now on; see
     /// `FrameAdmission.adopt`. Every publication reaches the renderer.
     package func adopt(_ publication: ScenePublication) {
+        scene.adopt(publication.scene)
         let lock = admission.lockGeneration
         evict(admission.adopt(publication.scene))
         if admission.lockGeneration != lock { composer?.kept.discardRetained() }

@@ -85,6 +85,27 @@ struct RegionTests {
         #expect(region.bounded(to: 2) == region)
     }
 
+    @Test(arguments: [2, 6], [true, false])
+    func boundedSpansPreserveTheGapsBetweenStrips(_ columns: Int, _ vertical: Bool) {
+        var cells: [RegionRect] = []
+        func box(_ x: Int, _ y: Int) -> RegionRect {
+            RegionRect(x: Int32(vertical ? x : y), y: Int32(vertical ? y : x), width: 4, height: 4)
+        }
+        for row in 0..<60 {
+            for column in 0..<columns { cells.append(box(column * 32, row * 6)) }
+        }
+        cells.append(box(6, 380))
+        let changes = Region(rectangles: cells)
+        let repair = changes.bounded(to: 16)
+        #expect(changes.subtracting(repair).isEmpty)
+        #expect(repair.rectangleCount <= 16)
+        // Row neighbors may already win by leaving small gaps unfilled.
+        let covered = repair.rectangles.reduce(0) { $0 + Int($1.width * $1.height) }
+        #expect(covered <= columns * 4 * 358 + 16)
+        #expect(!repair.contains(x: 12, y: 12))
+        #expect(repair == Region(rectangles: cells.reversed()).bounded(to: 16))
+    }
+
     @Test("a bounded region joins neighbors, not opposite corners")
     func boundedJoinsNeighbors() {
         let near = [

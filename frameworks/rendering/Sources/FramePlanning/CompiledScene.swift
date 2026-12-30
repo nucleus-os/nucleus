@@ -65,6 +65,9 @@ package struct CompiledView: Sendable {
     fileprivate var paints: FramePaints = [:]
     fileprivate var hasAllPaints = false
     fileprivate var paintedLayers: UInt64 = 0
+    // The compiler can advance several publications between drawings.
+    // A consumer may use this delta only from exactly the same baseline.
+    fileprivate(set) var coalesced: (base: UInt64, revision: UInt64, ids: Set<UInt64>)?
 
     /// All referenced paintings came from this scene. Share its pages only
     /// when the output uses the entire set. A restricted view must acquire
@@ -87,17 +90,37 @@ package final class CompiledScene {
     package private(set) var view = CompiledView()
     private var source: RenderSnapshot.Source?
     private var revision: UInt64?
+    private var pending: (revision: UInt64, ids: Set<UInt64>)?
     private var propertyConsumers: [SceneDependency: Set<UInt64>] = [:]
     private var consumers: [PaintContentHandle: PaintConsumers] = [:]
     private var paintsByDependency: [SceneDependency: Set<PaintContentHandle>] = [:]
 
     package init() {}
 
+    /// Observe every publication in order, even when no output takes it.
+    /// Borrow the first set. Only a skipped publication needs a union.
+    /// Abandon the optimization on discontinuities and unbounded churn.
+    package func adopt(_ scene: RenderSnapshot) {
+        guard source === scene.source, let revision else { pending = nil; return }
+        if scene.revision == (pending?.revision ?? revision) { return }
+        guard scene.baseRevision == (pending?.revision ?? revision),
+            scene.tree.topology == view.tree.topology
+        else { pending = nil; return }
+        if pending == nil {
+            pending = (scene.revision, scene.changed)
+        } else {
+            pending?.revision = scene.revision
+            pending?.ids.formUnion(scene.changed)
+        }
+        if let pending, pending.ids.count > scene.tree.layers.count { self.pending = nil }
+    }
+
     /// Return the number of layer records visited, including removals.
     @discardableResult
     package func update(_ scene: RenderSnapshot, paints: PaintContentStore) -> Int {
         view.lease = scene.lease
         var ids: Set<UInt64>
+        view.coalesced = nil
         if source !== scene.source || view.paintStore != ObjectIdentifier(paints) {
             view = CompiledView(lease: scene.lease)
             view.paintStore = ObjectIdentifier(paints)
@@ -112,9 +135,15 @@ package final class CompiledScene {
             ids = revision == scene.revision ? [] : scene.changed
             ids.formUnion(view.tree.layers.changed)
             ids.formUnion(scene.tree.layers.changed)
+        } else if let revision, let pending, pending.revision == scene.revision {
+            view.coalesced = (revision, scene.revision, pending.ids)
+            ids = pending.ids
+            ids.formUnion(view.tree.layers.changed)
+            ids.formUnion(scene.tree.layers.changed)
         } else {
             ids = scene.tree.layers.detachedIDs(from: view.tree.layers)
         }
+        pending = nil
         for id in ids {
             let layer = scene.tree.get(id)
             let previous = view.tree.get(id)

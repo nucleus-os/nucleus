@@ -95,6 +95,67 @@ import Testing
         #expect(plan.stationaryPrefix(from: base.plan, candidates: prefix.end + 1) == prefix)
     }
 
+    @Test(arguments: [false, true])
+    func onlyAnUnbrokenChainCanBridgeSkippedFrames(_ skip: Bool) throws {
+        let store = try make(128)
+        let compiler = CompiledScene()
+        let initial = try #require(store.publish())
+        let first = draft(initial, store: store, compiler: compiler, history: .init())
+        var history = CompositionHistory()
+        history.drawing = .init(first.plan)
+        var snapshot = initial
+        for id: UInt64 in [65, 2, 111] {
+            var edit = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: id)
+            update.position = .init(x: Float(id), y: 10)
+            edit.propertyUpdates = [update]
+            try store.ingest(edit).get()
+            snapshot = try #require(store.publish())
+            if !skip || id != 2 { compiler.adopt(snapshot) }
+        }
+        let next = draft(snapshot, store: store, compiler: compiler, history: history)
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
+        #expect(next.plan.reused == !skip)
+        if !skip { #expect(next.plan.work.visited == 3) }
+        #expect(next.plan.drawn == fresh.drawn)
+    }
+
+    @Test func sparseRebindingAcrossEveryLeafSharesGeometry() throws {
+        let store = try make(1919, painted: true)
+        let compiler = CompiledScene()
+        let initial = try #require(store.publish())
+        let first = draft(initial, store: store, compiler: compiler, history: .init())
+        var history = CompositionHistory()
+        history.drawing = .init(first.plan)
+        var edit = Transaction(contextId: compositorContextId)
+        for id in stride(from: 1, through: 1920, by: 16) {
+            var update = LayerPropertyUpdate(nodeId: UInt64(id))
+            update.content = .paint(.init(raw: 2))
+            edit.propertyUpdates.append(update)
+        }
+        try store.ingest(edit).get()
+        let snapshot = try #require(store.publish())
+        let next = draft(snapshot, store: store, compiler: compiler, history: history)
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
+        #expect(next.plan.reused)
+        #expect(next.plan.work.copied == 0)
+        #expect(next.plan.work.copiedBindings == 1920)
+        #expect(next.plan.drawn == fresh.drawn)
+        #expect(
+            next.plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
+        #expect(next.plan.resourceSummary.paintRequests.first?.layerID == 1)
+        #expect(first.plan.resourceSummary.textureReferences.count == 1920)
+        for index in stride(from: 0, to: 1920, by: 16) {
+            guard case .textureQuad(let old) = first.plan.ops[index],
+                case .textureQuad(let bound) = next.plan.ops[index]
+            else { Issue.record("Missing texture"); return }
+            #expect(old.texture?.raw == UInt64(index + 1))
+            #expect(bound.texture?.raw == 2)
+        }
+    }
+
     @Test func replacementPreservesOldPaintsAndSharingKeepsThePlan() throws {
         let store = try make(128, painted: true)
         let compiler = CompiledScene()

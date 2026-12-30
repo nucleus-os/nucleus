@@ -78,7 +78,7 @@ package enum ForegroundVibrancyVariant: UInt8, Sendable {
 
 /// Reference from a content draw to an upstream backdrop group. Mirrors
 /// `ForegroundVibrancy`.
-package struct ForegroundVibrancy: Sendable {
+package struct ForegroundVibrancy: Equatable, Sendable {
     package var backdropGroupId: UInt64
     package var variant: ForegroundVibrancyVariant
 }
@@ -104,7 +104,7 @@ package struct PaintDamage: Equatable, Sendable {
 }
 
 /// A textured draw. Mirrors `TextureQuad`.
-package struct TextureQuad: Sendable {
+package struct TextureQuad: Equatable, Sendable {
     package var layerId: UInt64 = 0
     package var zBand: Int32 = 0
     package var role: TextureQuadRole = .unknown
@@ -681,6 +681,7 @@ package struct FramePlan: Sendable {
         package internal(set) var lowered = 0
         package internal(set) var coverageChecks = 0
         package internal(set) var copied = 0
+        package internal(set) var copiedBindings = 0
     }
     package internal(set) var work = Work()
     package internal(set) var frame = FrameInfo()
@@ -797,6 +798,7 @@ package struct FramePlan: Sendable {
     mutating func seal() {
         appearanceCounts = [:]
         work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
+        work.copiedBindings += ops.count
         resourceSummary.seal(ops)
         owners = []
     }

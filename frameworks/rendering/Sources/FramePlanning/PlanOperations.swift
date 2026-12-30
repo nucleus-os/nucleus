@@ -7,9 +7,28 @@ internal import RenderModel
 package struct PlanOperations: RandomAccessCollection, Sendable {
     private static let capacity = 16
     /// A leaf to examine back to front, or a disjoint branch to skip.
-    struct Run {
+    struct Run: Sendable {
         var start: Int
-        var commands: [PlanOp]
+        var geometry: [PlanOp] = []
+        // Only retained lists split out bindings. Admission guarantees
+        // every textured command has a valid paint handle.
+        var bindings: [PlanTextureHandle] = []
+        var isEmpty: Bool { geometry.isEmpty }
+
+        subscript(_ offset: Int) -> PlanOp {
+            let op = geometry[offset]
+            if !bindings.isEmpty, case .textureQuad(var quad) = op {
+                quad.texture = bindings[offset]
+                return .textureQuad(quad)
+            }
+            return op
+        }
+
+        mutating func insert(_ op: PlanOp, at index: Int) {
+            let (command, handle) = op.unbound
+            geometry.insert(command, at: index)
+            bindings.insert(handle, at: index)
+        }
     }
     /// A placement in the retained order and its new slice of commands.
     struct Edit {
@@ -17,7 +36,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         let source: Range<Int>
     }
     private struct Page: Sendable {
-        var commands: [PlanOp] = []
+        var commands = Run(start: 0)
         var owners: [Int] = []
         var children: [Page] = []
         var count = 0
@@ -31,7 +50,11 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         // Crossing a clip changes a leaf's length, never its siblings' keys.
         init(_ commands: ArraySlice<PlanOp>, _ owners: ArraySlice<Int?>, span: Range<Int>) {
             if span.count <= capacity {
-                self.commands = Array(commands)
+                self.commands.geometry.reserveCapacity(commands.count)
+                self.commands.bindings.reserveCapacity(commands.count)
+                for (offset, op) in commands.enumerated() {
+                    self.commands.insert(op, at: offset)
+                }
                 self.owners = owners.map { $0! }
             } else {
                 stride = capacity
@@ -49,7 +72,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         }
 
         mutating func measure() {
-            count = commands.count
+            count = commands.geometry.count
             bounds = nil
             filter = false
             enabledBackdrop = false
@@ -61,7 +84,7 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                 enabledBackdrop = enabledBackdrop || child.enabledBackdrop
                 opaque = opaque && child.opaque
             }
-            for op in commands {
+            for op in commands.geometry {
                 if let area = op.footprint { bounds = bounds?.union(area) ?? area }
                 if case .backdrop = op { filter = true }
                 enabledBackdrop = enabledBackdrop || op.enabledBackdrop
@@ -91,41 +114,66 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
             return children[child].range(of: owner, start: start + child * stride, base: offset)
         }
 
-        /// Consume the ordered edits in this subtree. Copy and measure each
-        /// affected leaf once, then recompute this branch from its children.
+        /// Return whether geometry changed in this subtree. A change of
+        /// paint alone cannot affect bounds or opacity.
         mutating func replace(
-            _ edits: ArraySlice<Edit>, from patch: PlanOperations, start: Int, copied: inout Int
-        ) {
+            _ edits: ArraySlice<Edit>, from patch: PlanOperations, start: Int,
+            work: inout FramePlan.Work
+        ) -> Bool {
+            var geometryChanged = false
             if children.isEmpty {
-                let before = commands.count
-                var end = before
+                var bindingsChanged = false
+                var end = count
                 for edit in edits.reversed() {
                     while end > 0 && owners[end - 1] > edit.owner { end -= 1 }
                     var first = end
                     while first > 0 && owners[first - 1] == edit.owner { first -= 1 }
                     if end - first == edit.source.count {
                         for (offset, source) in edit.source.enumerated() {
-                            commands[first + offset] = patch[source]
+                            let index = first + offset
+                            let (op, handle) = patch[source].unbound
+                            if handle != commands.bindings[index] {
+                                commands.bindings[index] = handle
+                                bindingsChanged = true
+                            }
+                            if case .textureQuad(let old) = commands.geometry[index],
+                                case .textureQuad(let new) = op, old == new
+                            {
+                                continue
+                            }
+                            commands.geometry[index] = op
+                            geometryChanged = true
                         }
                     } else {
-                        commands.replaceSubrange(first..<end, with: patch[edit.source])
+                        commands.geometry.removeSubrange(first..<end)
+                        commands.bindings.removeSubrange(first..<end)
+                        for (offset, source) in edit.source.enumerated() {
+                            commands.insert(patch[source], at: first + offset)
+                        }
+                        geometryChanged = true
+                        bindingsChanged = true
                         owners.replaceSubrange(
                             first..<end, with: repeatElement(edit.owner, count: edit.source.count))
                     }
                     end = first
                 }
-                copied += Swift.max(before, commands.count)
+                let slots = Swift.max(count, commands.geometry.count)
+                if geometryChanged { work.copied += slots }
+                if bindingsChanged { work.copiedBindings += slots }
             } else {
                 var rest = edits
                 while let first = rest.first {
                     let child = (first.owner - start) / stride
                     let base = start + child * stride
                     let group = rest.prefix { $0.owner < base + stride }
-                    children[child].replace(group, from: patch, start: base, copied: &copied)
+                    if children[child].replace(group, from: patch, start: base, work: &work) {
+                        geometryChanged = true
+                    }
                     rest = rest.dropFirst(group.count)
                 }
             }
-            measure()
+            if geometryChanged { measure() }
+            return geometryChanged
         }
 
         func run(
@@ -136,9 +184,13 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
                 !pixels.rectangles.contains(where: { $0.intersection(bounds) != nil }),
                 !pending.contains(where: { $0.reads.intersection(bounds) != nil })
             {
-                return Run(start: start, commands: [])
+                return Run(start: start)
             }
-            guard !children.isEmpty else { return Run(start: start, commands: commands) }
+            guard !children.isEmpty else {
+                var run = commands
+                run.start = start
+                return run
+            }
             var offset = index
             for child in children {
                 if offset < child.count {
@@ -174,9 +226,9 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
 
     func visitPaints(_ visit: (TextureQuad, PlanTextureHandle) -> Void) {
         func walk(_ page: Page) {
-            for command in page.commands {
-                if case .textureQuad(let quad) = command, let handle = quad.texture {
-                    visit(quad, handle)
+            for (index, command) in page.commands.geometry.enumerated() {
+                if case .textureQuad(let quad) = command {
+                    visit(quad, page.commands.bindings[index])
                 }
             }
             for child in page.children { walk(child) }
@@ -202,10 +254,10 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         return count
     }
 
-    mutating func replace(_ edits: [Edit], from patch: PlanOperations, copied: inout Int) {
+    mutating func replace(_ edits: [Edit], from patch: PlanOperations, work: inout FramePlan.Work) {
         guard !edits.isEmpty else { return }
         let ordered = edits.sorted { $0.owner < $1.owner }
-        root!.replace(ordered[...], from: patch, start: 0, copied: &copied)
+        _ = root!.replace(ordered[...], from: patch, start: 0, work: &work)
         endIndex = root!.count
     }
 
@@ -214,11 +266,19 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
         pending: [(source: Int, reads: RegionRect)]
     ) -> Run {
         root?.run(at: end - 1, start: 0, touching: pixels, pending: pending)
-            ?? Run(start: 0, commands: flat)
+            ?? Run(start: 0, geometry: flat)
     }
 }
 
 extension PlanOp {
+    fileprivate var unbound: (PlanOp, PlanTextureHandle) {
+        guard case .textureQuad(var quad) = self, let handle = quad.texture else {
+            return (self, .invalid)
+        }
+        quad.texture = nil
+        return (.textureQuad(quad), handle)
+    }
+
     fileprivate var enabledBackdrop: Bool {
         if case .backdrop(let spec) = self { spec.enabled } else { false }
     }

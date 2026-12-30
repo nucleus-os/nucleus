@@ -454,13 +454,13 @@ package struct FrameComposition: Sendable {
         ) {
             let partial = started != Region(output)
             var end = operations.upperBound
-            var run = PlanOperations.Run(start: end, commands: [])
+            var run = PlanOperations.Run(start: end)
             while end > operations.lowerBound {
                 if end == run.start {
                     run = plan.ops.run(
                         endingAt: end, touching: partial ? needed : nil,
                         pending: pending)
-                    if run.commands.isEmpty {
+                    if run.isEmpty {
                         end = run.start
                         continue
                     }
@@ -474,7 +474,7 @@ package struct FrameComposition: Sendable {
                 }
                 if needed.isEmpty, pending.isEmpty { break }
                 candidates += 1
-                let op = run.commands[index - run.start]
+                let op = run[index - run.start]
                 let filter = backdrops[index]?.filter
                 guard op.reaches(needed) else {
                     if let replaced = filter?.replaces { open.subtract(replaced) }

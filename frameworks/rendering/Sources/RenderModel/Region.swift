@@ -167,6 +167,40 @@ package struct Region: Equatable, Sendable {
     /// drawing more than changed is valid.
     package func bounded(to count: Int) -> Region {
         guard rectangles.count > count, count > 0, let bounds else { return self }
+        var result = joiningNeighbors(to: count, within: bounds)
+        // Neighbors in sweep order often cross a wide gap between
+        // columns. Try joining repeated spans along either axis. Keep
+        // only a cheaper cover that fits after resolving overlaps.
+        if count > 1 {
+            for vertical in [true, false] {
+                if let bands = bands(vertical: vertical, limit: count),
+                    bands.area < result.area
+                {
+                    result = bands
+                }
+            }
+        }
+        return result
+    }
+
+    // The caller has already proved that the bounds fit one RegionRect.
+    private var area: Int64 { rectangles.reduce(0) { $0 + $1.area } }
+
+    private func bands(vertical: Bool, limit: Int) -> Region? {
+        var spans: [Range<Int64>: RegionRect] = [:]
+        for rect in rectangles {
+            let span = vertical ? rect.minX..<rect.maxX : rect.minY..<rect.maxY
+            if let previous = spans[span] {
+                spans[span] = previous.union(rect)
+            } else {
+                guard spans.count < limit else { return nil }
+                spans[span] = rect
+            }
+        }
+        return Self.sweep(Array(spans.values), [], maximum: limit, where: { either, _ in either })
+    }
+
+    private func joiningNeighbors(to count: Int, within bounds: RegionRect) -> Region {
         // Past this many, finding the best join costs more than it saves.
         guard rectangles.count <= 256 else { return Region(bounds) }
         var boxes = rectangles

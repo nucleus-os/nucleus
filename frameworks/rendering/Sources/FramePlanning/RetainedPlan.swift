@@ -16,8 +16,8 @@ struct RetainedPlan: Sendable {
             2 * placement + MemoryLayout<Range<Int>>.stride
             + MemoryLayout<LayerAppearance>.stride * 4
         let command =
-            MemoryLayout<PlanOp>.stride + MemoryLayout<Int?>.stride
-            + MemoryLayout<FramePaintRequest>.stride
+            MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
+            + MemoryLayout<PlanTextureHandle>.stride
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
         return appearances <= budget / layer
             && operations <= (budget - appearances * layer) / command
@@ -108,9 +108,8 @@ extension CompiledView {
             index.source === snapshot.source, index.target == target,
             index.topology == tree.topology, index.lock == snapshot.lockGeneration,
             index.contexts == rootContexts, index.roots == rootLayerIDs,
-            index.revision == snapshot.revision || index.revision == snapshot.baseRevision
+            var changes = changes(since: index.revision, in: snapshot)
         {
-            var changes = index.revision == snapshot.revision ? [] : snapshot.changed
             changes.formUnion(index.sampled)
             changes.formUnion(snapshot.tree.layers.changed)
             changes.formUnion(index.localPaint)
@@ -135,6 +134,14 @@ extension CompiledView {
             if result.retained != nil { result.seal() }
         }
         return result
+    }
+
+    private func changes(since revision: UInt64, in snapshot: RenderSnapshot) -> Set<UInt64>? {
+        if revision == snapshot.revision { return [] }
+        if revision == snapshot.baseRevision { return snapshot.changed }
+        guard let coalesced, coalesced.base == revision, coalesced.revision == snapshot.revision
+        else { return nil }
+        return coalesced.ids
     }
 }
 
@@ -231,7 +238,7 @@ extension FramePlan {
             next.changed.insert(id)
         }
         guard cursor == patch.ops.count else { return nil }
-        result.ops.replace(replacements, from: patch.ops, copied: &result.work.copied)
+        result.ops.replace(replacements, from: patch.ops, work: &result.work)
         result.resourceSummary.seal(result.ops)
         if next.visibilityChanged {
             guard RetainedPlan.fits(appearances: appearances.count, operations: result.ops.count),
