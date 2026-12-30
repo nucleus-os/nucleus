@@ -134,7 +134,8 @@ between incremental compilation and drawing. Compare the following with
 the full walk on each backend.
 
 1. Count appearances visited, operations lowered and copied, coverage
-   checks, resource lookups, damage comparisons and repair candidates.
+   checks, paint bindings copied, resource lookups, damage comparisons
+   and repair candidates.
    Separate plan creation from time waiting for a render opportunity.
    Include a tiny change with a large visible but unrelated sibling.
 2. Retain ordered appearances per target. Use the compiled change set,
@@ -162,7 +163,12 @@ one visit, one operation lowered, one coverage check, two appearances
 compared and 16 candidates. The copy counter now charges a touched leaf
 once at the larger of its two command counts. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
-tested against the repair, excluding internal bounds tests.
+tested against the repair, excluding internal bounds tests. Charge
+geometry and binding slots independently. A leaf with sixteen new
+handles and unchanged placement copies sixteen bindings and zero
+geometry slots. Exercise one edit per leaf in the
+[large table](../frameworks/ui/native-layout-qualification.md#large-table-updates)
+and verify zero full plans across every warmed step on both GPUs.
 
 During repair the walk resolves a command leaf once and examines its
 operations in reverse order. A disjoint branch skips to its first index.
@@ -5947,6 +5953,22 @@ integral within three levels. A turn that changes nothing must not ask for
 the canvas's texture. Every shader that a view can reach must have drawn. The
 [GPU view check](../../integration-tests/gpu-view/Web) also shows a view
 smaller than it was drawn.
+
+**Repair after resizing a blur, December 30, 2026 UTC.** The browser
+check on the RTX 4090 found 1,947 pixels one level apart when first
+drawing glass and 713 when moving it. Both the starting revision
+(`20261230T070753.958Z-2953907084`) and the large table revision
+(`20261230T070335.500Z-2721645083`) produced those counts at the same
+locations. Recording the blur attachments showed a 320 × 256 scratch
+image reused for a level that took 192 × 192 on a fresh device. In the
+moving case a 192 × 192 image took the place of 128 × 128. Sampling
+normalizes by those dimensions. Matching each rounded size passed
+`20261230T071009.467Z-2749674242` with the original pixel limits.
+The GPU view check passed in `20261230T071338.104Z-3353418292`.
+Keep the [pool check](../../frameworks/rendering/Tests/FrameExecutionTests/ImageStorageTests.swift)
+for reuse within a size, simultaneous use and release under pressure.
+Different size classes can now coexist until the retention limit or
+memory pressure retires them.
 
 Compare a renderer change with the one before it in all six
 [samples](https://github.com/nucleus-os/samples) too. That showed the first

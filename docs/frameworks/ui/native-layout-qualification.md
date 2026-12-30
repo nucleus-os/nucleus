@@ -1304,6 +1304,129 @@ the SDK's build, which uses 22% fewer instructions. Read an application's
 times from the
 [policy comparison](../../collider/collider-build-qualification.md#mac-frames-under-each-policy).
 
+### Large table updates
+
+**December 30, 2026 UTC.** A change of painting can join or leave a
+shared resource without changing the order or geometry of a single
+layer. Require zero full plans over steps 98 through 347 of the
+[1,920-label table](../../../integration-tests/rendering/Sources/MutationScenes/LabelTable.swift).
+It changes 120, 240 or 360 labels per step, touching every group of
+sixteen. A marker moves along the bottom. Exercise `aTableChanges`,
+`mutationToPresentation` and `scrollAfterIdle` from `ApplicationSceneTests`
+on each physical display with `--interrupt-desktop` after coordinating
+use. The table requires 250 observations even if some have no display
+time. Check its work budget separately.
+
+| Host and lane | Original plan with counters | Repeat |
+| --- | --- | --- |
+| M2 Ultra, 5120 × 2880 backing, `mac-display.macos-arm64` | `20261230T063131.665Z-1643786908` | `20261230T070056.588Z-4109012118` |
+| RTX 4090 render and scanout, 3840 × 2160 HDMI-A-2, `session-seat.linux-x86_64` | `20261230T063127.840Z-1210332159` | `20261230T070011.798Z-1893234691` |
+
+Both ran at fixed 120 Hz, automatic clocks, ordinary desktop load,
+without profilers. Each time cell gives median / nearest-rank p99 in ms.
+The last column averages elapsed time between the scene's movement marks,
+including waits between callbacks.
+
+| Run | Full plans | Planning | Damage and repair walk | Callback to submit | Elapsed ms/step |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac original | 151 | 4.89 / 5.75 | 1.67 / 2.72 | 15.27 / 23.55 | 17.45 |
+| Mac repeat | 0 | 0.70 / 1.05 | 0.56 / 0.73 | 8.01 / 10.80 | 9.27 |
+| Linux original | 151 | 6.01 / 6.78 | 2.83 / 3.98 | 19.59 / 28.72 | 26.60 |
+| Linux repeat | 0 | 0.95 / 1.49 | 0.75 / 1.03 | 9.55 / 14.34 | 13.87 |
+
+**Both miss the 8.33 ms work budget at p99.** On Mac, instructions
+per step fell from 201.5 to 82.3 million. Of 250 submissions, 216
+drawables reported a presentation time and 34 were untimed. All 250
+Linux reports were Wayland estimates. Neither run supplies refresh
+sequence gaps. Do not infer visible cadence or lower-end hardware
+performance from these records.
+
+**What changed.** On the Mac, retaining plans through changes in sharing
+alone removed all 151 rebuilds and brought median planning to 0.75 ms
+(`20261230T063557.235Z-750831494`). Each update still copied 1,922
+command slots at the median. Splitting out handles left four geometry
+slots on the marker's leaf and 1,918 compact binding slots
+(`20261230T064815.599Z-2025505791`). A pure rebinding in the sibling
+control copies no geometry.
+
+The 16-rectangle limit originally joined changes across columns and
+redrew most of the scene. Comparing covers by repeated span reduced
+median repair pixels from 10,259,392 to 1,560,416 on Mac and from
+5,414,784 to 925,428 on Linux. Median commands drawn fell from 1,386
+and 1,442 respectively to 242 on both. All 1,922 commands still enter
+the intersection test. Every leaf overlaps some damage. Median paintings
+produced went from 225 to 240. Fewer commands reaching the composer
+does not imply fewer new paintings.
+
+Faster frames exposed coalescing. In `20261230T064920.545Z-4281807274`
+the Mac took 234 steps and rebuilt 16 times. Carrying changed layer IDs
+through contiguous publications removed the rebuilds but still delivered
+only 237 steps in `20261230T065349.752Z-2341061989`. With shared label
+layouts both Mac repeats took all 250 steps, including
+`20261230T065507.231Z-117482411`. Keep the skip and discontinuity tests
+independent of display pacing.
+
+**Pixels and text reuse.** Run the
+[table check](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+in `collider test apple-gpu.GPUViewportTests.macos-arm64` and
+`collider test gpu-drm.linux-x86_64 --filter GPUViewTests`. Warm a
+2880 × 2880 output at 2× from step zero. On every measured step, require
+the live frame to reuse its plan and advance the image. Construct the
+other scene from each label's last edit, in a separate renderer with a
+fresh UI context and publisher. Drop its output history between steps.
+Require a full plan there and compare all BGRA bytes. Metal
+(`20261230T070307.371Z-1420354806`) and Vulkan
+(`20261230T070251.007Z-2889924723`) matched on all 250 steps each.
+
+Both live runs made 74 new layouts for 52,560 label edits. They reused
+6,918 active paint registrations across labels and created 45,642.
+Layout hits bypass the native shaper. The UI context holds up to
+4,096 [short label layouts](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+and one current recording per entry. This bounds entry count and input
+size. It does not measure native heap bytes or extend the lifetime of
+GPU paintings. The counts distinguish layout reuse, registration and
+actual repainting. Measure registration and rasterization separately
+before adding any longer-lived painting store.
+
+The original Vulkan comparison failed on 24 steps. One glyph's local
+position of 49.124969 pixels rounded to 643.125 at page offset 594,
+selecting a different mask than at offset 264. Recording local ink on
+a 1/256 point grid fixed that difference. The test keeps exact equality.
+These runs do not qualify arbitrary fractional scales.
+
+**Controls on the same runs.** Active callback to submission in ms.
+Linux had 119 active callbacks per 120 text edits. The first edit
+followed a rest. All other listed controls supplied an active callback
+per edit. Use the [idle procedure](#resuming-after-idle) for wake latency.
+
+| Host | Small text | Same edit with more content | 696 scroll moves | Scroll submissions with times |
+| --- | ---: | ---: | ---: | ---: |
+| Mac | 2.33 / 3.39 | 2.36 / 3.20 | 2.31 / 3.51 | 718 / 720 |
+| Linux | 0.78 / 2.02 | 0.82 / 2.15 | 0.81 / 1.63 | 720 / 720 |
+
+**Repeat after matching [blur scratch dimensions](../../graphics/native-render-qualification.md#webgpu-composition-in-the-browser).**
+The table has no blur. Recheck the controls under glass and report the
+spread in table timing. Both hosts again took all 250 steps without a
+rebuild. Median geometry copies, bindings, candidates, commands drawn,
+paintings and repair pixels matched the repeat above.
+
+| Run | Table callback to submit, ms | Table elapsed ms/step | Small text, ms | Same edit with more content, ms | Scroll moves, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac `20261230T071212.932Z-4076804552` | 8.01 / 10.81 | 9.13 | 2.32 / 3.05 | 2.54 / 3.47 | 2.35 / 3.63 |
+| Linux `20261230T071207.139Z-2989232958` | 9.71 / 18.12 | 14.00 | 0.79 / 1.36 | 0.78 / 1.66 | 0.83 / 2.09 |
+
+The Mac reported times for 212 table submissions and 717 scroll
+submissions. Linux returned estimates for all of them. Ordinary
+background work during the repeat included repository checks on Linux.
+The two Linux table runs differ most at the tail. Neither establishes
+a bound on the slowest frames. Modest integrated graphics remain
+unmeasured.
+
+The Metal (`20261230T071340.195Z-2331767885`) and Vulkan
+(`20261230T071338.079Z-3111098191`) table replays again matched all
+250 fresh frames with zero full plans on the live renderer. Layout and
+paint registration counts were unchanged on both.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
