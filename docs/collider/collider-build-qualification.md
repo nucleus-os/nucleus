@@ -801,6 +801,51 @@ while compilers ran. One earlier static round skipped three refreshes in a
 motion with no recorded cause; the nine static rounds after it skipped
 none. Record the processor's other load when repeating this.
 
+### Mac frames under each policy
+
+**December 30, 2026 UTC. The Mac display lane measures a slower build than
+the SDK ships.** It builds `release`: resilient library boundaries, test
+access and no package optimization. Disposable local configurations built
+its fixture under other policies from the sources at `b8a00cdfe`. Each
+ran `scrollAfterIdle` and `mutationToPresentation` once on the M2 Ultra's
+display. Compare instructions, since
+[clocks vary](../frameworks/ui/native-layout-qualification.md#mac-core-placement).
+
+| Policy | Run |
+| --- | --- |
+| Release | `20261230T000628.116Z-3269870007` |
+| Release, `-enforce-exclusivity=unchecked` | `20261230T001610.223Z-4157310997` |
+| SDK: package optimization, no test access, static | `20261230T001734.343Z-2553565159` |
+| SDK, unchecked | `20261230T001824.768Z-496133202` |
+| Mixed: SDK for public modules, Cross for the others | `20261230T002119.671Z-1314472869` |
+| Cross: no evolution, no test access, dynamic | `20261230T001514.783Z-3528882337` |
+
+| Million instructions per step | Release | Unchecked | SDK | SDK, unchecked | Mixed | Cross |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small | 5.26 | 5.15 | 4.78 | 4.74 | 4.27 | 4.35 |
+| Large | 5.49 | 5.34 | 4.96 | 4.92 | 4.39 | 4.51 |
+| Rows | 5.95 | 5.87 | 5.33 | 5.26 | 4.67 | 4.72 |
+| Plain | 4.10 | 3.97 | 3.68 | 3.64 | 3.30 | 3.28 |
+| Motion | 2.98 | 2.89 | 2.72 | 2.70 | 2.44 | 2.38 |
+| Scroll | 8.54 | 8.21 | 7.55 | 7.47 | 6.23 | 6.25 |
+| Geometric mean against Release | 1 | 0.972 | 0.900 | 0.891 | 0.791 | 0.795 |
+
+Dropping exclusivity checks saves about 1% under the SDK's policy. Keep them.
+Mixed gives the whole gain of Cross and keeps library evolution where a
+client's compiler reads an interface. The SDK's other modules reach clients
+only as objects in its archive. Mixed compiled them with
+`-cross-module-optimization` and without evolution, including those marked
+`HiddenStorage`. It used 12% fewer instructions than the SDK's policy.
+
+Median submission fell from 3.43 ms in Release to 3.15 in SDK and 2.86 in
+Mixed for Large text, and from 1.79 to 1.50 and 1.27 for Large moves. For
+scrolling moves it was 2.60, 2.57 and 2.36. These are single runs. Mixed
+still misses the Mac's submission targets.
+
+The probe left out private module names and ran only these two tests.
+Before the SDK adopts Mixed, qualify every role, the external consumer
+checks, the pixel comparisons and what an edit rebuilds.
+
 ### Swift frontend comparison
 
 Run `collider --go-tool test ./internal/winroot -run Frontend -count=1 -v`

@@ -830,6 +830,17 @@ counters moved with the requests. CPU ms/edit was 4.64 / 4.62, 4.64 /
 4.50 and 4.77 / 4.55 respectively. The highest request gave 1.48% and
 0.06% performance-core instructions. Keep the thread's existing policy.
 
+Competition did not change that. Beside 24 spinning processes, one per
+core, `scrollAfterIdle` ran twice with the thread unchanged and then twice
+at User Interactive. The unchanged pair is
+`20261230T002239.434Z-4035625559` and `20261230T002303.559Z-30427425`. The
+other is `20261230T002334.878Z-215095790` and
+`20261230T002402.139Z-741999060`. Median submission was 2.04 / 2.06 ms
+unchanged and 2.10 / 2.05 ms with the request. Its p99 was 3.29 / 3.31 and
+3.26 / 3.36 ms. No submission missed its deadline. The energy counter
+rose from 795 / 803 to 851 / 862 mJ. Competing work inside the
+application's own process is unmeasured.
+
 In `20261229T220753.369Z-730333815`, run the fixture four times. On the
 middle two runs hold an activity with `userInitiated` and
 [`latencyCritical`](https://developer.apple.com/documentation/foundation/processinfo/activityoptions/latencycritical)
@@ -901,8 +912,20 @@ All work on the main thread ran on performance cores in both of its runs.
 CPU time stayed between 3.1 and 3.5 ms throughout, so these runs show no
 gain from any layout. This fits a controller that holds busy time steady. Apple [describes](https://github.com/apple-oss-distributions/xnu/blob/main/doc/scheduler/sched_clutch_edge.md)
 a performance controller that recommends a cluster per thread group
-and does not document its inputs. The earlier 1.27 ms Rows run had
-97.6% on performance cores and has not been reproduced.
+and does not document its inputs.
+
+**The fast state is rare and unexplained.** The earlier 1.27 ms Rows run
+had 97.6% on performance cores. One scroll launch in
+`20261230T001610.223Z-4157310997` entered the same state. It ran 98.0% there at
+2.89 GHz and took 1.08 ms of CPU per step. Median move submission was
+0.64 ms, against 2.60 ms for a launch with 4% more instructions at 1.67 GHz
+on efficiency cores. The energy counter read 2,127 against 485 mJ. The
+launch was fast from its first half second to its last, so the state was
+set before its edits began. That build left out exclusivity checks, yet
+its launches for every other scene stayed on efficiency cores.
+Keeping one other core busy did not bring the state about
+(`20261230T001925.807Z-1610044751`). Never compare builds by time without
+checking that their launches ran in the same state.
 
 **Effect on frames.** Group ordinary scroll frames by the process's
 performance-core instruction share over sampling windows of about 50 ms.
@@ -1079,6 +1102,18 @@ on its display is unmeasured. Instructions per step in the five edit
 scenes changed by less than 2% in either direction. Edited and fresh
 scenes matched on Vulkan in `20261230T000854.345Z-1047636398` and on Metal,
 with its API and GPU validation, in `20261230T000804.851Z-4214686458`.
+
+**Swift runtime.** In the same stack samples, runtime calls and value
+copies made up 42% of the render thread's time in the edit scenes, 48%
+while scrolling and 30% of the main thread's. Reference counting was 7%
+of each thread in the edit scenes. Exclusivity checks were 0.5% and 1.2%.
+No function of ours accounted for more than 2% of the render thread this way
+in the edit scenes, so there is no single place to fix. Much of the rest
+is type metadata and copies through value witnesses where one library calls
+another. `LayerIndex` lookups are an example. This lane builds `release`,
+which keeps library boundaries that shipped builds optimize across. See the
+[policy comparison](../../collider/collider-build-qualification.md#mac-frames-under-each-policy)
+before reading these times as an application's.
 
 ### Final surface traffic
 
