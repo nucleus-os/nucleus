@@ -2535,9 +2535,94 @@ Studio run `20261230T224603.074Z-2716687183` at the same 120 Hz mode.
 | Move composition on GPU | 0.18 | 0.15 |
 | Move edit to presentation | 15.72 | 23.93 |
 
-The longer wait precedes GPU execution. It could reflect a queue already
-behind. Compare the first few drawable waits and display queue entries
-on either side of the first late swap before attributing cause.
+#### Where a backlogged scroll waits
+
+**December 30, 2026 UTC.** On the same Studio at 120 Hz, once the
+scroll fell behind, GPU start tracked release of the previous display
+surface. The 7.27 ms median above describes the established backlog.
+It was absent from the first three submissions. Times below are ms
+from the first callback of that unmodified 720-edit launch.
+
+| Edit | Submitted | GPU start | GPU end | Target | Drawable time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 4.48 | 6.34 | 8.52 | 16.42 | untimed |
+| 2 | 9.92 | 9.95 | 10.22 | 24.75 | untimed |
+| 3 | 19.22 | 20.19 | 20.37 | 33.08 | untimed |
+| 4 | 28.25 | 33.48 | 33.64 | 41.42 | untimed |
+| 5 | 35.31 | 41.81 | 41.97 | 49.75 | 58.09 |
+
+For every edit from 7 through 720, GPU start followed presentation of
+the frame two submissions earlier by 0.36–0.46 ms. In the on-time
+control the corresponding range was 2.72–5.63 ms. With three rotating
+surfaces, showing frame N−2 releases the surface last shown by N−3
+for frame N. The first four untimed results do not identify the first
+late swap in this run.
+
+**Queue probe.** Temporarily shorten `scrollAfterIdle` to 60 edits.
+In [CompositionQueue](../../../backends/metal/Sources/CompositionMetal/CompositionQueue.swift),
+signal a diagnostic shared event after the painting dependencies and
+immediately before `waitForDrawable`. Record submission serial, drawable
+ID, dependency count, host time before scheduling the signal and host
+time at listener entry. A notification gives an upper bound on when
+the queue reached the signal. Preserve all existing waits and signals.
+
+In six fresh launches (`20261230T235121.138Z-2496135689`), the second
+stayed late for all 57 timed presentations. The first two GPU passes
+finished 4.67 and 11.65 ms after the first callback, before even the
+first target at 16.55 ms. The third started at 25.28 ms. From edit 6
+through 60 the queue notified the listener in a median 0.04 ms, then
+another 7.01 ms elapsed before GPU start. The latter followed the
+presentation two frames earlier by 0.37–0.42 ms.
+
+**First swaps.** Repeat nine launches under Metal System Trace
+(`20261230T235234.372Z-3457392743`). Match requests to swaps by
+surface before reuse and join display queue entries by swap ID.
+Of 540 requests, 538 matched. All 520 matched timed results agreed
+within 1 µs after clock alignment. Launch 4 lacked a first swap match.
+Offsets below are relative to the first target, in ms.
+
+| First swap | Launches | GPU finished | Swap record generated | Display queued | Swapped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| On target | 5 | −10.63 to −9.56 | −7.37 to −7.27 | −3.43 to −2.41 | +0.01 |
+| Late | 3 | −10.72 to −8.41 | −7.38 to −7.26 | +0.62 to +0.89 | +8.34 to +8.35 |
+
+In launches 1 and 6 both first swaps were late. The third target
+advanced by two periods and the third swap was on time, 8.33 ms after
+the second. Launch 9 took two such advances to catch up. None stayed
+late. The three late first swaps separate from the on-time ones between
+record generation and queue entry. This does not locate the cause
+within macOS, and [a different late swap](#first-swap-in-a-sustained-metal-4-backlog)
+was already queued before its desired time.
+
+**Bracket the drawable wait.** Signal a second shared event immediately
+after the wait, before committing the composition command buffer. Keep
+both listeners on the same Metal listener queue. The first 16 launches
+(`20261230T235439.016Z-1703350232`, `20261230T235559.137Z-3099575891`)
+had at most one consecutive late result. Add a 2 ms sleep before the
+first scroll mutation only (`20261230T235726.509Z-3487996450`). Launch
+4 stayed late for all 56 timed presentations. Across all 37 launches
+with one or two markers, none of the 2,220 measured submissions had
+any painting event waits on the composition queue.
+
+In launch 4 the first three notification gaps were 0.13, 0.07 and
+0.13 ms. The fourth grew to 5.73 ms. The median for edits 7–60 was
+7.08 ms against 0.15–0.17 ms in the other five launches. These are gaps
+between listener callbacks, not exact GPU intervals. In launch 4 the
+second callback came 20–59 µs after GPU start on edits 7–60. GPU start
+itself followed the presentation two submissions earlier by 0.36–0.42 ms,
+matching the unmodified backlog. The first two GPU passes had finished
+by 10.11 ms against a first target of 16.50 ms.
+
+**Decision.** Keep the drawable wait. Once behind, the queue waits for
+the display to release a surface. Earlier CPU submission can increase
+that measured wait without advancing presentation. These runs do not
+show why macOS sometimes misses the first target or why the link
+sometimes fails to advance a target to recover. Judge any recovery by
+independently timestamped input and actual swap spacing.
+
+After removing both markers and the delay, two original 720-edit runs
+passed (`20261230T235836.244Z-1764032148`). One of 1,435 timed frames
+was late. Both runs had 15.72 ms median move latency.
 
 ### Final surface traffic
 
