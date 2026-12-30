@@ -20,6 +20,33 @@ import Testing
         storage.finished(through: serial)
     }
 
+    @Test func scratchSamplingUsesTheSameDimensionsAsAFreshDraw() throws {
+        let storage = ledger(budget: 1 << 20, ceiling: 2 << 20)
+        var pool = KeptImages<CompositionFormat, Int>()
+        var made: [CompositionFormat] = []
+        func take(_ width: Int32, _ height: Int32) throws -> Int {
+            let requested = CompositionFormat(width: width, height: height, range: .standard)
+            let image = pool.scratch(requested, longestSide: 4096, in: storage) { size in
+                made.append(size)
+                return .made(made.count)
+            }
+            return try #require(image)
+        }
+        let large = try take(301, 234)
+        pool.settle(submitted: true, isShort: false)
+        run(storage, 1)
+        let small = try take(163, 149)
+        #expect(small != large)
+        #expect(made[small - 1] == CompositionFormat(width: 192, height: 192, range: .standard))
+        pool.settle(submitted: true, isShort: false)
+        run(storage, 2)
+        #expect(try take(170, 160) == small)
+        #expect(try take(170, 160) != small)
+        pool.settle(submitted: true, isShort: true)
+        run(storage, 3)
+        #expect(storage.heldBytes == 2 * 192 * 192 * 4)
+    }
+
     @Test func anImageTakesItsBytesUntilItsLastReaderFinishes() throws {
         let storage = ledger()
         let image = try #require(storage.admit(.painting, bytes: 40, need: .required))

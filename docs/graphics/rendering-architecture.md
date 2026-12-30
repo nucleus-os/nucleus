@@ -392,10 +392,14 @@ image, however few pixels the step repairs. The kernel writes from the same
 pixel centers a draw would cover, so every device keeps the shared pixel
 contract. The last step blends over the scene and stays in its render pass.
 
-The smaller sizes are scratch. A material is done with them before the next
-one begins. Another strength, drawing order, color range or output size drops
-what was kept. The image gives way when memory is short and goes after 60
-frames without a material. Losing it costs a filter and changes no pixel.
+The smaller sizes are scratch. Round each dimension up to a multiple of
+64 pixels within the device limit. Reuse only that size and color range.
+Sampling uses normalized coordinates, so taking a larger texture from an
+earlier frame can change the result after rounding. A material is done
+with scratch before the next one begins. Another strength, drawing order,
+color range or output size drops what was kept. The image gives way when
+memory is short and goes after 60 frames without a material. Losing it
+costs a filter and changes no pixel.
 
 ## Host boundaries
 

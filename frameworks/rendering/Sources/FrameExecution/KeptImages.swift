@@ -57,23 +57,20 @@ package struct KeptImages<Key, Image> {
 
 extension KeptImages where Key == CompositionFormat {
     /// An image that the submission being made draws into and reads for one
-    /// purpose alone, with the pixels of `format` or more. Nil when there is no
-    /// room for it. A new one is a little larger, so that what grows step by
-    /// step does not take another each time.
+    /// purpose alone. Round up so a growing area can reuse the same image.
+    /// Sampling divides by the actual texture dimensions. Reusing an arbitrary
+    /// larger image can change rounding in a blur and hence the repaired pixels
+    /// relative to a fresh draw. Always match the rounded size and range.
     package mutating func scratch(
         _ format: CompositionFormat, longestSide: Int32, in storage: ImageStorage,
         make: (CompositionFormat) -> MadeImage<Image>
     ) -> Image? {
-        let kept = use { known, _, isUsed in
-            !isUsed && known.range == format.range && known.width >= format.width
-                && known.height >= format.height
-        }
-        if let kept { return kept }
         func rounded(_ length: Int32) -> Int32 {
             max(length, min((length + 63) & ~63, longestSide))
         }
         let size = CompositionFormat(
             width: rounded(format.width), height: rounded(format.height), range: format.range)
+        if let kept = use(where: { known, _, isUsed in !isUsed && known == size }) { return kept }
         let made = storage.make(.scratch, bytes: size.bytes, need: .required) { make(size) }
         guard let (image, lease) = made.image else { return nil }
         add(image, for: size, ImageStorage.Hold(lease, in: storage))
