@@ -1232,7 +1232,6 @@ void Canvas::drawTextSample(RectF dst, Color color, float alpha) const noexcept 
 
 // MARK: - Surface
 
-
 bool Surface::readPixelsRGBA(
     std::span<uint8_t> destination [[clang::noescape]],
     int32_t rowBytes) const noexcept {
@@ -1245,33 +1244,6 @@ bool Surface::readPixelsRGBA(
         if (destination.size() < stride * static_cast<size_t>(info.height())) return false;
         return impl_->surface->readPixels(
             info, destination.data(), stride, 0, 0);
-    });
-}
-
-Surface makeRasterSurface(int32_t width, int32_t height) noexcept {
-    return interopOr(Surface(nullptr), [&] {
-        if (width <= 0 || height <= 0) return Surface(nullptr);
-        const SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
-        auto impl = std::make_shared<Surface::Impl>();
-        impl->surface = SkSurfaces::Raster(info);
-        if (!impl->surface) return Surface(nullptr);
-        return Surface(std::move(impl));
-    });
-}
-
-Surface makeRasterSurface(
-    void *pixels, int32_t width, int32_t height, int32_t rowBytes) noexcept {
-    return interopOr(Surface(nullptr), [&] {
-        if (pixels == nullptr || width <= 0 || height <= 0 || rowBytes <= 0) {
-            return Surface(nullptr);
-        }
-        const SkImageInfo info = SkImageInfo::Make(
-            width, height, kBGRA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
-        auto impl = std::make_shared<Surface::Impl>();
-        impl->surface = SkSurfaces::WrapPixels(info, pixels, static_cast<size_t>(rowBytes));
-        if (!impl->surface) return Surface(nullptr);
-        return Surface(std::move(impl));
     });
 }
 
