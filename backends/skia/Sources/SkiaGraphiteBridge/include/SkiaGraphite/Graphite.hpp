@@ -818,6 +818,12 @@ private:
 /// headless, the same property `makeRuntimeShader` already has.
 Surface makeRasterSurface(int32_t width, int32_t height) noexcept;
 
+/// The same over rows of premultiplied BGRA that the caller owns, and keeps
+/// for as long as the surface or a canvas of it lives. They keep what they
+/// hold until something is drawn there.
+Surface makeRasterSurface(
+    void *pixels, int32_t width, int32_t height, int32_t rowBytes) noexcept;
+
 /// Named frame destinations. A pass can also write a backend-owned image.
 enum class FrameAttachment : uint32_t {
     unknown, composition, target, pointerBlend, retained, filtered

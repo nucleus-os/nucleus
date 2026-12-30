@@ -1072,8 +1072,57 @@ of the time under Metal submission was in Nucleus or the Swift runtime.
 Creating render encoders took 22% and waiting on the drawable's queue 11%.
 The rest was spread over small Metal calls. Most of it recurs in a move
 with two passes. Fewer passes or submissions can lower it. Tuning the
-encoder's own code cannot. A changed title adds about 0.75 ms of painting
+encoder's own code cannot. A changed title added about 0.75 ms of painting
 and Graphite submission on the Mac, nearly half of the composer's time.
+
+**Labels.** Most of that was the price of any Graphite submission, however
+little it draws. Each took a command buffer, a render encoder, an event and
+a commit, and about 29% of it uploaded glyphs again. Graphite empties its
+glyph atlas after every recording unless recordings are ordered. The Mac's
+processor now draws a painting that is one text layout into
+[page memory](../../architecture/nucleus-runtime-architecture.md) that frames
+sample directly, and Graphite submits nothing. Both columns are two runs of the
+SDK build on the M2 Ultra's display: `20261230T004353.420Z-3370740743` and
+`20261230T005114.955Z-1245074335` before, `20261230T012415.595Z-2997085389` and
+`20261230T012523.378Z-3323879047` after.
+
+| Mac | Before | After |
+| --- | ---: | ---: |
+| Graphite submission in a Large text edit, median µs | 420 / 438 | 50 / 48 |
+| Painting in a Large text edit, median µs | 290 / 304 | 272 / 263 |
+| All text edits, callback to submit p50, ms | 2.72 / 2.72 | 2.55 / 2.46 |
+| All text edits, p99, ms | 3.96 / 3.90 | 3.54 / 3.52 |
+| All wrap edits, p50, ms | 2.63 / 2.62 | 2.26 / 2.32 |
+| All wrap edits, p99, ms | 4.05 / 4.08 | 3.59 / 3.65 |
+| Motion, p99, ms | 2.10 / 2.18 | 2.13 / 2.04 |
+| Million instructions per step, Large | 4.38 / 4.35 | 4.01 / 3.95 |
+| Instructions per step, geometric mean of six scenes | 1 / 0.999 | 0.943 / 0.933 |
+
+Moves draw no label and did not change. Text still misses its 2 ms
+target at p99. In a profile of the new build
+(`20261230T012642.484Z-1827848839`) painting was 3% of the render thread.
+Glyph masks came from Skia's cache, and rasterizing new ones was under a
+tenth of drawing text. What remains of an edit is mostly Metal encoding.
+
+Three findings shape the page rule:
+
+- Ordered Graphite recordings keep the atlas. Alone they saved about 80 µs of
+  submission and 0.3% of instructions (`20261230T010938.646Z-2504651157`). They
+  also refuse every insertion after a recording that was discarded, so they
+  need a different way to discard. They are not enabled.
+- A render pass loads and stores a whole page, and a private texture can be
+  compressed in blocks. The processor therefore has pages of its own, in linear
+  memory.
+- A processor write does not wait for the queue. A place is reused only after
+  its last reader finished.
+
+The [Metal tests](../../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift)
+compare opaque, translucent and turned labels with Graphite's within two code
+values, and hold three frames on the queue while each label is edited. They run
+with Metal's API and shader validation
+(`20261230T012754.225Z-1962805458`). Vulkan and WebGPU still record every
+painting, and their pixel tests passed on Vulkan
+(`20261230T012416.002Z-42796379`).
 
 **Scroll damage.** In samples of the scroll
 (`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went

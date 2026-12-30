@@ -16,11 +16,21 @@ package protocol ContentPainter<Image> {
     /// The colors that `content` and its pictures hold.
     func range(of content: PaintContentStore.Content) -> ContentRange
 
+    /// What draws `production`, whose colors are in `range`, where it is small
+    /// enough for a page.
+    func writer(of production: PaintProduction, range: ContentRange) -> PageWriter
+
     /// Draw what `drawing` asks for of `production`, into an image of its own or
     /// where it says on a page. Returns whichever image that is.
     func image(
         of production: PaintProduction, as drawing: PaintedImages<Image>.Drawing
     ) -> MadeImage<Image>
+}
+
+extension ContentPainter {
+    package func writer(of production: PaintProduction, range: ContentRange) -> PageWriter {
+        .recording
+    }
 }
 
 extension PaintedImages {
@@ -104,10 +114,12 @@ extension PaintedImages {
                 guard let content = paints[handle] else { return .failed }
                 let production = request.production(
                     content: content, scale: target.fractionalScale)
+                let range = painter.range(of: content)
                 return paint(
                     production,
                     pictures: painter.dependencies(on: request.images, headroom: target.headroom),
-                    range: painter.range(of: content), shown: request.shown, outputID: output
+                    range: range, writer: painter.writer(of: production, range: range),
+                    shown: request.shown, outputID: output
                 ) { drawing in
                     drew = true
                     let start = Trace.enabled ? ContinuousClock.now : nil

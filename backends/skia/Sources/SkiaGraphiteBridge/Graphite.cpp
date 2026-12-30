@@ -1260,6 +1260,21 @@ Surface makeRasterSurface(int32_t width, int32_t height) noexcept {
     });
 }
 
+Surface makeRasterSurface(
+    void *pixels, int32_t width, int32_t height, int32_t rowBytes) noexcept {
+    return interopOr(Surface(nullptr), [&] {
+        if (pixels == nullptr || width <= 0 || height <= 0 || rowBytes <= 0) {
+            return Surface(nullptr);
+        }
+        const SkImageInfo info = SkImageInfo::Make(
+            width, height, kBGRA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
+        auto impl = std::make_shared<Surface::Impl>();
+        impl->surface = SkSurfaces::WrapPixels(info, pixels, static_cast<size_t>(rowBytes));
+        if (!impl->surface) return Surface(nullptr);
+        return Surface(std::move(impl));
+    });
+}
+
 // MARK: - Recording
 
 Recording::Recording(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}

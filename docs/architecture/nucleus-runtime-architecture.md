@@ -729,7 +729,18 @@ Each place owns its clip and sampling bounds. A whole repaint of the
 same size and color range can keep the place of a superseded revision.
 The graphics queue orders the write after earlier submissions' reads.
 A reader in the current recording still needs the old pixels, so the
-new revision takes another place. When the last painting leaves a page,
+new revision takes another place.
+
+A page has one writer for its whole life, Graphite's recording or the
+processor. A render pass loads and stores a whole texture, so it would undo
+what the processor wrote beside it. The
+[Metal painter](../../backends/metal/Sources/PaintingMetal/GraphitePainter.swift)
+gives the processor every small standard-range painting that is one text
+layout. Skia draws it with the same glyph masks into a linear texture's shared
+memory, and Graphite then has nothing to submit. Other painters record
+everything. The processor waits for no queue. It writes over a place only
+once the device has finished every submission that read it, and otherwise
+takes another. When the last painting leaves a page,
 the encoder can still bind it by number until that recording ends.
 Discarding a recording invalidates its new entries. A painting leaving
 a page is redrawn whole.

@@ -154,7 +154,7 @@ package final class ImageStorage {
     private var retiring: [Retiring] = []
     private var admitted: UInt64 = 0
     private var reads: UInt64 = 0
-    private var finished: UInt64 = 0
+    private(set) var finished: UInt64 = 0
     /// The worth of what gave way last. What is read from then on is worth
     /// more than that, so an image nobody reads gives way in the end, however
     /// much it cost.

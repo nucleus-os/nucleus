@@ -12,11 +12,16 @@ import SkiaGraphiteBridge
 /// undamaged part of a later one. A page stays open for further edits.
 @safe final class PaintImage {
     let texture: any MTLTexture
+    /// What `canvas` draws into on a page of the processor's.
+    private let memory: (any MTLBuffer)?
     var previous: SampledImage?
     var canvas: nucleus.skia.Canvas?
     var recording: UInt64 = 0
 
-    init(_ texture: any MTLTexture) { self.texture = texture }
+    init(_ texture: any MTLTexture, in memory: (any MTLBuffer)? = nil) {
+        self.texture = texture
+        self.memory = memory
+    }
 }
 
 /// Graphite borrows the composer's textures through MetalRenderGPU. Only
@@ -73,6 +78,36 @@ import SkiaGraphiteBridge
         return unsafe surface
     }
 
+    /// The processor draws a label in less time than Graphite takes to submit
+    /// one, with the same glyphs.
+    func writer(of production: PaintProduction, range: ContentRange) -> PageWriter {
+        range == .standard && PaintProducer.label(of: production) != nil ? .processor : .recording
+    }
+
+    /// A clear page in memory that the processor draws on and frames sample
+    /// where it is. Its rows are plain: the device may compress a texture it
+    /// lays out itself, and a painting could not change there without its
+    /// neighbors.
+    private func makeProcessorPage(side: Int32) -> PaintImage? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm, width: Int(side), height: Int(side), mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = .shaderRead
+        let alignment = gpu.device.minimumLinearTextureAlignment(for: .bgra8Unorm)
+        let row = (Int(side) * 4 + alignment - 1) / alignment * alignment
+        guard
+            let memory = gpu.device.makeBuffer(
+                length: row * Int(side), options: .storageModeShared),
+            let texture = memory.makeTexture(descriptor: descriptor, offset: 0, bytesPerRow: row)
+        else { return nil }
+        let surface = unsafe nucleus.skia.makeRasterSurface(
+            memory.contents(), side, side, Int32(row))
+        guard unsafe surface.isValid() else { return nil }
+        let page = PaintImage(texture, in: memory)
+        unsafe page.canvas = unsafe surface.getCanvas()
+        return page
+    }
+
     func image(
         of production: PaintProduction, as drawing: PaintedImages<PaintImage>.Drawing
     ) -> MadeImage<PaintImage> {
@@ -82,10 +117,18 @@ import SkiaGraphiteBridge
             let canvas: nucleus.skia.Canvas
             if let page = place.page {
                 guard let existing = unsafe page.canvas else { return .unsupported }
-                if page.recording != recording { editsPages = true }
-                record(page)
+                if place.writer == .recording {
+                    if page.recording != recording { editsPages = true }
+                    record(page)
+                }
                 image = page
                 unsafe canvas = existing
+            } else if place.writer == .processor {
+                guard let page = makeProcessorPage(side: place.side),
+                    let made = unsafe page.canvas
+                else { return .unavailable }
+                image = page
+                unsafe canvas = made
             } else {
                 let size = CompositionFormat(
                     width: place.side, height: place.side, range: key.range)

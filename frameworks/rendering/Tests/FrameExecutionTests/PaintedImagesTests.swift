@@ -42,8 +42,8 @@ import Testing
 
         /// The recording made so far is submitted, or discarded.
         func settle(submitted: Bool = true) {
-            images.settle(submitted: submitted)
             if submitted { serial += 1 }
+            images.settle(submitted: submitted ? serial : nil)
             storage.settle(submitted: submitted ? serial : nil)
         }
 
@@ -90,17 +90,19 @@ import Testing
 
     /// Paintings on pages, whose pixels hold the layer and revision that drew
     /// them. Like a device, it draws in the order it is given recordings, and
-    /// clears a place only where it is told to.
+    /// clears a place only where it is told to. The processor draws at once,
+    /// while the device can still read what it was given before.
     private final class PageBench {
         final class Page {
             let side: Int32
-            /// Whether others can lie on it too.
-            let isShared: Bool
+            /// Who draws on it, and whether others can lie on it too; nil for
+            /// an image of its own.
+            let writer: PageWriter?
             var pixels: [UInt64]
 
-            init(side: Int32, isShared: Bool) {
+            init(side: Int32, writer: PageWriter?) {
                 self.side = side
-                self.isShared = isShared
+                self.writer = writer
                 pixels = Array(repeating: 0, count: Int(side) * Int(side))
             }
 
@@ -124,30 +126,50 @@ import Testing
 
         let storage: ImageStorage
         let images: PaintedImages<Page>
+        private let writer: PageWriter
         private(set) var serial: UInt64 = 0
         private var recording: [() -> Void] = []
+        /// What the recording being made shows, and what each one shows that
+        /// the device has yet to finish.
+        private var shown: [Shown] = []
+        private var unfinished: [(serial: UInt64, shown: [Shown])] = []
 
-        init(budget: UInt64 = 1 << 30) {
+        init(budget: UInt64 = 1 << 30, writer: PageWriter = .recording) {
             storage = ImageStorage(limits: .init(budget: budget, ceiling: budget))
             images = PaintedImages(storage: storage)
+            self.writer = writer
         }
 
         func settle(submitted: Bool = true) {
             if submitted {
                 for draw in recording { draw() }
                 serial += 1
+                unfinished.append((serial, shown))
             }
             recording.removeAll()
-            images.settle(submitted: submitted)
+            shown.removeAll()
+            images.settle(submitted: submitted ? serial : nil)
             storage.settle(submitted: submitted ? serial : nil)
         }
 
-        func finish() { storage.finished(through: serial) }
+        /// The device finishes all but the last `count` submissions. It can
+        /// have read what they show as late as that, so the processor has not
+        /// written there.
+        func finish(allBut count: Int = 0) {
+            for (_, shown) in unfinished.dropLast(count) {
+                for painting in shown where painting.page.writer == .processor {
+                    #expect(painting.page.values(painting.area) == [painting.mark])
+                }
+            }
+            unfinished = unfinished.suffix(count)
+            storage.finished(through: unfinished.first.map { $0.serial - 1 } ?? serial)
+        }
 
         /// Nil when there is no room for it now.
         func paint(
             _ revision: UInt64, layer: UInt64, width: Float = 60, height: Float = 20,
-            commands: [PaintCommand] = [], output: UInt64 = 1, changed: RenderRect? = nil
+            commands: [PaintCommand] = [], output: UInt64 = 1, changed: RenderRect? = nil,
+            writer: PageWriter? = nil
         ) -> Shown? {
             let mark = layer << 32 | revision
             let production = PaintProduction(
@@ -156,9 +178,11 @@ import Testing
                 localDamage: changed.map {
                     PaintDamage(rect: $0, paintings: [PaintContentHandle(raw: revision - 1)])
                 })
-            let outcome = images.paint(production, range: .standard, outputID: output) { drawing in
+            let outcome = images.paint(
+                production, range: .standard, writer: writer ?? self.writer, outputID: output
+            ) { drawing in
                 // It would be taken for an image of this painting alone.
-                if let previous = drawing.previous { #expect(!previous.image.isShared) }
+                if let previous = drawing.previous { #expect(previous.image.writer == nil) }
                 let held = drawing.key.held
                 let place = drawing.place
                 let area =
@@ -168,8 +192,9 @@ import Testing
                 let page =
                     place?.page
                     ?? Page(
-                        side: place?.side ?? max(held.width, held.height), isShared: place != nil)
-                recording.append {
+                        side: place?.side ?? max(held.width, held.height), writer: place?.writer)
+                #expect(page.writer == place?.writer)
+                func draw() {
                     if place?.isClear == true { #expect(page.values(area) == [0]) }
                     for y in area.y..<area.y + area.height {
                         for x in area.x..<area.x + area.width {
@@ -177,14 +202,17 @@ import Testing
                         }
                     }
                 }
+                if place?.writer == .processor { draw() } else { recording.append(draw) }
                 return .made(page)
             }
             guard case .drawn(let parts) = outcome, let part = parts.first else { return nil }
-            return Shown(
+            let painting = Shown(
                 page: part.image,
                 area: RegionRect(
                     x: part.place?.x ?? 0, y: part.place?.y ?? 0, width: production.width,
                     height: production.height), number: part.place?.page, mark: mark)
+            shown.append(painting)
+            return painting
         }
     }
 
@@ -715,6 +743,48 @@ import Testing
         }
     }
 
+    /// The processor waits for no queue. It draws an edit elsewhere while the
+    /// device can still read what it replaces, and there once it cannot.
+    @Test func theProcessorDrawsOnlyWhereTheDeviceHasFinishedReading() throws {
+        let bench = PageBench(writer: .processor)
+        let first = try #require(bench.paint(1, layer: 1))
+        _ = try #require(bench.paint(1, layer: 2))
+        bench.settle()
+        let second = try #require(bench.paint(2, layer: 1))
+        #expect(second.page === first.page && second.area != first.area)
+        bench.settle()
+        // The device has yet to finish both. Neither place is free.
+        let third = try #require(bench.paint(3, layer: 1))
+        #expect(third.area != first.area && third.area != second.area)
+        bench.settle()
+        bench.finish(allBut: 1)
+        bench.settle()
+        let other = try #require(bench.paint(1, layer: 3))
+        #expect(other.area == first.area)
+        bench.settle()
+        bench.finish()
+        let fourth = try #require(bench.paint(4, layer: 1))
+        #expect(fourth.area == third.area)
+        bench.settle()
+        bench.finish()
+    }
+
+    /// A page has one writer. Content that takes another moves to another page.
+    @Test func thePagesOfTheProcessorAreItsOwn() throws {
+        let bench = PageBench()
+        let recorded = try #require(bench.paint(1, layer: 1))
+        let label = try #require(bench.paint(1, layer: 2, writer: .processor))
+        #expect(recorded.page !== label.page)
+        bench.settle()
+        bench.finish()
+        let edit = try #require(bench.paint(2, layer: 1, writer: .processor))
+        #expect(edit.page === label.page)
+        let back = try #require(bench.paint(2, layer: 2))
+        #expect(back.page.writer == .recording)
+        bench.settle()
+        bench.finish()
+    }
+
     /// A page goes when nothing is left on it, one painting among others does
     /// not take it along, and one that gives way takes all it holds.
     @Test func aPageGoesWithTheLastPaintingOnIt() throws {
@@ -770,9 +840,11 @@ import Testing
 
     /// Whatever goes and comes, every painting a submitted recording showed is
     /// there, whole, and nothing else was drawn over it.
-    @Test(arguments: 0..<6) func pagesHoldTheirPaintings(seed: UInt64) throws {
+    @Test(arguments: 0..<6 as Range<UInt64>, [PageWriter.recording, .processor])
+    func pagesHoldTheirPaintings(seed: UInt64, writer: PageWriter) throws {
         var random = Generator(state: seed &* 0x9E37_79B9_7F4A_7C15 | 1)
-        let bench = PageBench(budget: seed.isMultiple(of: 2) ? 1 << 30 : 500 << 10)
+        let bench = PageBench(
+            budget: seed.isMultiple(of: 2) ? 1 << 30 : 500 << 10, writer: writer)
         var revisions = Array(repeating: UInt64(1), count: 80)
         for _ in 0..<150 {
             var shown: [PageBench.Shown] = []
@@ -799,7 +871,9 @@ import Testing
                     #expect(painting.page.values(painting.area) == [painting.mark])
                 }
             }
-            if Bool.random(using: &random) { bench.finish() }
+            if Bool.random(using: &random) {
+                bench.finish(allBut: Int.random(in: 0..<3, using: &random))
+            }
             if Int.random(in: 0..<12, using: &random) == 0 { bench.storage.relieve() }
         }
         bench.images.removeAll()

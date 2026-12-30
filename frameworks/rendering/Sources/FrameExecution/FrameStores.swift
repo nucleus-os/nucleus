@@ -107,7 +107,7 @@ package final class FrameStores<Surface, Sampled> {
         let isSubmitted = serial != nil
         retainedGroup.settle(submitted: isSubmitted)
         compositions.settle(submitted: isSubmitted)
-        paintings.settle(submitted: isSubmitted || painted != nil)
+        paintings.settle(submitted: serial ?? painted)
         // What the owners let go of is accounted for by now.
         storage.settle(submitted: serial ?? painted)
         if isSubmitted, let drawing {

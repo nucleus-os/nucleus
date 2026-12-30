@@ -2,8 +2,19 @@ internal import FramePlanning
 internal import NucleusGraphics
 package import RenderModel
 
+/// What draws onto a page. A page never changes hands: a recording's pass
+/// writes back the pixels around those it draws, and would undo what the
+/// processor wrote there meanwhile.
+package enum PageWriter {
+    /// The recording being made, once the queue reaches it.
+    case recording
+    /// The processor, at once, in memory the device samples.
+    case processor
+}
+
 /// Where on a page, an image that small paintings share, one of them goes.
 package struct PaintPlace<Image> {
+    package let writer: PageWriter
     /// Nil while the page is still to be made. It then holds nothing outside
     /// `area`, and has to be clear there.
     package let page: Image?
@@ -20,27 +31,38 @@ package struct PaintPlace<Image> {
 ///
 /// What leaves a page can still be read by the recording being made, so its
 /// place is given away only after that. An earlier recording reads the place
-/// before a later one draws there, as both run on one queue.
+/// before a later one draws there, as both run on one queue. The processor
+/// waits for no queue: its places are given away once the device finished the
+/// last recording that reads them.
 struct PaintPages<Image> {
     final class Page {
         let number: UInt64
         let image: Image
         let lease: ImageStorage.Lease
         let range: ContentRange
+        let writer: PageWriter
         fileprivate var shelves: PageShelves
         fileprivate var count = 1
-        fileprivate var vacated: [RegionRect] = []
+        /// The places that paintings left, and the last recording to read each.
+        fileprivate var vacated: [(area: RegionRect, read: UInt64)] = []
         fileprivate var isNew = true
 
         fileprivate init(
             number: UInt64, image: Image, lease: ImageStorage.Lease, range: ContentRange,
-            shelves: PageShelves
+            writer: PageWriter, shelves: PageShelves
         ) {
             self.number = number
             self.image = image
             self.lease = lease
             self.range = range
+            self.writer = writer
             self.shelves = shelves
+        }
+
+        /// Whether what `recording` read can be drawn over in a later one.
+        /// The device finished every recording through `finished`.
+        func canReplace(readBy recording: UInt64, finished: UInt64) -> Bool {
+            writer == .recording || recording <= finished
         }
 
         /// Whether the few paintings left here should move to an older page.
@@ -50,7 +72,8 @@ struct PaintPages<Image> {
         }
 
         func start(at area: RegionRect) -> PaintPlace<Image> {
-            PaintPlace(page: image, side: shelves.side, area: area, isClear: isNew)
+            PaintPlace(
+                writer: writer, page: image, side: shelves.side, area: area, isClear: isNew)
         }
     }
 
@@ -80,12 +103,14 @@ struct PaintPages<Image> {
             && max(held.width, held.height) <= longest && held.pixelCount <= mostPixels
     }
 
-    /// A place for `key` on one of the pages, before page `number` when that is
-    /// given.
-    mutating func place(_ key: PaintKey, before number: UInt64? = nil) -> (Page, RegionRect)? {
+    /// A place for `key` on one of the `writer`'s pages, before page `number`
+    /// when that is given.
+    mutating func place(
+        _ key: PaintKey, by writer: PageWriter, before number: UInt64? = nil
+    ) -> (Page, RegionRect)? {
         for index in pages.indices {
             if pages[index].number == number { return nil }
-            guard pages[index].range == key.range,
+            guard pages[index].range == key.range, pages[index].writer == writer,
                 let area = pages[index].shelves.place(
                     width: key.held.width, height: key.held.height)
             else { continue }
@@ -97,9 +122,11 @@ struct PaintPages<Image> {
 
     /// The page to be made for `key`, and its place there. Each is larger than
     /// the last, so that there are few, and small ones where there is little.
-    func newPage(for key: PaintKey) -> (shelves: PageShelves, area: RegionRect) {
+    func newPage(
+        for key: PaintKey, by writer: PageWriter
+    ) -> (shelves: PageShelves, area: RegionRect) {
         var side = max(Self.smallestSide, key.held.width, key.held.height)
-        if let last = pages.last(where: { $0.range == key.range }) {
+        if let last = pages.last(where: { $0.range == key.range && $0.writer == writer }) {
             side = max(side, min(last.shelves.side * 2, Self.largestSide))
         }
         side = Int32(UInt32(side).nextPowerOfTwo)
@@ -110,20 +137,25 @@ struct PaintPages<Image> {
     }
 
     mutating func add(
-        _ image: Image, _ shelves: PageShelves, range: ContentRange, lease: ImageStorage.Lease
+        _ image: Image, _ shelves: PageShelves, range: ContentRange, writer: PageWriter,
+        lease: ImageStorage.Lease
     ) -> Page {
         made += 1
         let page = Page(
-            number: made, image: image, lease: lease, range: range, shelves: shelves)
+            number: made, image: image, lease: lease, range: range, writer: writer,
+            shelves: shelves)
         pages.append(page)
         return page
     }
 
-    /// A painting leaves `area`. The last one takes the page out of use.
-    mutating func vacate(_ area: RegionRect, of page: Page, in storage: ImageStorage) {
+    /// A painting leaves `area`, which `recording` was the last to read. The
+    /// last one takes the page out of use.
+    mutating func vacate(
+        _ area: RegionRect, readBy recording: UInt64, of page: Page, in storage: ImageStorage
+    ) {
         page.count -= 1
         guard page.count == 0 else {
-            page.vacated.append(area)
+            page.vacated.append((area, recording))
             return
         }
         pages.removeAll { $0 === page }
@@ -136,13 +168,17 @@ struct PaintPages<Image> {
         pages.removeAll { $0.lease == lease }
     }
 
-    /// The recording being made was submitted, or came to nothing.
-    mutating func settle() {
+    /// The recording being made was submitted, or came to nothing. The device
+    /// finished every one through `finished`.
+    mutating func settle(finished: UInt64) {
         closing.removeAll(keepingCapacity: true)
-        for index in pages.indices {
-            for area in pages[index].vacated { pages[index].shelves.vacate(area) }
-            pages[index].vacated.removeAll(keepingCapacity: true)
-            pages[index].isNew = false
+        for page in pages {
+            page.isNew = false
+            page.vacated.removeAll { place in
+                guard page.canReplace(readBy: place.read, finished: finished) else { return false }
+                page.shelves.vacate(place.area)
+                return true
+            }
         }
     }
 

@@ -155,13 +155,18 @@ private let side = 256
         try body(label)
     }
 
+    private static let unseen = fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
+
+    /// Each label is drawn together with `others`.
     private func labels(
-        on stage: Stage, first: PaintCommand, neighbor: PaintCommand? = nil
+        on stage: Stage, first: PaintCommand, neighbor: PaintCommand? = nil,
+        with others: [PaintCommand] = []
     ) -> Transaction {
         var transaction = Transaction(contextId: compositorContextId)
-        let paint = stage.host.paintContents.register([first], width: 48, height: 48)
+        let paint = stage.host.paintContents.register([first] + others, width: 48, height: 48)
         if let neighbor {
-            let other = stage.host.paintContents.register([neighbor], width: 48, height: 48)
+            let other = stage.host.paintContents.register(
+                [neighbor] + others, width: 48, height: 48)
             transaction.created = [
                 Self.layer(1, paint, x: 16, y: 16, w: 48, h: 48),
                 Self.layer(2, other, x: 96, y: 16, w: 48, h: 48),
@@ -196,15 +201,16 @@ private let side = 256
         }
         let first = try stage.show(labels(on: stage, first: label, neighbor: label))
         let serial = composer.composed
-        #expect(serial > 0 && composer.painted == serial)
+        // Graphite has nothing to submit for a label.
+        #expect(serial > 0 && composer.painted == 0)
         let bytes = composer.stores.storage.bytes(of: .painting)
         #expect(bytes > 0)
         #expect(composer.kept.history(of: 1).isIntact)
         var blue = label
         blue.color = Color(r: 0.1, g: 0.3, b: 1, a: 1)
         let second = try stage.show(labels(on: stage, first: blue))
-        let painted = composer.painted
-        #expect(painted > serial && composer.composed == painted)
+        let edited = composer.composed
+        #expect(edited > serial && composer.painted == 0)
         #expect(differing(tile(first, at: 16), tile(second, at: 16)) > 0)
         #expect(differing(tile(first, at: 96), tile(second, at: 96)) == 0)
         #expect(composer.stores.storage.bytes(of: .painting) == bytes)
@@ -214,27 +220,39 @@ private let side = 256
         var transaction = Transaction(contextId: compositorContextId)
         transaction.propertyUpdates = [move]
         let third = try stage.show(transaction)
-        #expect(composer.composed > painted && composer.painted == painted)
+        #expect(composer.composed > edited && composer.painted == 0)
         #expect(differing(tile(second, at: 16), tile(third, at: 176)) == 0)
         #expect(differing(tile(first, at: 176), tile(third, at: 16)) == 0)
         #expect(stage.core.pollCompletedSubmissionSerial() == composer.composed)
     }
 
-    /// Every painting waits on the GPU, or every frame does. A frame shows what
-    /// was painted for it, and none paints over what an earlier one still reads.
-    @Test(arguments: [true, false])
-    func queuedPageEditsPreserveTheLabelInEachFrame(holdsPainting: Bool) throws {
-        try withLabel { try checkQueuedEdits($0, holdsPainting: holdsPainting) }
+    /// What waits on the GPU while more edits are drawn.
+    enum Held: CaseIterable {
+        /// Graphite's paintings.
+        case paintings
+        /// The frames that show Graphite's paintings.
+        case frames
+        /// The frames that show labels the processor drew.
+        case labelFrames
     }
 
-    private func checkQueuedEdits(_ label: PaintCommand, holdsPainting: Bool) throws {
+    /// A frame shows what was painted for it, and nothing paints over what an
+    /// earlier one still reads.
+    @Test(arguments: Held.allCases)
+    func queuedPageEditsPreserveTheLabelInEachFrame(held: Held) throws {
+        try withLabel { try checkQueuedEdits($0, held: held) }
+    }
+
+    private func checkQueuedEdits(_ label: PaintCommand, held: Held) throws {
+        // Anything beside a label has Graphite draw it.
+        let others = held == .labelFrames ? [] : [Self.unseen]
         let stage = try Stage()
         let core = stage.core
         let composer = try #require(core.composer as? MetalFrameComposer)
         core.finishPipelineWarmup()
         let gate = try #require(core.gpu.device.makeSharedEvent())
         defer { gate.signaledValue = 1 }
-        if holdsPainting {
+        if held == .paintings {
             let barrier = try #require(core.gpu.graphiteQueue.makeCommandBuffer())
             barrier.encodeWaitForEvent(gate, value: 1)
             barrier.commit()
@@ -251,14 +269,14 @@ private let side = 256
             var changed = label
             changed.color = color
             let transaction = labels(
-                on: stage, first: changed, neighbor: targets.isEmpty ? label : nil)
+                on: stage, first: changed, neighbor: targets.isEmpty ? label : nil, with: others)
             try stage.scene.store.ingest(transaction).get()
             let scene = try #require(stage.scene.publish())
             let frame = try #require(core.prepareFrame(outputID: 1, adopted: scene, isWhole: true))
             let target = try #require(core.gpu.device.makeTexture(descriptor: descriptor))
             _ = try #require(core.recordFrame(frame, target: MetalFrameTarget(texture: target)))
             targets.append(target)
-            #expect(composer.painted == composer.composed)
+            #expect(composer.painted == (held == .labelFrames ? 0 : composer.composed))
             #expect(composer.stores.paintings.page(1) != nil)
             #expect(core.pollCompletedSubmissionSerial() == 0)
         }
@@ -271,6 +289,30 @@ private let side = 256
             #expect(starts.contains { pixels[$0 + channel] > 128 })
             for other in 0..<3 where other != channel {
                 #expect(starts.allSatisfy { pixels[$0 + other] == 0 })
+            }
+        }
+    }
+
+    /// The processor and Graphite put the same glyphs in the same place, in
+    /// opaque and translucent colors, and where the label itself is turned.
+    @Test func theProcessorDrawsALabelAsGraphiteDoes() throws {
+        try withLabel { label in
+            var translucent = label
+            translucent.color = Color(r: 0.9, g: 0.8, b: 0.4, a: 0.6)
+            var turned = label
+            turned.transform = PaintTransform(a: 0.8, b: 0.3, c: -0.3, d: 0.8, tx: 12, ty: -6)
+            for label in [label, translucent, turned] {
+                var shown: [[UInt8]] = []
+                for others in [[], [Self.unseen]] {
+                    let stage = try Stage()
+                    let composer = try #require(stage.core.composer as? MetalFrameComposer)
+                    shown.append(
+                        try stage.show(
+                            labels(on: stage, first: label, neighbor: label, with: others)))
+                    #expect((composer.painted == 0) == others.isEmpty)
+                }
+                #expect(shown[0].contains { $0 > 100 && $0 < 255 })
+                #expect(differing(shown[0], shown[1]) == 0)
             }
         }
     }
@@ -300,12 +342,11 @@ private let side = 256
                     y: Float(index / 5 * 48 + 8), width: 48, height: 48,
                     opacity: index == 7 || index == 12 ? 0.6 : 1, radius: index == 18 ? 14 : 0))
         }
-        let unseen = Self.fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
         let inPlace = try draw(layers, painting: contents)
         let textured = try draw(
             layers,
             painting: contents.mapValues {
-                $0 + Array(repeating: unseen, count: DirectPainting.maximumCommands)
+                $0 + Array(repeating: Self.unseen, count: DirectPainting.maximumCommands)
             })
         // Every tile with a label.
         #expect(inPlace.textures == 13)

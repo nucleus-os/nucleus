@@ -391,6 +391,8 @@ package final class Composer {
 
     private func bind(_ texture: any MTLTexture, to table: any MTL4ArgumentTable, at index: Int) {
         use(texture)
+        // Its pixels are in the buffer's memory.
+        if let memory = texture.buffer { use(memory) }
         table.setTexture(texture.gpuResourceID, index: index)
     }
 }
