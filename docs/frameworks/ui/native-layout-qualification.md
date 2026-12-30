@@ -1781,6 +1781,21 @@ are live. A detached binding leaf still copies up to sixteen names and
 relinks its resources. The [CPU benchmark](../../graphics/render-benchmarking.md#held-revision-publication)
 measures those costs separately from UI and GPU work.
 
+**Fresh redraws.** Run `GPUViewTests` in the [same GPU lanes](#publication-and-planning-with-shared-bindings).
+Metal (`20261230T092901.893Z-1760147631`) and Vulkan
+(`20261230T092902.872Z-1988159283`) matched the independently published
+reference byte for byte over 250 warmed frames at each of 1× and 2×
+on each host. Each replay reused 52,560 registrations and created 74
+layouts. The walk tested at most four commands beyond the changed labels.
+
+Linux debug run `20261230T092751.692Z-3754285212` covered 1,492 tests
+in the UI, render host, render model, planning and execution suites.
+The [acceptance check](../../../frameworks/ui/Tests/UITests/ViewPublicationAuthorityTests.swift)
+redraws a label during acceptance and verifies that the following commit
+still publishes that edit. The [host claim check](../../../frameworks/ui/Tests/UITests/PaintRegistrationTests.swift)
+keeps the queued mutation alive after the layer releases its painting.
+Returning a snapshot from another actor leaves reclamation to the owner.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac

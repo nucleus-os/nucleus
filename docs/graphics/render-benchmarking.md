@@ -2034,6 +2034,18 @@ replacement. Compare capture and reclamation separately, dividing each
 batch duration by 250. The publication interval includes admission,
 damage transfer and image tracking.
 
+**December 30, 2026 UTC.** Linux x86_64 release run
+`20261230T093019.980Z-334282679` on the i9-13900KF used automatic clocks
+and ordinary desktop load. Medians of three batches divided by 250
+were 13.5 µs for ingest, 116.7 µs for publication, 0.76 µs for reader
+replacement and 63.4 µs for reclamation. Each batch changed 30,000
+names with zero detached stable layer slots and 32,250 new ledger entries.
+The median peak additional charge was 81,952 bytes. The 1,000 and
+10,000 layer opacity controls still detached 15 stable slots per edit
+and created three and four entries per edit respectively. These are
+CPU storage observations. See [physical publication](../frameworks/ui/native-layout-qualification.md#publication-with-plain-handles)
+for the measured frame cost.
+
 Run [snapshot lifetime tests](../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
 with `collider test RenderModelTests.linux-x86_64`. Hold the sole available
 revision through 256 edits and a removal, then release it. Require the last
