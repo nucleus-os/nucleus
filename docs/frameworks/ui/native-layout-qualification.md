@@ -2453,8 +2453,91 @@ on AppKit's fullscreen notification. Both fixtures passed together
 The Air reproduced missing timestamps but showed no sustained extra
 refresh in these samples. Its normal target was already two periods
 ahead, as on the Studio. The machines differ in refresh rate, display
-path, silicon and OS. To isolate refresh rate, compare 60 and 120 Hz
-on the same Studio display before changing presentation policy.
+path, silicon and OS. The [same-display comparison](#direct-and-composited-presentation)
+below isolates refresh rate on the Studio.
+
+#### Direct and composited presentation
+
+**December 30, 2026 UTC.** Both Macs already presented the opaque
+fullscreen Nucleus window directly at their scaled desktop resolutions.
+Making the window translucent added about one refresh. Direct presentation
+still targeted about two periods ahead and could stay a third period
+behind the callback on the Studio.
+
+Use the same machines and toolchains as above. Keep automatic clocks,
+AC power and ordinary desktop activity, including WindowServer and menu
+bar agents. Temporarily pass `MTL_HUD_ENABLED=1` to the fixture in
+`SceneApplication`. Read the [Metal HUD's present mode](https://developer.apple.com/documentation/xcode/understanding-metal-performance-hud-metrics)
+from the fixture's own window with ScreenCaptureKit. Select the key window
+by number, since the largest window can be the fullscreen backdrop.
+Sample during scrolling or just after the first clear burst. The HUD
+samples a mode, not a per-frame history. Capturing can disturb timings.
+Use drawable timestamps for medians and exclude untimed submissions.
+
+Run `ApplicationSceneTests/scrollAfterIdle` as above. For the second
+condition set the key window's alpha to 0.85 three seconds after launch.
+Times are median move edit to presentation in ms, one launch per cell.
+
+| Display | Direct | Composited |
+| --- | ---: | ---: |
+| Studio, Dell at 120 Hz | 15.70 (`20261230T233949.039Z-3090976195`) | 24.80 (`20261230T234506.013Z-2640814709`) |
+| Air, built-in at 60 Hz | 32.80 (`20261230T234335.273Z-1560373110`) | 49.88 (`20261230T234509.379Z-3793129132`) |
+
+The AppKit clear control also switched from Direct to Composited with
+window alpha. Median callback to target increased from 15.77 to 24.86 ms
+on the Studio and 32.82 to 49.93 ms on the Air. The opaque controls were
+`20261230T233819.823Z-2234363610` and `20261230T233821.245Z-811085349`.
+The translucent controls ran alongside the opaque scroll tests on the
+Studio and Air (`20261230T233953.112Z-3620336715` on the Air). All 86
+timed Studio clears in that translucent launch missed the later target by
+another refresh. Its median callback to presentation was 33.21 ms.
+
+**Same display.** In `20261230T234133.011Z-134133381`, temporarily
+select each Studio mode for the lifetime of the test process. Run three
+90-clear bursts per mode in one fresh fixture per row, in table order.
+Keep 30 warmup clears, two seconds idle and 1.5 ms preparation. All four
+HUD samples showed Direct. Times span burst medians in ms from callback.
+
+| Backing | Hz | Target | Presentation | Late / timed |
+| --- | ---: | ---: | ---: | ---: |
+| 5120 × 2880 | 120 | 15.74–15.78 | 15.74–15.79 | 2 / 263 |
+| 5120 × 2880 | 60 | 32.24–32.29 | 32.25–32.29 | 0 / 264 |
+| 3840 × 2160 | 60 | 32.28–32.30 | 32.28–32.30 | 0 / 264 |
+| 3840 × 2160 | 120 | 15.71–15.73 | 15.72–15.73 | 1 / 263 |
+
+The scaled 60 Hz scroll also showed Direct, with 32.16 ms median move
+latency. Matching panel pixels did not recover a refresh. Restore the
+scaled 120 Hz mode. In three fresh launches with only the first clear
+delayed to 4.5 ms (`20261230T234343.058Z-2226874017`), all three HUD
+samples showed Direct. The first launch met all 87 timed targets.
+The next two missed all 86 each, with medians of 23.85 and 23.84 ms
+despite targets 15.50 ms ahead.
+
+As an independent check, revisit the three sustained opening bursts in
+`20261230T221418.865Z-1340716812` without the HUD. All 123 timed
+requests matched swaps of their own surface before reuse. Within each
+burst the difference between swap and logged drawable times varied by
+less than 0.011 ms. A persistent switch to composition is unnecessary
+to explain sustained lag. A transient change during resume remains
+possible. Keep the opaque layer and existing presentation policy.
+
+**Without diagnostics.** Both original fixtures passed on each Mac.
+The Air (`20261230T234604.721Z-2768495124`) had no late timed frames.
+On the Studio (`20261230T234600.933Z-416598386`), all 87 timed clears
+met their targets, but all 716 timed scroll frames were a refresh late.
+The 720 scroll submissions had no gaps. Compare the earlier on-time
+Studio run `20261230T224603.074Z-2716687183` at the same 120 Hz mode.
+
+| Studio scroll, medians in ms | On time | Sustained lag |
+| --- | ---: | ---: |
+| Move callback to submission | 2.29 | 0.38 |
+| Submission to GPU start, all edits | 0.95 | 7.27 |
+| Move composition on GPU | 0.18 | 0.15 |
+| Move edit to presentation | 15.72 | 23.93 |
+
+The longer wait precedes GPU execution. It could reflect a queue already
+behind. Compare the first few drawable waits and display queue entries
+on either side of the first late swap before attributing cause.
 
 ### Final surface traffic
 
