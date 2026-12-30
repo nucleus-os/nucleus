@@ -867,7 +867,28 @@ copies a body that uses one into the module's file (`createLoad` and
 `CompositorInput` fails in the LLVM verifier for the
 [recorded reason](#cross-module-optimization-across-native-frameworks)
 and ships only in the desktop. Repeat the four modes after a toolchain
-change. Prefer one that shares `package` bodies once it compiles.
+change.
+
+**Sharing `package` bodies is possible and gains nothing.** Package
+optimization, the public frameworks' mode, shares them without the faulty
+pass. A trial compiled `RenderModel`, `FramePlanning`, `FrameExecution` and
+`Renderer` that way. It needed one change to the sources: `RenderModel`
+stores a lock from `NucleusSynchronization`, so one file imported that
+module as `package`, with `-Wwarning UnusedImportAccess` because no
+`package` declaration names it. In the Linux slice, calls into the four from
+other modules fell from 1,733 sites to 1,147. Mac frames did not change.
+
+| Mac display scenes, two runs each | Role | Sharing the four modules' bodies |
+| --- | ---: | ---: |
+| Instructions per step against Role's first run | 1 / 0.999 | 0.998 / 1.004 |
+| Large text p50, ms | 2.75 / 2.81 | 2.89 / 2.98 |
+| Scroll move p50, ms | 2.27 / 2.24 | 2.32 / 2.28 |
+
+The trial ran as `20261230T010156.911Z-2019742225` and
+`20261230T010347.874Z-2644676400`. It would also make each body edit in the
+four recompile the modules above them, so the SDK keeps `-disable-cmo`. Try
+it again only when a profile shows time in small functions called across a
+boundary.
 
 #### What qualified it
 

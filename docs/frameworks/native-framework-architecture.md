@@ -55,8 +55,10 @@ that applications, engine users, and third-party developers build against.
     it still see a resilient boundary. An implementation module reaches a
     client only as objects, so it has no library evolution and every
     framework above it compiles in its layouts. It shares no bodies
-    (`-disable-cmo`), because Swift 6.4.4 asserts when it copies a body that
-    uses a public framework's type. An edit inside one that leaves its
+    (`-disable-cmo`): Swift 6.4.4's cross-module modes assert on a body that
+    uses a public framework's type, and package optimization, which can share
+    it, [made no frame cheaper](../collider/collider-build-qualification.md#bodies-that-name-a-resilient-type).
+    An edit inside one that leaves its
     declarations alone therefore recompiles no other framework. An SDK
     compile is keyed by the binary modules it imports.
   - A public framework's type that stores a value from an `internal` import
