@@ -1124,6 +1124,37 @@ with Metal's API and shader validation
 painting, and their pixel tests passed on Vulkan
 (`20261230T012416.002Z-42796379`).
 
+**Blur steps.** A small edit under glass took eleven passes, and most were
+steps of the blur. Each filled a few pixels of a small image in a render pass
+of its own. On Metal the steps now share one compute encoder, as the
+[rendering architecture](../../graphics/rendering-architecture.md#backdrop-materials)
+requires. Before are the two runs after the label change. After are
+`20261230T015915.872Z-3390418223` and `20261230T020025.811Z-3622774586`.
+Frames count for the passes their graph has, which did not change.
+
+| Mac, medians of two runs | Before | After |
+| --- | ---: | ---: |
+| Frames with a blur, composition GPU µs | 485 / 487 | 186 / 185 |
+| The same, p99 | 559 / 561 | 235 / 232 |
+| The same, encoding, CPU µs | 529 / 550 | 467 / 460 |
+| Frames without one, composition GPU µs | 123 / 120 | 126 / 123 |
+| The same, encoding, CPU µs | 369 / 370 | 364 / 373 |
+| All text edits, callback to submit p50, ms | 2.55 / 2.46 | 2.41 / 2.49 |
+| All text edits, p99, ms | 3.54 / 3.52 | 3.58 / 3.37 |
+
+The gain is the GPU's. Edits do not reach submission measurably sooner, and
+instructions per step fell by 2 to 3% in the three glass scenes. Every CPU
+target missed before is still missed. Frames without a blur have two passes,
+one for the composition and one for the drawable. Metal keeps nothing in a
+new drawable, so neither can go while the composition is kept.
+
+Large panes had to stay as fast, because a render pass can compress what it
+writes. In a trace of the [display scenes](../../graphics/native-render-qualification.md#applications-on-a-macs-display)
+(`20261230T020233.340Z-3012498364`) a step of moving glass took the GPU 477 µs
+and a card beneath glass 450 µs. Their records are 506 to 512 and 538 µs.
+Everything moving, which has no blur, took 260 µs against 293, so these show
+no loss and prove no gain.
+
 **Scroll damage.** In samples of the scroll
 (`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went
 to finding where a changed rectangle shows in a blur. Each rectangle
@@ -1173,7 +1204,8 @@ On Linux 359 covered 576 pixels and one covered the whole output.
 The Mac median final composition took 124 µs for Motion and 124 µs
 for Plain text with two passes. Small text under glass took 441 µs
 with eleven passes. The full target was common to all three. Separate
-the cost of the filter from the cost of supplying the drawable.
+the cost of the filter from the cost of supplying the drawable. The filter's
+share has since [fallen](#composer-and-scroll-damage) to about 60 µs.
 
 For a diagnostic capture on the same Mac, record Metal System Trace
 with Metal GPU Counters during `mutationToPresentation` and correlate

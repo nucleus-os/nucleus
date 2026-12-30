@@ -364,6 +364,13 @@ filtered once. The filter runs before the window's first operation, so
 nothing the window draws, its shadow included, can spoil what its glass
 shows. A layer that joins or leaves a window drops the samples it had.
 
+Every step but the last fills part of one image from another and blends
+nothing. On Metal these steps are dispatches in one compute encoder, each
+waiting for the one before. A render pass for each loads and stores a whole
+image, however few pixels the step repairs. The kernel writes from the same
+pixel centers a draw would cover, so every device keeps the shared pixel
+contract. The last step blends over the scene and stays in its render pass.
+
 The smaller sizes are scratch. A material is done with them before the next
 one begins. Another strength, drawing order, color range or output size drops
 what was kept. The image gives way when memory is short and goes after 60

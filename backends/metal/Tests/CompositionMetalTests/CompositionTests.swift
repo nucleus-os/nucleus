@@ -26,14 +26,15 @@ import Testing
     }
 
     private func texture(
-        _ format: MTLPixelFormat = .bgra8Unorm, covering area: RegionRect? = nil
+        _ format: MTLPixelFormat = .bgra8Unorm, covering area: RegionRect? = nil,
+        for usage: MTLTextureUsage = [.shaderRead, .renderTarget]
     ) throws -> any MTLTexture {
         let area = area ?? output
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: format, width: Int(area.width), height: Int(area.height),
             mipmapped: false)
         descriptor.storageMode = .shared
-        descriptor.usage = [.shaderRead, .renderTarget]
+        descriptor.usage = usage
         return try #require(device.makeTexture(descriptor: descriptor))
     }
 
@@ -707,7 +708,7 @@ import Testing
             var bounds = storage.bounds
             bounds.width += 13
             bounds.height += 7
-            let image = try texture(format, covering: bounds)
+            let image = try texture(format, covering: bounds, for: [.shaderRead, .shaderWrite])
             for resource in resources { levels[resource] = image }
         }
         for level in graph.levels { try makeImage(level.storage, for: level.resources) }

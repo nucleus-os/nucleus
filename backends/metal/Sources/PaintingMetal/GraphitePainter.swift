@@ -49,12 +49,24 @@ import SkiaGraphiteBridge
 
     func range(of content: PaintContentStore.Content) -> ContentRange { sources.range(content) }
 
+    /// An image for passes to draw into.
     func make(_ size: CompositionFormat) -> MadeImage<any MTLTexture> {
+        make(size, for: [.renderTarget, .shaderRead])
+    }
+
+    /// One that the steps of a blur fill.
+    func makeStep(_ size: CompositionFormat) -> MadeImage<any MTLTexture> {
+        make(size, for: [.shaderWrite, .shaderRead])
+    }
+
+    private func make(
+        _ size: CompositionFormat, for usage: MTLTextureUsage
+    ) -> MadeImage<any MTLTexture> {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: size.range == .standard ? .bgra8Unorm : .rgba16Float,
             width: Int(size.width), height: Int(size.height), mipmapped: false)
         descriptor.storageMode = .private
-        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.usage = usage
         guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
             return .unavailable
         }

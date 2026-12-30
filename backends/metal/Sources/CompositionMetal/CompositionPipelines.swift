@@ -65,6 +65,8 @@ struct CompositionPipelines {
     }
 
     private var states: [Key: any MTLRenderPipelineState] = [:]
+    /// The steps of a blur, which write any format.
+    private var steps: [Shader: any MTLComputePipelineState] = [:]
 
     init(device: any MTLDevice) throws {
         let compiler = try device.makeCompiler(descriptor: MTL4CompilerDescriptor())
@@ -80,7 +82,14 @@ struct CompositionPipelines {
             function.name = name
             return function
         }
-        for shader in Shader.allCases {
+        for shader in Shader.allCases where shader.program.isStep {
+            let descriptor = MTL4ComputePipelineDescriptor()
+            descriptor.label = "composition \(shader.rawValue)"
+            descriptor.computeFunctionDescriptor = function(shader.rawValue + "Step")
+            steps[shader] = try compiler.makeComputePipelineState(
+                descriptor: descriptor, compilerTaskOptions: nil)
+        }
+        for shader in Shader.allCases where !shader.program.isStep {
             let descriptor = MTL4RenderPipelineDescriptor()
             descriptor.label = "composition \(shader.rawValue)"
             let input: Shader =
@@ -115,6 +124,11 @@ struct CompositionPipelines {
     ) throws -> any MTLRenderPipelineState {
         let key = Key(format: format, shader: shader, replaces: replacing)
         guard let state = states[key] else { throw CompositionError.unsupportedFormat }
+        return state
+    }
+
+    func step(_ shader: Shader) -> any MTLComputePipelineState {
+        guard let state = steps[shader] else { preconditionFailure("\(shader) is no step") }
         return state
     }
 }

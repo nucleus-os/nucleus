@@ -145,16 +145,26 @@ package final class Composer {
         slot.begin(using: drawables)
         do {
             defer { slot.command.endCommandBuffer() }
-            for run in draws.runs {
+            var rest = draws.runs[...]
+            while let run = rest.first {
+                // A run without a batch only clears.
+                let steps = rest.prefix { run in
+                    run.batches.first.map { draws.batches[$0].program.isStep } ?? false
+                }
+                guard steps.isEmpty else {
+                    try encode(steps, of: draws, in: slot, quads: quads, image: texture)
+                    rest = rest[steps.endIndex...]
+                    continue
+                }
                 guard let into = texture(.image(run.image)) else {
                     throw CompositionError.missingImage
                 }
                 use(into)
-                var isScratch = readbacks.contains { $0.image === into }
-                if case .level = run.image { isScratch = true }
                 try encode(
-                    run, of: draws, into: into, isScratch: isScratch, in: slot, records: records,
-                    conversion: conversion, image: texture)
+                    run, of: draws, into: into,
+                    isScratch: readbacks.contains { $0.image === into }, in: slot,
+                    records: records, conversion: conversion, image: texture)
+                rest.removeFirst()
             }
             if !readbacks.isEmpty { try read(readbacks, in: slot) }
         }
@@ -185,6 +195,23 @@ package final class Composer {
             && (texture.usage.isEmpty || texture.usage.contains(.renderTarget))
             && (texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float)
     }
+
+    /// Whether a step of a blur can fill `texture`.
+    private func canFill(_ texture: any MTLTexture) -> Bool {
+        texture.device.registryID == queue.device.registryID && texture.textureType == .type2D
+            && texture.usage.contains(.shaderWrite)
+            && (texture.pixelFormat == .bgra8Unorm || texture.pixelFormat == .rgba16Float)
+    }
+
+    /// Whether a pass or a step can read `texture`.
+    private func canSample(_ texture: any MTLTexture) -> Bool {
+        texture.device.registryID == queue.device.registryID && !texture.isFramebufferOnly
+            && texture.textureType == .type2D && Self.sampledFormats.contains(texture.pixelFormat)
+            && (texture.usage.isEmpty || texture.usage.contains(.shaderRead))
+    }
+
+    /// The stages that write an image which another frame or pass reads.
+    private static let drawing: MTLStages = [.fragment, .dispatch]
 
     /// What a pass can read: filtered colors that sampling does not decode.
     private static let sampledFormats: Set<MTLPixelFormat> = [
@@ -257,6 +284,58 @@ package final class Composer {
             + MemoryLayout<OutputConversion.Values>.stride
     }
 
+    /// Work out `runs`, which are steps of blurs, one after the other. None
+    /// touches a pixel beside its area, and together they take one encoder. A
+    /// render pass for each would cost more than its pixels do.
+    private func encode(
+        _ runs: ArraySlice<FrameDraws.Run>, of draws: FrameDraws, in slot: CompositionSlot,
+        quads: UInt64, image: (FrameDraws.Source) -> (any MTLTexture)?
+    ) throws {
+        guard let encoder = slot.command.makeComputeCommandEncoder() else {
+            throw CompositionError.allocation
+        }
+        defer { encoder.endEncoding() }
+        encoder.barrier(
+            afterQueueStages: Self.drawing, beforeStages: .dispatch, visibilityOptions: .device)
+        let table = slot.fragment
+        encoder.setArgumentTable(table)
+        var isFirst = true
+        for run in runs {
+            guard let filled = image(.image(run.image)) else { throw CompositionError.missingImage }
+            guard canFill(filled), run.area.x >= 0, run.area.y >= 0,
+                Int(run.area.x) + Int(run.area.width) <= filled.width,
+                Int(run.area.y) + Int(run.area.height) <= filled.height
+            else { throw CompositionError.incompatibleImage }
+            for index in run.batches {
+                guard let source = draws.batches[index].source, let input = image(source) else {
+                    throw CompositionError.missingImage
+                }
+                guard input !== filled, canSample(input) else {
+                    throw CompositionError.incompatibleImage
+                }
+                for step in division[index] {
+                    if !isFirst {
+                        encoder.barrier(
+                            afterEncoderStages: .dispatch, beforeEncoderStages: .dispatch,
+                            visibilityOptions: .device)
+                    }
+                    isFirst = false
+                    let record = step.records.lowerBound
+                    let area = draws.quads[record].area
+                    encoder.setComputePipelineState(pipelines.step(step.shader))
+                    bind(input, to: table, at: 0)
+                    bind(filled, to: table, at: 1)
+                    table.setAddress(
+                        quads + UInt64(record * MemoryLayout<FrameDraws.Quad>.stride), index: 1)
+                    encoder.dispatchThreads(
+                        threadsPerGrid: MTLSize(
+                            width: Int(area.z - area.x), height: Int(area.w - area.y), depth: 1),
+                        threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+                }
+            }
+        }
+    }
+
     /// Draw `run` into `texture`. Nothing reads what one that `isScratch` holds
     /// beside the area.
     private func encode(
@@ -301,10 +380,10 @@ package final class Composer {
             throw CompositionError.allocation
         }
         defer { encoder.endEncoding() }
-        // Images pass between passes and frames as attachments and samples
-        // alone. Vertices read only records, so they need not wait.
+        // Images pass between passes and frames as attachments, samples and
+        // what a step fills. Vertices read only records, so they need not wait.
         encoder.barrier(
-            afterQueueStages: .fragment, beforeStages: .fragment, visibilityOptions: .device)
+            afterQueueStages: Self.drawing, beforeStages: .fragment, visibilityOptions: .device)
         let (vertex, fragment) = (slot.vertex, slot.fragment)
         encoder.setArgumentTable(vertex, stages: .vertex)
         encoder.setArgumentTable(fragment, stages: .fragment)
@@ -354,11 +433,9 @@ package final class Composer {
             if batch.program == .glass { bind(noise, to: fragment, at: 4) }
             if let source = batch.source {
                 guard let input = image(source) else { throw CompositionError.missingImage }
-                guard input.device.registryID == queue.device.registryID,
-                    input !== texture, !input.isFramebufferOnly, input.textureType == .type2D,
-                    Self.sampledFormats.contains(input.pixelFormat),
-                    input.usage.isEmpty || input.usage.contains(.shaderRead)
-                else { throw CompositionError.incompatibleImage }
+                guard input !== texture, canSample(input) else {
+                    throw CompositionError.incompatibleImage
+                }
                 if input !== sampled {
                     bind(input, to: fragment, at: 0)
                     sampled = input

@@ -9,6 +9,7 @@ internal import Synchronization
 final class CompositionSlot: @unchecked Sendable {
     let command: any MTL4CommandBuffer
     let vertex: any MTL4ArgumentTable
+    /// What fragments read. The steps of a blur find theirs in it as well.
     let fragment: any MTL4ArgumentTable
     private let allocator: any MTL4CommandAllocator
     private let residency: any MTLResidencySet

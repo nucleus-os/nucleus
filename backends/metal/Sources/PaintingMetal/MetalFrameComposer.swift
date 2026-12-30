@@ -33,6 +33,8 @@ import SkiaGraphiteBridge
     private var conversions: [UInt64: Conversion] = [:]
     /// What one submission alone draws into and reads.
     private var scratch = KeptImages<CompositionFormat, any MTLTexture>()
+    /// The same for the steps of its blurs.
+    private var steps = KeptImages<CompositionFormat, any MTLTexture>()
     private var rowMemories = RowMemories<RowMemory>()
     /// What a texture can have at most, on every GPU that this runs on.
     private static let longestSide: Int32 = 16_384
@@ -74,6 +76,7 @@ import SkiaGraphiteBridge
         let isFull = stores.storage.deviceIsFull
         let isShort = stores.storage.isShort
         scratch.settle(submitted: isSubmitted, isShort: isShort)
+        steps.settle(submitted: isSubmitted, isShort: isShort)
         if isSubmitted || isShort { rowMemories.settle(isShort: isShort) }
         stores.settle(
             submitted: isSubmitted ? serial : nil, painted: painted == serial ? serial : nil,
@@ -100,7 +103,8 @@ import SkiaGraphiteBridge
         let shortages = stores.storage.shortages
         guard
             var drawing = stores.begin(
-                frame, into: history, hasPendingAcquire: pending, make: painter.make)
+                frame, into: history, hasPendingAcquire: pending, makeFiltered: painter.makeStep,
+                make: painter.make)
         else {
             throw ComposerFailure(
                 stores.storage.shortages == shortages ? .outdated : .exhausted, isPainted: false)
@@ -278,10 +282,14 @@ import SkiaGraphiteBridge
     /// and that nothing else in the submission uses.
     private func scratchTexture(_ storage: FrameGraph.Storage) -> (any MTLTexture)? {
         scratch.scratch(
-            CompositionFormat(
-                width: storage.bounds.width, height: storage.bounds.height,
-                range: storage.range ?? .standard),
-            longestSide: Self.longestSide, in: stores.storage, make: painter.make)
+            Self.format(of: storage), longestSide: Self.longestSide, in: stores.storage,
+            make: painter.make)
+    }
+
+    private static func format(of storage: FrameGraph.Storage) -> CompositionFormat {
+        CompositionFormat(
+            width: storage.bounds.width, height: storage.bounds.height,
+            range: storage.range ?? .standard)
     }
 
     /// Submit what the painter drew, and then `graph`. A `target` is what its
@@ -302,7 +310,10 @@ import SkiaGraphiteBridge
         }
         var images = work.images
         for level in graph.levels {
-            guard let image = scratchTexture(level.storage)
+            guard
+                let image = steps.scratch(
+                    Self.format(of: level.storage), longestSide: Self.longestSide,
+                    in: stores.storage, make: painter.makeStep)
             else { throw ComposerFailure(.exhausted, isPainted: false) }
             for resource in level.resources { images[resource] = image }
         }

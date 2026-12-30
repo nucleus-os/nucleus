@@ -40,13 +40,24 @@ package final class FrameStores<Surface, Sampled> {
     /// images it was given. `hasPendingAcquire` says whether a client's
     /// content still waits for its producer.
     ///
+    /// `make` makes every image the drawing keeps, but for the one its materials
+    /// are filtered into on a device whose `makeFiltered` makes that.
+    ///
     /// Nil when the frame cannot be drawn now, or was prepared for more than
     /// its composition still holds. The recording is then discarded.
     package func begin(
         _ frame: PreparedFrame, into target: FinalPassHistory.Target?,
-        hasPendingAcquire: (UInt64) -> Bool, make: (CompositionFormat) -> MadeImage<Surface>
+        hasPendingAcquire: (UInt64) -> Bool,
+        makeFiltered: ((CompositionFormat) -> MadeImage<Surface>)? = nil,
+        make: (CompositionFormat) -> MadeImage<Surface>
     ) -> FrameDrawing<Surface>? {
-        guard compositions.prepareFiltered(for: frame, make: make) else { return nil }
+        let isFilteredReady =
+            if let makeFiltered {
+                compositions.prepareFiltered(for: frame, make: makeFiltered)
+            } else {
+                compositions.prepareFiltered(for: frame, make: make)
+            }
+        guard isFilteredReady else { return nil }
         let composition: Surface?
         switch compositions.begin(frame, make: make) {
         case .kept(let surface): composition = surface

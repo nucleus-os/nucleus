@@ -362,6 +362,12 @@ enum CompositionShaders {
         // The steps of a material's blur. A record's edges begin with how far the
         // diagonal samples lie from the pixel. Strict math made the last step
         // half as long again. As with shadows, one pipeline alone draws each.
+        //
+        // All but the last step fill part of an image and blend nothing, so a
+        // kernel writes each from the center of the same pixels a draw would
+        // cover. A blur's steps then share one encoder.
+        using Filled = texture2d<half, access::write>;
+        uint2 stepped(constant Quad& q, uint2 place) { return uint2(q.area.xy) + place; }
         half4 spot(constant Quad& q, texture2d<half> src, float2 at) {
             #pragma METAL fp math_mode(fast)
             return src.sample(linearFilter, clamp(at, q.texels.xy, q.texels.zw));
@@ -379,15 +385,22 @@ enum CompositionShaders {
                            + spot(q, src, at - down) + spot(q, src, at + down);
             return (float4(straight) + 2*float4(diagonals(q, src, at))) / 12;
         }
-        fragment half4 descendFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
-                                       texture2d<half> src [[texture(0)]]) {
+        kernel void descendStep(uint2 place [[thread_position_in_grid]],
+                                constant Quad& q [[buffer(1)]],
+                                texture2d<half> src [[texture(0)]],
+                                Filled filled [[texture(1)]]) {
             #pragma METAL fp math_mode(fast)
-            float2 at = mapped(&q, position.xy);
-            return half4((4*float4(spot(q, src, at)) + float4(diagonals(q, src, at))) / 8);
+            uint2 pixel = stepped(q, place);
+            float2 at = mapped(&q, float2(pixel) + 0.5f);
+            filled.write(
+                half4((4*float4(spot(q, src, at)) + float4(diagonals(q, src, at))) / 8), pixel);
         }
-        fragment half4 ascendFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
-                                      texture2d<half> src [[texture(0)]]) {
-            return half4(ascended(q, src, position.xy));
+        kernel void ascendStep(uint2 place [[thread_position_in_grid]],
+                               constant Quad& q [[buffer(1)]],
+                               texture2d<half> src [[texture(0)]],
+                               Filled filled [[texture(1)]]) {
+            uint2 pixel = stepped(q, place);
+            filled.write(half4(ascended(q, src, float2(pixel) + 0.5f)), pixel);
         }
         // The last step, with what makes it a material: saturation, a grain that
         // stays where it is on the display, the tint above it and the opacity of
@@ -409,16 +422,22 @@ enum CompositionShaders {
         // A Gaussian an application chose. What lies beneath is halved until the
         // Gaussian is narrow, takes one pass along each axis, and is enlarged
         // again.
-        fragment half4 halveFragment(float4 position [[position]], constant Quad& q [[buffer(1)]],
-                                     texture2d<half> src [[texture(0)]]) {
+        kernel void halveStep(uint2 place [[thread_position_in_grid]],
+                              constant Quad& q [[buffer(1)]],
+                              texture2d<half> src [[texture(0)]],
+                              Filled filled [[texture(1)]]) {
             #pragma METAL fp math_mode(fast)
-            return half4(float4(diagonals(q, src, mapped(&q, position.xy))) / 4);
+            uint2 pixel = stepped(q, place);
+            float2 at = mapped(&q, float2(pixel) + 0.5f);
+            filled.write(half4(float4(diagonals(q, src, at)) / 4), pixel);
         }
-        fragment half4 gaussianFragment(float4 position [[position]],
-                                        constant Quad& q [[buffer(1)]],
-                                        texture2d<half> src [[texture(0)]]) {
+        kernel void gaussianStep(uint2 place [[thread_position_in_grid]],
+                                 constant Quad& q [[buffer(1)]],
+                                 texture2d<half> src [[texture(0)]],
+                                 Filled filled [[texture(1)]]) {
             #pragma METAL fp math_mode(fast)
-            float2 at = mapped(&q, position.xy);
+            uint2 pixel = stepped(q, place);
+            float2 at = mapped(&q, float2(pixel) + 0.5f);
             // How far away each pair of samples lies, and its weight.
             const float2 pairs[7] = { q.edges.zw, q.mask.xy, q.mask.zw, q.radii.xy, q.radii.zw,
                                       q.color.xy, q.color.zw };
@@ -427,7 +446,7 @@ enum CompositionShaders {
                 float2 away = q.edges.xy * pairs[i].x;
                 sum += pairs[i].y * float4(spot(q, src, at - away) + spot(q, src, at + away));
             }
-            return half4(sum);
+            filled.write(half4(sum), pixel);
         }
         // The last step: a cubic B-spline over the four nearest pixels along each
         // axis, which the linear filter blends two at a time.

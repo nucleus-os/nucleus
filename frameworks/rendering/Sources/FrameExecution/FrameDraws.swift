@@ -46,6 +46,18 @@ package struct FrameDraws: Sendable {
         /// Composed colors converted into the display's.
         case convert
 
+        /// Whether it is a step of a blur, which fills part of one image from
+        /// another and is all that a run holds. A device can work it out
+        /// without a render pass.
+        package var isStep: Bool {
+            switch self {
+            case .descend, .ascend, .halve, .gaussian: true
+            case .fill, .quad, .shrunk, .decoded, .shape, .shadow, .styled, .glass, .enlarge,
+                .convert:
+                false
+            }
+        }
+
         /// Whether any batch of it replaces what it covers, or else whether any
         /// blends over that.
         package func draws(replacing: Bool) -> Bool {
