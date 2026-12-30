@@ -1877,6 +1877,67 @@ Linux debug run `20261230T100040.719Z-3869452917` passed 1,016 UI and
 190 frame execution tests. They cover [layout eviction and live references](../../../frameworks/ui/Tests/UITests/TextSystemTests.swift)
 and [batch counts, order and texels across repair pieces](../../../frameworks/rendering/Tests/FrameExecutionTests/FrameDrawsTests.swift).
 
+### Resolving glyphs and recording labels
+
+**December 30, 2026 UTC.** Repeat the optimized [table and controls](#large-table-updates)
+with the [same counters](#publication-and-planning-with-shared-bindings).
+Compare the runs that included controls from [glyph runs and layout reuse](#glyph-runs-and-layout-reuse)
+with the new runs on the same M2 Ultra driving 5120 × 2880 and the
+i9-13900KF with RTX 4090 driving 3840 × 2160. Both displays ran at
+fixed 120 Hz, with automatic clocks, ordinary desktop load and no
+profiler attached.
+
+An [unstyled label](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+can take its entire recording from the current paragraph. A different
+retained digest ends the comparison before the command and layout
+arrays. The [composer](../../graphics/rendering-architecture.md#glyph-composition)
+checks for an exact atlas placement before preparing a painting.
+For 360 edits, median display recording fell by 48% on Mac and 46% on
+Linux. Median resolution fell by 21% and 49% respectively. These are
+host intervals. The Metal resolution interval also includes building
+the frame graph. Compare each host to its own baseline.
+
+| Host and run | 360 edits, display / UI | 360 edits, resolve | 360 edits, total | All steps, total median / p99 / max |
+| --- | ---: | ---: | ---: | ---: |
+| Mac baseline | 0.59 / 1.48 | 0.53 | 5.64 | 4.09 / 5.85 / 6.74 |
+| Mac `20261230T143433.341Z-2250631155` | 0.31 / 1.16 | 0.42 | 5.28 | 3.85 / 5.39 / 5.41 |
+| Linux baseline | 0.74 / 1.64 | 0.40 | 5.46 | 4.10 / 6.77 / 6.93 |
+| Linux `20261230T143427.931Z-2616270003` | 0.39 / 1.17 | 0.20 | 4.67 | 3.53 / 5.42 / 6.02 |
+
+Times are in ms. Display recording is part of UI publication. Each
+360-edit column gives medians for the largest 31 updates. Both new
+runs submitted all 250 steps within 8.33 ms with no plan rebuilds,
+full view snapshots, registrations, label repaints or glyph misses.
+The Mac supplied 250 drawable times. Linux supplied estimates.
+Neither supplied table refresh sequences. A single launch per host
+does not establish a bound on tail latency or qualify slower hardware.
+
+**Controls.** Median / p99 callback to submit in ms on the same launches.
+The small edit and scrolling controls varied in both directions. The Mac
+supplied drawable times for 694 of 696 scroll moves.
+
+| Host | Small edit | Same edit with unrelated content | Active scroll |
+| --- | ---: | ---: | ---: |
+| Mac baseline | 2.10 / 3.03 | 2.12 / 3.03 | 2.30 / 3.52 |
+| Mac | 2.22 / 3.17 | 2.04 / 2.90 | 2.31 / 3.67 |
+| Linux baseline | 0.70 / 1.13 | 0.70 / 1.23 | 0.81 / 1.46 |
+| Linux | 0.75 / 1.12 | 0.66 / 0.87 | 0.86 / 1.42 |
+
+**Correctness.** Repeating `GPUViewTests` in the [same GPU lanes](#publication-and-planning-with-shared-bindings)
+on Metal (`20261230T143541.414Z-3906510290`) and Vulkan
+(`20261230T143515.180Z-494577999`) matched the [fresh reference](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+byte for byte over 250 warmed steps at each of 1× and 2× per host.
+Each replay reused all 52,560 paint registrations, created no text
+layouts and examined at most four extra repair candidates per step.
+
+Linux debug run `20261230T143636.133Z-2266634793` passed 1,483 UI,
+frame planning, frame execution and render model tests, including
+cached results. The [atlas tests](../../../frameworks/rendering/Tests/FrameExecutionTests/GlyphAtlasTests.swift)
+check that a hit skips paint preparation and incompatible placements
+fall back to painting. The [label tests](../../../frameworks/ui/Tests/UITests/TextSystemTests.swift)
+cover changes to color, style and font generation, plus transformed
+manual drawing.
+
 ### Final surface traffic
 
 In the [physical repeat](#scrolling-through-a-clip), all 360 Mac
