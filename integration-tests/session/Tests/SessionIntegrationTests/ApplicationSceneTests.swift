@@ -124,10 +124,11 @@ extension SessionTests {
                 #"{"name":"\#($0)","adaptive_sync":false}"#
             }
             let fixed = #"{"outputs":[\#(outputs.joined(separator: ","))]}"#
-            try await TestSession.run(configuration: timing ? fixed : nil) { session in
+            let report = timing || (part == .table && TestSession.measures)
+            try await TestSession.run(configuration: report ? fixed : nil) { session in
                 let application = URL(fileURLWithPath: CommandLine.arguments[0])
                     .deletingLastPathComponent().appendingPathComponent("LinuxHostFixtureApp").path
-                let arguments = ["--scene", part.rawValue] + (timing ? ["--frame-timing"] : [])
+                let arguments = ["--scene", part.rawValue] + (report ? ["--frame-timing"] : [])
                 let app = try session.launch(application, arguments: arguments)
                 let window = try await session.awaitWindow {
                     $0.processId == app.processID && $0.fullscreen && !$0.animating
@@ -177,7 +178,7 @@ extension SessionTests {
                     #expect(shown * 100 >= steps * 98, "\(shown) of \(steps) steps were shown")
                 }
 
-                if timing {
+                if report {
                     let deadline = ContinuousClock.now + .seconds(3)
                     while !app.log.contains("budget="), ContinuousClock.now < deadline {
                         try await Task.sleep(for: .milliseconds(20))
@@ -188,7 +189,10 @@ extension SessionTests {
                     TestSession.report(String(line))
                     let fields = SeatTests.fields(of: String(line))
                     #expect(fields["steps"] == "250")
-                    if try SeatTests.completionOnly(session, output) {
+                    if !timing {
+                        #expect(fields["work"] == "250")
+                        #expect(fields["rebuilt"] == "0")
+                    } else if try SeatTests.completionOnly(session, output) {
                         // The client has no refresh evidence. Compare callback-to-submit
                         // work against the configured fixed mode independently.
                         let display = try #require(

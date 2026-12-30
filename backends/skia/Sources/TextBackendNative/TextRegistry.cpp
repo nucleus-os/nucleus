@@ -4,6 +4,8 @@
 #include <include/core/SkFontMgr.h>
 #include <include/core/SkPicture.h>
 #include <include/core/SkPictureRecorder.h>
+#include <include/core/SkTextBlob.h>
+#include <include/utils/SkPaintFilterCanvas.h>
 #if defined(__APPLE__)
 #include <include/ports/SkFontMgr_mac_ct.h>
 #elif defined(_WIN32)
@@ -24,11 +26,43 @@
 #endif
 
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #include <unordered_map>
 
 namespace nucleus::text {
 namespace {
+
+// Record ink on a 1/256 point grid. Adding an integer page origin to a
+// float can otherwise round a glyph across Skia's subpixel mask boundary.
+// Leave shaping, hit testing and the paragraph's advances untouched.
+class ParagraphRecorder final : public SkPaintFilterCanvas {
+ public:
+  using SkPaintFilterCanvas::SkPaintFilterCanvas;
+
+  bool onFilter(SkPaint&) const override { return true; }
+
+  void onDrawTextBlob(const SkTextBlob* blob, SkScalar x, SkScalar y,
+                      const SkPaint& paint) override {
+    // SkParagraph's Run::copyTo emits fully positioned glyphs. Keep each
+    // run's font and fold the line offset into its local positions once.
+    SkTextBlob::Iter runs(*blob);
+    SkTextBlob::Iter::ExperimentalRun run;
+    SkTextBlobBuilder builder;
+    while (runs.experimentalNext(&run)) {
+      const auto& out = builder.allocRunPos(run.font, run.count);
+      for (int i = 0; i < run.count; ++i) {
+        out.glyphs[i] = run.glyphs[i];
+        out.points()[i] = SkPoint::Make(
+            std::round((run.positions[i].x() + x) * 256) / 256,
+            std::round((run.positions[i].y() + y) * 256) / 256);
+      }
+    }
+    if (auto positioned = builder.make()) {
+      SkPaintFilterCanvas::onDrawTextBlob(positioned.get(), 0, 0, paint);
+    }
+  }
+};
 
 struct ParagraphRecord final {
   ParagraphPtr paragraph;
@@ -96,7 +130,10 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
     SkRTreeFactory index;
     constexpr float extent = 2147483647.0f;
     const auto bounds = SkRect::MakeLTRB(-extent, -extent, extent, extent);
-    paragraph->paint(recorder.beginRecording(bounds, &index), 0, 0);
+    {
+      ParagraphRecorder canvas(recorder.beginRecording(bounds, &index));
+      paragraph->paint(&canvas, 0, 0);
+    }
     ParagraphRecord record{
         .paragraph = std::move(paragraph),
         .picture = recorder.finishRecordingAsPicture(),

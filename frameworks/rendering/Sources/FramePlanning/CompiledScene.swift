@@ -64,13 +64,17 @@ package struct CompiledView: Sendable {
     fileprivate var paintStore: ObjectIdentifier?
     fileprivate var paints: FramePaints = [:]
     fileprivate var hasAllPaints = false
+    fileprivate var paintedLayers: UInt64 = 0
 
     /// All referenced paintings came from this scene. Share its pages only
     /// when the output uses the entire set. A restricted view must acquire
     /// exactly its own content, including when the session is locked.
     package func paintings(for plan: FramePlan, from store: PaintContentStore) -> FramePaints? {
+        // Admission proved each textured placement is one paint and no
+        // layer appears twice. Count placements even when they share a
+        // handle. If any are absent, resolve only the output's own list.
         guard plan.reusable, hasAllPaints, paintStore == ObjectIdentifier(store),
-            plan.resourceSummary.paintCount == paints.count
+            plan.counters.textureQuads == paintedLayers
         else { return nil }
         return paints
     }
@@ -164,6 +168,7 @@ package final class CompiledScene {
     }
 
     private func insert(_ id: UInt64, into handle: PaintContentHandle, paints: PaintContentStore) {
+        view.paintedLayers += 1
         if consumers[handle] == nil {
             let content = paints.content(handle)
             view.paints[handle] = content
@@ -177,6 +182,7 @@ package final class CompiledScene {
     }
 
     private func remove(_ id: UInt64, from handle: PaintContentHandle) {
+        view.paintedLayers -= 1
         consumers[handle]?.layers.remove(id)
         guard consumers[handle]?.layers.isEmpty == true,
             let entry = consumers.removeValue(forKey: handle)

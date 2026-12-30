@@ -98,7 +98,7 @@ struct ApplicationSceneTests {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a scene")
         defer { ProcessInfo.processInfo.endActivity(awake) }
-        let app = try await SceneApplication(part: part.rawValue, timing: timing)
+        let app = try await SceneApplication(part: part.rawValue, timing: timing || part == .table)
         defer { app.stop() }
         let halt = try await app.event("rests")
         try #require(app.frontmost)
@@ -107,10 +107,15 @@ struct ApplicationSceneTests {
         app.resume()
         let moves = try await app.event("moves")
         let rests = try await app.event("rests", after: halt.step)
-        if timing {
+        if timing || part == .table {
             let line = try await app.measurement("timing ")
             print(line)
-            #expect(line.contains("budget=pass") && line.hasSuffix("steps=250"))
+            if timing {
+                #expect(line.contains("budget=pass"))
+            } else {
+                #expect(line.contains("work=250 rebuilt=0 "))
+            }
+            #expect(line.hasSuffix("steps=250"))
         }
         let spent = rests.usage - moves.usage
         let steps = rests.step - moves.step

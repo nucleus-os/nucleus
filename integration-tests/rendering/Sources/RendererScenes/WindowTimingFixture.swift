@@ -100,11 +100,25 @@ package final class WindowTimingFixture {
         let missed = gaps.reduce(0, +)
         let unknown = samples.count - 1 - gaps.count
         let retired = samples.filter { $0.retirement?.success == true }.count
+        let work = samples.compactMap(\.work)
+        func distribution(_ values: [UInt64]) -> String {
+            guard !values.isEmpty else { return "unknown" }
+            let sorted = values.sorted()
+            return
+                "\(sorted[(sorted.count - 1) / 2])/\(sorted[(99 * sorted.count - 1) / 100])/\(sorted.last!)"
+        }
+        let planning =
+            " work=\(work.count) rebuilt=\(work.filter { !$0.reusedPlan }.count)"
+            + " plan_ns=\(distribution(work.map(\.planNs))) damage_ns=\(distribution(work.map(\.damageNs)))"
+            + " lowered=\(distribution(work.map(\.lowered))) copied=\(distribution(work.map(\.copied)))"
+            + " drawn=\(distribution(work.map(\.drawn))) painted=\(distribution(work.map(\.painted)))"
+            + " repair_pixels=\(distribution(work.map(\.damagePixels)))"
+            + " candidates=\(distribution(work.map(\.candidates)))"
         let prefix =
             "timing frames=\(samples.count) timed=\(times.count) "
             + "shown=\(completed.count - receipts) receipts=\(receipts) discarded=\(discarded) "
             + "untimed=\(untimed) retired=\(retired) missed=\(gaps.isEmpty ? "unknown" : String(missed)) "
-            + "unknown_gaps=\(unknown) lost=\(history.lostEvents)"
+            + "unknown_gaps=\(unknown) lost=\(history.lostEvents)" + planning
         guard let first = samples.first, let presentation = completed.first,
             let output = presentation.output, !times.isEmpty
         else { return prefix + " budget=unknown" }

@@ -41,6 +41,8 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     var images: any ExternalImageService { clientImages }
     var store: RetainedTreeStore { node.scene.store }
 
+    func detachOutput() { node.scene.detachOutput(1) }
+
     func attachOutput() {
         node.core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
@@ -66,6 +68,12 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 /// `GPUView` on Vulkan. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func gpuDRM_tableMatchesFreshScene() throws {
+        try TablePixels.compare(make: { try LinuxRenderer(side: TablePixels.side) }) {
+            $0.detachOutput()
+        }
+    }
+
     @Test func gpuDRM_mutationMatchesFreshScene() throws {
         try MutationPixels.compare { try LinuxRenderer(side: MutationPixels.pixelSide) }
     }

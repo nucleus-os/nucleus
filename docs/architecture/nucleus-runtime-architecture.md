@@ -2053,8 +2053,11 @@ for producer completion. Detaching a clock cancels its feedback observation
 without granting buffer reuse.
 
 Before a layout crosses to a presentation owner, the text backend records
-its paint operations once into an immutable Skia picture. The UI queries
-the original paragraph. Recorders borrow only the picture and layout width.
+its paint operations once into an immutable Skia picture. At recording,
+glyph positions including line offsets use a 1/256 point grid. This keeps
+an integer page translation from changing which subpixel mask Skia selects
+at native 1× and 2× scales. The UI queries the original paragraph for
+metrics and hit testing. Recorders borrow only the picture and layout width.
 The registry lock protects table access and never spans replay or final
 resource destruction.
 

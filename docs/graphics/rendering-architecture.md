@@ -145,11 +145,19 @@ occlusion or a filter, remote content, capture roots or session lock.
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
 group sixteen appearances per leaf. A clipped layer keeps its position
 even when it emits no commands. The branch counts locate current commands
-without rewriting later pages. A unique, non-opaque painting above the
-last opaque draw can enter or leave the clip. Update its resource entry,
-damage its new or old area and move the affected filter indices. Rebuild
-if a shared handle, a window-relative filter boundary or occlusion would
-need a new decision.
+without rewriting later pages. A non-opaque painting above the last
+opaque draw can enter or leave the clip. Damage its new or old area and
+move the affected filter indices. Rebuild if a window-relative filter
+boundary or occlusion would need a new decision.
+
+Sharing a painting changes no placement. Each retained texture command
+names one layer's painting. A layer occurs at most once and uses at most
+one texture. If the number of these commands equals the number of painted
+layers in the same complete compiled scene, borrow that scene's immutable
+painting table. Otherwise resolve only what this output uses, in first-use
+order from its commands. A restricted output never gains access to more
+resources by sharing a handle. Composition selects the paintings actually
+needed by the repair and combines the extents of repeated uses.
 
 A partial repair can skip a
 page only when it contains no filter and misses both the needed pixels

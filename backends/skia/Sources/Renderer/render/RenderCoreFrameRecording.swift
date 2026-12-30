@@ -22,6 +22,7 @@ extension RenderFrameTelemetry {
         work.finalizeNs = backendFinalizeNs
         work.compiled = compiled
         work.planned = operationCount
+        work.reusedPlan = planning.reused
         work.visited = UInt64(planning.visited)
         work.lowered = UInt64(planning.lowered)
         work.copied = UInt64(planning.copied)

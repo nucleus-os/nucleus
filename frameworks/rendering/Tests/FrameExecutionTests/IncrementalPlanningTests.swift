@@ -95,7 +95,7 @@ import Testing
         #expect(plan.stationaryPrefix(from: base.plan, candidates: prefix.end + 1) == prefix)
     }
 
-    @Test func replacementPreservesOldPaintsAndSharingRebuildsTheSummary() throws {
+    @Test func replacementPreservesOldPaintsAndSharingKeepsThePlan() throws {
         let store = try make(128, painted: true)
         let compiler = CompiledScene()
         let initial = try #require(store.publish())
@@ -139,10 +139,12 @@ import Testing
         #expect(next.plan.reused && next.content.resourceLookups == 0)
         #expect(next.content.paints[old] == nil && next.content.paints[new] != nil)
         let shared = try replace(.init(raw: 1), after: next.plan)
-        #expect(!shared.plan.reused && shared.plan.resourceSummary.paintRequests.count == 128)
+        #expect(shared.plan.reused && shared.plan.resourceSummary.paintRequests.count == 128)
+        #expect(shared.content.resourceLookups == 0)
         #expect(shared.content.paints[new] == nil)
         let split = try replace(new, after: shared.plan)
-        #expect(!split.plan.reused && split.plan.resourceSummary.paintRequests.count == 129)
+        #expect(split.plan.reused && split.plan.resourceSummary.paintRequests.count == 129)
+        #expect(split.content.resourceLookups == 0)
         #expect(first.content.paints[old] != nil && first.content.paints[new] == nil)
         #expect(first.plan.resourceSummary.textureReferences[64].handle.raw == old.raw)
     }

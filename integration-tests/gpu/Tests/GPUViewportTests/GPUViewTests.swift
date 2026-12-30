@@ -52,6 +52,8 @@ private final class MacRenderer: GPUViewTestRenderer {
     var images: any ExternalImageService { clientImages }
     var store: RetainedTreeStore { scene.store }
 
+    func detachOutput() { scene.detachOutput(1) }
+
     func attachOutput() {
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / 2,
@@ -86,6 +88,12 @@ private final class MacRenderer: GPUViewTestRenderer {
 /// `GPUView` on Metal. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func tableMatchesFreshScene() throws {
+        try TablePixels.compare(make: { try MacRenderer(side: TablePixels.side) }) {
+            $0.detachOutput()
+        }
+    }
+
     @Test func mutationMatchesFreshScene() throws {
         try MutationPixels.compare { try MacRenderer(side: MutationPixels.pixelSide) }
     }

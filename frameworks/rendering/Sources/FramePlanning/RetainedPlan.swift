@@ -39,13 +39,6 @@ struct RetainedPlan: Sendable {
 
     /// The stable traversal order includes layers clipped to nothing.
     var positions: [UInt64: Int] = [:]
-    /// An operation with a paint handle used nowhere else can replace it
-    /// without changing resource order or merging two requests.
-    enum PaintUse: Sendable {
-        case unique
-        case shared
-    }
-    var paintUses = LayerIndex<PaintUse>()
     var lastOpaque = -1
     // An explicit nil masks a base drawing that scrolled out of view.
     var edits = LayerIndex<DrawnAppearance?>()
@@ -91,9 +84,6 @@ struct RetainedPlan: Sendable {
                         let handle = quad.texture, handle.isValid
                     else { return nil }
                     sawPaint = true
-                    paintUses[handle.raw] =
-                        paintUses[handle.raw] == nil
-                        ? .unique : .shared
                     if quad.localPaintDamage != nil { localPaint.insert(id.layer) }
                 }
                 cursor += 1
@@ -150,7 +140,7 @@ extension CompiledView {
 
 extension FramePlan {
     package var reusable: Bool { retained != nil }
-    package var reused: Bool { retained?.predecessor != nil }
+    package var reused: Bool { work.reused }
 
     /// Keep coverage decisions valid. Above the last opaque operation a
     /// clipped painting may appear or disappear without hiding other layers.
@@ -162,6 +152,7 @@ extension FramePlan {
         result.frame = patch.frame
         result.resourceSummaryConstructionNs = 0
         result.work = patch.work
+        result.work.reused = true
         var next = index
         next.predecessor = index.version
         next.version = .init()
@@ -197,17 +188,11 @@ extension FramePlan {
                 else { return nil }
                 result.work.coverageChecks += 1
                 if removing {
-                    guard case .unique = next.paintUses[handle.raw], drawing(id) != nil
-                    else { return nil }
-                    next.paintUses[handle.raw] = nil
-                    result.resourceSummary.removePaint(at: placement)
+                    guard drawing(id) != nil else { return nil }
                     result.counters.textureQuads -= 1
                     next.edits[id.layer] = .some(nil)
                 } else {
-                    guard next.paintUses[handle.raw] == nil, var value = patch.base[id]
-                    else { return nil }
-                    next.paintUses[handle.raw] = .unique
-                    result.resourceSummary.replacePaint(at: placement, with: quad, handle: handle)
+                    guard var value = patch.base[id] else { return nil }
                     result.counters.textureQuads += 1
                     if quad.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                     value.order = placement
@@ -226,20 +211,9 @@ extension FramePlan {
                     old.footprint == area || position >= index.lastOpaque
                 else { return nil }
                 switch (old, new) {
-                case (.textureQuad(let lhs), .textureQuad(let rhs)):
-                    guard rhs.role == .paint, let before = lhs.texture, let after = rhs.texture,
-                        after.isValid
+                case (.textureQuad, .textureQuad(let rhs)):
+                    guard rhs.role == .paint, rhs.layerId == id.layer, rhs.texture?.isValid == true
                     else { return nil }
-                    if lhs.texture != rhs.texture || lhs.localPaintDamage != rhs.localPaintDamage {
-                        guard case .unique = next.paintUses[before.raw]
-                        else { return nil }
-                        if before != after {
-                            guard next.paintUses[after.raw] == nil else { return nil }
-                            next.paintUses[before.raw] = nil
-                            next.paintUses[after.raw] = .unique
-                        }
-                        result.resourceSummary.replacePaint(at: placement, with: rhs, handle: after)
-                    }
                     if rhs.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                 case (.fillQuad, .fillQuad), (.visualStyle, .visualStyle),
                     (.shadowQuad, .shadowQuad):
@@ -258,6 +232,7 @@ extension FramePlan {
         }
         guard cursor == patch.ops.count else { return nil }
         result.ops.replace(replacements, from: patch.ops, copied: &result.work.copied)
+        result.resourceSummary.seal(result.ops)
         if next.visibilityChanged {
             guard RetainedPlan.fits(appearances: appearances.count, operations: result.ops.count),
                 result.resourceSummary.rebaseFilters(from: ops, to: result.ops)

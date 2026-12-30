@@ -1,4 +1,5 @@
 import Foundation
+import MutationScenes
 package import Nucleus
 #if os(macOS)
 internal import AppKit
@@ -46,13 +47,13 @@ package final class MovingScene: View {
     /// the last of all. Before the second, the renderer makes what it then
     /// keeps. Nothing is in the same place at any two of them.
     private static let halt = 37
-    private static let first = 97
-    private static let last = 347
+    private static let first = LabelTable.warm
+    private static let last = LabelTable.last
     /// The marks that fit side by side along the lower edge.
     private static let marks = 360.0
 
     private let part: Part
-    private let content = View()
+    private let content: View
     private let pictures: [ImageView]
     private let captions: [Label]
     private let panels: [View]
@@ -77,6 +78,7 @@ package final class MovingScene: View {
         self.part = part
         let files = RowImage.write(count: 8)
         let isTable = part == .table
+        content = isTable ? LabelTable(at: 0) : View()
         pictures = (0..<(isTable ? 0 : 32)).map { _ in ImageView() }
         captions = pictures.map { _ in Label() }
         charts = (0..<(isTable ? 0 : 4)).map { Chart($0) }
@@ -86,7 +88,7 @@ package final class MovingScene: View {
                     material: .popover, blendingMode: .withinWindow, state: .active)
                 : View()
         }
-        labels = (0..<(isTable ? 1920 : 64)).map { _ in Label() }
+        labels = (0..<(isTable ? 0 : 64)).map { _ in Label() }
         signs = (part == .signs ? panels : []).map { _ in Label() }
         super.init()
         backgroundColor = Color(0.09, 0.09, 0.10, 1)
@@ -103,7 +105,7 @@ package final class MovingScene: View {
         }
         for chart in charts { content.addSubview(chart) }
         for (index, label) in labels.enumerated() {
-            label.text = isTable ? Self.number(of: index, at: 0) : Self.reading(of: index, at: 0)
+            label.text = Self.reading(of: index, at: 0)
             content.addSubview(label)
         }
         for (index, sign) in signs.enumerated() { sign.text = Self.reading(of: index, at: 0) }
@@ -150,7 +152,7 @@ package final class MovingScene: View {
         movement?.cancel()
         movement = nil
         #if os(macOS)
-        if timing != nil, step == Self.halt {
+        if timing != nil, part != .table, step == Self.halt {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(200))
                 // Deliver only to this fixture. No global event injection.
@@ -187,21 +189,6 @@ package final class MovingScene: View {
         "Mark \(label) at \(label * 37 % 100 + step)"
     }
 
-    private static func number(of label: Int, at step: Int) -> String {
-        "\(label * 37 % 900 + 100).\((label + step) % 10)"
-    }
-
-    /// Every how many frames a number of the table changes; nil for one that
-    /// stands still. Those that change together lie apart.
-    private static func interval(of label: Int) -> Int? {
-        switch label * 7 % 16 {
-        case 0: 1
-        case 1, 2: 4
-        case 3...6: 16
-        default: nil
-        }
-    }
-
     /// There and back, by `distance` a step, so that it turns every 60 steps.
     private func travel(_ distance: Double) -> Double {
         let phase = step % 120
@@ -226,14 +213,9 @@ package final class MovingScene: View {
                 height: 2 * row - 24)
         }
         for (index, label) in labels.enumerated() {
-            label.frame =
-                part == .table
-                ? Rect(
-                    x: Double(index % 32) * width / 32 + 8, y: Double(index / 32) * height / 60 + 2,
-                    width: width / 32 - 12, height: 18)
-                : Rect(
-                    x: Double(index % 8) * column + 12,
-                    y: 6 * row + Double(index / 8) * row / 4 + 4, width: column - 24, height: 18)
+            label.frame = Rect(
+                x: Double(index % 8) * column + 12,
+                y: 6 * row + Double(index / 8) * row / 4 + 4, width: column - 24, height: 18)
         }
         let growth = part == .shadows ? travel(1) : 0
         let shift = part == .glass ? travel(0.35) : 0
@@ -277,12 +259,7 @@ package final class MovingScene: View {
             }
         case .charts: for chart in charts { chart.step = step }
         case .table:
-            for (index, label) in labels.enumerated() {
-                guard let interval = Self.interval(of: index),
-                    (step + index).isMultiple(of: interval)
-                else { continue }
-                label.text = Self.number(of: index, at: step)
-            }
+            (content as! LabelTable).advance(to: step)
         }
         if step == Self.first { report("moves") }
         if step == Self.halt || step == Self.last { rest() }

@@ -362,7 +362,8 @@ package struct FrameInfo: Sendable {
     }
 }
 
-/// Aggregate counters describing the emitted plan. Diagnostic only.
+/// Counts of the commands kept. In a retained plan each texture names
+/// one layer with a painting, even when several use the same painting.
 struct PlanCounters: Equatable, Sendable {
     var textureQuads: UInt64 = 0
     var fillQuads: UInt64 = 0
@@ -554,21 +555,26 @@ package struct FrameResourceSummary: Sendable {
     package private(set) var clientSurfaceIDs: [UInt64] = []
     private var textures: [PlanTextureReference] = []
     private var paints: [FramePaintRequest] = []
-    private var ordered: LayerIndex<FramePaintRequest>?
+    private var retained: PlanOperations?
 
-    /// Retained plans contain paints alone. Key the first use of each
-    /// paint by its stable appearance, even as adjacent rows come and go.
+    /// A retained plan already owns the ordered uses. Only a restricted
+    /// output or an explicit inspection needs their first-use projection.
     package var textureReferences: [PlanTextureReference] {
-        ordered == nil ? textures : paintRequests.map(\.reference)
+        retained == nil ? textures : paintRequests.map(\.reference)
     }
     package var paintRequests: [FramePaintRequest] {
-        guard let ordered else { return paints }
+        guard let retained else { return paints }
         var result: [FramePaintRequest] = []
-        result.reserveCapacity(ordered.count)
-        ordered.visit { result.append($0) }
+        var seen = Set<PlanTextureHandle>()
+        retained.visitPaints { quad, handle in
+            guard seen.insert(handle).inserted else { return }
+            result.append(
+                FramePaintRequest(
+                    layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
+                    localDamage: quad.localPaintDamage))
+        }
         return result
     }
-    var paintCount: Int { ordered?.count ?? paints.count }
     package var hasOtherTextures: Bool { textures.count != paints.count }
     /// The backdrops that draw, in drawing order, each with what it samples.
     package private(set) var backdrops: [BackdropDependency] = []
@@ -578,18 +584,8 @@ package struct FrameResourceSummary: Sendable {
     /// The first operation of each window.
     private var windowStarts: [LayerAppearance: Int] = [:]
 
-    mutating func removePaint(at owner: Int) { ordered![UInt64(owner)] = nil }
-
-    mutating func replacePaint(at owner: Int, with quad: TextureQuad, handle: PlanTextureHandle) {
-        ordered![UInt64(owner)] = FramePaintRequest(
-            layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
-            localDamage: quad.localPaintDamage)
-    }
-
-    mutating func seal(positions: [UInt64: Int]) {
-        var index = LayerIndex<FramePaintRequest>()
-        for paint in paints { index[UInt64(positions[paint.layerID]!)] = paint }
-        ordered = index
+    mutating func seal(_ operations: PlanOperations) {
+        retained = operations
         textures = []
         paints = []
         windowStarts = [:]
@@ -619,7 +615,7 @@ package struct FrameResourceSummary: Sendable {
         clientSurfaceIDs.removeAll(keepingCapacity: true)
         textures.removeAll(keepingCapacity: true)
         paints.removeAll(keepingCapacity: true)
-        ordered = nil
+        retained = nil
         backdrops.removeAll(keepingCapacity: true)
         clientSurfaceSet.removeAll(keepingCapacity: true)
         textureReferenceSet.removeAll(keepingCapacity: true)
@@ -680,6 +676,7 @@ package struct FramePlan: Sendable {
     /// whole display list even when preparation touched only part of it.
     package struct Work: Equatable, Sendable {
         package init() {}
+        package internal(set) var reused = false
         package internal(set) var visited = 0
         package internal(set) var lowered = 0
         package internal(set) var coverageChecks = 0
@@ -799,8 +796,8 @@ package struct FramePlan: Sendable {
     /// The order is now fixed. Release walk-only state before retaining it.
     mutating func seal() {
         appearanceCounts = [:]
-        resourceSummary.seal(positions: retained!.positions)
         work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
+        resourceSummary.seal(ops)
         owners = []
     }
 

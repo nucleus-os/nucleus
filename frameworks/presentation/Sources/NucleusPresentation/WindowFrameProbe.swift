@@ -51,6 +51,7 @@ package struct WindowFrameProbe: Sendable {
     package struct Work: Sendable {
         package var compiled: UInt64 = 0
         package var planned: UInt64 = 0
+        package var reusedPlan = false
         package var visited: UInt64 = 0
         package var lowered: UInt64 = 0
         package var copied: UInt64 = 0

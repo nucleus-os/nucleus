@@ -172,6 +172,18 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
 
     func range(of owner: Int) -> Range<Int> { root!.range(of: owner) }
 
+    func visitPaints(_ visit: (TextureQuad, PlanTextureHandle) -> Void) {
+        func walk(_ page: Page) {
+            for command in page.commands {
+                if case .textureQuad(let quad) = command, let handle = quad.texture {
+                    visit(quad, handle)
+                }
+            }
+            for child in page.children { walk(child) }
+        }
+        walk(root!)
+    }
+
     init() {}
     init(_ commands: [PlanOp]) {
         flat = commands
