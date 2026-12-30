@@ -79,6 +79,7 @@ public struct PaintRecording: Sendable, Equatable {
     /// A backend or font replacement can change the ink without changing
     /// any metrics. Identical immutable layouts need no deep comparison.
     public static func == (lhs: Self, rhs: Self) -> Bool {
+        if let a = lhs.retainedDigest, let b = rhs.retainedDigest, a != b { return false }
         guard lhs.commands == rhs.commands, lhs.payload == rhs.payload,
             lhs.shaderSources == rhs.shaderSources, lhs.textLayouts.count == rhs.textLayouts.count
         else { return false }
@@ -785,5 +786,16 @@ public final class GraphicsContext {
         case .dstIn: .dstIn
         case .dstOut: .dstOut
         }
+    }
+}
+
+extension GraphicsContext.Visual where Key == GraphicsContext.GlyphInputs {
+    /// Each paragraph owns one layout and always draws at its used size.
+    /// A manual draw can have left a different transform or graphics state.
+    @MainActor func plainLabel(color: Color) -> PaintRecording? {
+        guard key.color == color, initial == GraphicsContext.State(fillColor: color) else {
+            return nil
+        }
+        return drawing
     }
 }

@@ -56,10 +56,32 @@ final class GlyphAtlas<Image> {
         let color: SIMD4<Float>
     }
 
-    private struct Run: Hashable {
+    struct Run: Hashable {
         let revision: UInt64
         let layout: UInt64
         let scale: Double
+        let width: Int32
+        let height: Int32
+
+        init?(_ request: FramePaintRequest, scale: Double) {
+            guard let layout = request.glyphLayout, let extent = request.extent,
+                let width = Int32(exactly: extent.width),
+                let height = Int32(exactly: extent.height),
+                scale == 1 || scale == 2
+            else { return nil }
+            revision = request.reference.handle.raw
+            self.layout = layout
+            self.scale = scale
+            self.width = width
+            self.height = height
+        }
+
+        func hash(into hasher: inout Hasher) {
+            // A revision already identifies an immutable painting. Equality
+            // also checks the layout and exact pixel mapping.
+            hasher.combine(revision)
+            hasher.combine(scale)
+        }
     }
 
     private struct Footprint {
@@ -112,28 +134,29 @@ final class GlyphAtlas<Image> {
         shelves = PageShelves(side: side)
     }
 
-    func resolve(
-        _ production: PaintProduction, by painter: some ContentPainter<Image>,
-        work: inout PaintWork
+    /// A hit reuses the exact mapping admitted on the first draw. The
+    /// composition has already checked every appearance of this painting.
+    func cached(_ key: Run, work: inout PaintWork) -> [FrameDraws.Glyph]? {
+        guard let placed = runs[key], let lease else { return nil }
+        storage.read(lease)
+        work.glyphs += UInt64(placed.count)
+        return placed
+    }
+
+    /// Only after a miss. The caller can paint the same production in
+    /// isolation if the atlas or the painter declines the run.
+    func place(
+        _ key: Run, of production: PaintProduction,
+        by painter: some ContentPainter<Image>, work: inout PaintWork
     ) -> [FrameDraws.Glyph]? {
-        guard let extent = production.extent, extent.width == production.width,
-            extent.height == production.height, production.content.commands.count == 1,
-            let command = production.content.commands.first, command.kind == .textLayout,
+        guard !full, !storage.isShort,
+            key.width == production.width, key.height == production.height,
+            let command = production.content.commands.first,
             command.overridesForeground, command.alpha == 1, command.color.a == 1,
             command.transform == nil
                 || command.transform == PaintTransform(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0),
             command.x == 0, command.y == 0,
-            production.content.isPlain, production.scale == 1 || production.scale == 2
-        else { return nil }
-        let key = Run(
-            revision: production.revision, layout: command.textLayoutHandle, scale: production.scale
-        )
-        if let placed = runs[key], let lease {
-            storage.read(lease)
-            work.glyphs += UInt64(placed.count)
-            return placed
-        }
-        guard !full, !storage.isShort, let run = painter.glyphs(of: production),
+            let run = painter.glyphs(of: production),
             (1...64).contains(run.count)
         else { return nil }
         let color = command.color

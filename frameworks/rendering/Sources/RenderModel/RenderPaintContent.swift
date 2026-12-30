@@ -86,6 +86,14 @@ package final class PaintContentStore: Sendable {
         /// reads what lies beneath it. Such a drawing can be drawn along with
         /// others, at no cost to them.
         package let isPlain: Bool
+        /// A single text command has no image dependencies. Its layout
+        /// and paint handle identify the same ink across frames.
+        package var glyphLayout: UInt64? {
+            guard isPlain, commands.count == 1, let command = commands.first,
+                command.kind == .textLayout
+            else { return nil }
+            return command.textLayoutHandle
+        }
         /// Whether a color covers all of it, so that nothing beneath it shows.
         package let isOpaque: Bool
         /// What owns the resources the commands name by handle: whoever holds

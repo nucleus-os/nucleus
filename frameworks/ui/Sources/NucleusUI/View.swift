@@ -1247,6 +1247,32 @@ open class View: Responder, Accessible, ~Sendable {
     }
     var styleVisual: GraphicsContext.Visual<StyleInputs>?
 
+    /// A closed control can supply the entire unstyled recording. Custom
+    /// drawing always gets a fresh context, including its focus pass.
+    func unstyledRecording() -> PaintRecording? { nil }
+
+    final func recordDisplay() -> PaintRecording {
+        if styleOverride == nil {
+            styleVisual = nil
+            if let recording = unstyledRecording() { return recording }
+        }
+        let context = GraphicsContext(textSystem: uiContext.services.textSystem)
+        if var style = styleOverride?.value {
+            if style.border.isEmpty { style.cornerRadius = .zero }
+            if style.backgroundColor != nil || !style.border.isEmpty {
+                let bounds = self.bounds
+                context.retain(&styleVisual, StyleInputs(style: style, size: bounds.size)) {
+                    style.draw(in: $0, bounds: bounds)
+                }
+            } else {
+                styleVisual = nil
+            }
+        }
+        draw(in: context)
+        drawFocusRing(in: context)
+        return context.recording
+    }
+
     struct RingInputs: Equatable {
         let size: Size
         let radii: CornerRadius

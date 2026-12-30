@@ -270,22 +270,7 @@ extension View {
             if view.displayNeedsUpdate {
                 let requestedDamage = view.takePaintDamage()
                 view.displayNeedsUpdate = false
-                let context = GraphicsContext(
-                    textSystem: view.uiContext.services.textSystem)
-                var style = view.storedStyle
-                if style.border.isEmpty { style.cornerRadius = .zero }
-                if style.backgroundColor != nil || !style.border.isEmpty {
-                    let bounds = view.bounds
-                    context.retain(&view.styleVisual, StyleInputs(style: style, size: bounds.size))
-                    {
-                        style.draw(in: $0, bounds: bounds)
-                    }
-                } else {
-                    view.styleVisual = nil
-                }
-                view.draw(in: context)
-                view.drawFocusRing(in: context)
-                view.finishPaint(context.recording, damage: requestedDamage)
+                view.finishPaint(view.recordDisplay(), damage: requestedDamage)
             }
             guard view.subtreeDisplayNeedsUpdate else { continue }
             let pending = view.pendingDisplay

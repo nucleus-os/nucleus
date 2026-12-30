@@ -114,23 +114,30 @@ extension PaintedImages {
         images.reserveCapacity(images.count + composition.paintings.count)
         var isComplete = true
         for request in composition.paintings {
+            func show(_ glyphs: [FrameDraws.Glyph], of run: GlyphAtlas<Image>.Run) -> Outcome<Shown>
+            {
+                drawsInPlace(layerID: request.layerID, outputID: output)
+                var result = Shown(width: run.width, height: run.height, parts: [])
+                result.glyphs = glyphs
+                return .drawn(result)
+            }
             let handle = PaintContentHandle(raw: request.reference.handle.raw)
             let shown: Outcome<Shown> = time.measure { drew in
                 if let same = unchanged(request, scale: target.fractionalScale, outputID: output) {
                     return .drawn(same)
                 }
+                let run = GlyphAtlas<Image>.Run(request, scale: target.fractionalScale)
+                if let run, let glyphs = atlas.cached(run, work: &work) {
+                    return show(glyphs, of: run)
+                }
                 guard let content = paints[handle] else { return .failed }
                 let production = request.production(
                     content: content, scale: target.fractionalScale)
                 let range = painter.range(of: content)
-                if request.allowsGlyphs, range == .standard,
-                    let glyphs = atlas.resolve(production, by: painter, work: &work)
+                if let run, range == .standard,
+                    let glyphs = atlas.place(run, of: production, by: painter, work: &work)
                 {
-                    drawsInPlace(layerID: production.layerID, outputID: output)
-                    var result = Shown(
-                        width: production.width, height: production.height, parts: [])
-                    result.glyphs = glyphs
-                    return .drawn(result)
+                    return show(glyphs, of: run)
                 }
                 return paint(
                     production,
@@ -163,13 +170,14 @@ extension PaintedImages {
 /// trace is recorded. Reporting each of a thousand labels would take longer
 /// than finding it.
 private struct PaintTime {
+    private let enabled = Trace.enabled
     /// Of what was there, and of what had to be drawn.
     private var hit: UInt64 = 0
     private var miss: UInt64 = 0
 
     mutating func measure<Result>(_ body: (inout Bool) -> Result) -> Result {
         var drew = false
-        guard Trace.enabled else { return body(&drew) }
+        guard enabled else { return body(&drew) }
         let start = ContinuousClock.now
         let result = body(&drew)
         let elapsed = elapsedNanoseconds(start, .now)

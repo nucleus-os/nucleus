@@ -586,8 +586,8 @@ package struct FrameComposition: Sendable {
         var images: [UInt64] = []
         var imagesInPlace: [PaintContentHandle: [UInt64]] = [:]
         /// The images `painting` draws, which the frame then needs.
-        func needImages(of painting: PaintContentHandle) -> [UInt64] {
-            let drawn = paints[painting]?.imageDependencies ?? []
+        func needImages(of painting: PaintContentStore.Content?) -> [UInt64] {
+            let drawn = painting?.imageDependencies ?? []
             for image in drawn where known.insert(.image(image)).inserted { images.append(image) }
             return drawn
         }
@@ -622,13 +622,14 @@ package struct FrameComposition: Sendable {
                 continue
             }
             var inPlace = false
-            if case .textureQuad(let quad) = op, let painting = op.painting(of: paints)?.direct,
+            let painting = op.painting(of: paints)
+            if case .textureQuad(let quad) = op, let direct = painting?.direct,
                 let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
-                quad.draws(painting)
+                quad.draws(direct)
             {
                 inPlace = true
                 if imagesInPlace[handle] == nil {
-                    imagesInPlace[handle] = needImages(of: handle)
+                    imagesInPlace[handle] = needImages(of: painting)
                 }
             }
             Self.append(
@@ -643,9 +644,9 @@ package struct FrameComposition: Sendable {
                 guard known.insert(.texture(reference)).inserted else {
                     if let place = painted[reference] {
                         var request = paintings[place]
-                        request.allowsGlyphs =
-                            request.allowsGlyphs && quad.allowsGlyphs
-                            && request.extent == quad.paintExtent
+                        if !quad.allowsGlyphs || request.extent != quad.paintExtent {
+                            request.glyphLayout = nil
+                        }
                         request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
                         if let extent = quad.paintExtent {
                             let held = request.extent ?? extent
@@ -664,8 +665,8 @@ package struct FrameComposition: Sendable {
                             layerID: quad.layerId, reference: reference,
                             localDamage: quad.localPaintDamage, shown: shown,
                             extent: quad.paintExtent,
-                            images: needImages(of: PaintContentHandle(raw: handle.raw)),
-                            allowsGlyphs: quad.allowsGlyphs))
+                            images: needImages(of: painting),
+                            glyphLayout: quad.allowsGlyphs ? painting?.glyphLayout : nil))
                 } else {
                     imports.append(reference)
                 }

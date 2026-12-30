@@ -135,16 +135,17 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         )
     }
 
-    public override func draw(in context: GraphicsContext) {
+    override func unstyledRecording() -> PaintRecording? {
+        guard !drawsFocusRing else { return nil }
         let drawing = paragraph(containerWidth: Double(frame.size.width))
-        let layout = drawing.layout
-        guard !layout.isEmpty else { return }
-        context.drawPlain(
-            layout,
-            in: Rect(
-                x: 0, y: 0,
-                width: layout.usedRect.size.width,
-                height: layout.usedRect.size.height), color: textColor, retaining: &drawing.glyphs)
+        if let recording = drawing.glyphs?.plainLabel(color: textColor) { return recording }
+        let context = GraphicsContext(textSystem: uiContext.services.textSystem)
+        drawing.draw(in: context, color: textColor)
+        return context.recording
+    }
+
+    public override func draw(in context: GraphicsContext) {
+        paragraph(containerWidth: Double(frame.size.width)).draw(in: context, color: textColor)
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.

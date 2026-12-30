@@ -6,6 +6,13 @@ final class LabelParagraph {
     var glyphs: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
 
     init(_ layout: TextLayout) { self.layout = layout }
+
+    func draw(in context: GraphicsContext, color: Color) {
+        guard !layout.isEmpty else { return }
+        context.drawPlain(
+            layout, in: Rect(origin: .zero, size: layout.usedRect.size),
+            color: color, retaining: &glyphs)
+    }
 }
 
 /// Short plain labels in one UI context can share the shaped paragraph

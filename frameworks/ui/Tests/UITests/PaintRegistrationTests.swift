@@ -311,6 +311,10 @@ private final class PayloadPaintView: View {
         let recording = label.cachedRecording
         #expect(recording.retainedDigest == recording.paintDigest())
         var changed = recording
+        changed.commands[0].x = -Float.zero
+        #expect(changed == recording)
+        #expect(changed.paintDigest() == recording.retainedDigest)
+        changed = recording
         changed.commands[0].alpha = 0.5
         #expect(changed.retainedDigest == nil)
         changed = recording

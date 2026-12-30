@@ -254,10 +254,20 @@ damage clips can cut through a glyph. Other painters can decline the run.
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned
 run of up to 64 glyphs. Placement follows the original shaped positions.
-The atlas keeps placements for up to 4,096 immutable paint, layout and
-scale combinations. It retains neither text nor fonts. Ink depends on
-typeface, font size and raster settings, glyph, scale, subpixel position
-and foreground. Store premultiplied color so a hit preserves the painter's
+The atlas keeps placements for up to 4,096 combinations of immutable
+paint, layout, scale and pixel extent. It retains neither text nor fonts.
+The [composition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+uses the same lookup to select direct drawing, list image dependencies
+and identify a single plain text command. Any use that disallows
+glyphs or changes the extent rules them out for the whole request.
+For an eligible request, [resolution](../../frameworks/rendering/Sources/FrameExecution/ContentPainter.swift)
+can use the cached placements and record a read of their page without
+opening the painting again. A miss prepares one painting, checks the
+color range and exact mapping, and uses that same painting if the
+atlas declines it.
+
+Ink depends on typeface, font size and raster settings, glyph, scale,
+subpixel position and foreground. Store premultiplied color so a hit preserves the painter's
 edge coverage. On first use, a CPU raster gives conservative ink spans
 per row. Join overlapping spans into one slot in paint order. The key
 includes each member and its offset within the group. This lets adjacent

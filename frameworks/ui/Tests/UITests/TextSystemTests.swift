@@ -155,6 +155,43 @@ import Testing
         #expect(backend.releaseCount < backend.creationCount)
     }
 
+    @Test func aWholeLabelRecordingRequiresPlainStateAndCurrentInk() {
+        let label = Label("Value")
+        let system = label.uiContext.services.textSystem
+        let backend = RecordingBackend()
+        system.installBackend(backend)
+        label.frame = Rect(width: 100, height: 20)
+        label.displayIfNeeded()
+        let plain = label.cachedRecording
+
+        let other = Label(label.text)
+        other.frame = label.frame
+        let transformed = GraphicsContext(textSystem: system)
+        transformed.translateBy(x: 7, y: 4)
+        other.draw(in: transformed)
+        #expect(transformed.recording != plain)
+        other.displayIfNeeded()
+        #expect(other.cachedRecording == plain)
+        other.backgroundColor = Color(1, 0, 0, 1)
+        other.displayIfNeeded()
+        #expect(other.cachedRecording.commands.count > plain.commands.count)
+        other.backgroundColor = nil
+        other.displayIfNeeded()
+        #expect(other.cachedRecording == plain)
+        other.textColor = Color(0, 1, 0, 1)
+        other.displayIfNeeded()
+        #expect(other.cachedRecording != plain)
+        #expect(backend.creationCount == 1)
+        label.setNeedsDisplay()
+        label.displayIfNeeded()
+        #expect(label.cachedRecording == plain)
+        backend.generation += 1
+        label.setNeedsDisplay()
+        label.displayIfNeeded()
+        #expect(label.cachedRecording != plain)
+        #expect(backend.creationCount == 2)
+    }
+
     @Test func labelHistoryIsBoundedAndExcludesLongOrMultilineText() {
         let context = Application.currentUIContext
         context.labelLayouts = LabelLayouts(capacity: 2)

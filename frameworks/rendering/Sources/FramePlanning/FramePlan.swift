@@ -432,8 +432,9 @@ package struct FramePaintRequest: Sendable {
     /// The decoded images the painting's commands draw. Only a composition
     /// given the painting knows them.
     package var images: [UInt64] = []
-    /// All appearances must admit the same pixel-for-pixel sampling.
-    package var allowsGlyphs = false
+    /// The immutable layout of a single text command, only when every
+    /// appearance admits the same pixel-for-pixel sampling.
+    package var glyphLayout: UInt64?
 
     /// What operations sample of it.
     package var content: FrameComposition.Content { .texture(reference) }

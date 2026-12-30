@@ -5,6 +5,21 @@ import Testing
 @testable import FrameExecution
 @testable import FramePlanning
 
+private extension GlyphAtlas {
+    func resolve(
+        _ label: PaintProduction, by painter: some ContentPainter<Image>, work: inout PaintWork
+    ) -> [FrameDraws.Glyph]? {
+        let request = FramePaintRequest(
+            layerID: label.layerID,
+            reference: .init(role: .paint, handle: .init(raw: label.revision)),
+            extent: label.extent, glyphLayout: label.content.glyphLayout)
+        guard let key = Run(request, scale: label.scale) else { return nil }
+        if let glyphs = cached(key, work: &work) { return glyphs }
+        guard painter.range(of: label.content) == .standard else { return nil }
+        return place(key, of: label, by: painter, work: &work)
+    }
+}
+
 @Suite struct GlyphAtlasTests {
     private final class Run: AtlasRun {
         let count = 2
@@ -29,13 +44,17 @@ import Testing
     private final class Painter: ContentPainter {
         let run = Run()
         var reads = 0
+        var rangeChecks = 0
         var writes: [RegionRect] = []
 
         func dependencies(on pictures: [UInt64], headroom: Float) -> PaintImageDependencies {
             .init()
         }
 
-        func range(of content: PaintContentStore.Content) -> ContentRange { .standard }
+        func range(of content: PaintContentStore.Content) -> ContentRange {
+            rangeChecks += 1
+            return content.needsExtendedRange ? .extended : .standard
+        }
 
         func glyphs(of production: PaintProduction) -> (any AtlasRun)? {
             reads += 1
@@ -53,7 +72,7 @@ import Testing
 
     private func label(_ id: UInt64, red: Float = 1, scale: Double = 1) -> PaintProduction {
         var command = PaintCommand(kind: .textLayout, w: 16, h: 8, textLayoutHandle: id)
-        command.color = Color(r: red, g: 1, b: 1, a: 1)
+        command.color = Color(r: red, g: 1, b: 1, a: 1, in: .extendedSRGB)
         command.overridesForeground = true
         return PaintProduction(
             layerID: id, revision: id,
@@ -81,6 +100,51 @@ import Testing
         #expect(Set(painter.writes).count == 5)
         #expect(work.glyphMisses == 5 && work.glyphs == 14)
         #expect(atlas.resolve(label(7, scale: 1.5), by: painter, work: &work) == nil)
+    }
+
+    @Test func cachedPlacementRequiresEveryUseToMatch() throws {
+        let storage = ImageStorage(limits: .init(budget: 8 << 20, ceiling: 8 << 20))
+        let painter = Painter()
+        let images = PaintedImages<Int>(storage: storage)
+        let paints: FramePaints = [.init(raw: 1): label(1).content]
+        let target = RenderTarget(
+            outputId: 1, logicalRect: .init(x: 0, y: 0, width: 100, height: 100),
+            pixelSize: .init(width: 100, height: 100), scale: 1, fractionalScale: 1,
+            overlayUsableArea: UsableArea())
+        func draw(_ width: Float, alpha: Float = 1) throws -> [FrameDraws.Glyph]? {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100))
+            for (x, w, opacity) in [(Float(0), Float(16), Float(1)), (30, width, alpha)] {
+                plan.appendTextureQuad(
+                    TextureQuad(
+                        role: .paint, texture: .init(raw: 1),
+                        dst: PlanRect(x: x, y: 0, w: w, h: 8), src: nil, alpha: opacity))
+            }
+            let composition = FrameComposition(
+                plan, output: RegionRect(x: 0, y: 0, width: 100, height: 100),
+                repair: nil, paints: paints)
+            try #require(composition.paintings.count == 1)
+            var shown: [FrameComposition.Content: PaintedImages<Int>.Shown] = [:]
+            _ = images.resolve(
+                composition, of: plan, paints: paints, target: target, by: painter, into: &shown)
+            return shown[composition.paintings[0].content]?.glyphs
+        }
+
+        let first = try #require(try draw(16))
+        #expect(painter.rangeChecks == 1)
+        #expect(try draw(16, alpha: 0.5) == nil)
+        #expect(try draw(13) == nil)
+        #expect(painter.rangeChecks == 3)
+        #expect(try draw(16) == first)
+        #expect(painter.reads == 1 && painter.rangeChecks == 3)
+        var work = PaintWork()
+        let atlas = images.atlas
+        let original = label(1)
+        let stretched = PaintProduction(
+            layerID: 1, revision: 1, content: original.content, scale: 1,
+            extent: .init(width: 32, height: 8), localDamage: nil)
+        #expect(atlas.resolve(stretched, by: painter, work: &work) == nil)
+        #expect(atlas.resolve(label(2, red: 2), by: painter, work: &work) == nil)
+        #expect(painter.reads == 1)
     }
 
     @Test func onlyOverlappingInkSharesOneSlot() {

@@ -235,15 +235,21 @@ UTF-8 bytes each. The key checks the original text bytes, scaled font,
 proposed width, alignment and line break mode. Never store failed layouts
 or editor contents in this history. Natural and constrained measurements
 remain distinct. Each entry can keep one glyph recording, validated against
-the current foreground and graphics state. Live labels retain their own
-layouts across eviction. A font collection change or backend installation
+the current foreground and graphics state. An unstyled label with no focus
+ring can use that recording whole when it matches the initial state of a
+fresh context. A manual draw with a transform cannot supply that result.
+Custom drawing still receives a fresh context on every requested display
+pass. Live labels retain their own layouts across eviction.
+A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
 interns registered paint by full recording and size. Equal hashes still
 require equal recordings. An immutable built-in drawing can supply its
-digest when it is the complete recording. Any change to commands,
+digest when it is the complete recording. Different retained digests
+prove a change. Hash floating-point values with the same equality as
+the commands, including both signs of zero. Any change to commands,
 payload, layouts or shader sources invalidates that digest.
 Accepted appearances share a reference, and
 only an accepted transaction changes the counts. When a same-size
