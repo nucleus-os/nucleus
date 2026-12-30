@@ -2271,9 +2271,58 @@ were on target. In three more launches under Metal System Trace
 zero late timed clears. None reproduced the sustained case.
 
 Keep the display link, current handoff and single composition submission.
-The remaining question is what changes between the clear's first present
-requests and display swaps in a sustained case. Capture both in one Metal
-System Trace before adding a new admission rule.
+
+#### First swap in a sustained Metal 4 backlog
+
+**December 30, 2026 UTC.** The display held the idle surface one refresh
+longer than the first target. The long GPU waits started two submissions
+later. Metal System Trace captured both events in the same fullscreen
+AppKit control, with no Nucleus renderer or asynchronous UI handoff.
+
+For `20261230T214845.461Z-1832804418`, run only the opening clear case,
+shortened to 45 frames, in nine fresh processes. Keep the 30 warmup
+frames, two-second rest and 1.5 ms preparation offset. Record each
+drawable ID, raw host times, link deadline, GPU start and end from
+commit feedback, and presentation handler arrival. Align the trace
+using handler IDs and times, then refine the offset with timed swaps.
+All 384 nonzero drawable times matched their surface swaps within 1 µs.
+For launches 2, 3 and 9 the first 45 swaps after resume matched the
+45 requests in order by surface ID, including the untimed frames.
+
+Times in ms from each launch's first callback. The previous surface
+is the last recorded display swap before that callback. Each launch
+requested its first presentation within 3.85 ms.
+
+| Launch | Previous surface | First GPU end | First display queue | First target | First swap | Third surface | Third GPU start | Fourth target |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3, on time | 130 | 6.76 | 13.78 | 16.54 | 16.55 | 130 | 20.80 | 41.54 |
+| 2, recovered | 103 | 6.63 | 14.51 | 16.54 | 24.88 | 129 | 19.53 | 49.87 |
+| 9, sustained | 167 | 7.07 | 14.81 | 16.52 | 24.87 | 167 | 25.27 | 41.52 |
+
+**Launch 9.** The system queued the first surface even before the swap
+record's desired time of 14.99 ms. Its actual swap was a refresh late.
+The first two GPU clears had finished by 11.98 ms. The third needed
+surface 167, still on display. From frame 3 through 45 the GPU started
+0.35–0.45 ms after the swap two submissions earlier. All 45 CPU
+submissions beat their deadlines by at least 3.69 ms. All 45 swaps
+lagged their link targets by 8.350–8.353 ms while maintaining 120 Hz.
+The first three callbacks reported zero drawable times.
+
+**Launch 2.** Another surface had replaced the app's last warmup surface
+129 during idle. The third clear could use 129 before the first swap.
+The first three swaps were a refresh late. The link advanced the fourth
+target by two periods, and the fourth swap landed on target just 8.33 ms
+after the third. In launch 3 the idle surface was reused on frame 3,
+but the first swap was on time. Neither reuse nor a late first swap alone
+explains sustained lag.
+
+The trace establishes the order of events. It does not explain why the
+first swap slipped or why the link sometimes advanced its target. Test
+whether varying only the first clear's preparation time moves the first
+swap, tracking which surface remained on display through idle. Keep the
+drawable wait and verify any recovery against actual swap intervals.
+The original 90-frame control passed after removing instrumentation
+(`20261230T215150.976Z-3400496041`).
 
 ### Final surface traffic
 
