@@ -23,9 +23,12 @@ package struct GPUViewTestPixels {
     let bytes: [UInt8]
     let width: Int
 
-    package init(bytes: [UInt8], width: Int) {
+    let reusedPlan: Bool?
+
+    package init(bytes: [UInt8], width: Int, reusedPlan: Bool? = nil) {
         self.bytes = bytes
         self.width = width
+        self.reusedPlan = reusedPlan
     }
 
     func pixel(_ x: Int, _ y: Int) -> [UInt8] {

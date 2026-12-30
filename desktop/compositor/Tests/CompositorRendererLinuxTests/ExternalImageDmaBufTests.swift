@@ -1430,7 +1430,8 @@ private final class CopyLog {
     }
 
     func captureComposition(
-        scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget, side: Int = 64
+        scene: ScenePublisher<VulkanRenderGPU>, target: VulkanFrameTarget, side: Int = 64,
+        report: (OutputFrameReport) -> Void = { _ in }
     ) throws -> RenderCorePixelCapture {
         let core = scene.core
         var capture: RenderCorePixelCapture?
@@ -1451,7 +1452,7 @@ private final class CopyLog {
             },
             "could not ask for a frame copy")
         try requireTrue(
-            scene.renderWithScanout(backend: DmaBufTestPresenter(target: target)),
+            scene.renderWithScanout(backend: DmaBufTestPresenter(target: target), report: report),
             "external image composition did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed && ContinuousClock.now < deadline {

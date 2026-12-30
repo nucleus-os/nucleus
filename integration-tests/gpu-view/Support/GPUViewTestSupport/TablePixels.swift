@@ -66,15 +66,28 @@ package enum TablePixels {
         defer { reference.shutDown() }
         live.attachOutput()
         try withUI(live) { context in
-            let scene = Scene(LabelTable.warm)
+            let scene = Scene(0)
             let publisher = ViewLayerPublisher(context: context)
             _ = try publisher.publish(roots: [scene.root])
             var previous = try live.capture()
+            for step in 1...LabelTable.warm {
+                scene.table.advance(to: step)
+                scene.placeMark(step)
+                _ = try publisher.publish(roots: [scene.root])
+                previous = try live.capture()
+            }
+            let text = scene.root.uiContext.services.textSystem
+            let before = text.layoutCreationCount
+            var hits: UInt64 = 0
+            var registered: UInt64 = 0
             for step in (LabelTable.warm + 1)...LabelTable.last {
                 scene.table.advance(to: step)
                 scene.placeMark(step)
                 _ = try publisher.publish(roots: [scene.root])
                 let pixels = try live.capture()
+                try #require(pixels.reusedPlan == true, "no retained plan at step \(step)")
+                hits += publisher.lastMetrics.contentCacheHits
+                registered += publisher.lastMetrics.contentRegistrations
                 let advanced = !previous.bytes.elementsEqual(pixels.bytes)
                 try #require(advanced, "unchanged table at step \(step)")
                 previous = pixels
@@ -88,9 +101,13 @@ package enum TablePixels {
                     return result
                 }
                 detach(reference)
+                try #require(
+                    expected.reusedPlan == false, "reference retained a plan at step \(step)")
                 let equal = pixels.bytes.elementsEqual(expected.bytes)
                 try #require(equal, "table differs from a fresh scene at step \(step)")
             }
+            let creations = text.layoutCreationCount - before
+            print("Table layouts=\(creations) registered=\(registered) shared=\(hits)")
             try publisher.invalidate()
         }
     }

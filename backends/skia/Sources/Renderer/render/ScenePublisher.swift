@@ -56,10 +56,12 @@ package final class ScenePublisher<GPU: RenderDevice & GraphiteDrawing> {
     /// Show the scene as it is now on every output of `backend` that is ready
     /// and has something new to draw. Returns whether any frame presented.
     @discardableResult
-    package func renderReady<Backend: PresentationBackend>(backend: Backend) -> Bool
+    package func renderReady<Backend: PresentationBackend>(
+        backend: Backend, report: (OutputFrameReport) -> Void = { _ in }
+    ) -> Bool
     where Backend.DrawingTarget == GPU.FrameTarget {
         guard let publication = publish() else { return false }
-        let presented = core.renderReady(backend: backend, adopted: publication)
+        let presented = core.renderReady(backend: backend, adopted: publication, report: report)
         settle()
         return presented
     }

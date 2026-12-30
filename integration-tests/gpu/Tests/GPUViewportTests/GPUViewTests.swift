@@ -63,7 +63,11 @@ private final class MacRenderer: GPUViewTestRenderer {
 
     func capture() throws -> GPUViewTestPixels {
         session.drain()
-        try #require(scene.renderReady(backend: presenter))
+        var reused: Bool?
+        let rendered = scene.renderReady(backend: presenter) {
+            reused = $0.telemetry?.planning.reused
+        }
+        try #require(rendered)
         presenter.waitForPresentation()
         let output = try #require(presenter.presentedTexture)
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
@@ -74,7 +78,7 @@ private final class MacRenderer: GPUViewTestRenderer {
         }
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
-        return GPUViewTestPixels(bytes: bytes, width: side)
+        return GPUViewTestPixels(bytes: bytes, width: side, reusedPlan: reused)
     }
 
     func shutDown() {

@@ -51,11 +51,13 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     }
 
     func capture() throws -> GPUViewTestPixels {
+        var reused: Bool?
         let image = try ExternalImageDmaBufTests().captureComposition(
-            scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side)
+            scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side
+        ) { reused = $0.telemetry?.planning.reused }
         node.core.waitForGpuIdle()
         node.core.releaseRetiredGpuResources()
-        return .init(bytes: image.pixels, width: image.width)
+        return .init(bytes: image.pixels, width: image.width, reusedPlan: reused)
     }
 
     func shutDown() {
