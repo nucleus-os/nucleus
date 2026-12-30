@@ -20,6 +20,7 @@ enum MacHostFixtureApp {
         }
         if CommandLine.arguments.contains("metal-resume") {
             DisplayControl.run([
+                .init(rest: 2, frames: 90, drawAfter: 0.0015),
                 .init(rest: 0.05, frames: 1), .init(rest: 0.5, frames: 1),
                 .init(rest: 2, frames: 1), .init(rest: 0.05, frames: 12),
                 .init(rest: 2, frames: 12),

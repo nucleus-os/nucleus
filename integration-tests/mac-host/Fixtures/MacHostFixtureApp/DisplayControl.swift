@@ -14,6 +14,8 @@ final class DisplayControl: NSObject, @preconcurrency CAMetalDisplayLinkDelegate
         /// Seconds at rest before the first frame.
         var rest: Double
         var frames: Int
+        /// Offset the clear within the callback to model time spent preparing a frame.
+        var drawAfter: Double = 0
     }
 
     private struct Frame {
@@ -82,6 +84,8 @@ final class DisplayControl: NSObject, @preconcurrency CAMetalDisplayLinkDelegate
         guard !link.isPaused, current < cases.count else { return }
         let callback = CACurrentMediaTime()
         let drawable = update.drawable
+        let delay = callback + cases[current].drawAfter - CACurrentMediaTime()
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         let allocator = device.makeCommandAllocator()!
         let command = device.makeCommandBuffer()!
         command.beginCommandBuffer(allocator: allocator)

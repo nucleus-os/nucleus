@@ -962,7 +962,10 @@ for settlement, then measure one second of process CPU at rest.
 `ApplicationSceneTests/metalResume` and `ApplicationSceneTests/editAfterIdle`.
 The [AppKit control](../../../integration-tests/mac-host/Fixtures/MacHostFixtureApp/DisplayControl.swift)
 uses a Metal 4 clear, a main-thread display link and no scene processing.
-After each rest it submits either twelve frames or one, without retries.
+The opening case submits 90 frames after two seconds at rest. It delays
+the clear until at least 1.5 ms into each callback, including warmup,
+to model frame preparation. The other cases submit twelve frames or one
+without retries or artificial delay.
 Read callback, submission, target and presentation in milliseconds since
 it resumed. Missing feedback fails the control. So does a window that
 does not hold a lone frame 150 ms later.
@@ -2204,6 +2207,73 @@ attachment replacement and a last edit before idle. Discarded work
 can make submitted counts overstate display demand. Keep the check
 local to the Mac presenter and bypass it without a reliable fixed
 period and a valid presentation on the current attachment.
+
+#### Metal 4 controls for sustained lag
+
+**December 30, 2026 UTC.** A single fullscreen Metal 4 clear can stay
+one refresh late even when submitted inside the display link callback.
+Use the opening case of `ApplicationSceneTests/metalResume` on the same
+120 Hz display. Compare each nonzero shown time with its own target
+and callback. Keep untimed frames in the submission count. This is an
+intermittent observation, so keep latency out of the pass condition.
+
+**Lifetime.** In three 720-edit scroll launches, alternate 120 replies
+with and without an extra autorelease pool around rendering. Keep weak
+references to the drawable objects and record texture identity at each
+reply (`20261230T213614.787Z-1276005375`, `20261230T213655.592Z-4103856743`).
+All 2,160 objects were still live immediately after rendering. After
+the first three textures per launch, 2,149 of 2,151 uses repeated the
+texture from three frames earlier. No timed frame was a refresh late.
+The extra pool gave no evidence of earlier reuse. This samples object
+lifetime, not when the display stopped reading a texture.
+
+**Handoff and acquisition.** In a temporary version of the control,
+repeat the opening case six times per launch. Alternate drawing inside
+the callback with dispatching to the main queue after callback return.
+Keep the same preparation offset from callback entry. Reverse the
+order in the second launch. The handoff isolates callback return without
+reproducing the application's cross-thread work. For independent
+acquisition use the window's display link and call `nextDrawable()`
+after preparation. Compare callback to drawable time across link types
+because their target timestamps have different meanings.
+
+| Metal 4 path | Bursts | Median callback to shown per burst, ms | Median display interval, ms |
+| --- | ---: | ---: | ---: |
+| CAMetalDisplayLink, inside callback | 6 | 15.75–15.81 in five, 23.85 in one | 8.33 |
+| CAMetalDisplayLink, after callback | 6 | 15.74–15.79 | 8.33 |
+| Independent, three drawables | 6 | 16.08 in one, 22.62–23.09 in five | 8.33 |
+| Independent, two drawables | 6 | 30.90–31.42 | 16.67 |
+
+All 87 timed frames in the first burst of `20261230T213745.752Z-3558528678`
+were late. The second launch (`20261230T213827.376Z-268808826`) had no
+sustained lag. The handoff is unnecessary to reproduce the problem.
+These counts do not establish relative incidence. Independent acquisition
+increased callback-to-submit time to 7.58–8.11 ms in the five slow bursts
+with three drawables (`20261230T213903.200Z-1182812553`) and 16.08–16.56 ms
+with two (`20261230T213942.826Z-2321818954`).
+
+**Drawable wait.** In all 720 scroll edits of
+`20261230T214113.585Z-1696771938`, nine of ten composition runs and
+eleven of twelve batches preceded the first drawable write. Submit this
+prefix separately on the same queue before the drawable wait, keeping
+the final render encoder's queue barrier. In two experimental launches
+(`20261230T214210.925Z-114270403`), median submission to GPU retirement
+fell from 1.42 to 1.33 ms. Callback to submission rose from 2.30 to
+2.39–2.44 ms. Edit to shown stayed at 15.69–15.73 ms. Neither version
+encountered sustained lag here. The clear control has no offscreen work
+to split and still reproduced it.
+
+**Verification.** With the 90-frame control retained and the experimental
+renderer changes removed, `20261230T214304.195Z-1756491314` passed both
+fixtures. One clear was a refresh late and all 718 timed scroll frames
+were on target. In three more launches under Metal System Trace
+(`20261230T214353.367Z-2758386927`) the opening bursts had zero, one and
+zero late timed clears. None reproduced the sustained case.
+
+Keep the display link, current handoff and single composition submission.
+The remaining question is what changes between the clear's first present
+requests and display swaps in a sustained case. Capture both in one Metal
+System Trace before adding a new admission rule.
 
 ### Final surface traffic
 
