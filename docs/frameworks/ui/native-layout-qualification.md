@@ -1991,8 +1991,8 @@ time in ms for the active scroll.
 Mac supplied drawable times for 695 of 696 moves on both launches.
 The first launch submitted much earlier and showed the result about
 one refresh later. Median time from submission to display was 23.57 ms
-versus 13.56 ms on repeat. The cause remains open. Pair submission and
-drawable times when investigating the difference.
+versus 13.56 ms on repeat. The [queue investigation](#mac-scroll-presentation-latency)
+located the persistent wait between submission and GPU execution.
 
 **Glyph pressure.** The [foreground comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
 cycles through eight variants of twenty labels at 2×. Compare both
@@ -2022,6 +2022,83 @@ across UI, render model, frame planning, frame execution, render host
 and renderer. The [partial plan tests](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
 exercise shared and hidden paintings, changes to visibility and
 earlier readers.
+
+### Mac scroll presentation latency
+
+**December 30, 2026 UTC.** A window can deliver a new frame every
+refresh while showing each edit a refresh late. Run
+`ApplicationSceneTests/scrollAfterIdle` on `mac-display.macos-arm64`
+with `--interrupt-desktop --repeat 3` after coordinating display use.
+These runs used the M2 Ultra for rendering and display, 5120 × 2880
+backing at fixed 120 Hz, automatic clocks and ordinary desktop load.
+The window rests for two seconds, then changes on 720 successive turns.
+
+The [fixture](../../../integration-tests/rendering/Sources/RendererScenes/MutationWindow.swift)
+summarizes signed offsets after recording. GPU start can precede the
+return from submission. Compare drawable times to their own display
+link targets. `over_half_period` counts results more than half a fixed
+period behind target. `longest_run` counts consecutive such submissions
+and breaks at missing feedback. Neither count establishes missed
+refreshes. A zero drawable time supplies [no timing evidence](#resuming-after-idle).
+
+Run `20261230T170200.515Z-409620753` reproduced the two states on the
+same build. All 2,160 submissions met their deadlines. Times are medians
+in ms. Edit latency covers all timed edits, including periodic text
+changes.
+
+| Launch | Callback to submit | Submit to GPU start | GPU composition | Edit to drawable | Behind / timed, all turns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.37 | 7.37 | 0.155 | 24.01 | 717 / 717 |
+| 2 | 2.34 | 0.96 | 0.182 | 15.74 | 0 / 718 |
+| 3 | 2.40 | 0.95 | 0.181 | 15.68 | 0 / 718 |
+
+**Locating the wait.** In a temporary diagnostic build, signal a shared
+event on the [composition queue](../../../backends/metal/Sources/CompositionMetal/CompositionQueue.swift)
+immediately before and after [waiting for the drawable](https://developer.apple.com/documentation/metal/mtl4commandqueue/waitfordrawable%28_%3A%29).
+Record notification times separately from the commit's GPU timestamps.
+With a four-second rest and 240 turns (`20261230T171136.798Z-2954074470`),
+the first two launches had median notification separations of 0.014
+and 0.013 ms. In the third, 236 of 236 timed results were behind.
+Separation across 160 pairs was 7.40 ms at median and 7.23–7.46 ms
+at p5–p95. These are host observations, subject to notification delay.
+GPU work began a median 0.39 ms after the presentation of the frame
+two submissions earlier. The same relationship held without markers.
+
+**Draining the queue.** In `20261230T170311.883Z-2243716541` a temporary
+fixture left exactly one callback after edit 240 unchanged, then
+continued with edit 241. All 720 edits still submitted in each launch.
+Compare the two adjacent drawable times and the median latency on each
+side of the unused turn.
+
+| Launch | Before, ms | After, ms | Display interval across the unused turn, ms |
+| --- | ---: | ---: | ---: |
+| On target | 15.75 | 15.74 | 16.67 |
+| Behind | 23.96 | 15.75 | 8.33 |
+| Behind | 23.93 | 15.73 | 8.33 |
+
+The two delayed launches recovered immediately for all 480 remaining
+edits. Applying the same pause to the healthy window cost a refresh.
+Keep normal scheduling unchanged. If testing recovery, require repeated
+measured lateness on the same attachment, fresh feedback and continuing
+demand. Preserve every pending edit and verify the next visible interval.
+An isolated late result or an untimed frame after rest is insufficient.
+
+The initial trigger remains open. Delaying one GPU clear in an AppKit
+control (`20261230T170126.724Z-3233701440`) produced isolated late
+frames with gaps in the offered targets. It did not reproduce sustained
+lag. Setting the layer's drawable count to two produced four healthy
+full runs (`20261230T170425.381Z-2075127261` and
+`20261230T170500.204Z-1524846467`). The link supplied three distinct
+texture objects even at that setting (`20261230T171032.722Z-1153509753`).
+Object identity alone cannot establish backing allocation count.
+These runs do not establish a pool-size fix.
+
+**Verification.** With all temporary changes removed, the three
+launches of `20261230T171259.367Z-741742553` reported longest runs of
+1, 717 and 0. Independently sorting the raw observations by submission
+serial and recomputing the offsets, quantiles and counts matched each
+summary. Keep the timing check descriptive. Display cadence alone
+cannot detect this delay.
 
 ### Final surface traffic
 

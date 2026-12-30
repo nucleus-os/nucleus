@@ -361,10 +361,55 @@ package final class MutationWindow: View {
         result += " cancelled=\(cancelled.count)"
         result += " pending=\(pending.count) lost=\(history.lostEvents)"
         result += " missed=\(misses) gaps=\(gaps.count)/\(max(0, frames.count - 1))"
+        if source?.source == .drawable, case .fixed(let period) = source?.refresh, period > 0 {
+            result += Self.drawableTiming(frames, period: period)
+        }
         result += " source=\(String(describing: source?.source)) output=\(output ?? 0)"
         result += " refresh=\(String(describing: source?.refresh)) valid=\(valid)"
         lines.append(result)
         FileHandle.standardOutput.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+
+    /// A drawable can arrive every refresh and stay one refresh behind.
+    /// Compare each one to its own host target, in submission order, after
+    /// recording stops. A gap in feedback breaks the run of late results.
+    private static func drawableTiming(
+        _ frames: [WindowFrameHistory.Sample], period: UInt64
+    ) -> String {
+        var starts: [Int64] = []
+        var offsets: [Int64] = []
+        var behind = 0
+        var streak = 0
+        var longest = 0
+        for frame in frames {
+            // GPU execution can begin before the submission call returns.
+            if let gpu = frame.retirement?.composition?.lowerBound,
+                let end = frame.end, let start = Int64(exactly: gpu),
+                let submit = Int64(exactly: end)
+            {
+                starts.append(start - submit)
+            }
+            guard let shown = frame.shown, shown.source == .drawable,
+                let target = frame.target, target.hostSupplied,
+                let actual = Int64(exactly: shown.time),
+                let predicted = Int64(exactly: target.presentationNanoseconds)
+            else {
+                streak = 0
+                continue
+            }
+            let offset = actual - predicted
+            offsets.append(offset)
+            if offset > Int64(period / 2) {
+                behind += 1
+                streak += 1
+                longest = max(longest, streak)
+            } else {
+                streak = 0
+            }
+        }
+        return " gpu_starts=\(starts.count) gpu_start_minus_submit_ns=\(times(starts))"
+            + " drawable_targets=\(offsets.count) drawable_minus_target_ns=\(times(offsets))"
+            + " over_half_period=\(behind) longest_run=\(longest)"
     }
 
     private static func ordered(_ sample: WindowFrameHistory.Sample) -> Bool {
