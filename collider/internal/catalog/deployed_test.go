@@ -5,9 +5,34 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
+
+// Hosted CI builds the whole catalog, and most suites cannot compile against
+// the SDK's build, which has no test access. The catalog holds the ones that
+// a lane runs on it and no others, and still builds every suite for tests.
+func TestOnlyWhatALaneRunsBuildsWithoutTestAccess(t *testing.T) {
+	graph := Graph()
+	named := map[string]bool{}
+	for _, declared := range Tasks(framework.Release) {
+		named[declared.Name] = true
+	}
+	for _, module := range graph.Modules {
+		if module.Kind != framework.TestSuite || !slices.Contains(graph.Roots(framework.MacOS), module.Name) {
+			continue
+		}
+		build := framework.Build{Graph: graph, Role: role.MacOS, Configuration: framework.Release}
+		if suite := build.ProductTask(module.Name); !named[suite] {
+			t.Errorf("the catalog lacks %s", suite)
+		}
+		build.Configuration = sdkConfiguration
+		if suite, runs := build.ProductTask(module.Name), slices.Contains(displayTests, module.Name); named[suite] != runs {
+			t.Errorf("the catalog holds %s: %v, a lane runs it: %v", suite, named[suite], runs)
+		}
+	}
+}
 
 // The deployed suites and the Tracy runtimes resolve by exact name with every
 // producer before its reader, and a hosted plan holds neither.

@@ -814,7 +814,9 @@ func Tasks(graph framework.Graph, lanes []Lane) []task.Task {
 		// so each module an editor serves has a task, whether or not a
 		// lane reaches it. A build without Skia, as the Windows role's is
 		// until it builds Skia itself, builds only what its lanes reach.
-		if build := builds[k]; build.Configuration.Sanitizer == "" && build.Skia != "" {
+		// So does one without test access, as the SDK's is: most suites
+		// cannot compile against it.
+		if build := builds[k]; build.Configuration.Sanitizer == "" && build.Skia != "" && !build.Configuration.DisableTesting {
 			roots[k] = append(roots[k], build.Graph.Roots(build.Platform())...)
 		}
 		for _, built := range builds[k].Tasks(roots[k]) {
