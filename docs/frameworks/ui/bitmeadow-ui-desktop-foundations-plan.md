@@ -14,7 +14,7 @@ on the macOS Phase 4 and Linux Phase 2 hosts. Its report supplies the
 [native NitroUI comparison](../nitro-ui/nitro-ui-native-qualification.md#measurement-and-acceptance).
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
 Both supply NitroUI platform Phase 5.
-The [Nucleus terminal](../../desktop/nucleus-terminal-plan.md) and downstream editors build on this plan.
+The [Nucleus terminal](../../desktop/bitmeadow-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant
 
@@ -163,7 +163,7 @@ registers no command.
 
 ## Phase 2 — Recognize gestures
 
-Complete. The [API contract](nucleus-ui-api-contract.md#gestures) owns the
+Complete. The [API contract](bitmeadow-ui-api-contract.md#gestures) owns the
 rules. NucleusUI has tap, long press, pan, swipe, pinch, rotation and hover
 recognizers, applications subclass `GestureRecognizer`, and one arbiter in
 each `WindowScene` decides between them. `ScrollView` scrolls through its

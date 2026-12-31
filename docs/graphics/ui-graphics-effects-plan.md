@@ -1,6 +1,6 @@
 # NucleusUI graphics effects
 
-Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk).
+Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 The [browser comparison](../platforms/web/browser-graphite-qualification.md#normal-browser-acceptance)
 is the comparison point. This plan owns external delivery of procedural
 paint and explicit Gaussian blur. The [shared renderer](rendering-architecture.md#backdrop-materials)
@@ -11,13 +11,13 @@ owns material diffusion and composition independently of sample delivery.
 An external Swift application imports Nucleus and owns its art. The
 framework records immutable effects in local coordinates. The resource
 host resolves identity and lifetime. Each renderer owns compilation,
-caches and device recovery. Preserve the [graphics contract](../frameworks/ui/nucleus-ui-graphics-contract.md)
+caches and device recovery. Preserve the [graphics contract](../frameworks/ui/bitmeadow-ui-graphics-contract.md)
 and the [native SDK baseline](../architecture/system-architecture-qualification.md#baseline-review).
 Run each phase after the previous gate.
 
 ## Phase 1 — Define the drawing contract
 
-The [contract](../frameworks/ui/nucleus-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
+The [contract](../frameworks/ui/bitmeadow-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
 defines local arguments, lifetime and neighborhood sampling. The trial
 requires five floats for terrain and a circular within-window blur.
 

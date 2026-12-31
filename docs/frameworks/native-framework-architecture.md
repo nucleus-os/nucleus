@@ -189,7 +189,7 @@ that applications, engine users, and third-party developers build against.
 ## Frameworks
 
 Use the [current graph](../../collider/internal/modules/nucleus.go) for
-builds and the [runtime architecture](../architecture/nucleus-runtime-architecture.md#package-graph) for
+builds and the [runtime architecture](../architecture/bitmeadow-runtime-architecture.md#package-graph) for
 target boundaries. Foundation, graphics, application and desktop domains
 own their contracts. Hosts and native adapters implement them. Products
 select the implementations. The compiler's build order follows the
@@ -306,7 +306,7 @@ Verify that a shared application needs no conditional imports.
 
 [Swift SDK distribution](../distribution/swift-sdk-distribution.md)
 owns the published products, packaging and deployment contract. Require
-a consumer of each platform's [one graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+a consumer of each platform's [one graphics API](../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence)
 without other drivers, headers or shader tools. Keep native dependencies outside the Wasm package graph.
 
 Repeat the [native consumer checks](../collider/collider-build-qualification.md#native-sdk-delivery)

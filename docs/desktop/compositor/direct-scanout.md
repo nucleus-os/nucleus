@@ -99,7 +99,7 @@ gather latched facts ──▶ candidate per output ──▶ render(request)
 ```
 
 The DRM backend must not depend on the window model, so the desktop **gathers** per-output facts
-from the scene it latched. Each [frame request](../../architecture/nucleus-runtime-architecture.md#frame-requests)
+from the scene it latched. Each [frame request](../../architecture/bitmeadow-runtime-architecture.md#frame-requests)
 carries its output's candidate as a Sendable value, and the backend runs the pure evaluator on it.
 
 ### Stage 1 — Eligibility: gather → request → evaluate
@@ -124,9 +124,9 @@ scanout format and a supported modifier. A whole-point buffer can extend
 past the last pixel at fractional scale. The plane crops that overhang.
 The [scanout renderer](../../../desktop/compositor/Sources/CompositorRendererLinux/ScanoutRenderer.swift)
 also requires matching output encoding or a solution on the primary
-plane's [color pipeline](../../architecture/nucleus-runtime-architecture.md#output-color).
+plane's [color pipeline](../../architecture/bitmeadow-runtime-architecture.md#output-color).
 Video also needs a plane that
-[decodes it](../../architecture/nucleus-runtime-architecture.md#output-color) as declared.
+[decodes it](../../architecture/bitmeadow-runtime-architecture.md#output-color) as declared.
 It logs eligibility changes separately from kernel acceptance.
 
 ### Stage 2 — Client-buffer retention and KMS import
@@ -141,7 +141,7 @@ composed.
 
 - [`ClientFramebuffer`](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DrmClientScanout.swift)
   belongs to the buffer object, made at its first qualifying attachment
-  and kept like its [imports](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+  and kept like its [imports](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
   until the buffer is destroyed. It retains one duplicate per distinct
   source fd and the explicit layout. `framebufferId()` imports GEM handles
   and creates the KMS framebuffer on the first use by any attachment. A
@@ -160,7 +160,7 @@ composed.
 ### Stage 3 — Promotion: offer and answer
 
 Before acquiring a render target, [RenderCore](../../../backends/skia/Sources/Renderer/render/RenderCoreFrameRecording.swift)
-lets the scanout renderer [offer](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+lets the scanout renderer [offer](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
 the client's buffer. The display must admit a commit before the frame is
 asked for, and the eligible surface must have an explicit release point.
 The [display device](../../../desktop/compositor/Sources/CompositorRendererLinux/DRMDisplayDevice.swift)
@@ -229,7 +229,7 @@ buffer back at once and accepts the client's next commit.
   of the same live buffer. Destroying a surface cannot end a plane or
   GPU read early. Once the client destroys a buffer and its last use
   ends, the protocol owner tells the renderer to close the
-  [import it kept](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+  [import it kept](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
   between attachments.
 
 ### Composed replacements

@@ -1,6 +1,6 @@
 # Web platform qualification
 
-Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
+Use this record for the [Web plan](bitmeadow-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
 observations separate from acceptance. Full Swift controls, portable
 frame preparation and the GPU-disabled recording host passed in Chromium.

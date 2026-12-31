@@ -3,7 +3,7 @@
 Status: active. Phases 1 through 5 supply the application host and
 external GPU composition. [Swift SDK distribution](../../distribution/swift-sdk-distribution.md)
 supersedes Phase 6. Phase 7 requires the keymap in Phase 1 of the
-[NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md).
+[NucleusUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md).
 The [Apple platform audit](apple-platform-audit-plan.md) owns the
 Phase 4 scheduling and transition follow-up.
 Phase 8 follows Phase 7. The [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
@@ -21,10 +21,10 @@ appearance. `@main struct MyApp: App` launches on the AppKit host without
 host-installation code.
 
 Keep GPU types inside backends and their integrations. Preserve the
-Phase 3 rendering behavior through the [rendering and presentation](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+Phase 3 rendering behavior through the [rendering and presentation](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation).
 The macOS integration owns drawable acquisition and transaction timing.
 The render thread's `CAMetalDisplayLink` supplies both drawable and
-target for [frame scheduling](../../architecture/nucleus-runtime-architecture.md#frame-opportunities).
+target for [frame scheduling](../../architecture/bitmeadow-runtime-architecture.md#frame-opportunities).
 AppKit forwards display preferences with geometry and backing scale.
 Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
@@ -192,7 +192,7 @@ through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 host wins. Wayland does not yet produce `magnify` or `rotate`, because the
 window client receives no pointer-gesture events. Native frame pacing
 follows the presentation clocks of the
-[runtime architecture](../../architecture/nucleus-runtime-architecture.md). Gate evidence: the
+[runtime architecture](../../architecture/bitmeadow-runtime-architecture.md). Gate evidence: the
 twelve macOS-lane bundles pass under plain SwiftPM, including 19
 `MacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
 test on the Skia text stack.
@@ -213,7 +213,7 @@ test on the Skia text stack.
   - Backing-scale changes reach the render core as scale changes.
   - The render run loop's Metal display link paces ordinary work.
     During custom fullscreen animation AppKit drives intermediate
-    geometry on the original window. The [handoff](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+    geometry on the original window. The [handoff](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
     keeps acquisition exclusive. Attended motion passed on the Air
     and remains open on the Studio.
 - **Roles.**
@@ -394,7 +394,7 @@ window placement. Exercise these conversions after resize and a screen change.
   the main actor. Secure content is redacted before projection.
 - **Menus.** The host builds the main `NSMenu` from NucleusApp's command menus
   of Phase 1 of the
-  [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md),
+  [NucleusUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
   including the standard application and Edit menus. Each item validates its
   command at the key window's responder chain and shows the keymap's binding.
 

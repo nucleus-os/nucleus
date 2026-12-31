@@ -21,7 +21,7 @@ changes native children and layout children separately. Its [Swift layout node](
 belongs to a hybrid object. NucleusUI must also support a view created,
 moved and destroyed entirely from Swift.
 
-Every phase that adds a binding follows the [boundary rules](../../architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries).
+Every phase that adds a binding follows the [boundary rules](../../architecture/bitmeadow-runtime-architecture.md#memory-safety-at-external-boundaries).
 Inventory generated layout bindings, borrowed node identities, unretained
 callback contexts, hybrid references, retained JavaScript functions and
 external GPU leases. Test wrong-runtime access, generation reuse, callback
@@ -130,7 +130,7 @@ must release its registrations and leave the other interactive.
 
 ## Phase 4 — Prove interaction and collection parity
 
-Use the [desktop foundations](../ui/nucleus-ui-desktop-foundations-plan.md)
+Use the [desktop foundations](../ui/bitmeadow-ui-desktop-foundations-plan.md)
 fixtures for keyboard traversal, gesture arbitration, input methods,
 accessibility actions, animation interruption and focus restoration.
 Verify mixed hierarchies at multiple scales. Check one semantic element
@@ -164,5 +164,5 @@ collection for correctness.
 
 Gate on an independently authored native view and an embedded React root
 using only documented SDK capabilities. Transfer durable rules to the
-[NucleusUI contract](../ui/nucleus-ui-api-contract.md) and SDK documentation.
+[NucleusUI contract](../ui/bitmeadow-ui-api-contract.md) and SDK documentation.
 Keep the cases in the upstream compatibility suite.

@@ -14,7 +14,7 @@ Introduce the Linux Wayland compositor as the first independent flagship
 of Nucleus. Offer the first-party shell with it as the
 default desktop experience. A person should want to use the
 desktop for its own merits even if they never build software with Nucleus.
-The [desktop vision](nucleus-desktop-vision.md) defines that experience.
+The [desktop vision](bitmeadow-desktop-vision.md) defines that experience.
 
 Start with Linux users who care about interaction, display quality and
 application compatibility and can describe their hardware and workflows.

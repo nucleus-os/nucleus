@@ -9,8 +9,8 @@ It contributes no dependencies to the engineering execution order.
 Recommend only the experience demonstrated by the exact candidate on its
 advertised configurations. If evidence is missing, narrow the public claim
 or wait. Keep technical scope and sequencing under the owning engineering
-plans. The [product strategy](nucleus-product-strategy.md) explains the
-audience and the [brand architecture](nucleus-brand-architecture.md)
+plans. The [product strategy](bitmeadow-product-strategy.md) explains the
+audience and the [brand architecture](bitmeadow-brand-architecture.md)
 distinguishes proposed names from installed identifiers.
 
 ## Scope of a recommendation

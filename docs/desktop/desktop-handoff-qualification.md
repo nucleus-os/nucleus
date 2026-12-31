@@ -265,7 +265,7 @@ Open evidence:
 ## Render and display owners
 
 The compositor's renderer and each display device run on
-[threads of their own](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+[threads of their own](../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation).
 Each keeps serving while another is stopped. Repeat these checks when an
 owner gains driver work, a route changes or scheduling moves. Every one
 passed on virtual displays on the RTX 4090 on December 20, 2026, and
@@ -472,7 +472,7 @@ Recheck after a session restart if the environment changed.
 | Class | Unit and overload behavior |
 |---|---|
 | Control and retirement | Take up to 256 reactor events, preserving their order except for coalescing Wayland readiness. Consume invalidations before client service. Keep the [retirement batch](wayland/swift-wayland-architecture.md#limits-and-scheduling) independent so client pressure cannot strand credit. |
-| Input and display | Handle ready seat input and display events before bulk protocol service. Arm the earliest per-output tick using [measured lead](../architecture/nucleus-runtime-architecture.md). Finish all admitted outputs in presentation order because animation evaluation advances one shared scene. |
+| Input and display | Handle ready seat input and display events before bulk protocol service. Arm the earliest per-output tick using [measured lead](../architecture/bitmeadow-runtime-architecture.md). Finish all admitted outputs in presentation order because animation evaluation advances one shared scene. |
 | Interaction | Give dispatch and opportunistic flush together at most 2 ms or one eighth of the shortest refresh, whichever is smaller. Below four CPUs use one sixteenth. Clip to the next tick less 100 µs for wake delay. Give one ready source a turn even at zero remaining budget, then resume at the first unserved source. These limits are cooperative. |
 | Preparation | Coalesce damage before latch. Start a frame by the [one start rule](../graphics/native-render-qualification.md#one-start-rule). Keep accepted work through retirement. Serialize SHM per client and bound global copies as below. |
 | Background | Keep four client file jobs at most, two per peer, and a separate serial XCB worker. Keep one image decoder with the completion and upload limits above and one pipeline warmup worker at startup. Do not add speculative helpers to meet a deadline. Check trace loss before interpreting a gap. |

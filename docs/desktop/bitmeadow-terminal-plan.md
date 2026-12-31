@@ -1,7 +1,7 @@
 # Nucleus terminal plan
 
 Status: active. Phase 3 follows Phase 3 of the
-[NucleusUI desktop foundations plan](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md),
+[NucleusUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
 whose frame-time report its gate reads.
 
 ## Invariant
@@ -121,7 +121,7 @@ GPU content.
 Gate: full-screen terminal programs such as `vim` and `less` render and respond
 correctly on the macOS host and the Linux Wayland host, input method
 composition commits text, and while a command streams output, with ligatures
-on and off, the window's [frame-time report](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+on and off, the window's [frame-time report](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
 meets the [rendering budget](../graphics/application-render-qualification.md#window-frame-timing)
 on each host. Check each refresh policy separately. In a
 ligature font, `=>`, `!=`, and `->` draw as ligatures spanning exactly their

@@ -10,7 +10,7 @@ Report a measurement as outstanding while that display is unavailable.
 Headless and virtual runs judge correctness only. They may use a timeout,
 step a fake clock or check order. They never pass, fail or report on how
 long GPU work took or how smoothly frames arrived. A virtual display takes
-[another path](../architecture/nucleus-runtime-architecture.md#devices-and-seats):
+[another path](../architecture/bitmeadow-runtime-architecture.md#devices-and-seats):
 every frame is copied to a second device, and a timer stands in for its
 refresh. The dated virtual timings below are records of past experiments. Never use
 one to choose a policy or accept a change.
@@ -42,7 +42,7 @@ guard the measurement. A count that protects behavior is a test in the
 suite of the module that does the work, where a change to that module runs
 it.
 
-The [desktop vision](../strategy/nucleus-desktop-vision.md) defines the experiences
+The [desktop vision](../strategy/bitmeadow-desktop-vision.md) defines the experiences
 these measurements should explain. For comparisons between desktops, use
 the [competitive benchmarking plan](../desktop/desktop-competitive-benchmarking-plan.md).
 A same-build regression allowance establishes repeatability for one stack.
@@ -1008,7 +1008,7 @@ snapshot's first changed pixels still requires a matched visual run.
 
 #### Across the request contract
 
-Does settling frames by [request](../architecture/nucleus-runtime-architecture.md#frame-requests)
+Does settling frames by [request](../architecture/bitmeadow-runtime-architecture.md#frame-requests)
 cost anything on a display? The December 20 runs at 062542 and 062742 UTC
 ran the open and close control on commit `2cab6358c`, the last before the
 contract, and on the contract. Both used the RTX 4090 at fixed 3840×2160
@@ -1560,7 +1560,7 @@ on the original hierarchy and include final release.
 
 Also measure 512 plain subclasses with settled geometry and paint.
 Time their first scheduler pass, then release the array. Separately
-measure 512 [property owners](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
+measure 512 [property owners](../frameworks/ui/bitmeadow-ui-api-contract.md#automatic-observation)
 that count their updates without reading a model. Flush each twice
 and require exactly one update. Both groups release the first instance
 synchronously.
@@ -1603,7 +1603,7 @@ row and two layout and drawing calls per cell.
 
 Each Linux CPU 6 run took 101 samples. Compare p50/p99 in µs for
 three observed hooks (`0c13c0571c5d`) and
-[observation in property updates](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
+[observation in property updates](../frameworks/ui/bitmeadow-ui-api-contract.md#automatic-observation)
 alone (`ec07a3316b18`, `ae74cb4bae60`).
 
 | Interval | Three hooks | Property updates | Repeat |
@@ -1709,7 +1709,7 @@ overhead, referenced storage, growth copies and the sink's own records.
 
 The [Linux layout comparison](../frameworks/ui/native-layout-qualification.md#in-place-frame-commits-on-linux)
 separates the in-memory publisher from the competitive layout samples.
-Apply the [acceptance contract](../frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
+Apply the [acceptance contract](../frameworks/ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion).
 Check the [whole interval](#batch-acceptance) and [painted output](#publication-pixels)
 separately.
 
@@ -2245,7 +2245,7 @@ clock and correct [wire events](../desktop/compositor/compositor-hardware-qualif
 first. Compare callback intervals, feedback latency, clock switches,
 missed targets, time to resume and visible frame cadence on each output.
 Prefer stable timing when the faster choice buys no visible progress.
-Record the decision with the [runtime contract](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Record the decision with the [runtime contract](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 
 On the 100-unit crossing fixture the fastest-active rule switches
 with the first unit on the fast output. The area-or-refresh comparator
@@ -3471,7 +3471,7 @@ the input interval changes where the next commit falls within the refresh.
 Keep the same workload and separate observed scheduling delay from
 composition. In `20261217T055222.346Z` an early 15.96 ms scheduled-to-ready
 cost kept the clock of that time rejecting otherwise useful targets. Six idle
-and 37 loaded protocol responses exceeded 21 ms. The [clock](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+and 37 loaded protocol responses exceeded 21 ms. The [clock](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 now starts a frame early enough for that peak, but aims a frame asked for
 late by the last cost alone.
 
@@ -3903,7 +3903,7 @@ reference, which ran without event recording.
 
 ## Desktop responsiveness
 
-Use this procedure for changes to the desktop's [owners and handoffs](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
+Use this procedure for changes to the desktop's [owners and handoffs](../architecture/bitmeadow-runtime-architecture.md#owners-and-handoffs)
 and the [shared renderer](rendering-architecture.md).
 It defines qualification work. The existing Wayland measurements above
 remain the protocol and session references. Their key-to-client interval
@@ -3930,7 +3930,7 @@ a reported uncertainty. Neither a submitted atomic request nor a client
 timestamp establishes visible light. Keep capture instrumentation out of
 timing runs when it changes the path. Use matched pixel verification runs.
 
-Use the [platform time base](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Use the [platform time base](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 Record calibration and error before comparing clock domains. Compute
 ready-to-run delay separately from execution time and wall-clock waiting.
 Trace owner, source, admission and wake times, queue occupancy and oldest
@@ -3942,7 +3942,7 @@ Record trace drops. Repeat incomplete traces before drawing conclusions.
 
 Run deterministic interleavings with virtual time and controlled fixture
 dependencies first. Run the shipped session through the normal interfaces
-of the [session tiers](../architecture/nucleus-runtime-architecture.md#session-testing).
+of the [session tiers](../architecture/bitmeadow-runtime-architecture.md#session-testing).
 Inject internal stalls only in fixtures. Use external clients, CPU load,
 ordinary session transitions and system traces in the installed product.
 

@@ -47,7 +47,7 @@ unknown. Claims still need
 
 `desktop/reporting/` owns the report types, the local store and the
 reporter. The reporter earns a process boundary under the
-[session process rule](../architecture/nucleus-runtime-architecture.md#session-processes):
+[session process rule](../architecture/bitmeadow-runtime-architecture.md#session-processes):
 it holds a privilege no other desktop process needs, runs briefly, and can be
 absent.
 
@@ -231,6 +231,6 @@ With `countme` off, a DNF client is never counted as a system.
 
 Move the invariant, field lists and retention rules into a reporting contract
 under `docs/desktop/`, and add the reporter to the
-[session processes](../architecture/nucleus-runtime-architecture.md#session-processes).
+[session processes](../architecture/bitmeadow-runtime-architecture.md#session-processes).
 Adding a field afterward changes that contract and the privacy notice in the
 same change, and asks again anyone who had agreed to the shorter list.

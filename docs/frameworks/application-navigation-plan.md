@@ -81,8 +81,8 @@ updates the visual preview. Cancellation restores the source. Commit
 changes the path and transfers interaction once. Neither preview nor
 animation completion repeats application lifecycle callbacks.
 
-Use the [existing transaction outcomes](ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion)
-and [frame order](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Use the [existing transaction outcomes](ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion)
+and [frame order](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 Use retained transforms and opacity for autonomous motion. Coalesce
 progress for the same operation while preserving begin and terminal events.
 Release outgoing semantic ownership on removal and retain visual resources
@@ -124,7 +124,7 @@ physical gesture evidence separately.
 
 Add in-window sheets, dialogs and overlays with explicit dismissal policy,
 modal focus containment and accessibility isolation. Compose independent
-paths with [desktop tabs and split views](ui/nucleus-ui-desktop-foundations-plan.md).
+paths with [desktop tabs and split views](ui/bitmeadow-ui-desktop-foundations-plan.md).
 Preserve destination identity across compact and expanded layouts. Let
 applications opt into shared-element transitions with stable element keys
 and a fallback when a match is missing.

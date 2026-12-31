@@ -3,7 +3,7 @@
 Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
 and real-time graphics. Read the owning document before changing an area.
 [The documentation index](docs/README.md) gives the execution order.
-[Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) and
+[Runtime architecture](docs/architecture/bitmeadow-runtime-architecture.md) and
 [Collider architecture](docs/collider/collider-architecture.md) describe current
 behavior. For module, platform, dependency or public API changes also read
 the [system qualification](docs/architecture/system-architecture-qualification.md#baseline-review)
@@ -14,7 +14,7 @@ Check which products must rebuild, which should remain reusable and which
 tests must rerun. Compare the plan, resolved keys and run records.
 
 Before desktop architecture work, read the
-[Nucleus desktop vision](docs/strategy/nucleus-desktop-vision.md) and the architecture
+[Nucleus desktop vision](docs/strategy/bitmeadow-desktop-vision.md) and the architecture
 that owns the change. Use the vision to identify the user-visible outcome
 and the evidence needed to judge it. Check current behavior against the
 implementation and qualification records.
@@ -81,12 +81,12 @@ implementation and qualification records.
   fixtures for shared SDK capabilities.
 
 - Order engineering work solely by technical dependencies, correctness,
-  architecture and maintainability. Keep the [product strategy](docs/strategy/nucleus-product-strategy.md)
+  architecture and maintainability. Keep the [product strategy](docs/strategy/bitmeadow-product-strategy.md)
   and [launch readiness](docs/strategy/compositor-launch-plan.md) separate from
   that decision. Launch goals, audience growth and fundraising never
-  reorder engineering work. [NuComp](docs/strategy/nucleus-brand-architecture.md)
+  reorder engineering work. [NuComp](docs/strategy/bitmeadow-brand-architecture.md)
   is a provisional product name. `nucomp` is the desktop's command, and
-  `nucleus` is reserved for the [application tool](docs/distribution/nucleus-command-line-tool-plan.md).
+  `nucleus` is reserved for the [application tool](docs/distribution/bitmeadow-command-line-tool-plan.md).
   Keep every other installed identifier.
 
 - Declare each direct import for its actual platforms. Check both the

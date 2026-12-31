@@ -1,7 +1,7 @@
 # Distributed actors plan
 
 Status: active. Phase 1 is next; Phases 3 through 5 are rewritten for the
-session's [process topology](../../architecture/nucleus-runtime-architecture.md#session-processes)
+session's [process topology](../../architecture/bitmeadow-runtime-architecture.md#session-processes)
 before Phase 3 starts.
 
 ## Invariant
@@ -135,7 +135,7 @@ measurements hold, with their line counts recorded here:
 
 If either fails, this phase does not land: `NucleusIPCActors` is deleted, the
 measurements and the decision move into the
-[runtime architecture](../../architecture/nucleus-runtime-architecture.md), and this plan is
+[runtime architecture](../../architecture/bitmeadow-runtime-architecture.md), and this plan is
 complete.
 
 ## Phase 3 — Move configuration and render-server control
@@ -163,7 +163,7 @@ complete.
 `CompositorControlOutbound`, `ConfigurationClientChannel`, and
 `CompositorControlChannel` are deleted. The
 `SessionConfiguration` descriptor drops its legacy magic and version fields,
-as the [session contract](nucleus-session-contract.md) requires.
+as the [session contract](bitmeadow-session-contract.md) requires.
 
 Gate: the configuration service, control service, and supervisor acceptance
 tests pass with unchanged behavior; an invalid reload preserves the last valid
@@ -202,7 +202,7 @@ endpoints to the compositor, and the configuration and control endpoints to
 their services. `SupervisorAttachmentChannel`, `ShellPolicyAttachmentChannel`,
 and their packet formats are deleted. The readiness pipe is unchanged.
 
-The supervisor acceptance tests must preserve the [session lifecycle](../../architecture/nucleus-runtime-architecture.md#session-processes).
+The supervisor acceptance tests must preserve the [session lifecycle](../../architecture/bitmeadow-runtime-architecture.md#session-processes).
 Verify bounded startup ordered by typed readiness, a fresh policy
 generation on shell relaunch, and restored configuration subscriptions
 when a child restarts. Exercise the relaunch limit for both the shell and

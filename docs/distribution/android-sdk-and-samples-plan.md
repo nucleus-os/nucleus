@@ -5,7 +5,7 @@ The emulator and Pixel passed. Local CLI installation and rollback passed.
 The isolated Linux consumer passed with local candidates. The CLI is public.
 Linux and macOS passed combined candidate assembly and consumer checks.
 The public CLI built signed Beacon and Cape Solis debug APKs.
-[Published Cape Solis checks](nucleus-command-line-tool-plan.md#desktop-launch-execution-order)
+[Published Cape Solis checks](bitmeadow-command-line-tool-plan.md#desktop-launch-execution-order)
 passed on the Android 17 emulator and physical Pixel 7 Pro with CLI
 v0.0.3 and SDK 0.0.5. For an in-place debug update, point
 `ANDROID_USER_HOME` at the directory containing the original debug
@@ -69,7 +69,7 @@ response, retained state on resume, fresh state on host replacement and
 a second cold launch. The host rejected unknown and duplicate selections.
 Lifecycle checks covered stale callbacks and teardown. A screen observation
 between matching live submissions confirms the fixture's displayed state.
-The [CLI gate](nucleus-command-line-tool-plan.md#phase-1--report-the-first-frame)
+The [CLI gate](bitmeadow-command-line-tool-plan.md#phase-1--report-the-first-frame)
 still needs presentation evidence independent of fixture content.
 
 ## Phase 2 — Prove an isolated Android SDK build
@@ -203,7 +203,7 @@ scrcpy 5.1 and removed the disposable package.
 ## Phase 3 — Launch from a standalone checkout
 
 [Collider's Android lanes](../../collider/internal/androidsmoke/) now use
-[shared Go operations](nucleus-command-line-tool-plan.md#shared-go-packages)
+[shared Go operations](bitmeadow-command-line-tool-plan.md#shared-go-packages)
 for the disposable emulator, physical device and Vulkan validation runs,
 including both SDK probe lanes. The caller supplies tool pins, cache
 locations, deadlines and the selected device. Collider retains the task
@@ -221,7 +221,7 @@ file locking packages transitively. Keep the
 [device checks](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device)
 as the regression suite when adding the standalone caller.
 
-**Standalone build.** The [CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
+**Standalone build.** The [CLI](bitmeadow-command-line-tool-plan.md#android-application-workflow)
 checks the SwiftPM selection against an installed SDK and verifies its
 manifest and files. Beacon, a small application Collider held until the
 samples took over, built offline on Linux x86_64 with the SDK launcher and
@@ -242,12 +242,12 @@ verified the public ZIP against the SDK tag. CLI v0.0.2 selected
 SDK 0.0.2 at `98de23c38036` in both consumers. Android build tools
 verified both APK signatures and Beacon included its bundled resource.
 
-**Tool provisioning.** The [development CLI](nucleus-command-line-tool-plan.md#android-application-workflow)
+**Tool provisioning.** The [development CLI](bitmeadow-command-line-tool-plan.md#android-application-workflow)
 discovers local tools and installs missing dependencies with explicit
 consent. Beacon built offline with a fresh home directory, the installed
 candidate, managed Swift and Android tools, Gradle, the verified Maven
 repository and a host JDK 17. The installed Linux x86_64
-[standalone CLI candidate](nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+[standalone CLI candidate](bitmeadow-command-line-tool-plan.md#standalone-cli-distribution)
 verified the ZIP against a local SDK descriptor commit and launched
 Beacon on the Pixel across three isolated invocations. The debug key
 and private app data survived both edits. Repeat with public artifacts

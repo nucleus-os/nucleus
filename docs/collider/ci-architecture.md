@@ -98,7 +98,7 @@ storage, integrity verification and compatibility with the runner OS.
 ## Events and trust
 
 The manually dispatched [CLI delivery workflow](../../.github/workflows/cli-candidate.yml)
-builds the [standalone CLI](../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+builds the [standalone CLI](../distribution/bitmeadow-command-line-tool-plan.md#standalone-cli-distribution)
 on main. Its job signs a GitHub build provenance attestation over the
 executables and their manifest, checks the detached bundle and stages a
 workflow artifact. The build job has no product store or release write
@@ -898,7 +898,7 @@ This observation applies to those workloads and runner assignments.
 ## Session testing
 
 The desktop's tests fall in the three tiers of the
-[runtime architecture](../architecture/nucleus-runtime-architecture.md#session-testing):
+[runtime architecture](../architecture/bitmeadow-runtime-architecture.md#session-testing):
 
 - **Fixture** tests run the desktop in-process over the virtual output
   backend in every Linux lane, hosted runners included. They stay the bulk of

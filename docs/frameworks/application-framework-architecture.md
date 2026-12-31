@@ -18,7 +18,7 @@ without the Nucleus compositor or its desktop shell.
 | Host | Native windows, platform events, input methods, clipboard, accessibility integration and frame targets |
 | Render infrastructure | Retained state, drawing, synchronization and presentation to the supplied target |
 
-The [runtime graph](../architecture/nucleus-runtime-architecture.md#package-graph) names
+The [runtime graph](../architecture/bitmeadow-runtime-architecture.md#package-graph) names
 the current modules. The application umbrella installs a default host
 when one has not already been supplied. A host that owns the process
 loop can supply its own integration. The [desktop shell](../desktop/shell/shell-architecture.md)
@@ -46,12 +46,12 @@ published SDK they exercise.
 
 The baseline is [SDK 0.0.5](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.5).
 The table groups application-facing types by the decision an author makes.
-Use the [UI contract](ui/nucleus-ui-api-contract.md) for exact semantics.
+Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 
 | Nucleus surface | Apple reference | Decision and consumer check |
 | --- | --- | --- |
 | `App`, `Scene`, `SceneBuilder`, `WindowGroup` | SwiftUI scene declaration | Keep the small declarative entry point. Each window builds a retained root in its own context. Open two windows and verify independent focus and state. |
-| `Application`, `WindowScene`, `Window`, `Responder`, `Menu` | AppKit windows, first responder and command routing | Keep activation and key-window behavior with the host. Check the same action from a menu and keyboard through [desktop foundations](ui/nucleus-ui-desktop-foundations-plan.md). |
+| `Application`, `WindowScene`, `Window`, `Responder`, `Menu` | AppKit windows, first responder and command routing | Keep activation and key-window behavior with the host. Check the same action from a menu and keyboard through [desktop foundations](ui/bitmeadow-ui-desktop-foundations-plan.md). |
 | `ViewController`, `View` | AppKit content controllers and UIKit containment | Reuse the existing controller. Loading, appearing and layout callbacks exist. Check their order on replacement before promising child containment or disappearance hooks. A plain root remains valid. |
 | `View`, `LayoutStyle`, `LayoutGrid`, `LayoutConstraints` | AppKit stack sizing, UIKit arranged membership | Start with the [layout comparison](ui/native-layout-qualification.md#application-layout-comparison). Resolve hierarchy differences before adopting a public `StackView` name. |
 | `Control`, `Button`, `Slider`, gesture recognizers | UIKit primary actions and recognizers | Check one activation per pointer, keyboard or accessibility action. `Button.onPress` forwards to the primary action with a typed sender. Require competing gestures to resolve before activation. |
@@ -65,14 +65,14 @@ Check the selected SDK before using new features. NucleusUI tracks model
 reads with Swift Observation on native targets and the single-threaded
 [browser runtime](../platforms/web/web-platform-qualification.md#application-module-availability).
 Views that conform to `ViewPropertyUpdating` observe their models in
-[property updates](ui/nucleus-ui-api-contract.md#automatic-observation).
+[property updates](ui/bitmeadow-ui-api-contract.md#automatic-observation).
 Layout and drawing consume the resulting retained values. The application
 owns its model and each view owns its registration. The explicit
 transaction observation helper remains package-only.
 
 ## Behavior across hosts
 
-Use the [UI API](ui/nucleus-ui-api-contract.md), [graphics contract](ui/nucleus-ui-graphics-contract.md)
+Use the [UI API](ui/bitmeadow-ui-api-contract.md), [graphics contract](ui/bitmeadow-ui-graphics-contract.md)
 and [authoring model](ui/ui-authoring-model.md) for portable behavior.
 Keep view geometry in logical coordinates. Apply the host's scale at
 the rendering boundary. Preserve text composition, native shortcuts,
@@ -124,7 +124,7 @@ preserves the live hierarchy while window disconnect ends its lifetime.
 
 ### Planned browser integration
 
-The [Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+The [Web host](../platforms/web/bitmeadow-web-platform-plan.md#phase-3--return-control-to-the-host)
 uses the same NucleusApp lifecycle, NucleusUI tree and responder chain.
 Retain scene ownership when launch returns. A synchronous user activation
 can initiate an operation whose eventual success, denial or cancellation

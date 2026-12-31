@@ -18,7 +18,7 @@ implementation identifiers and the engineering sequence.
 
 Use **NuComp** in proposals. The owner chose `nucomp` on 2026-12-19 as the
 command that runs and controls a desktop session, which leaves `nucleus` to
-the [application command-line tool](../distribution/nucleus-command-line-tool-plan.md).
+the [application command-line tool](../distribution/bitmeadow-command-line-tool-plan.md).
 That decision covers the command alone. The product name stays provisional,
 and packages, services, paths and other executables keep their identifiers. Describe the user experience as a Linux desktop powered by
 Nucleus. Identify the compositor, shell and session separately when their
@@ -31,7 +31,7 @@ trademark review. Record the approved name or choose another candidate.
 No availability or clearance is claimed here.
 
 A public name can stand alone. Any change to installed identifiers needs
-a separate technical decision under the [product identity contract](../architecture/nucleus-runtime-architecture.md#product-identity).
+a separate technical decision under the [product identity contract](../architecture/bitmeadow-runtime-architecture.md#product-identity).
 Account for session selection, packages, services, paths, persisted state,
 tooling and existing installations together. No executable alias joins two
 names.

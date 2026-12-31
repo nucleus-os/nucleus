@@ -7,8 +7,8 @@ needed to show its effect, including what it reveals and what samples it.
 Each output shows the newest eligible result it can finish. An unchanged
 desktop sleeps.
 
-The [runtime architecture](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
-describes the implementation. The [desktop vision](../strategy/nucleus-desktop-vision.md)
+The [runtime architecture](../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
+describes the implementation. The [desktop vision](../strategy/bitmeadow-desktop-vision.md)
 defines the experience, including motion while application code stalls,
 the first input after idle, accessibility, capture and recovery.
 
@@ -46,7 +46,7 @@ history, retained groups, image storage and completion accounting,
 generic over the images a device makes. Neither names a backend's
 handles. Keep painting, shaping, rasterization and their bridges in Skia.
 Vulkan and Metal own native encoders. The host assembles a supported
-combination under the [backend rules](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
+combination under the [backend rules](../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence).
 Keep Swift package access, generated interfaces and the SDK dependency
 boundary. Shared code contains no compositor implementation, protocol,
 kernel, vendor or backend handles. Each process gets its own device owner
@@ -355,7 +355,7 @@ when any boundary changes.
 
 ### Color and storage
 
-Preserve the [working space and precision](../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing).
+Preserve the [working space and precision](../frameworks/ui/bitmeadow-ui-graphics-contract.md#color-gradients-and-compositing).
 Specify transfer, premultiplication, dynamic range and edge extension at
 each image boundary. Keep extended values through effects and convert
 once per output or capture contract. Choose a regional intermediate,
@@ -369,7 +369,7 @@ reused image retains its color description and valid region. Rebuild
 affected results on a change to output profile, SDR white, transfer,
 range or tone mapping. Keep display corrections out of captures whose
 contract excludes them. Preserve matching hardware and composited
-results under the [output rules](../architecture/nucleus-runtime-architecture.md#output-color).
+results under the [output rules](../architecture/bitmeadow-runtime-architecture.md#output-color).
 
 ## Shadows
 
@@ -401,7 +401,7 @@ decoration.
 ## Backdrop materials
 
 A semantic material uses true Dual Kawase diffusion. A request for
-[Gaussian blur](../frameworks/ui/nucleus-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
+[Gaussian blur](../frameworks/ui/bitmeadow-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
 retains its sigma in points. Shadows, material strength and explicit
 Gaussian sigma have separate meanings. Preserve Reduce Transparency,
 appearance, opacity and foreground vibrancy.
@@ -527,7 +527,7 @@ observation tells applications when their frame appeared and enforces an
 earliest time a client asked for. The display adapter
 matches events and publishes immutable evidence. Nucleus chooses the
 target, lead, client cutoff and latest authorized work. Applications
-receive [opportunities](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
+receive [opportunities](../architecture/bitmeadow-runtime-architecture.md#frame-opportunities)
 and feedback through their host. Ordinary Wayland clients need no
 private driver connection. Preserve independent displays, GPU ownership
 and bounded demand. A slow display or client cannot stall another.

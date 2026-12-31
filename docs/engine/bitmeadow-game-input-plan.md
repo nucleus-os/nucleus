@@ -5,7 +5,7 @@ Status: active. Phases 1 and 2 follow Phase 2 of the
 Phases 5 and 8 of the [NitroUI platform plan](../frameworks/nitro-ui/nitro-ui-platform-plan.md),
 whose focusable views a controller navigates and whose Worklets runtimes read
 controllers and pointer movement on an engine's render thread, and Phase 4 of
-the [NucleusUI desktop foundations plan](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md),
+the [NucleusUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
 whose fullscreen windows it exposes.
 
 ## Invariant
@@ -28,7 +28,7 @@ and an engine's frame listeners read the same devices.
   bindings, or dead-zone policy; games and libraries build those in
   TypeScript or Swift over the raw state.
 
-On a [browser host](../platforms/web/nucleus-web-platform-plan.md#phase-5--run-a-complete-application)
+On a [browser host](../platforms/web/bitmeadow-web-platform-plan.md#phase-5--run-a-complete-application)
 the event loop samples permitted devices. Keep snapshot access independent
 of native polling threads. Treat fullscreen, pointer lock and rumble
 as separate capabilities. Before claiming support, test user activation,

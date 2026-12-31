@@ -30,7 +30,7 @@ qualification follow the [execution order](../../README.md#web-applications).
 
 ## Invariant
 
-Follow the [frame scheduling contract](../../architecture/nucleus-runtime-architecture.md#frame-opportunities).
+Follow the [frame scheduling contract](../../architecture/bitmeadow-runtime-architecture.md#frame-opportunities).
 Apply the [browser execution model](../../graphics/rendering-architecture.md#browser-execution)
 throughout shared renderer development. Require the
 [single-threaded checks](web-platform-qualification.md#shared-rendering-changes)
@@ -302,7 +302,7 @@ independent evidence.
 Gate on native offscreen and real browser execution, correctness and
 loss recovery, plus a recorded implementation decision. WebGPU here
 serves the renderer. Support for a public NucleusGPU backend requires
-its own consumer and [GPU review](../../graphics/nucleus-gpu-plan.md).
+its own consumer and [GPU review](../../graphics/bitmeadow-gpu-plan.md).
 
 ## Phase 5 — Run a complete application
 

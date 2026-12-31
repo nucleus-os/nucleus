@@ -42,7 +42,7 @@ of other commands explicit at the call site.
 | Platform integration | Native surface lifetime, presentation and image exchange requirements, evidence for queue selection |
 | Vulkan renderer backend | Requirements, capability negotiation, device creation, imports, barriers, physical resources and encoding |
 | Render device owner | Queue access, submission order, completion and retirement across Graphite and native work |
-| [GPU platform](../../docs/graphics/nucleus-gpu-plan.md) | General device capabilities and shader tools for independent consumers |
+| [GPU platform](../../docs/graphics/bitmeadow-gpu-plan.md) | General device capabilities and shader tools for independent consumers |
 
 - Keep the API at `package` visibility or narrower and independent of
   graphics policy, hosts, Skia and the public GPU abstraction. Generate

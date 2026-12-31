@@ -7,7 +7,7 @@ recording that delays presentation, loses a capture, changes an edge or
 moves work to another process fails. Qualify an operation on a particular
 backend and workload. Keep an independent reference for its semantics.
 
-Use [driver-managed clocks](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+Use [driver-managed clocks](../architecture/bitmeadow-runtime-architecture.md#gpu-clocks)
 for current qualification. The clock service and its client have been
 removed. The leased runs and temporary clock controls below document
 historical comparisons only. Repeat the automatic controls on physical
@@ -407,7 +407,7 @@ changing the constant changes nothing else. Measure the cost of
 
 ### Clear blurs
 
-A [clear blur](../frameworks/ui/nucleus-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
+A [clear blur](../frameworks/ui/bitmeadow-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
 is the Gaussian of the sigma an application chose. The native renderers take
 it in [steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift):
 they halve the source until the sigma is at most four pixels, blur along rows
@@ -870,7 +870,7 @@ Require zero validation errors to the end of the Graphite context, and that:
 
 This found damage that was too small in the shared planner. A view names what
 it draws, and antialiasing and filtering reach past that, so a moved shape
-could leave a faint edge behind. The [damage rule](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+could leave a faint edge behind. The [damage rule](../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
 now adds both margins.
 
 ##### Native windows
@@ -2038,7 +2038,7 @@ Their fences signaled up to 3.7 ms later than the renderer's offer and GPU
 span explain, against about 0.6 ms for the 191 on-time frames before
 330 ms. No other process's CPU work lines up with them. The compositor
 never raises clocks itself under the
-[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+[clock policy](../architecture/bitmeadow-runtime-architecture.md#gpu-clocks).
 
 **The trace's samplers do not cause those late frames.** The composed build
 ran again without the clock sampler as `20261226T222633.670Z-3681878962`
@@ -2471,7 +2471,7 @@ and 16), then GPU work stayed within 0.43–0.55 ms. Both runs sampled
 2535/10501 MHz. Samples cannot date the clock transition precisely.
 The faster first replacement versus 57.16 ms under a cold lease came
 with only 35 flips versus 59. Keep the shipped
-[clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks). These observations establish neither a driver threshold nor
+[clock policy](../architecture/bitmeadow-runtime-architecture.md#gpu-clocks). These observations establish neither a driver threshold nor
 an energy advantage.
 
 Isolate output conversion first. Each sweep repair covered
@@ -2807,7 +2807,7 @@ shows it there, look at the processor and its interrupts before the
 reactor.
 
 **Decision.** A thread that owns a deadline waits for its own events, with
-no dispatch source between. The [display's thread](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+no dispatch source between. The [display's thread](../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
 sleeps on the DRM device itself.
 
 ##### Staging destruction at output idle
@@ -2960,7 +2960,7 @@ On NVIDIA the plane converts only with the CRTC's
 | Many windows, drag, fractional scaling, opposite-corner damage, three rotating targets | Stable edges, preserved order and per-target repair, no unrelated producer replay |
 | Rounded clips, overlapping opacity groups, nested materials, paths, multilingual text and custom blends | Correct coverage, prefix sampling and isolation, stable glyphs and no seams at producer boundaries |
 | Padded SHM, arbitrary X, premultiplied alpha, DMA-BUF and external textures | Correct channels, acquire before use, bounded uploads and release after the final reader |
-| SDR, wide gamut, HDR, night light, profile and output replacement | Match the [color contract](../architecture/nucleus-runtime-architecture.md#output-color), including quantization, dithering and the capture point |
+| SDR, wide gamut, HDR, night light, profile and output replacement | Match the [color contract](../architecture/bitmeadow-runtime-architecture.md#output-color), including quantization, dithering and the capture point |
 | Screen and window capture, exclusion changes, lock during queued work | Correct authorization, cursor, timestamps and completion, no stale pixels in exports or reused storage |
 | Mixed refresh, a virtual display's copy, saturation, held acquire or flip, hot unplug and device loss | Independent progress, bounded storage, no early or duplicate retirement, cleanup after partial submission |
 | Drawable starvation, Android surface recreation and application shutdown | No blocked UI owner, stale target access or leaked device children |
@@ -4088,7 +4088,7 @@ images and preserve transition captures, release and rollback.
 For fully changing images compare bounded preparation before the latch
 with the current single recording. Charge storage until the last GPU
 reader retires. Measure discarded work, input latency and presentation
-together. For [GPU policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+together. For [GPU policy](../architecture/bitmeadow-runtime-architecture.md#gpu-clocks)
 include sustained client updates without input, the first frame and
 return to idle. Require power and idle measurements before changing policy.
 Backend replacement and desktop qualification still require their
@@ -4898,7 +4898,7 @@ sample at the layer's own size.
 
 A transfer retires by its own fence. Its staging lease returns when the
 fence has signaled. A texture is destroyed after the last frame that
-sampled it completes in the [serial ledger](../architecture/nucleus-runtime-architecture.md)
+sampled it completes in the [serial ledger](../architecture/bitmeadow-runtime-architecture.md)
 and no unfinished transfer writes it. The ledger numbers Graphite's
 submissions only: a transfer numbered with its frame would release that
 frame's resources when the transfer finished. A submitted transfer
@@ -5056,7 +5056,7 @@ This is one traced run. It establishes the failure and its stage.
 
 Does the failure reach clients that upload little or nothing? The
 December 20 run at 062952 UTC repeated the sweep on the same output and
-driver with the [frame request contract](../architecture/nucleus-runtime-architecture.md#frame-requests)
+driver with the [frame request contract](../architecture/bitmeadow-runtime-architecture.md#frame-requests)
 in place. It took 1,000 commits from each client, unkeyed and keyed. One
 repaints 64 rows of the 4K image. One clears a 4K image on the GPU, waits
 for it and shares it as a DMA-BUF. All 6,000 frames matched the trace.
@@ -5894,7 +5894,7 @@ window's hairline frame, a quarter of the frame's time, and drew nothing.
 **Cold start and memory.** With no stored pipelines, as after an install or a
 driver update, the first frame took 265–279 ms to record in three sessions,
 against 199–241 with Graphite. Nearly all of it waits for the
-[warm-up](../architecture/nucleus-runtime-architecture.md#gpu-pipelines), which
+[warm-up](../architecture/bitmeadow-runtime-architecture.md#gpu-pipelines), which
 makes the composer's pipelines and then Graphite's on one thread. Later
 launches load both. In the window drags the images the renderer keeps peaked
 at 77–112 MB, against 79–114 with Graphite.

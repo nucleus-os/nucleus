@@ -24,7 +24,7 @@ no drop-in replacements for Swift libraries from an earlier build.
 Application owners must rebuild to pick up fixes in bundled code. Preserve
 module boundaries, package visibility and separate framework tests. Dynamic
 linking remains available within a build. Keep public Swift source review,
-the [Linux ABI contract](../architecture/nucleus-runtime-architecture.md#linux-abi-contract),
+the [Linux ABI contract](../architecture/bitmeadow-runtime-architecture.md#linux-abi-contract),
 platform Swift runtimes, C boundaries and independently deployed protocols
 such as Wayland and session IPC under their existing contracts.
 

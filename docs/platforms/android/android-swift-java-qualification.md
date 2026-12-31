@@ -81,7 +81,7 @@ Compare the ZIP and inner manifest digests with the descriptor. Require
 the same verified files to feed an application's build. The release ZIP
 contains no installation receipt.
 
-For [tool provisioning](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow),
+For [tool provisioning](../../distribution/bitmeadow-command-line-tool-plan.md#android-application-workflow),
 use a private cache and the exported candidate with a sample.
 Keep a JDK 17 available and omit the host Swift and Android tools from
 discovery. Confirm inspection reports missing dependencies without
@@ -92,7 +92,7 @@ candidate and host prerequisites available. The Linux x86_64 check
 produced a signed APK. Repeat against a published SDK without preinstalling
 the candidate when delivery carries the Android descriptor.
 
-For the [installed CLI](../../distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+For the [installed CLI](../../distribution/bitmeadow-command-line-tool-plan.md#standalone-cli-distribution)
 check, pin a local Git commit containing the exported descriptor in
 the application's `Package.resolved`. Stage that commit in the SDK checkout and
 install the matching ZIP with `nucleus sdk install`. Stage only pinned
@@ -351,9 +351,9 @@ checks the application's Vulkan use, not a phone's driver.
 
 ### Repeatable UI iteration
 
-Collider owns the in-tree fixture. The [public CLI](../../distribution/nucleus-command-line-tool-plan.md#android-application-workflow)
+Collider owns the in-tree fixture. The [public CLI](../../distribution/bitmeadow-command-line-tool-plan.md#android-application-workflow)
 applies the same session and observation rules to external applications.
-Both commands use the [same Go packages](../../distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
+Both commands use the [same Go packages](../../distribution/bitmeadow-command-line-tool-plan.md#shared-go-packages)
 for device operations. Keep checkout discovery and smoke assertions
 in Collider. The
 [Cape Solis move](../../distribution/android-sdk-and-samples-plan.md#phase-4--move-cape-solis-to-samples)

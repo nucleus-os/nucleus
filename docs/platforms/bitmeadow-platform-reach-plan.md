@@ -5,7 +5,7 @@ and downstream editor export qualification. The [execution order](../README.md#d
 applies to the extensions below. The [iOS and iPadOS application host](ios/ios-app-host-plan.md)
 has its own active sequence from native Swift through physical qualification.
 
-This sequence covers native expansion. The [Web platform](web/nucleus-web-platform-plan.md)
+This sequence covers native expansion. The [Web platform](web/bitmeadow-web-platform-plan.md)
 passed its standalone Foundation checks in system Phase 3. Browser delivery
 follows the [Web sequence](../README.md#web-applications) independently
 of Windows, mobile, engine and editor work. Check new portable host
@@ -20,7 +20,7 @@ and product validation. Game consoles are outside this plan.
 ## Phase 1 — Complete Windows host capabilities
 
 After the Windows x86_64 host, add WASAPI audio playback and capture,
-GameInput controllers in the [standard layout](../engine/nucleus-game-input-plan.md),
+GameInput controllers in the [standard layout](../engine/bitmeadow-game-input-plan.md),
 pointer confinement and raw relative motion. Verify shared texture and fence
 exchange across processes using Win32 handles. Exercise loss and teardown.
 

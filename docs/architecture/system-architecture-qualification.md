@@ -220,7 +220,7 @@ owner-thread rejection and balanced replace, detach and shutdown.
 | Target family | Accountable owner and evidence |
 | --- | --- |
 | Frameworks, executables, fixtures and tests | The declared module's source domain owns behavior. Its `Kind`, `Client`, package, native flags and platforms identify the artifact. The framework recipe owns compilation, link units, interface checks and runners. Suite and harness selections in [the catalog](../../collider/internal/catalog/catalog.go) own validation scope |
-| Native access and loading | System module maps and `PkgConfig` select DRM, XCB, input, color, PAM and Wayland client libraries. Follow `Link` separately for frameworks and system libraries. Keep [host libraries](nucleus-runtime-architecture.md#linux-abi-contract) outside the installed payload. Check actual mappings at readiness |
+| Native access and loading | System module maps and `PkgConfig` select DRM, XCB, input, color, PAM and Wayland client libraries. Follow `Link` separately for frameworks and system libraries. Keep [host libraries](bitmeadow-runtime-architecture.md#linux-abi-contract) outside the installed payload. Check actual mappings at readiness |
 | Generators and tools | Vulkan owns the macOS binding generator, Wayland owns the Linux protocol generator, dispatch sources, generator test and reference libraries. C++ interop owns its generated surface. The generated checks compare trees. Android bindings own the SwiftJava runtime and JNI extraction |
 | External inputs | Package recipes own pinned Swift sources. Skia owns three prebuilts and SDK adapters. CEF owns the two desktop distributions. Tracy owns the receiver tools. A build-time dependency alone grants no public import |
 | Assembly and distribution | Development runtime owns the Linux prefix and session assets. Android owns the host library and AAR. SDK owns the slices, consumers, documentation, release assembly and checks through their individual recipes |
@@ -331,7 +331,7 @@ and an addition to count for nothing. Accepting a role's break must
 silence it and leave the other role's baselines alone. The catalog independence
 fixture covers edits to each role's baseline.
 
-The [observation migration](../frameworks/ui/nucleus-ui-api-contract.md#automatic-observation)
+The [observation migration](../frameworks/ui/bitmeadow-ui-api-contract.md#automatic-observation)
 moves `updateProperties()`, `setNeedsUpdateProperties()` and
 `updatePropertiesIfNeeded()` from `View` to `ViewPropertyUpdating`.
 The Linux and Windows API and ABI descriptors lost those three class
@@ -362,7 +362,7 @@ clients. Both hosts' descriptors record this change, and their NucleusUI
 declarations match. On 2026-12-19 the macOS release check, package and
 staged consumer passed against them.
 
-Resolving the seat's [display topology](nucleus-runtime-architecture.md#devices-and-seats)
+Resolving the seat's [display topology](bitmeadow-runtime-architecture.md#devices-and-seats)
 replaces `SessionConfiguration.displayDevicePath` with the list
 `displayDevicePaths`, in the property and the initializer's label. Only
 the Linux descriptors change, since `NucleusSessionProtocol` is Linux's
@@ -1143,15 +1143,15 @@ when clients consume a serialized body or layout.
 
 ## Runtime witnesses
 
-Keep the [process graph](nucleus-runtime-architecture.md#runtime-graph),
-[resource rules](nucleus-runtime-architecture.md#resource-lifetime) and
-[presentation contract](nucleus-runtime-architecture.md#rendering-and-presentation)
+Keep the [process graph](bitmeadow-runtime-architecture.md#runtime-graph),
+[resource rules](bitmeadow-runtime-architecture.md#resource-lifetime) and
+[presentation contract](bitmeadow-runtime-architecture.md#rendering-and-presentation)
 as the authority. These are the paths to repeat when moving an owner.
 An installed application host takes precedence over the facade default.
 
 | Consumer and selection | Mutable owner, handoff and completion | Recovery and observable check |
 | --- | --- | --- |
-| Headless `nucomp session` | SessionCommand parses arguments. The Linux supervisor owns the session configuration, subprocesses and cgroup. It waits for compositor readiness before starting one shell. Status and the control socket expose progress | Revoke control, stop applications and children, then buses. Exercise failed readiness and child exit in the [session harness](nucleus-runtime-architecture.md#the-harness). The command-line closure alone does not include the processes it spawns |
+| Headless `nucomp session` | SessionCommand parses arguments. The Linux supervisor owns the session configuration, subprocesses and cgroup. It waits for compositor readiness before starting one shell. Status and the control socket expose progress | Revoke control, stop applications and children, then buses. Exercise failed readiness and child exit in the [session harness](bitmeadow-runtime-architecture.md#the-harness). The command-line closure alone does not include the processes it spawns |
 | Linux App.main | Main-actor LinuxHost translates events and drives the client loop. WindowClientRender owns up to three GBM buffers per surface including retiring slots. Vulkan imports each for Graphite. Commit buffer, damage, coverage, color, synchronization and callback together | Require compatible DMA-BUF feedback. Prefer explicit syncobj and otherwise transfer reservation fences. Wake on release. Cancel callbacks on teardown and destroy proxies before disconnect. Check input, exact pixels and destruction mid-frame |
 | Shell panel | ShellRuntime builds a separate UI client. The UI actor owns views and layout. The shell's Wayland connection owns its layer surface, configure serials, callbacks and presentation. Session and configuration updates enter through their clients | Acknowledge configure before drawing, handle resize or unmap, release buffers through the same client path. Check panel recreation, focus and shell exit without granting compositor access. Callback backlog under churn remains open |
 | Compositor client frame | The Linux server loop dispatches Swift Wayland and freezes accepted commits. Output bindings own damage and results. The renderer owns imports, staging and GPU serials. DRM owns accepted plane state and flip completion. Direct scanout skips drawing | Reject a plane proposal into composition. Preserve damage on failed presentation. Release each attachment after its last import, copy or scanout reader. Check stale generations, unchanged callbacks, independent outputs and presentation failures |
@@ -1174,7 +1174,7 @@ Track the remaining shared state through its owning contract.
   Keep native text, Skia and GPU handles alive through their last reader.
   A failed recording invalidates the affected accumulator. Observe
   per-binding acknowledgement and completion after cancellation.
-- [Session and configuration](nucleus-runtime-architecture.md#session-and-configuration)
+- [Session and configuration](bitmeadow-runtime-architecture.md#session-and-configuration)
   separates supervisor, service state and UI projections. Check reconnect,
   cancellation, descriptor close and shutdown from the client. Queue
   limits for service subscriptions, resource caches, callbacks and pending
@@ -1213,7 +1213,7 @@ and preserves the Android build for changes to Linux DMA-BUF imports.
 
 ### Device observations
 
-Use the [test seat](nucleus-runtime-architecture.md#devices-and-seats).
+Use the [test seat](bitmeadow-runtime-architecture.md#devices-and-seats).
 The runtime archive matched the [physical and virtual presentation record](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-13)
 at `b99cb179827b`. Carry forward its 59 virtual and six physical passes
 and its open hardware cases. No new physical takeover was needed.

@@ -15,7 +15,7 @@ products use documented SDK interfaces. A capability they need belongs
 here only when it serves general applications and has an independent
 public consumer. Keep product-specific acceptance tests with the product.
 
-The [Web application target](../platforms/web/nucleus-web-platform-plan.md)
+The [Web application target](../platforms/web/bitmeadow-web-platform-plan.md)
 and any reusable native WebGPU support belong to the platform. Use
 independent shaders, fonts and scenes in the public trials. Include
 redistributed Wasm runtimes, generated JS glue, ports, codecs and assets

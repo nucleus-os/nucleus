@@ -36,7 +36,7 @@ and thread counts stay flat, and a new process starts afresh. A bare C loop
 reproduces it with `DISPLAY` unset or naming a display that does not exist,
 and survives 300 instances with `DISPLAY` set.
 
-The [resource lifetime contract](../../architecture/nucleus-runtime-architecture.md#resource-lifetime)
+The [resource lifetime contract](../../architecture/bitmeadow-runtime-architecture.md#resource-lifetime)
 keeps loaded driver libraries resident across Vulkan instances. Check
 `gpuHeadless_devicesSurviveManyInstances` in the
 [renderer resource tests](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/NucleusVulkanResourcesTests.swift)

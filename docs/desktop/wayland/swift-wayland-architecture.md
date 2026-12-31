@@ -31,7 +31,7 @@ lifetime. The server exports no C ABI, and there is one server.
   handlers register through the same typed interface as compositor globals.
 - **CompositorWaylandRuntime** owns protocol objects, configure
   ordering, security contexts and the timing of surface updates. It submits
-  window requests to the [compositor policy owners](../../architecture/nucleus-runtime-architecture.md#compositor-ownership). The
+  window requests to the [compositor policy owners](../../architecture/bitmeadow-runtime-architecture.md#compositor-ownership). The
   host reactor watches one pollable server descriptor. Only owned data and
   completion identities cross to I/O workers.
 
@@ -479,7 +479,7 @@ handler or consults a global dictionary keyed by resource addresses.
 
 Server routing and resource ownership remain on the main actor. Generated
 server callback types enforce that isolation. Client C callbacks run on
-the [connection reactor](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+the [connection reactor](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 The immutable vtable is shared. Each proxy's userdata belongs to one
 connection and is checked on entry. Only typed deliveries reach UI policy.
 

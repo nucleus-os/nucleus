@@ -24,7 +24,7 @@ judge this path against their gates once the native role builds it.
 
 A Nucleus application builds for Windows 11 on x86_64 from the same `App`,
 `Scene`, and view source that runs on Linux, Android, and macOS. It renders
-through the [shared Vulkan backend](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence),
+through the [shared Vulkan backend](../../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence),
 presents through a Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
@@ -74,7 +74,7 @@ joins CI. A cross-build failure leaves the native build usable.
 - **C++ runtime.** Windows links the MSVC STL and the Universal CRT, because
   Swift's Windows C++ interoperability is built against the MSVC STL. This is
   the native toolchain rule in the
-  [runtime architecture](../../architecture/nucleus-runtime-architecture.md).
+  [runtime architecture](../../architecture/bitmeadow-runtime-architecture.md).
   [Wasm interoperability](../web/web-platform-qualification.md#rendering-decision)
   needs a separate ABI check before linking C++.
 - **Toolchain.** The Windows role builds with the swift.org Windows toolchain
@@ -586,7 +586,7 @@ A signing job in a protected environment signs it with Authenticode and
 publishes it. Locally dirty or non-`main` packages never qualify for delivery.
 The MSIX package identity and its executable names come from the single product
 identity definition in the
-[runtime architecture](../../architecture/nucleus-runtime-architecture.md#product-identity).
+[runtime architecture](../../architecture/bitmeadow-runtime-architecture.md#product-identity).
 
 Gate: protected-main verification builds Windows and runs its GPU-free tests
 on hosted Windows runners; the signed MSIX packages of the Swift and NitroUI

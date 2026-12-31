@@ -23,7 +23,7 @@ The pipeline is whole, and this is the correction that resizes this work:
   `ImageDecodeQueue`, while `ImageResourceManager` owns generation state and residency.
   It keeps each decoded image until the recording that carries its upload is submitted,
   and uploads it again when that recording is
-  [discarded](../../architecture/nucleus-runtime-architecture.md).
+  [discarded](../../architecture/bitmeadow-runtime-architecture.md).
 - `PaintRasterizer` draws `.image` commands; `GraphicsContext.draw(_:in:cornerRadius:)`
   emits them; `ImageView` consumes them.
 - Skia is built and linked with `libpng`, `libjpeg-turbo`, `libwebp`, `wuffs` (GIF), and

@@ -4,7 +4,7 @@ Status: active. Phases 1 and 2 are complete. Resume at Phase 3 in the [desktop e
 
 ## Invariant
 
-Build on the [host boundaries](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence). Keep window operations independent of Wayland dispatch.
+Build on the [host boundaries](../../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence). Keep window operations independent of Wayland dispatch.
 Test each new capability in both the application and embedded host paths
 where supported. Document any public Linux-specific types in the SDK audit.
 
@@ -28,9 +28,9 @@ through `App.main()`. The application host is built on the same
 application share one Wayland client stack.
 
 The main-loop description below records the current implementation.
-The [connection reactor](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+The [connection reactor](../../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
 gives both hosts the same independent display reactor. Preserve the main thread for UI work and
-apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+apply the [application frame handoffs](../../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
 to window events, configure decisions and presentation. Run the
 [Linux checks](../../graphics/application-render-qualification.md#linux-connection-and-transactions)
 for both hosts.
@@ -55,11 +55,11 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   size times the compositor's preferred scale and the surface's viewport
   displays it at the logical size, so fractional scales are sharp.
 - The standalone main loop starts before asynchronous desktop host
-  construction. [Discovery](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+  construction. [Discovery](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
   and runtime share the host reactor. Once the scenes are ready, the
   UI io_uring reactor waits on delivery and render eventfds and a signalfd for
   SIGINT and SIGTERM. Each due window samples its scene's `requestFrames`
-  callbacks at the target from its own [surface clock](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+  callbacks at the target from its own [surface clock](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
   Wayland feedback supplies no submission deadline. The process
   exits when its last window closes, on a signal, or when the compositor
   goes away.
@@ -67,7 +67,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   does. Both publish immutable scenes to a dedicated render thread. Frame
   callbacks, feedback and release events go directly from the connection
   to this thread. Both hosts await shutdown before process exit.
-  Use the [per-buffer synchronization contract](../../architecture/nucleus-runtime-architecture.md)
+  Use the [per-buffer synchronization contract](../../architecture/bitmeadow-runtime-architecture.md)
   on the compositor's main device. A Wayland host needs DMA-BUF feedback
   and either explicit syncobj points or DMA-BUF reservation fence transfer.
   The shell and the host share the render wake and the signal
@@ -120,7 +120,7 @@ clipboard uses `WindowClientPasteboard`, and cursors use
 cursor-shape-v1.
 
 Frame pacing and input coalescing follow the presentation clocks of the
-[runtime architecture](../../architecture/nucleus-runtime-architecture.md#presentation-clocks): each surface renders
+[runtime architecture](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks): each surface renders
 by its own frame callback, never inside a blocking present, and continuous
 input reaches a scene once per frame.
 
@@ -131,7 +131,7 @@ macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 
-The [Linux presentation contract](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+The [Linux presentation contract](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
 owns the GBM window pool. Keep producer images independent
 of that pool. A producer's release follows its last reader even when the
 window it appears in is still on screen. Preserve the separate ownership

@@ -23,14 +23,14 @@ This index owns the [execution order](#active-execution-plans) across domains.
 
 ## Product direction
 
-The [product strategy](strategy/nucleus-product-strategy.md) describes the compositor
+The [product strategy](strategy/bitmeadow-product-strategy.md) describes the compositor
 as the first flagship, community participation and the longer-term engine
-opportunity. The [brand architecture](strategy/nucleus-brand-architecture.md) records
+opportunity. The [brand architecture](strategy/bitmeadow-brand-architecture.md) records
 NuComp as a working name. The deferred [compositor launch plan](strategy/compositor-launch-plan.md)
 evaluates release evidence separately from engineering. Commercial milestones
 and announcement timing have no effect on the technical order below.
 
-The [Nucleus desktop vision](strategy/nucleus-desktop-vision.md) defines the intended
+The [Nucleus desktop vision](strategy/bitmeadow-desktop-vision.md) defines the intended
 experience, the trade-offs that guide desktop architecture and the evidence
 required for quality claims. Start there for desktop design decisions.
 Use the contracts below for current behavior and the execution order for
@@ -38,12 +38,12 @@ pending work.
 
 ## Current architecture and contracts
 
-- [Runtime architecture](architecture/nucleus-runtime-architecture.md)
+- [Runtime architecture](architecture/bitmeadow-runtime-architecture.md)
 - [Rendering architecture](graphics/rendering-architecture.md) defines the shared target for applications and the desktop.
 - [Collider architecture](collider/collider-architecture.md)
 - [CI architecture](collider/ci-architecture.md)
-- [NucleusUI API contract](frameworks/ui/nucleus-ui-api-contract.md)
-- [NucleusUI graphics contract](frameworks/ui/nucleus-ui-graphics-contract.md)
+- [NucleusUI API contract](frameworks/ui/bitmeadow-ui-api-contract.md)
+- [NucleusUI graphics contract](frameworks/ui/bitmeadow-ui-graphics-contract.md)
 - [Native layout qualification](frameworks/ui/native-layout-qualification.md)
 - [Native NitroUI qualification](frameworks/nitro-ui/nitro-ui-native-qualification.md)
 - [Application framework architecture](frameworks/application-framework-architecture.md)
@@ -54,7 +54,7 @@ pending work.
 - [Scrolling architecture](frameworks/ui/scrolling-architecture.md)
 - [Image loading](frameworks/ui/image-file-loading.md)
 - [Configuration system](desktop/compositor/compositor-configuration-system.md)
-- [Session contract](desktop/session/nucleus-session-contract.md)
+- [Session contract](desktop/session/bitmeadow-session-contract.md)
 - [Shell-agnostic compositor boundary](desktop/compositor/shell-agnostic-compositor-architecture.md)
 - [Shell architecture](desktop/shell/shell-architecture.md)
 - [Direct scanout](desktop/compositor/direct-scanout.md)
@@ -63,7 +63,7 @@ pending work.
 - [DRM color debugging](desktop/compositor/drm-color-debugging.md)
 - [Accessibility](frameworks/ui/accessibility-architecture.md)
 - [Source and product licensing](distribution/source-and-product-licensing.md)
-- [NucleusStorage volume](distribution/nucleus-storage-volume.md)
+- [NucleusStorage volume](distribution/bitmeadow-storage-volume.md)
 - [Swift Wayland architecture](desktop/wayland/swift-wayland-architecture.md)
 - [Wayland server qualification](desktop/wayland/wayland-server-qualification.md)
 - [Desktop handoff qualification](desktop/desktop-handoff-qualification.md)
@@ -118,7 +118,7 @@ verification below.
    Its [qualification](desktop/wayland/wayland-server-qualification.md)
    holds the regression checks, service under load and the client matrix,
    with the evidence still open.
-2. The [presentation contract](architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+2. The [presentation contract](architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
    is in place on the current frame loop. Preserve per-output recovery,
    last-reader release, independent damage, surface pacing, atomic display
    changes and cursor fallback as their owners move. The
@@ -126,20 +126,20 @@ verification below.
    record repeatable checks and open device evidence.
    Preserve [scanout storage and color qualification](desktop/compositor/compositor-hardware-qualification.md#scanout-allocation-and-color)
    through later owner moves and before expanding plane eligibility.
-3. Preserve the [runtime owners](architecture/nucleus-runtime-architecture.md#package-graph),
+3. Preserve the [runtime owners](architecture/bitmeadow-runtime-architecture.md#package-graph),
    [SDK audit](architecture/system-architecture-qualification.md#post-split-sdk-audit),
    [Web portability checks](#web-applications) and
    [module rules](collider/collider-architecture.md#frameworks). The
    [GPU split](architecture/system-architecture-qualification.md#gpu-product-and-viewport)
    and [native compatibility review](architecture/system-architecture-qualification.md#baseline-review)
    are complete. Preserve the
-   [backend rules](architecture/nucleus-runtime-architecture.md#platform-and-backend-independence),
+   [backend rules](architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence),
    the [Swift Vulkan checks](graphics/swift-vulkan-qualification.md)
-   and [GPU Phase 1](graphics/nucleus-gpu-plan.md). Compare changes with the
+   and [GPU Phase 1](graphics/bitmeadow-gpu-plan.md). Compare changes with the
    [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline).
-4. Desktop concurrency is complete. Preserve the [handoff rules](architecture/nucleus-runtime-architecture.md#owners-and-handoffs),
+4. Desktop concurrency is complete. Preserve the [handoff rules](architecture/bitmeadow-runtime-architecture.md#owners-and-handoffs),
    the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
-   and the [memory safety rules](architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
+   and the [memory safety rules](architecture/bitmeadow-runtime-architecture.md#memory-safety-at-external-boundaries)
    when introducing owners.
 5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
    is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
@@ -162,7 +162,7 @@ verification below.
    window that reaches a GPU that cannot read its buffer carries one
    image there. Hotplug reads only the device it names, off the main
    thread, and the lid turns the panel off under another display.
-   Preserve the [device rules](architecture/nucleus-runtime-architecture.md#devices-and-seats)
+   Preserve the [device rules](architecture/bitmeadow-runtime-architecture.md#devices-and-seats)
    and keep the [physical cases](desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
    open until hardware runs them.
 9. The display arbitrates the
@@ -170,7 +170,7 @@ verification below.
    pointer moves while the renderer, the GPU or the desktop stands still.
    Preserve the [recorded motion](desktop/compositor/compositor-hardware-qualification.md#cursor-motion-on-2026-12-21).
 10. The [scrolling architecture](frameworks/ui/scrolling-architecture.md) and the
-    [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures) it
+    [gesture recognizers](frameworks/ui/bitmeadow-ui-api-contract.md#gestures) it
     arbitrates through are complete. Applications and the desktop share
     [rendering and presentation](graphics/rendering-architecture.md).
     - Preserve the [Graphite comparison](graphics/graphite-composition-audit.md)
@@ -187,7 +187,7 @@ verification below.
 11. Shutdown, revocation, the lock and device loss hold in combination.
     Preserve the [combined lifecycle checks](desktop/desktop-handoff-qualification.md#combined-lifecycle).
 12. Views, borders, rules and text lie on whole pixels at every scale.
-    Preserve the [pixel rules](frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+    Preserve the [pixel rules](frameworks/ui/bitmeadow-ui-graphics-contract.md#backing-pixels)
     and the [scale rules](desktop/compositor/shell-agnostic-compositor-architecture.md#the-same-desktop-at-every-scale).
 13. Displays, applications and the session keep working through unplugging,
     switching away, sleep and loss. Repeat the
@@ -196,7 +196,7 @@ verification below.
 
 ### Web applications
 
-The [Web platform plan](platforms/web/nucleus-web-platform-plan.md)
+The [Web platform plan](platforms/web/bitmeadow-web-platform-plan.md)
 shares its first gates with system architecture. Run each check as the
 owning contracts change. Keep the native desktop sequence above.
 
@@ -271,18 +271,18 @@ delivery starts here and has no NitroUI or engine dependency.
 
 1. [Android SDK and samples](distribution/android-sdk-and-samples-plan.md)
    Phase 1 qualified two in-tree applications with displayed pixel checks.
-   [Nucleus CLI](distribution/nucleus-command-line-tool-plan.md) Phase 1
+   [Nucleus CLI](distribution/bitmeadow-command-line-tool-plan.md) Phase 1
    reports desktop presentation. Historical Mac display-link fault
    injection and native Windows display evidence remain deferred.
 2. The isolated APK passed the [navigation host boundary](frameworks/application-navigation-plan.md#phase-1--preserve-the-host-boundary)
    on the emulator and Pixel 7 Pro. Android SDK Phase 2 passed artifact
    checks, bundled resources, text editing and cold restoration. Android SDK
-   Phase 3 extracted [shared Go operations](distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
+   Phase 3 extracted [shared Go operations](distribution/bitmeadow-command-line-tool-plan.md#shared-go-packages)
    from Collider. The CLI verifies and installs a local Android archive,
    provisions build tools and checks presentation across updates. Public
-   [CLI installation and update discovery](distribution/nucleus-command-line-tool-plan.md#standalone-cli-distribution)
+   [CLI installation and update discovery](distribution/bitmeadow-command-line-tool-plan.md#standalone-cli-distribution)
    passed on all three hosts. The combined SDK passed hosted delivery.
-   [Cape Solis qualification](distribution/nucleus-command-line-tool-plan.md#desktop-launch-execution-order)
+   [Cape Solis qualification](distribution/bitmeadow-command-line-tool-plan.md#desktop-launch-execution-order)
    covers the public CLI and SDK together.
 3. Cape Solis runs from the samples repository. Finish replacing the
    in-tree artwork with an independent fixture in Phase 4. Qualify the
@@ -293,7 +293,7 @@ delivery starts here and has no NitroUI or engine dependency.
    to check the conventions an application should teach. Verify
    [browser module availability](platforms/web/web-platform-qualification.md#application-module-availability)
    before requiring Observation or Foundation in shared application code.
-   Defer [`nucleus new`](distribution/nucleus-command-line-tool-plan.md#phase-2--create-run-and-diagnose)
+   Defer [`nucleus new`](distribution/bitmeadow-command-line-tool-plan.md#phase-2--create-run-and-diagnose)
    until the samples demonstrate a project structure worth teaching.
    Use existing sample packages for CLI installation and launch checks
    in the meantime.
@@ -400,7 +400,7 @@ after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
 4. Resume native shell completion at Phase 2 after screen capture and
    Linux SDK qualification. Configuration and control Phase 5 follows
    its Phase 4 and uses the shared keymap from
-   [desktop foundations Phase 1](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
+   [desktop foundations Phase 1](frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
    Complete [shell theming](desktop/shell/shell-theming-plan.md) Phase 1,
    [shell localization](desktop/shell/shell-localization-plan.md) Phases 1
    and 2 and system services Phases 2 through 8.
@@ -443,8 +443,8 @@ comparison.
 ### Native UI
 
 [Native layout Phases 1–4](frameworks/ui/native-layout-plan.md) are complete.
-NucleusUI owns the [layout model](frameworks/ui/nucleus-ui-api-contract.md#layout-model)
-and the [publication contract](frameworks/ui/nucleus-ui-api-contract.md#transactions-and-presentation-completion).
+NucleusUI owns the [layout model](frameworks/ui/bitmeadow-ui-api-contract.md#layout-model)
+and the [publication contract](frameworks/ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion).
 Keep the [layout comparisons](frameworks/ui/native-layout-qualification.md#layout-performance)
 as regression controls. The [Linux comparison](graphics/render-benchmarking.md#batch-acceptance)
 covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
@@ -475,17 +475,17 @@ in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nit
 **Swift interaction reference.** Work alongside NitroUI platform Phase 2.
 Swift applications remain usable without JavaScript or a particular shell.
 
-1. Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
+1. Phase 1 of the [NucleusUI desktop foundations plan](frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md)
    establishes commands and the keymap for applications, macOS menus
-   and shell bindings. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
+   and shell bindings. The [gesture recognizers](frameworks/ui/bitmeadow-ui-api-contract.md#gestures)
    in Phase 2 are complete.
 2. After the keymap,
    complete [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
    Use the [Linux Phase 2 host](platforms/linux/linux-app-host-plan.md#phase-2--input-text-input-clipboard-and-cursor).
-   Verify [native interaction](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#shared-native-behavior)
+   Verify [native interaction](frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#shared-native-behavior)
    with the [Swift list](frameworks/nitro-ui/nitro-ui-native-qualification.md#one-application)
    before NitroUI platform Phase 3.
-3. Independently build the [per-window report](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
+3. Independently build the [per-window report](frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-3--report-frame-time)
    from the [qualified window samples](graphics/application-render-qualification.md#window-timing-checks).
    Use it for the platform Phase 4 release comparison and SDK consumers.
 
@@ -546,7 +546,7 @@ consumer before verifying published packages.
 
 ### NitroUI on the Web
 
-After NitroUI SDK Phase 4 and [Web Phase 6](platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk),
+After NitroUI SDK Phase 4 and [Web Phase 6](platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk),
 qualify [optional Web delivery](frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery).
 Run React in the [browser's JavaScript engine](frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host).
 Generate bindings from the shared specs to Swift NucleusUI in Wasm.
@@ -571,13 +571,13 @@ Public builds require only platform sources and independent fixtures.
 
 1. Start downstream engine core work on the published NucleusGPU surface
    established by system architecture Phase 9.
-2. [GPU Phase 2](graphics/nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang)
+2. [GPU Phase 2](graphics/bitmeadow-gpu-plan.md#phase-2--supply-vulkan-and-slang)
    starts with Linux direct drawing and shader delivery. Complete the
    general backend with engine core Phase 6. Reuse the qualified
    Vulkan binding and test the general device contract independently.
    The private roadmap retains the core, scripting and typed shader sequence.
-3. After those stages, complete [game input](engine/nucleus-game-input-plan.md)
-   and then the [terminal](desktop/nucleus-terminal-plan.md). Their public
+3. After those stages, complete [game input](engine/bitmeadow-game-input-plan.md)
+   and then the [terminal](desktop/bitmeadow-terminal-plan.md). Their public
    interfaces support independent applications.
 4. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 4, on
    Windows. Linux and macOS are complete. It is independent of the order above.
@@ -642,7 +642,7 @@ and the following work independent of each other.
   follows Web Phase 6 for sites that embed a published application.
   Qualify the public HTML and the running canvas together. SDK delivery
   remains independent of search engines.
-- Resume [platform reach](platforms/nucleus-platform-reach-plan.md) after
+- Resume [platform reach](platforms/bitmeadow-platform-reach-plan.md) after
   the Windows host and downstream editor export qualify. Follow Windows
   capabilities with Android engine integration and arm64 desktop roles.
 

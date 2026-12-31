@@ -71,4 +71,4 @@ translations and state how a contributor adds one. A change of
 Gate: validation rejects a catalog with a missing placeholder or plural
 form; switching language while panels are open retitles every surface and
 keeps focus. Record the catalog rules in the
-[NucleusUI API contract](../../frameworks/ui/nucleus-ui-api-contract.md).
+[NucleusUI API contract](../../frameworks/ui/bitmeadow-ui-api-contract.md).

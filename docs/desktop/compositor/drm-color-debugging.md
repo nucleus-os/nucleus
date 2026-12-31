@@ -1,6 +1,6 @@
 # Debugging output color
 
-Each output has one [color contract](../../architecture/nucleus-runtime-architecture.md#output-color).
+Each output has one [color contract](../../architecture/bitmeadow-runtime-architecture.md#output-color).
 Identify the source, working-space composition and conversion applied by
 the shader or primary plane before changing any stage.
 

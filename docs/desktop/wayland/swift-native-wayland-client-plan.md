@@ -11,15 +11,15 @@ a single process the two endpoints communicate through standard Wayland.
 No shared object graph, private handshake or native proxy ABI crosses that
 boundary.
 
-Preserve the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
-when replacing libwayland. The [connection reactor](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+Preserve the [application frame handoffs](../../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
+when replacing libwayland. The [connection reactor](../../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
 already dispatches independently on the existing transport.
 A slow or malformed peer cannot block the UI, trap Swift, grow queues without
 bound or redirect an event to a different object after ID reuse. Each accepted request has
 one position in the stream. Each descriptor, callback and buffer use has
 one owner and a defined end, including on disconnect.
 
-Preserve the [presentation contract](../../architecture/nucleus-runtime-architecture.md).
+Preserve the [presentation contract](../../architecture/bitmeadow-runtime-architecture.md).
 Nucleus chooses DMA-BUF formats and modifiers, commits the frame and
 tracks explicit synchronization. Keep Vulkan Wayland WSI out of this path.
 A library requiring a real libwayland display or surface cannot borrow a
@@ -185,7 +185,7 @@ Repeat the [Linux transaction and stall checks](../../graphics/application-rende
 against both transports with the same scripted peer. Compare observable
 order and outcomes across the change in read mechanics.
 
-Preserve the [ordered startup barriers](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+Preserve the [ordered startup barriers](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 and explicit readiness conditions for dependent binds. Keep cancellation
 and the shared deadline when removing libwayland prepared reads.
 Service pending events before sleeping, request writable readiness only
@@ -195,7 +195,7 @@ Reserve a complete logical submission before exposing any part that
 requires atomic admission. On exhaustion apply backpressure or fail the
 connection explicitly. Never silently drop an accepted request.
 
-Apply the [application frame handoffs](../../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+Apply the [application frame handoffs](../../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
 to UI, timing and release delivery. Verify that a full UI queue still
 allows protocol retirement and that no later event crosses an earlier
 configure, input or object-lifetime barrier.
@@ -212,7 +212,7 @@ continuous traffic. Preserve configure/ack ordering, surface roles,
 fractional scale, damage, feedback and synchronized subsurface commits.
 Keep frame callbacks, presentation feedback and buffer release distinct.
 Disconnect cancels protocol waits without authorizing premature GPU reuse.
-Preserve the [surface transaction rules](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Preserve the [surface transaction rules](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 Observe configure authority before UI delivery, including across serial
 reuse. Exercise replacement between recording and owner admission, check
 that it emits no requests, and deliver old feedback and release in both

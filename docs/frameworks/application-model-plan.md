@@ -1,7 +1,7 @@
 # Application model plan
 
 Status: active. Phase 1 follows Phase 1 of the
-[desktop foundations plan](ui/nucleus-ui-desktop-foundations-plan.md), whose
+[desktop foundations plan](ui/bitmeadow-ui-desktop-foundations-plan.md), whose
 commands it validates. Phases 3 and 4 follow Phase 4 of that plan, which
 opens windows by value. This plan owns undo, preferences, restoration and
 documents. [Navigation](application-navigation-plan.md) owns screen history,
@@ -27,9 +27,9 @@ A person never loses work, and an application returns as they left it.
 
 ## What exists
 
-[Text editing](ui/nucleus-ui-api-contract.md#text-editing-input-methods-and-pasteboard)
+[Text editing](ui/bitmeadow-ui-api-contract.md#text-editing-input-methods-and-pasteboard)
 has an undo history per field or text view. Views follow `@Observable`
-models through [property updates](ui/nucleus-ui-api-contract.md#automatic-observation).
+models through [property updates](ui/bitmeadow-ui-api-contract.md#automatic-observation).
 `WindowGroup` opens a root at launch.
 Applications have no shared undo, preferences, restoration or documents.
 

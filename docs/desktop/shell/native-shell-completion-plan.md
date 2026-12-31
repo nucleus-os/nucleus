@@ -9,7 +9,7 @@ assigns the workstream phases to each milestone.
 ## Invariant
 
 Use the shared host assembly and typed service projections established in
-[session architecture](../../architecture/nucleus-runtime-architecture.md#session-and-configuration). Each
+[session architecture](../../architecture/bitmeadow-runtime-architecture.md#session-and-configuration). Each
 feature must handle service loss without making views own protocol objects.
 Exercise permission failures and recovery through the product surface.
 
@@ -137,7 +137,7 @@ night light and [screen capture](../screen-recording-plan.md) workflows.
 1. [Configuration and control](shell-configuration-and-control-plan.md)
    Phase 4 for schema rules and offline mode.
 2. Configuration and control Phase 5 uses the shared application keymap
-   from [desktop foundations Phase 1](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
+   from [desktop foundations Phase 1](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys).
 3. [Theming](shell-theming-plan.md) Phase 1 and
    [localization](shell-localization-plan.md) Phases 1 and 2. Move the bar,
    lock screen, night light panel and capture surfaces onto tokens,

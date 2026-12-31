@@ -34,7 +34,7 @@ Two consequences follow:
 The compositor serves one Wayland protocol set that third-party shells and `nucleus-shell`
 consume identically. There is no private Wayland protocol for a shell. What only the
 session's own shell may know or do travels on the
-[session's policy channel](../session/nucleus-session-contract.md): the shortcuts the
+[session's policy channel](../session/bitmeadow-session-contract.md): the shortcuts the
 compositor accepted for it, and the window menu to show. The shortcuts themselves reach it
 with its [configuration](../shell/shell-configuration-and-control-plan.md). Already served: `wl_compositor` /
 `wl_shm` / `wl_output`, `xdg-output`, `xdg-shell`, `wlr-layer-shell`, `ext-idle-notify` +
@@ -130,7 +130,7 @@ frame aims at or after it. One visible output paces each surface.
 Callbacks complete together on its flip or, for unchanged content,
 at a refresh deadline. The shell cannot turn a timer into presentation
 feedback or a lock acknowledgement. See
-[presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+[presentation clocks](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 for discard, multi-output feedback and variable refresh.
 A client's idle inhibitor counts while an output shows its window: not while the window is
 minimized, on a hidden workspace, behind a fullscreen window or behind the lock.
@@ -254,7 +254,7 @@ independently of pointer focus.
 ## Process and authority boundary
 
 The compositor serves Wayland clients and owns window-management and
-system keybinds. The [session supervisor](../session/nucleus-session-contract.md)
+system keybinds. The [session supervisor](../session/bitmeadow-session-contract.md)
 owns startup, readiness and restart. It can replace a failed shell while
 unrelated clients continue. The [shell architecture](../shell/shell-architecture.md)
 owns surface rendering, input association, presentation and authentication
@@ -481,7 +481,7 @@ and it aligns a layer once, where the output or an application's window is compo
   containing it is animating, and it aligns when it is only moved, not scaled or turned. Each
   edge goes to the nearest pixel, measured from its window's origin, so neighbors meet and
   rounding never adds up through nested layers. The
-  [graphics contract](../../frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+  [graphics contract](../../frameworks/ui/bitmeadow-ui-graphics-contract.md#backing-pixels)
   owns the rules for views, borders and drawing.
 - **A window is as large as its buffer.** Its layers take the whole pixels nearest their
   size, wherever they lie, because the client drew `round(size × scale)` pixels. Its contents

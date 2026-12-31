@@ -2,7 +2,7 @@
 
 An armed surface with eligible work can present while its UI actor is
 busy. A stalled recorder or outstanding GPU use leaves protocol service
-and input independent. Verify the [frame handoffs](../architecture/nucleus-runtime-architecture.md#application-frame-handoffs)
+and input independent. Verify the [frame handoffs](../architecture/bitmeadow-runtime-architecture.md#application-frame-handoffs)
 on the production routes. Use deterministic barriers and event order to
 judge correctness. Keep physical pacing and latency evidence in
 [render benchmarking](render-benchmarking.md#application-and-shell-traces).
@@ -14,10 +14,10 @@ the physical host matrix.
 ## Window frame timing
 
 Qualify these samples before exposing the
-[per-window report](../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
+[per-window report](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-3--report-frame-time).
 Run the host fixtures independently of that API.
 
-Follow the [presentation clocks](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+Follow the [presentation clocks](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 Keep the window, surface generation, output, target, scene revision and
 submission together through feedback. Compare timestamps only in a
 common monotonic domain. Preserve their source and uncertainty. Split
@@ -138,7 +138,7 @@ It establishes neither SDK delivery nor a general latency guarantee.
    and one outcome per request across cancellation and loss.
 3. Stall the UI, replace a surface during execution, then recover with
    the latest eligible scene. No obsolete callback may affect it.
-4. Verify [pipeline warm-up](../architecture/nucleus-runtime-architecture.md#gpu-pipelines)
+4. Verify [pipeline warm-up](../architecture/bitmeadow-runtime-architecture.md#gpu-pipelines)
    and compare first interaction with steady motion on the display.
    Record path, build, evidence and outstanding device cases separately.
    Keep direct presentation of a GPU view outside this matrix until
@@ -220,7 +220,7 @@ joins, GPU drains or locks held across delivery.
 
 Release each barrier. Verify the newest eligible revision appears with
 accumulated damage. Match each admitted UI frame to one original target
-and verify [frame order](../architecture/nucleus-runtime-architecture.md#presentation-clocks),
+and verify [frame order](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks),
 including input transitions around the frame boundary. Account for every
 superseded revision and retired use. Repeat with close during delivery,
 pause and resume, device loss and shutdown under capacity pressure.

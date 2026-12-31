@@ -47,7 +47,7 @@ bar. When Phase 4 adds hiding, require each initially hidden bar to be
 ready to reveal without first drawing a visible frame. An output with
 no bars has no bar requirement. Reconcile changes before reporting
 `shellReady` once. Keep wallpaper and policy
-requirements independent. Update the [session contract](../session/nucleus-session-contract.md)
+requirements independent. Update the [session contract](../session/bitmeadow-session-contract.md)
 with this change.
 
 Keep the sharing indicator and Stop action visible during capture even

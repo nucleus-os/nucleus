@@ -154,7 +154,7 @@ out before the action.
 
 Bind the shell's navigation commands (confirm, cancel, next, previous,
 category, copy, delete) through the keymap of
-[desktop foundations](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
+[desktop foundations](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md)
 Phase 1, configurable under `shell`. Offer readline editing in every text
 field as one preference.
 

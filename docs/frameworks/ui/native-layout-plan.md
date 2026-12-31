@@ -25,7 +25,7 @@ testable independently of views. Expose the view-facing contract through
 
 ## Phase 1 — Establish expected behavior and cost
 
-The [native contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+The [native contract](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 governs existing applications. Use pinned Starlight for shared NitroUI
 properties and pinned Chromium for standards fixtures. Resolve conflicting
 defaults in the authoring layer. Record deliberate differences with tests.
@@ -98,13 +98,13 @@ the CPU path before proposing an integration.
 
 The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
 passed the [native ownership checks](../nitro-ui/nitro-ui-native-integration-plan.md#phase-1--establish-native-ownership).
-The [styled view contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+The [styled view contract](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 keeps identity, style and observable geometry on the view. Manual children,
 scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.
 [Labels](../../../frameworks/ui/Sources/NucleusUI/Label.swift) retain the
 natural and last bounded layouts. Fractional geometry stays logical
-through hit testing. The [graphics contract](nucleus-ui-graphics-contract.md#backing-pixels)
+through hit testing. The [graphics contract](bitmeadow-ui-graphics-contract.md#backing-pixels)
 owns backing-pixel alignment.
 
 Styled views replaced `StackView`, `FlexView`, `Spacer`, `GridView` and

@@ -32,9 +32,9 @@ WindowClientRender
 
 The shell and ordinary Linux applications each create a
 `NucleusDesktopHost` and a render wake sink. The shell supplies its
-private Wayland descriptor and awaits [registry discovery](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+private Wayland descriptor and awaits [registry discovery](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 inside its main loop. `ShellHost` continues with the same reactor.
-The [session contract](../session/nucleus-session-contract.md#shell-selection-and-recovery)
+The [session contract](../session/bitmeadow-session-contract.md#shell-selection-and-recovery)
 defines how it receives that descriptor and reports readiness.
 
 `ShellServices` resolves icon names, themes and pixel sizes to

@@ -179,7 +179,7 @@ startup timeouts remain failures. Once a child starts, only a fresh
 generation can replace it. A shell exit leaves applications and the
 compositor alive. A compositor exit replaces both children, unless the user
 quit, which ends the session. The existing
-[relaunch limit](../../architecture/nucleus-runtime-architecture.md#session-processes)
+[relaunch limit](../../architecture/bitmeadow-runtime-architecture.md#session-processes)
 applies to either role.
 
 `NucleusSessionMessages` owns the values and codecs. The supported

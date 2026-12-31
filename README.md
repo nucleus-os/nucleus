@@ -23,7 +23,7 @@ Collider, the Go tool that builds and tests them.
   supplies math, GPU interfaces, Metal support and profiling. Applications
   provide their own shaders.
 
-[Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) maps the
+[Runtime architecture](docs/architecture/bitmeadow-runtime-architecture.md) maps the
 processes and source tree. [Collider](docs/collider/collider-architecture.md)
 declares first-party modules and builds frameworks with Swift and Clang.
 External Swift applications consume the generated SDK through SwiftPM.
@@ -35,19 +35,19 @@ binary frameworks and Linux sources with native artifacts. See the
 ## Direction
 
 The Linux compositor and its desktop experience are the intended first
-flagship of Nucleus. [NuComp](docs/strategy/nucleus-brand-architecture.md) is a
+flagship of Nucleus. [NuComp](docs/strategy/bitmeadow-brand-architecture.md) is a
 working name. The replaceable first-party shell currently uses Swift and
 NucleusUI. The [shell plan](docs/desktop/shell/nitroui-shell-plan.md) targets React and
 TypeScript for most of the shell. NitroUI exposes native NucleusUI views,
-including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/strategy/nucleus-product-strategy.md)
+including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/strategy/bitmeadow-product-strategy.md)
 describes a longer-term commercial engine for games and applications built on
 the public SDK. The
 [launch plan](docs/strategy/compositor-launch-plan.md) evaluates readiness without
 changing the engineering sequence.
 
-The [desktop vision](docs/strategy/nucleus-desktop-vision.md) sets the goals for
+The [desktop vision](docs/strategy/bitmeadow-desktop-vision.md) sets the goals for
 responsiveness, visual coherence, compatibility, memory safety and power.
-The [runtime architecture](docs/architecture/nucleus-runtime-architecture.md#package-graph)
+The [runtime architecture](docs/architecture/bitmeadow-runtime-architecture.md#package-graph)
 separates portable contracts, platform adapters and product assembly.
 It enforces [direct dependencies](docs/collider/collider-architecture.md#frameworks)
 and the [reviewed SDK contract](docs/architecture/system-architecture-qualification.md#baseline-review).

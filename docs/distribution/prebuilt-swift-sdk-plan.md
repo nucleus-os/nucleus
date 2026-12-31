@@ -246,7 +246,7 @@ is then a product decision.
 
 ## Outside this plan
 
-The [command-line tool](nucleus-command-line-tool-plan.md) and its skill build
+The [command-line tool](bitmeadow-command-line-tool-plan.md) and its skill build
 on the published package. They add toolchain checks and project creation,
 never a build flag.
 

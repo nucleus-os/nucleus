@@ -36,7 +36,7 @@ Compare two or three intrinsic leaves on both axes, centered across
 40 points, with four-point gaps and zero insets. Use 40-point leaves
 or, for proportional filling, lengths of 24, 56 and optionally 40.
 Offer 84, 104, 64 and 84 points for a pair and 128, 158, 98 and
-128 for three. All four [stack distributions](nucleus-ui-api-contract.md#layout-model)
+128 for three. All four [stack distributions](bitmeadow-ui-api-contract.md#layout-model)
 matched `NSStackView` in these cases. Run both left to right and right
 to left. At each size a hit at the center of each AppKit frame reached
 the corresponding child in both hierarchies. The last leaf has lower
@@ -160,7 +160,7 @@ One sibling edit took 38 allocation requests and a flex growth took 76.
 Both fell to zero. The direct control met 38/38 budgets and its median
 p50 ratio across 42 ranked operations was 0.343× the original.
 
-With [one observed property update](nucleus-ui-api-contract.md#automatic-observation),
+With [one observed property update](bitmeadow-ui-api-contract.md#automatic-observation),
 runs `e331d6b9ac` and `126f69d8c0` met all 38 budgets at both percentiles.
 The median ratio of the pair's mean p50 to the control was 0.342×.
 All 6,675 retained steps kept their measurement counts. The
@@ -243,7 +243,7 @@ logical geometry and input. Physical presentation remains separate.
 
 ## Mutation to presentation
 
-Check the [structural contract](nucleus-ui-api-contract.md#structural-performance-contract)
+Check the [structural contract](bitmeadow-ui-api-contract.md#structural-performance-contract)
 across layout, publication and rendering in one Swift application. Run
 on Linux and macOS. Keep the layout scorecard, the
 [publication comparison](../../graphics/render-benchmarking.md#batch-acceptance)
@@ -515,7 +515,7 @@ The probe fired 0.82 ms after the edit. Rendering used a callback
 8.20 ms after the edit, and submission finished at 12.14 ms. Every
 one of the 1,080 edits used a later callback.
 
-With the [current drawable](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+With the [current drawable](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 available to the UI reply, all 1,080 edits in each Mac trial started
 inside their rendering turn. Large text edits in the combined run
 reached submission in 4.65 ms. GPU retirement came 1.17 ms later.
@@ -1251,7 +1251,7 @@ little it draws. Each took a command buffer, a render encoder, an event and
 a commit, and about 29% of it uploaded glyphs again. Graphite empties its
 glyph atlas after every recording unless recordings are ordered. The Mac's
 processor now draws a painting that is one text layout into
-[page memory](../../architecture/nucleus-runtime-architecture.md) that frames
+[page memory](../../architecture/bitmeadow-runtime-architecture.md) that frames
 sample directly, and Graphite submits nothing. Both columns are two runs of the
 SDK build on the M2 Ultra's display: `20261230T004353.420Z-3370740743` and
 `20261230T005114.955Z-1245074335` before, `20261230T012415.595Z-2997085389` and
@@ -1523,7 +1523,7 @@ Require a full plan there and compare all BGRA bytes. Metal
 Both live runs made 74 new layouts for 52,560 label edits. They reused
 6,918 active paint registrations across labels and created 45,642.
 Layout hits bypass the native shaper. The UI context holds up to
-4,096 [short label layouts](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+4,096 [short label layouts](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 and one current recording per entry. This bounds entry count and input
 size. It does not measure native heap bytes or extend the lifetime of
 GPU paintings. The counts distinguish layout reuse, registration and
@@ -1591,7 +1591,7 @@ host intervals. They leave GPU execution, energy and scanout unmeasured.
 Individual paint and registration timers run only with a timing probe.
 
 **December 30, 2026 UTC.** Compare the instrumented starting point with
-the same application retaining [accepted registrations](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+the same application retaining [accepted registrations](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 and then with [glyph composition](../../graphics/rendering-architecture.md#glyph-composition).
 All figures below are ms. Each pair in the stage table gives the overall
 mean and the mean on the ten slowest frames.
@@ -1746,7 +1746,7 @@ frames the median plan copied 1,918 paint bindings.
 ### Publication and planning with shared bindings
 
 **December 30, 2026 UTC.** Carry the replacement from
-[view publication](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+[view publication](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 through the [retained plan](../../graphics/rendering-architecture.md#per-output-frame-plans).
 Use the same [table and controls](#large-table-updates) on the M2 Ultra
 and i9-13900KF with the RTX 4090, at the same 5120 × 2880 and 3840 × 2160
@@ -1970,7 +1970,7 @@ of `20261230T095221.317Z-958827447` took 5.59 ms before enqueue and
 finding paragraphs and 0.16 ms drawing text. Paragraph time reached
 0.54 ms on step 150. Replaying the table keys through the previous
 4,096-entry insertion order predicts 74 warmed misses, including 32 on
-step 100 and 22 on step 150. The [shared history](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+step 100 and 22 on step 150. The [shared history](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 now refreshes recency on a shared hit at the same capacity.
 
 The [composer](../../graphics/rendering-architecture.md#glyph-composition)
@@ -2029,7 +2029,7 @@ i9-13900KF with RTX 4090 driving 3840 × 2160. Both displays ran at
 fixed 120 Hz, with automatic clocks, ordinary desktop load and no
 profiler attached.
 
-An [unstyled label](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+An [unstyled label](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 can take its entire recording from the current paragraph. A different
 retained digest ends the comparison before the command and layout
 arrays. The [composer](../../graphics/rendering-architecture.md#glyph-composition)
@@ -3901,7 +3901,7 @@ fanout with one dirty child and with every sibling moving.
 
 ### Frame delivery attribution
 
-For [ordered frame delivery](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity), pair the
+For [ordered frame delivery](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity), pair the
 split solve samples with the live comparison from the same run. Select
 ranked fixture and operation pairs from the live scorecard. Exclude
 diagnostic rows, seven clean calls and three removals. For each remaining

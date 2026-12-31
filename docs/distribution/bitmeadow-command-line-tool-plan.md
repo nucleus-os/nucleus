@@ -365,7 +365,7 @@ macOS and Windows with the distribution repository's verification workflow.
 
 ## Phase 1 — Report the first frame
 
-The [desktop receipt](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+The [desktop receipt](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 joins the display outcome and optional frame copy. A new private directory
 per invocation prevents an old image satisfying a new check. The Windows
 consumer under Proton verified the receipt and copy dimensions. Verify Windows on a native

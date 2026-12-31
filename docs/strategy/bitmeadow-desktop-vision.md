@@ -9,12 +9,12 @@ on crisp pixels. Input goes where the user expects. Sharing respects the
 user's choice, and locking the desktop protects it everywhere.
 
 This is the experience Nucleus aims to deliver. The
-[runtime architecture](../architecture/nucleus-runtime-architecture.md) describes what runs
+[runtime architecture](../architecture/bitmeadow-runtime-architecture.md) describes what runs
 today. The [execution order](../README.md#active-execution-plans) describes
 how to close the gaps. A target here becomes a supported claim only with
 evidence for the relevant applications, devices and workloads.
 
-The [product strategy](nucleus-product-strategy.md) makes this desktop
+The [product strategy](bitmeadow-product-strategy.md) makes this desktop
 the intended first flagship. The [launch plan](compositor-launch-plan.md)
 uses evidence from everyday work to judge which configurations people can
 rely on. The long-term quality bar applies independently of launch scope.
@@ -132,7 +132,7 @@ and retire every affected resource exactly once, after its last use.
 
 Keep client-controlled data in checked Swift representations. Confine raw
 memory access and foreign calls to small adapters with explicit bounds,
-ownership and synchronization rules. Follow the [boundary rules](../architecture/nucleus-runtime-architecture.md#memory-safety-at-external-boundaries)
+ownership and synchronization rules. Follow the [boundary rules](../architecture/bitmeadow-runtime-architecture.md#memory-safety-at-external-boundaries)
 and repeat their [checks](../desktop/desktop-handoff-qualification.md#boundary-review)
 whenever those rules change. Report what the compiler checks, what tests
 exercise and what remains trusted. Language choice alone cannot establish

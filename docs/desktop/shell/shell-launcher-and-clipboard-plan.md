@@ -10,7 +10,7 @@ Phase 2 for state.
 The launcher is one searchable surface over providers. A provider turns a
 query into ranked results and a result into a typed action; it owns no
 view. Applications start only through the session's
-[launch contract](../session/nucleus-session-contract.md#application-launch-result).
+[launch contract](../session/bitmeadow-session-contract.md#application-launch-result).
 Ranking is deterministic for a given query, index and usage record.
 
 Clipboard history holds what the user copied and nothing an application

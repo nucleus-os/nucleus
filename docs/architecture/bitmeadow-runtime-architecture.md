@@ -72,7 +72,7 @@ that only separates responsibilities is a module boundary instead.
   processes, or serves the control socket.
 - **The shell is apart from the compositor.** A shell presents through
   Wayland. The supervisor owns [selection, private capabilities and
-  recovery](../desktop/session/nucleus-session-contract.md#shell-selection-and-recovery).
+  recovery](../desktop/session/bitmeadow-session-contract.md#shell-selection-and-recovery).
   The compositor presents before the shell starts.
 - **The session process is the root.** It outlives both children, so it
   relaunches either; it holds a connection to each, so it serves their
@@ -122,7 +122,7 @@ integration independent. Swift compiled for WebAssembly describes a way
 to execute code. A browser controls lifecycle, scheduling and services.
 WebGPU supplies device operations in native and browser environments.
 Only assembly selects a combination. Preserve one Swift application
-model and `import Nucleus` across native and [Web targets](../platforms/web/nucleus-web-platform-plan.md).
+model and `import Nucleus` across native and [Web targets](../platforms/web/bitmeadow-web-platform-plan.md).
 
 A new host can reuse a backend. A new backend can serve an existing host.
 Changing how a window presents a frame leaves application semantics, scene
@@ -1693,7 +1693,7 @@ through CPU memory each frame.
 
 Every color is tagged, converted once, and quantized once, at the edge of
 the display. Composition runs in the working space the
-[graphics contract](../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
+[graphics contract](../frameworks/ui/bitmeadow-ui-graphics-contract.md#color-gradients-and-compositing)
 defines, extended sRGB, and each output's final pass converts it to what the
 display shows. This is the macOS model as it shows on desktop monitors:
 ColorSync converts every window into each display's profile, and extended

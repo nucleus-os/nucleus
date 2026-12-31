@@ -4,7 +4,7 @@ Status: active. Phases 1 through 3 deliver the core native SDK after
 [platform Phase 4](nitro-ui-platform-plan.md#phase-4--qualify-an-interactive-native-application).
 Phase 4 verifies the expanded SDK after platform Phase 9. Phases 5 through
 8 add native libraries in order. [Optional Web delivery](#optional-web-delivery)
-is deferred until Phase 4 and [Web Phase 6](../../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+is deferred until Phase 4 and [Web Phase 6](../../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 pass. It proceeds independently of native Phases 5 through 8.
 
 ## Invariant
@@ -111,7 +111,7 @@ application type's shows a NitroUI application launched from `@main`.
 Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
 SDK alone, launches a NitroUI application from a bytecode resource, and hosts
 a second NitroUI root inside a NucleusUI scene composed in Swift.
-Verify both roots use the [NucleusUI layout solver](../ui/nucleus-ui-api-contract.md#layout-model).
+Verify both roots use the [NucleusUI layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model).
 Check the [linked modules](../ui/native-layout-qualification.md#module-and-consumer-checks)
 for one solver and no standalone layout dependency.
 Exclude the reference provider from the Nucleus link and SDK payload.
@@ -195,7 +195,7 @@ and three.js's `WebGPURenderer` run on Nucleus.
   NucleusUI composites it as an external image in the view's frame,
   synchronized with the frame it belongs to.
 
-WebGPU complements the native [GPU and Slang toolkit](../../graphics/nucleus-gpu-plan.md).
+WebGPU complements the native [GPU and Slang toolkit](../../graphics/bitmeadow-gpu-plan.md).
 
 Gate: on macOS and Linux x86_64, the external sample runs a TypeGPU compute
 shader whose result it renders and a three.js scene on `WebGPURenderer`, and

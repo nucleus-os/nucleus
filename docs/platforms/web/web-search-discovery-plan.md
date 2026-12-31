@@ -1,6 +1,6 @@
 # Search and discovery for Web applications
 
-Status: deferred until [Web Phase 6](nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+Status: deferred until [Web Phase 6](bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 qualifies the external browser application. No change to SDK requirements
 or the renderer is implied.
 
@@ -27,7 +27,7 @@ fails, retain the explanation, compatibility information and recovery
 action. Do not require a click or successful GPU setup to fetch the text.
 
 Google [does not index canvas pixels](https://developers.google.com/search/docs/fundamentals/get-started-developers).
-The [accessible DOM projection](nucleus-web-platform-plan.md#phase-5--run-a-complete-application)
+The [accessible DOM projection](bitmeadow-web-platform-plan.md#phase-5--run-a-complete-application)
 serves assistive technology and can include live edits. Never serialize it
 into a public document. Exclude hidden keyword copies, crawler-specific
 responses and text removed as soon as the renderer starts.

@@ -1,9 +1,9 @@
 # Web render concurrency
 
 Status: active. Phases 1 and 2 passed in Chromium. Worker graphics follow
-the native [render owners](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
+the native [render owners](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation),
 which are in place.
-The [Web platform plan](nucleus-web-platform-plan.md) owns baseline SDK
+The [Web platform plan](bitmeadow-web-platform-plan.md) owns baseline SDK
 delivery independently. Threaded SDK delivery remains open.
 
 ## Invariant

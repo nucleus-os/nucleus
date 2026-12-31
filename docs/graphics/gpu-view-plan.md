@@ -11,7 +11,7 @@ and the window: device selection, preparation off the UI actor, images and
 their release, resizing, frame demand and failure. The same view code
 compiles on every platform. A view at rest requests no frames.
 
-`GPUView` is built on [ExternalImageView](nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang),
+`GPUView` is built on [ExternalImageView](bitmeadow-gpu-plan.md#phase-2--supply-vulkan-and-slang),
 which stays public for producers with their own device, such as a decoder.
 The window's renderer composites the view like any other content.
 Presenting without that composition is
@@ -20,7 +20,7 @@ until a real application needs it, and must then fit beneath this interface.
 
 ## Why now
 
-The [frame opportunity contract](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
+The [frame opportunity contract](../architecture/bitmeadow-runtime-architecture.md#frame-opportunities)
 requires a second consumer before a public GPU view. Two external views now
 exist: one draws continuously and one stops at rest. Both contain the same
 code for these jobs, and none of it concerns what they draw:
@@ -180,7 +180,7 @@ which the SDK's shader plugin puts on the include path. Metal has it in
 ## Out of scope
 
 - Multisampling, samplers and mipmaps on Vulkan, which belong to
-  [GPU Phase 2](nucleus-gpu-plan.md#phase-2--supply-vulkan-and-slang)
+  [GPU Phase 2](bitmeadow-gpu-plan.md#phase-2--supply-vulkan-and-slang)
 - Sampling the interface behind the view
 - One device shared by several views. Each view opens its own, as today.
 - Recovery from a lost device. `VulkanDevice` currently traps on it. GPU

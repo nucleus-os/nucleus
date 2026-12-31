@@ -38,7 +38,7 @@ on the command line.
 
 ### Web distribution
 
-The [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+The [Web SDK gate](../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 qualifies a separate browser archive for the same SwiftPM product.
 `sdk.package.web` gives the release `NucleusWeb.json` at the package root
 and `NucleusWeb-wasm32.tar.gz` as a download. The descriptor binds the name and SHA-256 of the archive.
@@ -538,7 +538,7 @@ repository as macOS.
   with `LinuxHost` as the default host. Linux also exports
   `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
   carries math, GPU interfaces and profiling. Its Vulkan backend joins with
-  Phase 2 of the [GPU plan](../graphics/nucleus-gpu-plan.md).
+  Phase 2 of the [GPU plan](../graphics/bitmeadow-gpu-plan.md).
 - **Applications.** An application builds with the stock toolchain and
   needs no development package of a library the SDK uses. On Linux a
   release build holds the Swift runtime. On macOS a release program loads

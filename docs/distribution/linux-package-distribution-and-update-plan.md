@@ -12,7 +12,7 @@ rolls back, or removes the Nucleus product on a user system.
 
 Nucleus supports x86_64 Linux on processors of the x86-64-v3 level and
 systemd distributions with glibc 2.43 or newer, under the Linux ABI contract
-in the [runtime architecture](../architecture/nucleus-runtime-architecture.md). Ubuntu 26.04 LTS is the
+in the [runtime architecture](../architecture/bitmeadow-runtime-architecture.md). Ubuntu 26.04 LTS is the
 baseline and the release checked on real hardware; Fedora and Arch are checked
 in hosted CI containers. APT, DNF, and pacman are the only
 authorities that install, activate, upgrade,
@@ -374,7 +374,7 @@ themselves members of the signed snapshot.
 Before the first signed snapshot, every installed name -- executable and
 library basenames, systemd units, `share/nucleus`, the reverse-DNS identifier,
 and the environment-variable prefix -- comes from the single definition the
-[runtime architecture](../architecture/nucleus-runtime-architecture.md#product-identity)
+[runtime architecture](../architecture/bitmeadow-runtime-architecture.md#product-identity)
 requires; today each is spelled out in four to six Swift files.
 
 Gate: concurrent reservations produce unique monotonically ordered versions;

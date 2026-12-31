@@ -11,7 +11,7 @@ path. Attribute an improvement only to differences the experiment isolates.
 A client receiving an event, a page flip and light reaching a sensor are
 three distinct observations.
 
-Use the [desktop vision](../strategy/nucleus-desktop-vision.md) to choose the questions.
+Use the [desktop vision](../strategy/bitmeadow-desktop-vision.md) to choose the questions.
 Reuse the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-responsiveness)
 for timings and the [hardware procedure](compositor/compositor-hardware-qualification.md) for physical
 evidence. This plan adds independent workloads, reference sessions and
@@ -171,7 +171,7 @@ the absolute results.
   resume. Sample after warmup and after quiescence on every cycle. Report
   retained growth, peak use, crashes, recovery and unfinished operations.
 - **Compatibility.** Replay independent application workflows from the
-  [vision](../strategy/nucleus-desktop-vision.md#applications-can-stay-independent).
+  [vision](../strategy/bitmeadow-desktop-vision.md#applications-can-stay-independent).
   Record client versions, negotiated capabilities, input and transfer
   outcomes, visual differences and recovery. Use structured observations
   for macOS and Windows. Explain any non-equivalent operation.

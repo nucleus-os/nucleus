@@ -33,7 +33,7 @@ general build language outside the scope.
 
 Preserve [Collider's engineering rules](collider-architecture.md#engineering-rules).
 SwiftPM, Bun and other delegated tools keep their own source graphs and
-incremental state. The [application CLI](../distribution/nucleus-command-line-tool-plan.md#shared-go-packages)
+incremental state. The [application CLI](../distribution/bitmeadow-command-line-tool-plan.md#shared-go-packages)
 remains independently installable. An ordinary SDK application can still
 build and run without Collider.
 

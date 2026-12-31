@@ -487,7 +487,7 @@ actual resolved input and its consumers together. Remove pins with no
 build consumer. Investigate any difference between declared and resolved
 versions. Recheck generation, linkage and external consumption after
 updates. Record runner image and toolchain inputs in the relevant task
-identity. See the [native library policy](../architecture/nucleus-runtime-architecture.md#toolchains-and-artifacts)
+identity. See the [native library policy](../architecture/bitmeadow-runtime-architecture.md#toolchains-and-artifacts)
 for Skia and CEF.
 
 ## Tasks and keys
@@ -625,7 +625,7 @@ edges.
 
 Collider creates distinct Linux, Android, macOS and Windows prebuilts.
 Each platform declares GN arguments, dependencies, tools and packaged
-archives for its [one graphics API](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
+archives for its [one graphics API](../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence).
 Every one disables Dawn. Only the separate browser build enables it.
 
 Resolve a concrete configuration from the execution target and ABI,
@@ -683,7 +683,7 @@ receivers. Starting a session needs a seat and stays a developer check.
 
 Validate names on the complete graph before selecting a workload.
 Public declarations and upstream packages supply their own identities.
-Private modules use [domain names](../architecture/nucleus-runtime-architecture.md#product-identity).
+Private modules use [domain names](../architecture/bitmeadow-runtime-architecture.md#product-identity).
 Reject unexplained product prefixes and case-insensitive collisions
 between modules or between executable outputs.
 

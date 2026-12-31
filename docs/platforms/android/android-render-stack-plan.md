@@ -12,7 +12,7 @@ sampler YCbCr conversion and swapchain maintenance. Preserve all extension,
 command and queue checks. Desktop and headless rendering share the minimum.
 The UI owns lifecycle, input and window attachment. The render looper
 owns Choreographer and leases the native window for presentation.
-The [Android integration](../../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+The [Android integration](../../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence)
 supplies surface requirements and handles replacement. The Vulkan
 backend owns reusable swapchain operations and synchronization.
 The [shared renderer matrix](../../graphics/application-render-qualification.md#shared-renderer-matrix)
@@ -44,7 +44,7 @@ builds a NucleusApp scene with NucleusUI, native layout and Skia text
 services. An enqueued main-actor job checks the UI thread before launching
 the [selected application](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift).
 Touch and Choreographer targets follow the
-[shared frame order](../../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+[shared frame order](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
 
 **Gate passed.** The signed emulator app rendered a Swift window and view
 through the shared Vulkan renderer. A tap changed the selected scene.

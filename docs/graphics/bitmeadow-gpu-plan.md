@@ -17,7 +17,7 @@ content outside the platform.
 
 ### Application graphics selection
 
-Treat the [application drawing path](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence)
+Treat the [application drawing path](../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence)
 and a general GPU device as distinct. The browser's renderer
 does not by itself publish a WebGPU device API. Require an explicit
 consumer, device and adapter identity, synchronization and lifetime
@@ -85,7 +85,7 @@ Retain tooling only with a concrete consumer.
 
 ## Phase 2 — Supply Vulkan and Slang
 
-The [runtime architecture](../architecture/nucleus-runtime-architecture.md#frame-opportunities)
+The [runtime architecture](../architecture/bitmeadow-runtime-architecture.md#frame-opportunities)
 owns presentation cadence, and the
 [rendering architecture](rendering-architecture.md#painting-and-composition)
 owns how a window composes GPU views. Keep queue capacity,

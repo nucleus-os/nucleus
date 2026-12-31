@@ -46,7 +46,7 @@ A client DMA-BUF is drawn into directly, complete at the submission's serial.
 Workers write GPU readback rows into the control socket's memfd or the
 client's `wl_shm` buffer. A capture retains the destination and the readback
 through the final write. The renderer's reply to a frame
-[names the copies it took](../architecture/nucleus-runtime-architecture.md#frame-requests),
+[names the copies it took](../architecture/bitmeadow-runtime-architecture.md#frame-requests),
 and the Wayland runtime's `FrameCopyScheduler` delivers each with that
 submission's presentation: `wlr-screencopy`'s `ready` carries the
 presentation time, and the control socket's `capture` carries the
@@ -154,7 +154,7 @@ mediates applications and grants each one only the node it was given.
   shell does not implement fall to the GTK backend.
 - **Ownership.** Keep portal authorization on its policy owner and stream
   callbacks on one PipeWire owner. Apply the
-  [handoff rules](../architecture/nucleus-runtime-architecture.md#owners-and-handoffs)
+  [handoff rules](../architecture/bitmeadow-runtime-architecture.md#owners-and-handoffs)
   to outstanding copies, bytes, rights and retained results. The GPU owner
   reports copy completion and the display owner reports presentation.
   Correlate by output generation and submission. Preserve the distinct
@@ -171,7 +171,7 @@ mediates applications and grants each one only the node it was given.
 - **Hidden windows.** Exercise a callback-paced client on another
   workspace. A permitted live window stream with consumer credit can
   request progress on its own clock, capped at the negotiated rate.
-  Use the [callback pacing rules](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+  Use the [callback pacing rules](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
   and coalesce multiple streams with visible demand. Keep display
   membership, focus and input unchanged. A stalled reader, picker
   thumbnail or remembered grant alone cannot sustain redraws. Stop on
@@ -356,7 +356,7 @@ whose video and audio timestamps match the frames' presentation times.
 Exercise protected-content policy, consumer crashes, revocation, and long
 recordings in hosted CI. Multi-output capture, direct-scanout transitions,
 hotplug, and suspend on physical hardware run as
-[seat-tier](../architecture/nucleus-runtime-architecture.md#session-testing) session tests,
+[seat-tier](../architecture/bitmeadow-runtime-architecture.md#session-testing) session tests,
 where physical DRM and session qualification belong.
 
 Real applications are qualified on the developer's machine against their
@@ -370,5 +370,5 @@ relies on that.
 The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
 of GPU time at 4K, against 0.7 ms once it is busy: a system trace shows the
 GPU still at its idle performance state then. The driver owns that state
-under the [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks),
+under the [clock policy](../architecture/bitmeadow-runtime-architecture.md#gpu-clocks),
 and nothing schedules around it.

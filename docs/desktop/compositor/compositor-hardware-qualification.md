@@ -4,7 +4,7 @@ A result applies to the tested runtime, device pair, topology and display
 mode. This document owns the procedures, the evidence and what stays
 [unobserved](#coverage-by-scenario). A failed case needs a regression test, the
 correction and a repeat of the cases it affects.
-Use the [session tiers](../../architecture/nucleus-runtime-architecture.md#session-testing).
+Use the [session tiers](../../architecture/bitmeadow-runtime-architecture.md#session-testing).
 A simulated transition verifies policy. A physical claim requires a seat
 observation on hardware offering the capability.
 
@@ -860,7 +860,7 @@ synthetic direct result and a single render node cannot establish
 those physical outcomes.
 
 Run these deterministic cases against the
-[presentation contract](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+[presentation contract](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation).
 Replay them when an owner, executor, import cache or display path changes.
 Start with the owning Swift fixture and a controlled completion order.
 Use a wire client for timing and release, GPU readback for pixels and
@@ -1934,7 +1934,7 @@ second GPU drove no display. Every run judged correctness only.
 The RTX 4090 ran the GPU lane with Vulkan validation and the
 virtual-display session lane. Every failure was injected, and the
 fixtures judged counts and order, never time. The
-[runtime architecture](../../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication)
+[runtime architecture](../../architecture/bitmeadow-runtime-architecture.md#cursor-topology-and-publication)
 owns the rules. Repeat these checks on each new presentation path.
 
 - **Imports.** Three fenced buffers, repainted every round, went to the
@@ -2050,7 +2050,7 @@ A cursor-only flip holds the display for a refresh, so while the pointer
 moves the client's frame intervals stray from the ones it drew at, by 2.7 ms
 p50 and 5.7 ms p95 at a steady 14 ms. Folding moves into frames the desktop
 expected changed none of this, which settled the
-[policy](../../architecture/nucleus-runtime-architecture.md#cursor-topology-and-publication).
+[policy](../../architecture/bitmeadow-runtime-architecture.md#cursor-topology-and-publication).
 The client's frames were composed, so motion over a directly scanned out
 game is unmeasured.
 
@@ -2133,12 +2133,12 @@ the actual revision and hardware before making product claims.
   differ from their predecessors in build identifier, dynamic strings
   and debug sections alone. No seat case was repeated on them.
 - Virtual displays and readbacks show views, borders, rules, images, text
-  and the cursor on [whole pixels](../../frameworks/ui/nucleus-ui-graphics-contract.md#backing-pixels)
+  and the cursor on [whole pixels](../../frameworks/ui/bitmeadow-ui-graphics-contract.md#backing-pixels)
   at every scale from 1 to 2. The same has not been looked at on a monitor.
   At 1.25 and 1.5 check a window's border, a separator, a focus ring, the
   cursor's tip and a window as its motion settles.
 
-Carry forward the [unverified cases](../../architecture/nucleus-runtime-architecture.md#verification-boundary).
+Carry forward the [unverified cases](../../architecture/bitmeadow-runtime-architecture.md#verification-boundary).
 Record the KWin comparison, native fullscreen scanout, actual device-loss
 retirement and full seat shutdown independently. Keep the Intel deadline
 trace open until a suitable device supplies it.

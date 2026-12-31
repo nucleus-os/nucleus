@@ -15,7 +15,7 @@ paragraph. Secure text never enters a search index, clipboard payload or
 browser projection.
 
 Follow the [application framework boundaries](application-framework-architecture.md)
-and the [existing editing contract](ui/nucleus-ui-api-contract.md#text-editing-input-methods-and-pasteboard).
+and the [existing editing contract](ui/bitmeadow-ui-api-contract.md#text-editing-input-methods-and-pasteboard).
 Keep this work in the existing owners until a consumer demonstrates a
 missing boundary.
 
@@ -82,7 +82,7 @@ controls own independent selections. Stop extension at their boundaries.
 Keep selection, keyboard focus and assistive focus distinct.
 
 Route extension, Select All and movement through the responder commands
-and gesture arbitration in [desktop foundations](ui/nucleus-ui-desktop-foundations-plan.md).
+and gesture arbitration in [desktop foundations](ui/bitmeadow-ui-desktop-foundations-plan.md).
 Use the owning host's conventions for click counts, word and paragraph
 selection, Shift extension, touch handles and context menus. Preserve
 pointer capture during drag, autoscroll the nearest eligible viewport
@@ -141,7 +141,7 @@ Preserve the window's input context, candidate geometry, marked range and
 undo history. Publish range changes through the [accessibility tree](ui/accessibility-architecture.md).
 Test native range conversions and actions on each supported host.
 
-For [Web Phase 5](../platforms/web/nucleus-web-platform-plan.md#phase-5--run-a-complete-application),
+For [Web Phase 5](../platforms/web/bitmeadow-web-platform-plan.md#phase-5--run-a-complete-application),
 carry forward the Phase 1 evidence. Exercise browser Find, application
 Find, copy, selection and composition together in the canvas application.
 Report each available capability separately. Use the real editing element

@@ -198,7 +198,7 @@ SDK support table and execution index to match the delivered host.
 
 ## Independent consumers
 
-After Phase 8, qualify [GameController](../../engine/nucleus-game-input-plan.md)
+After Phase 8, qualify [GameController](../../engine/bitmeadow-game-input-plan.md)
 with the standard gamepad layout, reconnect and focus changes. Exercise
 native audio sessions through interruption and route changes. Keep
 [NitroUI](../../frameworks/nitro-ui/nitro-ui-platform-plan.md) subject to

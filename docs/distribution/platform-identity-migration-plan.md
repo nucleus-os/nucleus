@@ -1,8 +1,8 @@
 # Platform identity migration plan
 
 Status: deferred until the owner records an approved public name and
-identifier map in the [brand architecture](../strategy/nucleus-brand-architecture.md).
-The current [product identity](../architecture/nucleus-runtime-architecture.md#product-identity)
+identifier map in the [brand architecture](../strategy/bitmeadow-brand-architecture.md).
+The current [product identity](../architecture/bitmeadow-runtime-architecture.md#product-identity)
 governs existing installations.
 
 Change each identity with every consumer of that contract. Preserve
@@ -56,7 +56,7 @@ existing package version.
 
 ## Phase 3 — Migrate the installed system
 
-Update the [session contract](../desktop/session/nucleus-session-contract.md),
+Update the [session contract](../desktop/session/bitmeadow-session-contract.md),
 session selector, shell and compositor basenames, helpers, PAM policy,
 service units, IPC addresses, reverse-DNS names, environment variables,
 package conflicts, XDG locations and owned filesystem leaves as one set.

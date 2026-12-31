@@ -95,9 +95,9 @@ hosts. The Web host has separate delivery checks.
   animation. NitroUI's renderer mutates NucleusUI views directly during
   commit. The host schedules presentation. On native hosts, animations
   and momentum scrolling run on the render executor
-  under the [presentation rules](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+  under the [presentation rules](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** Its [layout solver](../ui/nucleus-ui-api-contract.md#layout-model)
+- **NucleusUI owns the view hierarchy.** Its [layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model)
   uses native child order, control measurements and baselines.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
   at build time. On Nucleus the provider adapts the generated interface
@@ -127,7 +127,7 @@ same Swift path as a Swift-authored root.
 Start with direct synchronous calls. Preserve identity, property resets,
 child order, read-after-write behavior and synchronous event decisions.
 Resolve opaque handles against the live owner and generation. Release
-listeners and invalidate handles on detach. Follow the [Web host rules](../../platforms/web/nucleus-web-platform-plan.md#swift-and-javascript)
+listeners and invalidate handles on detach. Follow the [Web host rules](../../platforms/web/bitmeadow-web-platform-plan.md#swift-and-javascript)
 for reentry, string conversion and memory growth. Avoid reading a string
 back across the boundary when JavaScript already owns the current value.
 Combine writes only where a measured cost warrants it and no intervening
@@ -295,7 +295,7 @@ commit, with no partial frame.
 ## Phase 4 — Qualify an interactive native application
 
 Complete [native integration Phase 4](nitro-ui-native-integration-plan.md#phase-4--prove-interaction-and-collection-parity)
-using [desktop foundations](../ui/nucleus-ui-desktop-foundations-plan.md)
+using [desktop foundations](../ui/bitmeadow-ui-desktop-foundations-plan.md)
 Phases 1 through 3. Keep hardware-dependent input discoverable.
 
 - **Pointer.** Support mouse buttons, hover, wheel and trackpad scroll
@@ -323,7 +323,7 @@ Phases 1 through 3. Keep hardware-dependent input discoverable.
   them, on the render executor.
   User and React callbacks stay on their UI owner. Deliver completion for
   the presented revision once, even if React replaces the view meanwhile.
-- **Presentation relationships.** Bind the [native presentation graph](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+- **Presentation relationships.** Bind the [native presentation graph](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
   through typed properties, commands and terminal events. Exercise a shared
   progress value driving geometry, opacity and material strength. Establish
   gesture authority on the UI actor before delegating a bounded property.

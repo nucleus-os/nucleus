@@ -93,7 +93,7 @@ equal recordings by content. When the backing size, color range and image
 dependencies are stable and every command is localizable, the renderer
 copies the prior backing, clears only the outward-rounded pixel damage,
 and replays contributing commands in order under that clip. Large bounded
-recordings use a [coverage index](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
+recordings use a [coverage index](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation).
 Short or uncertain recordings replay in full. A replaced image can
 change pixels outside the view's local damage, so its new generation
 requires a full backing repaint. First paint, size changes, invalid
@@ -358,7 +358,7 @@ a hook without changing geometry. Run pending hooks in parent-before-child
 order, skip detached recipients and revisit branches scheduled during a
 hook before displaying the result.
 
-[Pixel alignment](nucleus-ui-graphics-contract.md#backing-pixels) belongs to
+[Pixel alignment](bitmeadow-ui-graphics-contract.md#backing-pixels) belongs to
 the renderer. Setting `isHidden` collapses an
 arranged view. Style visibility `.hidden` reserves space and `.excluded`
 zeros the subtree. Overflow `.clip` and `.scroll` clip to bounds. Scroll

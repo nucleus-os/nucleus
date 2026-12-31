@@ -32,12 +32,12 @@ Complete. Follow a discrete edit from input through retirement.
 | Publication | [Application services](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) | Each window supplies roots to one shared scene. The publisher can carry another window's edits. |
 | Scheduling | [Executor](../../../platforms/apple/Sources/ApplePresentation/AppleRenderExecutor.swift) and [presenter](../../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift) | The render thread adopts publications in order. The publisher can reuse an unexpired offer. Accepted plans identify unrelated edits and animation. |
 | Asynchronous work | [Application services](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) and render executor | The main actor retries blocked publishers. The render thread routes image readiness by consumer and resource generation. |
-| Admission and retirement | [Presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks) | Preserve the generation check at commit, two outstanding slots per window, independent retirement and the distinction between GPU completion and visible presentation. |
+| Admission and retirement | [Presentation clocks](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks) | Preserve the generation check at commit, two outstanding slots per window, independent retirement and the distinction between GPU completion and visible presentation. |
 
 The [two-window control](../../graphics/application-render-qualification.md#mac-application-window-demand)
 confirmed redundant submissions. The [fullscreen probe](../../graphics/application-render-qualification.md#fullscreen-motion-remains-open)
 identified lost intermediate layouts. Neither explains all steady-state
-latency. The [desktop keymap](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys)
+latency. The [desktop keymap](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys)
 now assigns native editing interpretation to AppKit and command execution
 to the shared responder chain. Implementation stays in the desktop plans.
 

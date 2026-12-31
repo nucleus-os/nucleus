@@ -1,7 +1,7 @@
 # Scrolling architecture
 
 This document owns scrolling for every view and host: tracking, motion,
-prepared content, floating views and observers. The [UI contract](nucleus-ui-api-contract.md#layout-scrolling-and-collection-identity)
+prepared content, floating views and observers. The [UI contract](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 holds what an application sees. The [rendering architecture](../../graphics/rendering-architecture.md)
 owns animation in general, frame timing and late input sampling. The scroll
 position is the clip view's [bounds origin](bounds-origin-model.md).
@@ -242,7 +242,7 @@ renderer only `ScrollOffsetSource`, two protocols beside the engine.
 
 ### Followers
 
-Whatever follows the offset does so through the [presentation graph](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation),
+Whatever follows the offset does so through the [presentation graph](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation),
 so the renderer places it in the frame that shows the content.
 
 - `ScrollView.addFloatingSubview(_:for:)` keeps a view in place on one axis and
@@ -259,7 +259,7 @@ so the renderer places it in the frame that shows the content.
 
 | Host | Input during a UI stall | Approach |
 | --- | --- | --- |
-| Linux | The [connection's own thread](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation) already receives it | A granted gesture goes from there to its session |
+| Linux | The [connection's own thread](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation) already receives it | A granted gesture goes from there to its session |
 | macOS | AppKit delivers events on the main thread, and its own background tracking is private to `NSScrollView` | Glides and bounces run in the renderer. When system momentum begins, our own glide starts and the system's deltas are dropped, which honors the user's inertia setting. A drag still needs the main thread |
 | Windows | The window thread, which also runs the UI | Glides run in the renderer. A drag needs the window thread |
 | Android | The view's thread | Glides run in the renderer. A drag needs the view's thread |
