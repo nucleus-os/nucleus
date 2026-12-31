@@ -114,6 +114,22 @@ final class MobileProbe: UIResponder, UIKitApplication {
                         }
                         page.bind(connection)
                         root.page = page
+                        if CommandLine.arguments.contains("--focus") {
+                            WindowFrameProbe.capture = nil
+                            self.host?.onActive = nil
+                            Task { @MainActor in
+                                do {
+                                    try await Task.sleep(for: .seconds(1))
+                                    try await page.checkRefocus(connection)
+                                    self.report("passed refocus edits=3")
+                                    exit(0)
+                                } catch {
+                                    self.report("failed refocus \(error)")
+                                    exit(1)
+                                }
+                            }
+                            return
+                        }
                     } else {
                         // Returning from the switcher can leave the surface unchanged.
                         // Give the probe a real edit before requiring another drawable.

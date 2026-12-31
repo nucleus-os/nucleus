@@ -99,12 +99,24 @@ final class EditorInput: UIView, UITextInput, TextInputAdapter {
     }
 
     func textInputDidActivate(_ client: any TextInputClient) {
+        // The native responder belongs to the surface. Only its document
+        // changes when focus moves between retained editors.
+        let continuing = isFirstResponder
+        let delegate = continuing ? inputDelegate : nil
+        delegate?.textWillChange(self)
+        delegate?.selectionWillChange(self)
         session = EditingSession()
         self.client = client
         configure(client)
-        surface?.syncFocus()
+        delegate?.selectionDidChange(self)
+        delegate?.textDidChange(self)
+        if !continuing { surface?.syncFocus() }
     }
     private func configure(_ client: any TextInputClient) {
+        let old = (
+            keyboardType, isSecureTextEntry, autocorrectionType, spellCheckingType,
+            autocapitalizationType
+        )
         let hints = client.textInputHints
         let type = client.textInputContentType
         isSecureTextEntry = type == .password || type == .pin || hints.contains(.sensitiveData)
@@ -121,27 +133,31 @@ final class EditorInput: UIView, UITextInput, TextInputAdapter {
         spellCheckingType = !isSecureTextEntry && hints.contains(.spellcheck) ? .yes : .no
         autocapitalizationType =
             !isSecureTextEntry && hints.contains(.autocapitalize) ? .sentences : .none
+        if isFirstResponder
+            && old != (
+                keyboardType, isSecureTextEntry, autocorrectionType, spellCheckingType,
+                autocapitalizationType
+            )
+        {
+            reloadInputViews()
+        }
     }
     func textInputDidDeactivate(_ client: any TextInputClient) {
         guard self.client === client else { return }
         self.client = nil
         session = EditingSession()
-        resignFirstResponder()
-        surface?.syncFocus()
+        // Window resigns the previous client before asking its replacement
+        // to accept focus. Invalidate old positions immediately, but only
+        // return native focus to the surface if the handoff ends empty.
+        guard isFirstResponder else { return }
+        Task { @MainActor [weak self, session] in
+            guard let self, self.session === session, self.isFirstResponder else { return }
+            self.surface?.syncFocus()
+        }
     }
     func textInputDidChangeState(_ client: any TextInputClient, cause: TextInputChangeCause) {
         guard self.client === client, !editing else { return }
-        let old = (
-            keyboardType, isSecureTextEntry, autocorrectionType, spellCheckingType,
-            autocapitalizationType
-        )
         configure(client)
-        if old != (
-            keyboardType, isSecureTextEntry, autocorrectionType, spellCheckingType,
-            autocapitalizationType
-        ) {
-            reloadInputViews()
-        }
         guard cause == .other else { return }
         inputDelegate?.textWillChange(self)
         inputDelegate?.selectionWillChange(self)

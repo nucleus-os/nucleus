@@ -54,6 +54,12 @@ package final class SceneSurface: UIView {
         editor.surface = self
         addSubview(editor)
         connection.window.installTextInputAdapter(editor)
+        // Let UIKit distinguish a completed tap from a pan, a cancelled
+        // touch or a back gesture. The tapped control still gets its input.
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutsideEditor))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        addGestureRecognizer(tap)
         keyboardLayoutGuide.followsUndockedKeyboard = true
         keyboardLayoutGuide.usesBottomSafeArea = false
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
@@ -152,6 +158,22 @@ package final class SceneSurface: UIView {
     func syncFocus() {
         guard window != nil, connection?.scene.activationState == .active else { return }
         if editor.client != nil { editor.becomeFirstResponder() } else { becomeFirstResponder() }
+    }
+
+    @objc private func tappedOutsideEditor(_ tap: UITapGestureRecognizer) {
+        dismissKeyboardIfOutsideEditor(at: tap.location(in: self))
+    }
+
+    package func dismissKeyboardIfOutsideEditor(at point: CGPoint) {
+        guard let connection, connection.scene.activationState == .active,
+            let client = editor.client, connection.window.firstResponder === client
+        else { return }
+        var view = connection.scene.hitTest(at: Point(x: point.x, y: point.y))?.view
+        while let candidate = view {
+            if candidate is any TextInputClient { return }
+            view = candidate.superview
+        }
+        _ = connection.window.makeFirstResponder(nil)
     }
 
     override package func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

@@ -182,12 +182,52 @@ new input and left the detached accessibility action inert.
 | Back | Preview, swap bounds, cancel without losing text, ignore a late end and commit once on the next attempt | Exercise a real edge swipe and system interruption. Use the focused stack once [navigation](../../frameworks/application-navigation-plan.md) supplies it. |
 
 On a signed device, wait for the first presentation report and press
-Open. Edit Title, Password and Notes. Use disposable text. Dismiss the
-keyboard first, then cancel and repeat the leading-edge gesture. Check
-that cancellation preserves the field contents. On tablets repeat with
+Open. Edit Title, Password and Notes. Use disposable text. Move among
+all three fields without losing the keyboard. Verify masked input,
+then return to plain text. Tap empty space to dismiss, then cancel
+and repeat the leading-edge gesture. Check that cancellation preserves
+the field contents. On tablets repeat with
 two active scenes and external input. The [phone service check](#physical-service-check)
 covers editing and the app switcher. It does not qualify the back gesture,
 external input or physical tablets.
+
+The [UIKit editor](../../../platforms/ios/Sources/UIKitHost/EditorInput.swift)
+owns native focus across a synchronous field handoff. Each document
+gets fresh positions and its own keyboard traits. A deferred return
+of focus to the surface applies only to the same empty editing session.
+The Simulator inspects native focus before the incoming field accepts
+it, rejects stale ranges and checks dismissal outside the editors.
+Verify the actual keyboard animation and tap recognizer on a phone.
+
+December 31 UTC, Xcode 27.3. On the 14 Pro Max (iOS 27.4) the observer
+confirmed uninterrupted keyboard focus and correct typing across Title,
+Password and Notes in `20261231T073403.591Z-3450281405`. Compact phone
+and iPad mini Simulator run `20261231T073701.152Z-3559499495` passed
+the handoff, secure entry, outside-tap policy and focus release checks.
+The Simulator invokes the dismissal handler directly.
+
+On the same phone the keyboard reopened after outside dismissal in
+`20261231T073640.916Z-1956656121`, but the focus ring and edits stopped
+updating. A device replay showed that the native editor and retained
+field had focus and accepted inserts. Frame delivery stalled after
+publication with no submissions outstanding. The [Metal presenter](../../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
+kept a drawable after its reply missed the deadline. Release that
+expired offer immediately while retaining demand for the next frame.
+An older reply must never release a newer offer.
+
+Launch the signed internal fixture with `--focus` in portrait. It opens
+the controls and runs three tap, edit and dismissal cycles. Each
+requires native and retained focus, a character added to the model,
+successful GPU retirement from a subsequent publication and a return
+to surface focus. Three launches of `20261231T074420.328Z-3430618282`
+passed all nine cycles. This exercises the input adapter and Metal.
+It cannot establish the pixels seen or the timing of a physical tap.
+In a separate interactive launch the observer confirmed that both the
+focus ring and new characters reappeared consistently after dismissal.
+Compact phone and iPad mini passed `20261231T074436.639Z-3129862711`.
+The Mac host and presentation suites passed on the Air
+(`20261231T074404.654Z-2502264520`) and Studio
+(`20261231T074632.846Z-126270857`).
 
 Linux UI run `20261231T034243.423Z-3545400845` covered cancellation
 with queued input and reused the Android host lifecycle result. Studio

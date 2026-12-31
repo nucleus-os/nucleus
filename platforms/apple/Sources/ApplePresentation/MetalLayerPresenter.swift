@@ -265,9 +265,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             return
         }
         #endif
-        guard let current = offered?.target,
-            current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
-        else { return }
+        guard let current = offered?.target, current == target else { return }
+        guard current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
+        else {
+            // Keep the pending draw, but release this expired offer now.
+            // The display link may need its slot to deliver the next one.
+            offered = nil
+            return
+        }
         render(attachment, target: target)
     }
 

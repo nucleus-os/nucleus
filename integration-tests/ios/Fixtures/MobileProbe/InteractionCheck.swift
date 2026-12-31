@@ -1,13 +1,20 @@
 import NucleusUI
 import UIKit
 import UIKitHost
+#if !targetEnvironment(simulator)
+import NucleusPresentation
+#endif
 
 /// The same controls remain available after a device reports its first drawable.
 @MainActor
 final class InteractionPage {
     let open = Button(title: "Open")
     let field = TextField()
+    #if targetEnvironment(simulator)
+    let secret = FocusCheckField(isSecure: true)
+    #else
     let secret = TextField(isSecure: true)
+    #endif
     let area = TextView()
     let load = Button(title: "Import text")
     let save = Button(title: "Export notes")
@@ -161,9 +168,67 @@ final class InteractionPage {
             unsafe fflush(stdout)
         }
     }
+
+    #if !targetEnvironment(simulator)
+    private var retiredEdit = 0
+    func checkRefocus(_ connection: UIKitConnection) async throws {
+        let surface = connection.surface
+        let input = surface.textInput
+        let finger = NSObject()
+        defer { WindowFrameProbe.capture = nil }
+        func tap(_ x: CGFloat, _ y: CGFloat) {
+            let point = CGPoint(x: x, y: y)
+            let time = CACurrentMediaTime()
+            surface.contact(finger, phase: .touchDown, tool: .finger, at: point, time: time)
+            surface.dismissKeyboardIfOutsideEditor(at: point)
+            surface.contact(finger, phase: .touchUp, tool: .finger, at: point, time: time + 0.01)
+        }
+        tap(60, 170)
+        try await Task.sleep(for: .milliseconds(500))
+        for i in 1...3 {
+            tap(60, 230)
+            try await Task.sleep(for: .milliseconds(650))
+            guard field.isFocused, (input as? UIView)?.isFirstResponder == true else {
+                throw Failure("refocus \(i)")
+            }
+            let before = field.stringValue.count
+            input.insertText("x")
+            guard field.stringValue.count == before + 1 else { throw Failure("insert \(i)") }
+            WindowFrameProbe.capture = { [weak self, id = connection.id] window, _ in
+                guard window == id else { return nil }
+                return WindowFrameProbe { [weak self] _, event in
+                    if case .retired(_, true, _) = event {
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.retiredEdit = max(self.retiredEdit, i)
+                        }
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(750))
+            guard retiredEdit == i else { throw Failure("edit did not retire \(i)") }
+            WindowFrameProbe.capture = nil
+            tap(10, 210)
+            try await Task.sleep(for: .milliseconds(800))
+            guard surface.isFirstResponder, !field.isFocused else { throw Failure("dismiss \(i)") }
+        }
+    }
+    #endif
 }
 
 #if targetEnvironment(simulator)
+// Inspect UIKit between the previous field resigning and the new one
+// activating. Checking only after the tap misses a dismiss/reopen cycle.
+final class FocusCheckField: TextField {
+    weak var keyboard: UIView?
+    private(set) var keptFocus = false
+
+    override func becomeFirstResponder() -> Bool {
+        keptFocus = keyboard?.isFirstResponder == true
+        return super.becomeFirstResponder()
+    }
+}
+
 private final class StrokeView: View {
     var received: [Event] = []
     override func handleEvent(_ event: Event) -> EventHandling {
@@ -327,8 +392,9 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     guard field.stringValue == "ac花", !field.hasMarkedText else {
         throw Failure("composition cancellation")
     }
+    secret.keyboard = input as? UIView
     guard try element("Password").accessibilityActivate(),
-        connection.window.firstResponder === secret
+        connection.window.firstResponder === secret, secret.keptFocus
     else { throw Failure("secure focus") }
     input.insertText("abc")
     input.replace(r, withText: "bad")
@@ -345,7 +411,12 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     guard try element("Password").accessibilityValue == nil, try element("Open") === open else {
         throw Failure("secure semantics or unstable identity")
     }
-    guard connection.window.makeFirstResponder(area) else { throw Failure("multiline focus") }
+    touch(.touchDown, 350, 5)
+    touch(.touchUp, 350, 5.01)
+    await Task.yield()
+    guard connection.window.firstResponder === area, input.isSecureTextEntry == false,
+        (input as? UIView)?.isFirstResponder == true, input.text(in: all) == nil
+    else { throw Failure("multiline focus or stale password range") }
     input.insertText("one")
     input.insertText("\n")
     input.insertText("two")
@@ -354,7 +425,23 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     guard await area.copySelection() else { throw Failure("copy") }
     area.stringValue = ""
     guard await area.paste(), area.stringValue == "one\ntwo" else { throw Failure("paste") }
-    _ = connection.window.makeFirstResponder(nil)
+    touch(.touchDown, 290, 6)
+    touch(.touchUp, 290, 6.01)
+    guard connection.window.firstResponder === secret, secret.keptFocus,
+        input.isSecureTextEntry == true
+    else { throw Failure("tap lost keyboard focus") }
+    guard connection.window.makeFirstResponder(field), input.isSecureTextEntry == false else {
+        throw Failure("return to plain editor")
+    }
+    surface.dismissKeyboardIfOutsideEditor(at: CGPoint(x: 60, y: 230))
+    surface.dismissKeyboardIfOutsideEditor(at: CGPoint(x: 60, y: 290))
+    guard connection.window.firstResponder === field else { throw Failure("editor tap dismissed") }
+    surface.dismissKeyboardIfOutsideEditor(at: CGPoint(x: 10, y: 60))
+    guard connection.window.firstResponder == nil else { throw Failure("outside tap kept focus") }
+    for _ in 0..<20 where !surface.isFirstResponder {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    guard surface.isFirstResponder else { throw Failure("keyboard stayed after leaving editors") }
     surface.bounds.size = size
     surface.layoutIfNeeded()
     let bounds = CGRect(x: 0, y: 0, width: 800, height: 1000)
