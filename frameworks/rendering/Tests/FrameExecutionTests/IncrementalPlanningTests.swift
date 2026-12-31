@@ -123,9 +123,21 @@ import Testing
 
     @Test func sparseRebindingAcrossEveryLeafSharesGeometry() throws {
         let store = try make(1919, painted: true)
+        // One unrelated solid outside this output must not disable the
+        // index for the other 1,920 appearances.
+        var outside = Transaction(contextId: compositorContextId)
+        outside.created = [
+            LayerCreated(
+                nodeId: 1921, kind: .container, position: .init(x: 50_000, y: 0),
+                anchorPoint: .init(), bounds: .init(w: 1, h: 1),
+                visualStyle: VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
+        ]
+        outside.inserted = [.init(nodeId: 1921, parentId: 0, index: .max)]
+        try store.ingest(outside).get()
         let compiler = CompiledScene()
         let initial = try #require(store.publish())
         let first = draft(initial, store: store, compiler: compiler, history: .init())
+        try #require(first.plan.reusable && first.plan.ops.count == 1920)
         var history = CompositionHistory()
         history.drawing = .init(first.plan)
         history.isIntact = true
@@ -548,6 +560,91 @@ import Testing
         #expect(joined.registration(for: handles[4]) == nil)
         #expect(Set(joined.dynamic.keys) == [handles[1]])
         #expect(compiler.paintLookups == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func offscreenChildReentersThroughParentWithItsLatestPaint(underGlass: Bool) throws {
+        let store = try make(32, painted: true)
+        let compiler = CompiledScene()
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [
+            .init(
+                nodeId: 34, kind: .container, position: .init(x: 512, y: 10),
+                anchorPoint: .init(), bounds: .init(w: 10, h: 10)),
+            .init(
+                nodeId: 35, kind: .container, position: .init(), anchorPoint: .init(),
+                bounds: .init(w: 10, h: 10), initialContent: .paint(.init(raw: 1))),
+        ]
+        setup.inserted = [
+            .init(nodeId: 34, parentId: 0, index: .max),
+            .init(nodeId: 35, parentId: 34, index: 0),
+        ]
+        if underGlass {
+            var glass = LayerCreated(
+                nodeId: 36, kind: .container,
+                position: .init(x: 480, y: 0), anchorPoint: .init(), bounds: .init(w: 32, h: 32))
+            glass.backdropAttachment = BackdropAttachment(
+                materialRole: .default, clearBlurSigma: 2, blendingMode: .withinWindow,
+                state: .active, appearance: .auto, emphasized: false, mask: .none,
+                shape: .rect((0, 0, 32, 32)))
+            setup.created.append(glass)
+            setup.inserted.append(.init(nodeId: 36, parentId: 0, index: .max))
+        }
+        try store.ingest(setup).get()
+        var history = CompositionHistory()
+        history.format = .init(width: 512, height: 512, range: .standard)
+        for (step, x) in [512, 512, 511, 510, 512, 540, -10, -9, 12].enumerated() {
+            if step > 0 {
+                var edit = Transaction(contextId: compositorContextId)
+                if step != 1 {
+                    var move = LayerPropertyUpdate(nodeId: 34)
+                    move.position = .init(x: Float(x), y: 10)
+                    edit.propertyUpdates = [move]
+                }
+                edit.paintReplacements = [.init(nodeId: 35, paint: .init(raw: UInt64(step + 1)))]
+                try store.ingest(edit).get()
+            }
+            let sample = try #require(store.publish())
+            let next = draft(sample, store: store, compiler: compiler, history: history)
+            let plan = next.plan
+            try #require(plan.reusable && plan.reused == (step > 0), "step \(step)")
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: sample.tree, damage: sample.damage, target: target, frame: plan.frame)
+            #expect(plan.drawn == fresh.drawn)
+            let visible = x > -10 && x < 512
+            #expect(plan.ops.count == (visible ? 34 : 33) + (underGlass ? 1 : 0))
+            #expect(
+                plan.resourceSummary.textureReferences == fresh.resourceSummary.textureReferences)
+            let expected = fresh.damage(since: history.layers, preservesContents: history.isIntact)
+            #expect(next.repair.damage.repair == expected.repair)
+            #expect(next.repair.damage.presented == expected.presented)
+            let full = FrameComposition(
+                fresh, output: plan.bounds, repair: expected.repair, paints: next.content.paints)
+            #expect(next.repair.composition.passes == full.passes)
+            let acquired = next.repair.composition.repairing(
+                nil, of: plan, paints: next.content.paints)
+            let complete = FrameComposition(
+                fresh, output: plan.bounds, repair: nil, paints: next.content.paints)
+            #expect(acquired.passes == complete.passes)
+            #expect(acquired.paintings.map(\.reference) == complete.paintings.map(\.reference))
+            if step == 1 {
+                // A different target can see the child without an edit.
+                let wide = RenderTargetAssembly.make(
+                    .init(
+                        outputId: 1, logicalRect: .init(width: 1024, height: 512),
+                        pixelSize: .init(width: 1024, height: 512), fractionalScale: 1))
+                let changed = compiler.view.plan(
+                    for: sample, previous: plan, damage: [:], target: wide,
+                    frame: FrameInfo(outputId: 1), rootContexts: [compositorContextId],
+                    rootLayerIDs: nil, lockContexts: nil, retain: true, sampleTime: nil)
+                let reference = PresentationWalk.buildFramePlan(
+                    tree: sample.tree, target: wide, frame: changed.frame)
+                #expect(!changed.reused && changed.ops.count == plan.ops.count + 1)
+                #expect(changed.drawn == reference.drawn)
+            }
+            history.drawing = .init(plan)
+            history.isIntact = true
+        }
     }
 
     @Test func clippedPaintsLeaveAndReturnWithoutMovingOtherPages() throws {

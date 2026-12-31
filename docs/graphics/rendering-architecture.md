@@ -150,11 +150,16 @@ occlusion or a filter, remote content, capture roots or session lock.
 Within one retained order, use the appearance's position for drawings,
 geometry edits and paint replacements. Sealing releases the full walk's
 drawing dictionary. A drawing page holds sixteen adjacent positions,
-including empty slots for clipped layers. A patch derives each drawing
-from its command range in the new walk and writes it at the retained
-position. A previous plan keeps its own pages. Compare positions only
-across an exact predecessor. Across unrelated plans match appearances
-by layer ID and occurrence.
+including empty slots for clipped layers. An operation entirely outside
+the output depends only on its placement and the target. Keep its place
+even when culling all its commands. An operation hidden by another
+layer's opaque pixels depends on that layer too. If coverage removed
+such an operation, decline retention for this output.
+
+A patch derives each drawing from its command range in the new walk
+and writes it at the retained position. A previous plan keeps its own
+pages. Compare positions only across an exact predecessor. Across
+unrelated plans match appearances by layer ID and occurrence.
 
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
 group sixteen appearances per leaf. Retained texture commands name their
@@ -170,9 +175,10 @@ paintings. A sampled layer, a skipped base or a local damage mapping on
 either side takes the normal walk. A clipped layer keeps its position
 even when it emits no commands. The branch counts locate current commands
 without rewriting later pages. A non-opaque painting above the last
-opaque draw can enter or leave the clip. Damage its new or old area and
-move the affected filter indices. Rebuild if a window-relative filter
-boundary or occlusion would need a new decision.
+opaque draw can enter or leave the clip or output. Lower the current
+binding on reentry, including changes made while outside. Damage its
+new or old area and move the affected filter indices. Rebuild if a
+window-relative filter boundary or occlusion would need a new decision.
 
 Sharing a painting changes no placement. Each retained texture command
 names one layer's painting. A layer occurs at most once and uses at most
@@ -208,7 +214,12 @@ paint handle once. Carry that location through the repair pieces so
 dependency discovery and draw construction need no further tree walk.
 The forward walk reuses the same description for direct drawing, image
 dependencies and glyph eligibility. It combines the extents of repeated
-uses. Flat command streams already address bound commands directly.
+uses. When the composition consists of one draw with no imports or
+images, its ordered painting requests already identify every texture
+read by that pass. The [graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+uses those requests directly. For other compositions determine the
+reads of each pass from its own pieces so the last reader stays exact.
+Flat command streams already address bound commands directly.
 
 Geometry edits rebuild the affected masks. Painting replacements share
 them with older frames. A version token identifies the immediate

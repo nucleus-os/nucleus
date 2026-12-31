@@ -1,6 +1,6 @@
 # Native frame cost plan
 
-Status: active. Phases 1–3 are complete. Phase 4 is next.
+Status: active. Phases 1–4 are complete. Phase 5 is next.
 This is the [native UI](../README.md#native-ui)
 review before NitroUI platform Phase 2. The [structural checks](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
 passed. The cost of delivering a Swift edit remains open.
@@ -174,15 +174,26 @@ output demand and bounded memory. Retain only work shared by consumers
 with the same validity conditions. Remove experimental paths before
 qualification.
 
+**Result.** [The offscreen control](../frameworks/ui/native-layout-qualification.md#retaining-plans-across-output-edges)
+retained all 250 plans on Studio, Air and Linux. Keep stable slots for
+operations outside the target. Opaque occlusion still requires a full
+walk. Reuse the ordered painting requests for a single draw without
+external inputs. This saved work on Studio. Keep per-output repair and
+per-pass reads for other cases. Ancestor motion, hidden paint changes,
+new targets, full repair, glass and repeated reads passed. All 1,500
+comparisons matched fresh pixels across Metal and Vulkan. Air did less
+work but had a higher tail in the offscreen pair. Check the ordinary
+workload separately.
+
 ## Phase 5 — Qualify the result and review the baseline
 
 Compare the final ordinary build with the Phase 1 ordinary control.
 Rerun the control under the same conditions. Alternate build order
 across matched launches. Use launch pairs as independent observations.
 Report the median for the 31 largest edits and p99 across all 250.
-Show variation and unresolved comparisons. If neither prototype
-survives, review the controls and findings without repeating identical
-builds as a before-and-after comparison.
+Show variation and unresolved comparisons. Keep the offscreen case as
+a separate regression control so its gain cannot mask a regression in
+the ordinary workload.
 Repeat the [physical list](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass),
 table, active scrolling, first edit after idle and continuous animation
 on the Studio, Air and Linux workstation at their own display rates.

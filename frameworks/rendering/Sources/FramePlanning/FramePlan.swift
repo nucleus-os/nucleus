@@ -360,6 +360,13 @@ package struct FrameInfo: Sendable {
         self.frameSerial = frameSerial
         self.fullDamage = fullDamage
     }
+
+    func excludes(_ area: RegionRect) -> Bool {
+        width > 0 && height > 0
+            && (Int64(area.x) >= Int64(width) || Int64(area.y) >= Int64(height)
+                || Int64(area.x) + Int64(area.width) <= 0
+                || Int64(area.y) + Int64(area.height) <= 0)
+    }
 }
 
 /// Counts of the commands kept. In a retained plan each texture names
@@ -688,6 +695,7 @@ package struct FramePlan: Sendable {
         package internal(set) var visited = 0
         package internal(set) var lowered = 0
         package internal(set) var coverageChecks = 0
+        var occluded = false
         package internal(set) var copied = 0
         package internal(set) var rebound = 0
     }
@@ -963,8 +971,6 @@ package struct FramePlan: Sendable {
         kept.reserveCapacity(ops.count)
         var keptOwners: [Int?] = []
         keptOwners.reserveCapacity(ops.count)
-        let frameWidth = Int64(frame.width)
-        let frameHeight = Int64(frame.height)
         for index in ops.indices.reversed() {
             let (op, owner) = (ops[index], owners[index])
             sampling.removeAll {
@@ -975,20 +981,17 @@ package struct FramePlan: Sendable {
             var filter: BackdropDependency?
             if filters.last?.operation == index { filter = filters.removeLast() }
             let bounds = op.footprint
-            if let bounds, frameWidth > 0, frameHeight > 0,
-                Int64(bounds.x) >= frameWidth || Int64(bounds.y) >= frameHeight
-                    || Int64(bounds.x) + Int64(bounds.width) <= 0
-                    || Int64(bounds.y) + Int64(bounds.height) <= 0
-            {
-                continue
-            }
             if let bounds {
+                if frame.excludes(bounds) { continue }
                 let footprint =
                     output.isEmpty ? Region(bounds) : Region(bounds).intersection(output)
                 let readsBackdrop =
                     !backdropInputs.isEmpty
                     && !footprint.intersection(backdropInputs).isEmpty
-                if !readsBackdrop && opaque.contains(bounds) { continue }
+                if !readsBackdrop && opaque.contains(bounds) {
+                    work.occluded = true
+                    continue
+                }
                 if case .textureQuad(let quad) = op, quad.role == .content,
                     let handle = quad.texture, handle.isValid
                 {

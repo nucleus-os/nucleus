@@ -77,9 +77,9 @@ struct RetainedPlan: Sendable {
         _ plan: FramePlan, snapshot: RenderSnapshot, target: RenderTarget,
         contexts: [ContextID], roots: [UInt64]?
     ) {
-        // The stable topology path needs one placement per layer and
-        // complete visibility. A hidden operation, remote expansion, or
-        // external producer needs the full contribution and coverage walk.
+        // Offscreen operations depend only on their placement and target.
+        // Occluded ones also depend on other placements, so changes to
+        // those still require the full coverage walk.
         guard
             Self.fits(
                 appearances: plan.appearances.count, operations: plan.ops.count,
@@ -87,7 +87,7 @@ struct RetainedPlan: Sendable {
             (roots?.count ?? 0) <= plan.appearances.count,
             snapshot.tree.layers.changed.count <= plan.appearances.count,
             plan.work.visited == plan.appearances.count,
-            plan.ops.count == plan.work.lowered, !plan.needsExtendedRange,
+            !plan.work.occluded, !plan.needsExtendedRange,
             !plan.resourceSummary.hasOtherTextures
         else { return nil }
         source = snapshot.source
@@ -273,7 +273,13 @@ extension FramePlan {
             let range = ops.range(of: placement)
             let start = cursor
             while cursor < patch.ops.count && patch.owners[cursor] == owner { cursor += 1 }
-            let source = start..<cursor
+            // A single painting outside the output leaves the same empty
+            // slot as one clipped out by a parent. The ordinary visibility
+            // rules below still reject opaque crossings and filter changes.
+            var source = start..<cursor
+            if source.count == 1, let area = patch.ops[start].footprint, frame.excludes(area) {
+                source = start..<start
+            }
             if range.isEmpty && source.isEmpty { continue }
             replacements.append(.init(owner: placement, source: source))
             if range.count != source.count {

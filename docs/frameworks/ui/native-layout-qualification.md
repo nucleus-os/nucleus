@@ -3792,7 +3792,8 @@ scene. Runs were Studio `20261231T220904.106Z-2110165030`, Air
 **A single culled draw.** Adding 960 painted views outside the output
 caused 250 rebuilds on each host. [Culling](../../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
 removed their draws. [Plan retention](../../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
-requires the surviving operation count to equal the number lowered.
+at the time required the surviving operation count to equal the number
+lowered. See the [subsequent correction](#retaining-plans-across-output-edges).
 Isolate this on each Mac with the smaller UI payload. Place one static
 1 × 1 colored view at x = 1, then x = 50,000 in a separate launch.
 The same 250 edits went from zero to 250 rebuilds. Repair area, drawn
@@ -3871,6 +3872,81 @@ for the lower compilation work and the measured capture and release
 cost including construction. Recheck total latency in qualification.
 Leave UI staging unchanged because reading a live recording after
 traversal can pair it with the wrong captured revision.
+
+### Retaining plans across output edges
+
+December 31, 2026 UTC. Repeat the [offscreen control](#where-table-frames-spend-time)
+with the ordinary UI payload and [published sequence](#publishing-accepted-changes).
+Place a single stationary opaque 1 × 1 view at x = 50,000. Use the
+[same physical table](#cost-of-supplying-table-edits) on all three hosts.
+
+**Visibility.** Hold the single draw change below fixed. Restore only
+the previous admission rule, then run the new rule. The previous rule
+failed the zero-rebuild assertion on every host, with 250 rebuilds in
+250 steps. The new rule passed with zero. Each launch showed 250 frames.
+The median number of repair candidates fell from 1,922 to 242 on Studio
+and Linux and 243 on Air.
+
+| Host | Median plan ms | Mean callback to submit ms | p99 callback to submit ms | Previous rule | New rule |
+| --- | ---: | ---: | ---: | --- | --- |
+| Studio | 3.030 → 0.296 | 5.33 → 3.17 | 6.16 → 5.16 | `20261231T224321.341Z-3012906628` | `20261231T224358.406Z-3474376481` |
+| Air | 3.192 → 0.405 | 5.67 → 5.75 | 6.91 → 8.03 | `20261231T224237.468Z-199922415` | `20261231T224359.367Z-4288881523` |
+| Linux | 4.462 → 0.272 | 8.70 → 2.80 | 10.82 → 4.27 | `20261231T224232.993Z-2924010081` | `20261231T224354.738Z-67534489` |
+
+On Linux, all 31 large updates exceeded 8.33 ms with the old rule
+and none did with the new rule. On Air, instructions fell from 61.04
+to 18.19 million per update while mean time from callback to enqueue
+rose from 0.96 to 3.64 ms. Its p99 increased. Keep that distinction
+in the paired baseline review. These are single launches of a scene
+that specifically lost retention.
+
+**Sharing selection.** With the corrected visibility rule, run the
+existing graph, reuse the repair's ordered painting requests for two
+launches, then repeat the existing graph. Each cell gives two launch means in
+microseconds across all 250 steps. Resolution includes graph construction.
+Each run had zero full rebuilds and zero glyph misses.
+
+| Host | Graph | Damage and repair | Resolution | Draw construction | Callback to submit | Runs |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Studio | Existing | 420 / 414 | 404 / 382 | 214 / 214 | 3,163 / 3,108 | `20261231T223326.922Z-1286042670`, `20261231T223807.855Z-1673710330` |
+| Studio | Reuse | 419 / 425 | 344 / 344 | 209 / 212 | 3,139 / 3,149 | `20261231T223649.139Z-1902233072`, `20261231T223745.334Z-1727488152` |
+| Air | Existing | 406 / 412 | 460 / 494 | 197 / 216 | 5,854 / 5,740 | `20261231T223327.979Z-3598255665`, `20261231T223809.043Z-783323848` |
+| Air | Reuse | 417 / 407 | 465 / 451 | 214 / 226 | 5,637 / 5,662 | `20261231T223649.688Z-3142345666`, `20261231T223745.660Z-110106795` |
+| Linux | Existing | 327 / 329 | 195 / 199 | 221 / 228 | 2,964 / 2,982 | `20261231T223531.652Z-4064287965`, `20261231T223804.196Z-69006444` |
+| Linux | Reuse | 321 / 338 | 187 / 211 | 210 / 242 | 2,805 / 3,050 | `20261231T223645.367Z-3759597980`, `20261231T223741.340Z-2681975539` |
+
+Keep the [single draw rule](../../graphics/rendering-architecture.md#per-output-frame-plans).
+It avoids a second traversal and a temporary set without adding stored
+state. Studio resolution fell by 38–60 µs. The Air and Linux ranges
+overlap. No consistent end-to-end win across machines. A new image
+may still require unchanged paints, and a filter splits the dependency
+order. Keep the selection tied to the actual repair on each output.
+
+**Correctness.** With the extra solid, every step matched an independent
+fresh scene byte for byte at 1×, 1.5× and 2× on Metal with API and GPU
+validation (`20261231T223856.763Z-2034605045`) and Vulkan
+(`20261231T223919.832Z-1699543561`). Each scale reused the plan, hit
+52,560 bindings, tested at most four extra candidates and created no
+layouts or registrations. The temporary solid was removed.
+
+Model, planning and execution suites passed on Linux
+(`20261231T223852.156Z-233056734`) and Studio
+(`20261231T224158.302Z-2523519736`). They cover motion across both
+edges under a moving parent, replacement while hidden, a wider target,
+glass, opaque occlusion, independent claims, repeated paints across
+passes and full repair of a new image. The [structural controls](../../graphics/render-benchmarking.md#held-revision-publication)
+passed through 100,000 layers in the partial scene and 1,920 labels
+with held readers (`20261231T224051.566Z-2300135018`).
+
+**Ordinary control.** After removing the solid, the table, mutation to
+presentation and scrolling after idle passed on Studio
+(`20261231T224442.592Z-2110649236`), Air
+(`20261231T224442.731Z-873238301`) and Linux
+(`20261231T224438.337Z-1690766153`). All three showed 250 table
+frames with zero rebuilds. Median planning took 0.094 / 0.136 / 0.088 ms
+respectively. The offscreen case still costs more to plan. If the gap
+matters in the [baseline review](../../graphics/native-frame-cost-plan.md#phase-5--qualify-the-result-and-review-the-baseline),
+measure the work of maintaining partial paint membership separately.
 
 ## Layout performance
 

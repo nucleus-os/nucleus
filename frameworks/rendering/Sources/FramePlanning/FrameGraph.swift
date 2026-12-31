@@ -827,6 +827,12 @@ extension FrameGraph.Scene {
 extension FrameComposition {
     /// What drawing `pieces` samples, each once and in order.
     fileprivate func contents(of pieces: [Piece], in plan: FramePlan) -> [Content] {
+        // In a single draw with no external inputs, repair already listed
+        // every sampled painting once, in first-use order. Other passes
+        // need their own selection to preserve the last reader.
+        if passes.count == 1, imports.isEmpty, images.isEmpty {
+            return paintings.map { $0.content }
+        }
         var contents: [Content] = []
         var known: Set<Content> = []
         var last: Int?

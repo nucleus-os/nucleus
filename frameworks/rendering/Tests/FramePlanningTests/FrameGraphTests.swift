@@ -513,6 +513,32 @@ import Testing
         #expect(copy.pixels(showing: RegionRect(x: 0, y: 0, width: 40, height: 30)) == nil)
     }
 
+    @Test func repairOrdersPaintingReadsWithinEachDraw() throws {
+        var plan = FramePlan(FrameInfo(width: 100, height: 80))
+        plan.beginAppearance(of: 1)
+        plan.appendFillQuad(
+            .init(dst: PlanRect(x: 0, y: 0, w: 100, h: 80), color: (0, 0, 0, 1)))
+        Self.show(.paint, 9, 10, 10, 60, 60, in: &plan)
+        Self.show(.paint, 6, 85, 10, 10, 10, in: &plan)
+        Self.show(.paint, 3, 20, 20, 40, 10, in: &plan)
+        Self.show(.paint, 9, 30, 30, 10, 10, in: &plan)
+        let nine = Self.texture(.paint, 9)
+        let three = Self.texture(.paint, 3)
+        let partial = Self.graph(plan, repair: Self.inner)
+        #expect(partial.violation == nil)
+        #expect(partial.passes[0].contents == [nine, three])
+        let full = Self.graph(plan)
+        #expect(full.violation == nil)
+        #expect(full.passes[0].contents == [nine, Self.texture(.paint, 6), three])
+
+        Self.appendGlass(to: &plan)
+        Self.show(.paint, 9, 30, 30, 10, 10, in: &plan)
+        let split = Self.graph(plan, repair: Self.inner)
+        #expect(split.violation == nil)
+        let draws = split.passes.filter { if case .scene(.draw) = $0.work { true } else { false } }
+        #expect(draws.map(\.contents) == [[nine, three], [nine]])
+    }
+
     /// A painting's images are read where its commands are drawn: by the pass
     /// that draws it in place, or by what makes its texture.
     @Test func paintingsNameTheImagesTheyDraw() throws {
