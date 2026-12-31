@@ -7,6 +7,10 @@ on the production routes. Use deterministic barriers and event order to
 judge correctness. Keep physical pacing and latency evidence in
 [render benchmarking](render-benchmarking.md#application-and-shell-traces).
 
+Use [iOS and iPadOS qualification](../platforms/ios/ios-app-host-qualification.md)
+for the planned UIKit host. Keep Simulator observations separate from
+the physical host matrix.
+
 ## Window frame timing
 
 Qualify these samples before exposing the

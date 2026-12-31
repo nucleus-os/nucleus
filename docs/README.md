@@ -17,7 +17,7 @@ This index owns the [execution order](#active-execution-plans) across domains.
 | [Desktop](desktop/) | Shared desktop behavior, [compositor](desktop/compositor/), [Wayland](desktop/wayland/), [shell](desktop/shell/) and [session](desktop/session/) |
 | [Graphics](graphics/) | GPU capabilities, rendering, presentation and measurements |
 | [Frameworks](frameworks/) | Application APIs, [NucleusUI](frameworks/ui/) and [NitroUI](frameworks/nitro-ui/) |
-| [Platforms](platforms/) | Platform reach and Android, Linux, macOS, Web and Windows hosts |
+| [Platforms](platforms/) | Platform reach and Android, iOS, iPadOS, Linux, macOS, Web and Windows hosts |
 | [Engine](engine/) | Engine boundaries, input and embedding |
 | [Distribution](distribution/) | SDK delivery, package updates, promotion and storage |
 
@@ -315,6 +315,17 @@ of the CLI, sample migration and NitroUI.
 2. Ship the [static Windows SDK](distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
    with Phase 5 of that plan. Windows draws with Vulkan alone.
 
+### iOS and iPadOS applications
+
+The [UIKit host plan](platforms/ios/ios-app-host-plan.md) is the next
+Apple implementation track. Start with distinct device and Simulator
+builds. Use the [mobile qualification matrix](platforms/ios/ios-app-host-qualification.md)
+to decide Simulator coverage and verify Metal 4 on a phone. Share
+presentation as the second host comes up. Run the Mac controls at each
+shared change. Tablet development proceeds in Simulator while physical
+tablet qualification stays open. This track is independent of Windows,
+engine work and language integration.
+
 ### macOS application host
 
 The [Apple platform audit](platforms/macos/apple-platform-audit-plan.md)
@@ -566,9 +577,10 @@ Public builds require only platform sources and independent fixtures.
    interfaces support independent applications.
 4. Follow the [GPU view plan](graphics/gpu-view-plan.md) from Phase 4, on
    Windows. Linux and macOS are complete. It is independent of the order above.
-5. After the intervening downstream stages, extend
-   [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64
-   desktops. Private product qualification stays with the consumer.
+
+Further [platform reach](#deferred-infrastructure-plans) awaits downstream
+qualification. [Apple mobile applications](#ios-and-ipados-applications)
+proceed independently.
 
 ### Developer workflows
 
@@ -617,6 +629,10 @@ and the following work independent of each other.
 5. [Glyph weight](frameworks/ui/text-glyph-weight-plan.md)
 
 ## Deferred infrastructure plans
+
+- Resume [platform reach](platforms/nucleus-platform-reach-plan.md) after
+  the Windows host and downstream editor export qualify. Follow Windows
+  capabilities with Android engine integration and arm64 desktop roles.
 
 - Revisit [Collider project isolation](collider/collider-project-architecture-plan.md)
   when an independent SDK consumer needs coordinated machine access.

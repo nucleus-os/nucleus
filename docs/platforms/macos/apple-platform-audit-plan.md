@@ -4,6 +4,11 @@ Status: active. Phase 1 is complete. Phase 2 routes demand per window.
 The isolated event comparison is complete. Wake counts under load remain open.
 Phase 3 has a [fullscreen implementation under qualification](../../graphics/application-render-qualification.md#appkit-paced-fullscreen).
 
+The [UIKit host plan](../ios/ios-app-host-plan.md) owns the next Apple
+implementation work. Its build probes can proceed independently of this
+audit. Apply the window demand and transition controls below when sharing
+presentation. Retain Mac-specific performance and service work here.
+
 Nucleus owns application meaning, layout, retained content, effects,
 input state and submission correctness. Give the host control over
 platform gestures, geometry and system services. Each window has one
@@ -151,11 +156,14 @@ boundary. Reconcile gaps in [Mac host Phase 7](macos-metal-app-host-plan.md#phas
 **Gate.** Assign each operation one executor and a behavioral test in
 its owning plan. Keep native service implementation in that plan.
 
-## Phase 8 — Consolidate Apple boundaries
+## Phase 8 — Verify Apple boundaries
 
-Review dependencies from Phase 1 onward. Keep AppKit and UIKit lifecycle
-policy local. Share verified Metal, image, text and media mechanisms
-where hosts have equivalent contracts. Avoid speculative host layers.
+Review dependencies from Phase 1 onward against the
+[mobile extraction](../ios/ios-app-host-plan.md#phase-3--connect-scenes-and-share-presentation).
+Check that AppKit and UIKit lifecycle policy remain local and that
+shared mechanisms have equivalent contracts. Use the
+[regression checks](../ios/ios-app-host-qualification.md#shared-regression-checks).
+Do not repeat the extraction here.
 
 **Gate.** Record ownership in the runtime architecture and repeatable
 checks in qualification. Retire this plan and resume native review.

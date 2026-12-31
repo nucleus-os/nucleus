@@ -1,9 +1,9 @@
 # Nucleus platform reach plan
 
-Status: active. Start after the [Windows host](windows/windows-vulkan-app-host-plan.md)
-and downstream editor export qualification. The [execution order](../README.md#engine)
-places mobile work after downstream gameplay and authoring qualification.
-These targets remain planned until their respective gates pass.
+Status: deferred. Start after the [Windows host](windows/windows-vulkan-app-host-plan.md)
+and downstream editor export qualification. The [execution order](../README.md#deferred-infrastructure-plans)
+applies to the extensions below. The [iOS and iPadOS application host](ios/ios-app-host-plan.md)
+has its own active sequence from native Swift through physical qualification.
 
 This sequence covers native expansion. The [Web platform](web/nucleus-web-platform-plan.md)
 passed its standalone Foundation checks in system Phase 3. Browser delivery
@@ -27,21 +27,7 @@ exchange across processes using Win32 handles. Exercise loss and teardown.
 Gate on an independent application using the published Windows SDK,
 including audio, input and synchronized GPU presentation.
 
-## Phase 2 — Provide iOS and iPadOS hosts
-
-Use the [application host boundary](../frameworks/application-framework-architecture.md). Give
-each window a UIWindowScene. Support touch, Apple Pencil, UITextInput,
-safe areas, keyboard avoidance, accessibility, memory pressure and
-suspension of rendering in the background. Provide device and simulator
-arm64 XCFramework slices, GameController and native audio session integration.
-Connect each scene's drawable lifetime and timing to the [shared Metal backend](../architecture/nucleus-runtime-architecture.md#platform-and-backend-independence).
-Keep AppKit and macOS window integration out of both mobile builds.
-Verify NitroUI with ahead-of-time code.
-
-Gate on the reference application on iPhone 12 and iPad, including
-background recovery and a signed archive accepted for distribution.
-
-## Phase 3 — Qualify Android integration
+## Phase 2 — Qualify Android integration
 
 This phase covers downstream engine integration. The
 [standalone Android SDK](../distribution/android-sdk-and-samples-plan.md)
@@ -53,7 +39,7 @@ independent application. Verify suspend, surface replacement and resume.
 
 Gate on physical arm64 hardware with the supported SDK and host lifecycle.
 
-## Phase 4 — Extend desktop roles to arm64
+## Phase 3 — Extend desktop roles to arm64
 
 Add native Windows and Linux arm64 build and test roles. Preserve the
 x86_64 Vulkan requirements. Update host exclusions in Collider, the SDK,
