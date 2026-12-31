@@ -32,6 +32,13 @@ final class InteractionPage {
 
     func bind(_ connection: UIKitConnection) {
         let surface = connection.surface
+        // The empty fixture contains only public controls. Once edited,
+        // keep the scene private even through undo or a pending redraw.
+        connection.protectsSnapshot = false
+        let protect: (View) -> Void = { [weak connection] _ in connection?.protectsSnapshot = true }
+        field.onChange = protect
+        secret.onChange = protect
+        area.onChange = protect
         load.onPress { [weak self, weak connection] _ in
             guard let self, let connection else { return }
             _ = connection.window.makeFirstResponder(nil)
@@ -116,6 +123,22 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     let page = scene.uiContext.construct { InteractionPage(root: root) }
     page.bind(connection)
     let (field, secret, area) = (page.field, page.secret, page.area)
+    connection.transition(to: .inactive)
+    guard !connection.obscured else { throw Failure("public outgoing preview") }
+    connection.transition(to: .background)
+    guard !connection.obscured else { throw Failure("public snapshot") }
+    connection.transition(to: .inactive)
+    guard !connection.obscured else { throw Failure("public incoming preview") }
+    connection.transition(to: .active)
+    secret.stringValue = "fixture"
+    connection.transition(to: .inactive)
+    guard connection.obscured else { throw Failure("private outgoing preview") }
+    connection.transition(to: .background)
+    connection.transition(to: .inactive)
+    guard connection.obscured else { throw Failure("private incoming preview") }
+    connection.transition(to: .active)
+    guard !connection.obscured else { throw Failure("private reactivation") }
+    secret.stringValue = ""
     var count: Int { page.opens }
     func frame(_ i: UInt64) throws {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: i * 16_666_667))

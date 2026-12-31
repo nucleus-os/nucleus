@@ -56,6 +56,7 @@ final class DeviceRun: View {
         guard request == nil, step == 0, let screen = connection.windowScene?.screen else {
             fail("interrupted")
         }
+        connection.protectsSnapshot = false
         let info = ProcessInfo.processInfo
         print(
             "device \(workload.rawValue) scale=\(screen.scale) max=\(screen.maximumFramesPerSecond) lowPower=\(info.isLowPowerModeEnabled) thermal=\(info.thermalState.rawValue)"
@@ -162,7 +163,19 @@ final class DeviceRun: View {
             print(
                 fields.map { String($0 ?? 0) }.joined(separator: " "), feedback, s.shown?.time ?? 0)
         }
-        guard failed == 0, record.lostEvents == 0, !visible.isEmpty else { fail("presentation") }
+        guard failed == 0, record.lostEvents == 0 else { fail("presentation") }
+        if visible.isEmpty,
+            record.samples.values.contains(where: { sample in
+                guard let index = sample.run, index > UInt64(LabelTable.warm),
+                    sample.retirement?.success == true, case .untimed = sample.feedback
+                else { return false }
+                return true
+            })
+        {
+            print("MobileProbe unconfirmed retired drawable without presentation time")
+            exit(2)
+        }
+        guard !visible.isEmpty else { fail("presentation") }
         print("MobileProbe measured visible=\(visible.count) edits=\(step - LabelTable.warm)")
         exit(0)
     }

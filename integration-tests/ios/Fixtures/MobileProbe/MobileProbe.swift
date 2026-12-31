@@ -85,6 +85,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
                 finished = false
                 retired.removeAll()
                 shown.removeAll()
+                untimed.removeAll()
                 let windowID = connection.id
                 WindowFrameProbe.capture = { [weak self] window, _ in
                     guard window == windowID else { return nil }
@@ -100,13 +101,15 @@ final class MobileProbe: UIResponder, UIKitApplication {
                     page.bind(connection)
                     root.page = page
                 }
-                connection.window.contentView?.backgroundColor =
-                    cycle.isMultiple(of: 2)
-                    ? Color(0.16, 0.14, 0.18, 1) : Color(0.12, 0.14, 0.20, 1)
+                connection.window.contentView?.setNeedsDisplay()
                 Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
                     guard let self, self.activation == cycle, !self.finished else { return }
-                    self.finish("failed no confirmed drawable before timeout")
+                    if !self.retired.isDisjoint(with: self.untimed) {
+                        self.finish("unconfirmed retired drawable without presentation time")
+                    } else {
+                        self.finish("failed no confirmed drawable before timeout")
+                    }
                 }
             }
             #endif
@@ -213,6 +216,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
     #else
     private var activation = 0
     private var retired = Set<WindowFrameProbe.ID>()
+    private var untimed = Set<WindowFrameProbe.ID>()
     private var shown: [WindowFrameProbe.ID: UInt64] = [:]
     private var finished = false
 
@@ -224,7 +228,8 @@ final class MobileProbe: UIResponder, UIKitApplication {
             retired.insert(id)
         case .presented(let info):
             if info.source == .drawable && info.time > 0 { shown[id] = info.time }
-        case .discarded, .untimed, .cancelled:
+        case .untimed: untimed.insert(id)
+        case .discarded, .cancelled:
             retired.remove(id)
         case .submitted: break
         }

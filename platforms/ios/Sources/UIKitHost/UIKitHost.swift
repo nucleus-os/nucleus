@@ -153,7 +153,18 @@ package final class UIKitConnection {
     private let shield = UIView()
     package var obscured: Bool { shield.superview === native && native.subviews.last === shield }
 
-    func protectSnapshot() {
+    /// A scene may let UIKit keep its normal preview while its content
+    /// is public. Re-enabling protection also covers an inactive scene
+    /// receiving a late import. Never unveil a covered scene until active.
+    package var protectsSnapshot = true {
+        didSet {
+            if protectsSnapshot, host != nil, scene.activationState != .active {
+                protectSnapshot()
+            }
+        }
+    }
+
+    private func protectSnapshot() {
         shield.frame = native.bounds
         shield.backgroundColor = .systemBackground
         shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -276,7 +287,9 @@ package final class UIKitConnection {
         if state == .disconnected { disconnect(); return }
         let wasVisible = foreground
         if state != .active {
-            protectSnapshot()
+            // UIKit also enters inactive on the way *in*. Keep the
+            // outgoing shield if present, but never install one on launch.
+            if protectsSnapshot && (wasVisible || state == .background) { protectSnapshot() }
             surface.cancelInput()
         } else {
             shield.removeFromSuperview()

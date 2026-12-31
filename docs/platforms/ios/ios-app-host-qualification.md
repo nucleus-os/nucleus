@@ -54,8 +54,8 @@ collider build test.ios-simulator.macos-arm64 app.MobileProbe.ios-arm64 \
 - The unsigned [device fixture](../../../integration-tests/ios/Fixtures/MobileProbe/MobileProbe.swift)
   now uses the shared host for Graphite painting and Metal 4 composition.
   It requires matching commit
-  feedback and a positive drawable presentation time. Signing, installation,
-  launch and validation on the A16 are pending. Use an explicitly selected
+  feedback and a positive drawable presentation time. See the first
+  [physical results](#physical-rendering) on A16. Use an explicitly selected
   phone and local provisioning. Record validation output and presentation
   separately from build success.
 - Collider tests check Swift and Clang target selection, reject swapped
@@ -215,7 +215,7 @@ can cancel the touch without prematurely completing the drag.
 
 | Service | Automated evidence | Remaining observations |
 | --- | --- | --- |
-| Snapshot protection | Before reporting background entry the window checks for an opaque system-background cover above its content. The cover is absent on reactivation. | Inspect the actual app switcher image with disposable credentials. |
+| Snapshot protection | A private scene checks for the opaque system-background cover on resignation and its removal on reactivation. The empty fixture allows normal previews until an edit, paste, drop or import. | Inspect Home transitions and the actual app switcher image with disposable credentials. |
 | Clipboard and drag | One scene writes text to UIPasteboard and another reads and clears it. The second accepts UTF-8 bytes through an NSItemProvider and retained drop destination. Duplicate source completion is ignored. | Test cross-application authorization, lift, preview and drop cancellation with real input. Only single-item copy is projected. |
 | Documents | Present UIDocumentPickerViewController, cancel, then supply an app-local URL through the delegate. Verify UTF-8 import and reject a late cancellation from the previous picker. Stage an export and simulate destination selection. | Select an actual external provider, confirm exported bytes and exercise permission loss. The fixture does not grant itself a security scope. |
 | Restoration | Persist only the activity type and document UUID from the UIKit delegate. A fresh process reconstructs the activity and reopens the transferred document into a fresh scene. | Exercise UIKit-initiated restoration after OS termination. |
@@ -361,7 +361,7 @@ can include skipped slots. A completed trace alone cannot pass a gate.
 
 | Target | Purpose | Evidence |
 | --- | --- | --- |
-| iPhone 14 Pro Max, A16 | Primary development, regression and sustained-load reference | Unmeasured |
+| iPhone 14 Pro Max, A16 | Primary development, regression and sustained-load reference | First [device series](#a16-first-series). Recovery gate open. |
 | iPhone Air, A19 Pro | Focused comparison of modern device behavior | Unmeasured |
 | iPhone 12, A14 | Oldest proposed phone GPU family for [Metal 4](https://developer.apple.com/videos/play/wwdc2025/205/) | Unmeasured |
 | Physical iPad | Multitasking, Pencil, external input, memory, thermal and display behavior | Unmeasured |
@@ -376,6 +376,63 @@ frames, idle wakeups, allocations and energy observations. Report 120 Hz
 work against 8.33 ms and 60 Hz work against 16.67 ms only when offered.
 Keep missing presentation timestamps separate. Record unavailable energy
 or physical input evidence explicitly.
+
+### A16 first series
+
+December 31, 2026 UTC, `9657530d3`, Xcode 27.3, SDK 27.3, iOS 27.4,
+3× scale, 120 Hz maximum, Low Power Mode off, nominal thermal state
+at both ends of each workload. Local development signing and installation
+worked. Each row is one fresh process after 97 warmup edits. The table
+uses the same 1,920 labels as desktop at a smaller display footprint.
+Times are nearest-rank median / p99 in milliseconds for timed results.
+
+**Validation.** The console confirmed Metal API and GPU validation.
+All 250 small, 720 scroll and 250 table edits received drawable times
+and successful retirements. No Metal validation error appeared. Both
+interactive starts timed out waiting for positive presentation evidence,
+including one with painting warmup down from 8,289 to 69 ms. The
+isolated edit retired without a timestamp. Core Text also logged
+requests for private SF names with Times fallback. Check actual font
+selection separately before attributing visible text to that fallback.
+
+**Timing.** No validation, HUD or trace requested. The intervals between
+targets clustered around 8.34 ms. Two intervals rounded to 119 Hz and
+one to 60 Hz during scrolling. No dedicated 60 Hz test. The GPU column
+covers the final composition submission alone.
+
+| Edits | Timed / measured | Edit to publication | Publication to submit | GPU | Edit to drawable |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small | 250 / 250 | 0.25 / 0.47 | 1.03 / 2.61 | 0.98 / 1.17 | 16.59 / 16.65 |
+| Scroll | 718 / 720 | 0.25 / 0.58 | 1.86 / 4.40 | 1.14 / 1.29 | 16.56 / 16.64 |
+| Table | 250 / 250 | 1.13 / 1.70 | 2.45 / 2.69 | 0.61 / 0.67 | 16.65 / 16.66 |
+
+Scroll edits 179 and 579 submitted 0.05 and 0.17 ms past deadline
+and returned untimed. Edits 580 and 581 appeared 4.19 and 8.36 ms
+past target. No other timed edit exceeded target by 1 ms. No explicit
+discard or probe overflow. After two seconds idle, all three isolated
+edits finished composition within 10.14–11.70 ms of mutation, ahead
+of target. All three were untimed. Exclude them from latency percentiles.
+
+**Separate Instruments runs.** In two Metal System Traces, each last
+client present request after idle matched a built-in display swap by
+surface ID and the queue entry by swap ID. Request to swap took 34.69
+and 25.48 ms, exceeding the desired presentation time recorded by the
+swap by 13.06 and 13.07 ms. A swap does not establish optical latency.
+The first trace had no application command buffer submissions between
+the last warmup and the isolated edit. Current Metal allocations peaked
+at 79.53 MiB and settled at 64.36 MiB. A separate Power Profiler scroll
+run showed approximately 724–740 million CPU instructions per one-second
+sample after startup. Display impact scored 3, CPU and GPU each 1 in
+steady samples. These are relative scores. Joules, sustained thermal
+behavior, idle CPU wakeups and physical input latency remain unmeasured.
+
+**Transitions.** The interactive launch without validation produced a
+timed drawable. The observer saw the controls respond after returning
+Home and reopening, with black during both transitions. The host covered
+every inactive window, including on the way in. Retest the empty page
+with normal previews, then check protection after entering disposable
+text. A second activation with correlated feedback, rotation and
+disconnect under validation remain open.
 
 ## Shared regression checks
 
