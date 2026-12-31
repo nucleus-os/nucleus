@@ -1,0 +1,172 @@
+# Native resize plan
+
+Status: active. Phase 1 is next. Review the [native UI baseline](../README.md#native-ui)
+after Phase 5 and before NitroUI platform Phase 2.
+
+## Invariant
+
+Changing a window's size must produce the same text, pixels and
+interaction regions as opening it at that size. Pay for changed placements,
+line breaks and visible pixels. Keep a drawing when its inputs still hold.
+The latest requested size and edit must survive coalescing, rejection and
+interruption.
+
+The [table measurements](../frameworks/ui/native-layout-qualification.md#resizing-the-label-table)
+put property updates and layout below 0.4 ms at the median on both Macs.
+Start with text creation and publication. Preserve the Swift layout
+solver, [AppKit handoff](../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
+and one cross-platform rendering path. Keep the actual cell rectangle,
+including the part beyond the ink, for layout, hit testing and accessibility.
+
+## Phase 1 — Reuse text across compatible widths
+
+**First establish the comparison.** Extend the [table pixel fixture](../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+with a fixed trace of logical sizes. Keep the [ordinary table](../../integration-tests/rendering/Sources/MutationScenes/LabelTable.swift)
+and its initial values. Expand from 800 × 600 to 2560 × 1440, shrink,
+reverse midway and repeat. Include a height-only change, fractional
+widths, a repeated size and steps just below, at and above measured
+fit thresholds. Replay once with a fixed target and again with a target
+that follows the window. Account for every step in replay, including a
+clean repeat that requires no draw. Keep live host coalescing in Phase 5.
+
+Compare each step with a fresh scene at the exact size, with independent
+registries, text layouts and output history. Check both against the
+ordinary uncached text result. Compare bytes within each backend at 1×,
+1.5× and 2× on Metal and Vulkan. Run timing separately from readback,
+validation and profiling. Capture the unmodified baseline before the
+first optimization and repeat the same trace after each phase. Report
+narrow, crossing and fully fitting widths separately in both directions.
+Join UI work, accepted revision and submission by identity. Record the
+width and step as well, since a reversal visits the same width twice.
+
+**Then change text reuse.** Start with unstyled single-line labels.
+Separate the shaped text and its glyph positions from the proposed
+width in [label layout](../../frameworks/ui/Sources/NucleusUI/Label.swift).
+Have the text backend supply the evidence for the widths over which
+the same glyphs, positions and line endings remain valid. Keep natural
+and constrained metrics distinct. A previous line count cannot prove fit.
+Try reusing the existing immutable paragraph before adding any storage.
+Keep the [bounded history](../frameworks/ui/bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
+and invalidate on changes to text bytes, font, fallback, environment or
+backend generation. Keep proposed width in public measurement results.
+Check actual glyph advances, ink overhang and the origin implied by
+alignment and writing direction. A wider frame can still move the ink.
+
+Profile the narrow part of the trace as well. If repeated shaping there
+is material, reuse immutable runs across compatible line breaks and
+recompute width-dependent placement. Compare with the existing backend
+when a break changes contextual shaping. Preserve cluster boundaries.
+Never round widths to cache buckets or cap the width of a real cell.
+
+**Gate.** Once warm, unchanged labels inside their proven range create
+zero paragraphs on expansion and contraction. Cross the boundary in
+both directions. Verify baselines, line ranges, clipping and truncation.
+Include overhang, whitespace, ligatures, mixed directions, combining
+marks, fallback, emoji, alignment, text scale and wrapping. Use normal
+layout whenever the proof fails. Measure cold cost and eviction too.
+Report reuse over the full trace so restricting eligibility to a few
+widths cannot pass on a zero-miss count alone.
+
+## Phase 2 — Separate the drawing from its placement
+
+Trace [display invalidation](../../frameworks/ui/Sources/NucleusUI/View.swift)
+through [paint registration](../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift).
+For eligible labels, give an immutable drawing a local extent sufficient
+for its complete ink. Keep the view's current bounds, clip and placement
+separate. Map glyphs at their original scale. Preserve the
+[drawing contract](../frameworks/ui/bitmeadow-ui-api-contract.md#coordinates-scale-and-drawing)
+for custom views, backgrounds, borders, focus rings and effects.
+
+**Gate.** For unchanged eligible text in the fitting interval require
+zero new label recordings and registrations after warmup. Count the
+background and marker separately.
+Show the same painting simultaneously in differently sized cells.
+Compare the [glyph atlas](rendering-architecture.md#glyph-composition)
+and isolated painting at fractional positions and under ancestor clips.
+Check old and new coverage, changed foreground, shrunk cells, a partial
+edit followed by growth and newly exposed ink. Bound retained bytes and
+return live registrations to baseline after release. Update the drawing
+and paint identity rules with the implementation.
+
+## Phase 3 — Publish geometry without rebuilding view snapshots
+
+Extend the [isolated translation](../../frameworks/ui/Sources/NucleusUI/ViewLayerTraversal.swift)
+case to a change of frame with proven stable content. Carry compact
+geometry through validation, lowering and application. Include layer
+identity, frame, clip and action semantics. Measure the entire path,
+including the [commit sink](../../frameworks/rendering/Sources/RenderHost/RenderCommitSink.swift)
+and reclamation. Replace redundant general property writes. Keep one
+ordered transaction and one accepted cache.
+
+**Gate.** Eligible cells author no full snapshots or paint replacements.
+Report bytes staged per changed layer and the retained cost with
+[old readers](render-benchmarking.md#held-revision-publication).
+Compare with full updates on repeated writes, a simultaneous text edit,
+reparenting, animation, removal, refusal, retry and skipped revisions.
+Capture values before acceptance. A later view edit cannot change them.
+Preserve atomic rejection, completion order and independent readers.
+Keep general mutations for mixed changes until equivalence is proven.
+Require a reduction in staged bytes and in publication time including
+acceptance. Compare with the existing translation case at equal impact.
+Update the [publication contract](../frameworks/ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion).
+
+## Phase 4 — Preserve reusable work through submission
+
+The [Studio entry trace](application-render-qualification.md#fullscreen-with-a-large-layout)
+spent 14.83 ms at the median from render entry to admission alone.
+Reprofile both target cases after Phase 3. Separate
+[output attachment](../../backends/skia/Sources/Renderer/render/RenderCoreOutputs.swift),
+scene compilation, planning, damage, paint resolution, encoding and GPU
+time. Locate the first place where a size change discards still-valid
+work. Compare the cost of patching a dense set of placements with a
+fresh ordered walk. Retain only the cheaper work with proven validity.
+
+Keep [output history](rendering-architecture.md#per-output-frame-plans)
+independent of immutable content. Recompute placement, snapping, clips,
+occlusion and filter reads where affected. A fresh destination still
+needs full initialization. Reusing a plan never authorizes sampling old
+pixels. Preserve recovery on target loss, output changes and refusal.
+
+**Gate.** Show the savings through submission with real destination
+repair. Report rebuild reasons, glyph and painting misses, repaired
+pixels, resource peaks and retirement. Check moving ancestors, clipped
+reentry, shared paints, glass and a quiet second output. Repeat the
+fresh comparisons and [partial scene checks](render-benchmarking.md#partial-scene-selection).
+Drop a prototype that only improves a local counter. If changing the
+target leaves little work safe to reuse, record that result and keep
+the ordinary walk.
+
+## Phase 5 — Qualify motion and review the baseline
+
+Compare alternating release builds under matched display modes, power
+settings and ordinary load. Repeat the unchanged control to establish
+variation. Use independent launches and enough replay steps for tails.
+Record hardware, run IDs and sample counts in [native qualification](../frameworks/ui/native-layout-qualification.md#resizing-the-label-table).
+
+- **Throughput.** Aim for sustained updates each refresh, 8.33 ms at
+  120 Hz and 16.67 ms at 60 Hz. Report median and p99 for the UI turn,
+  render work, GPU and submission intervals. Measure stalls and queue
+  depth where the stages overlap. Report the fraction of each refresh
+  available for application work and the distribution of display gaps.
+  Measure request to visible change separately. Never infer presentation
+  from submission.
+- **Motion.** On Studio and Air repeat [fullscreen and live resize](application-render-qualification.md#mac-window-transitions).
+  On Linux exercise the equivalent Wayland size changes. Track requested,
+  laid out, submitted and observed sizes, the longest stale interval,
+  drops, untimed frames, marker scale and time to the sharp final image.
+  Check edge and corner drags, pause, reversal, interrupted transitions
+  and an edit during motion. Verify coverage, input and accessibility
+  through settling. Record capture gaps and attended results separately.
+- **Controls.** Keep [all 250 ordinary edits](../frameworks/ui/native-layout-qualification.md#large-table-updates)
+  with zero warmed plan rebuilds. Compare the 31 largest edits separately
+  and report p99 over all 250. Check the offscreen case separately.
+  Repeat small edits, wrapping, scrolling and idle resume. Check memory,
+  CPU work, energy where available and return to idle. Run affected
+  mobile layout and rendering controls when shared code changes.
+
+**Decision.** Require exact results and repeatable gains beyond control
+variation with no unexplained regressions in tails, memory or controls.
+Report any remaining refresh misses and unavailable hardware explicitly.
+Review the evidence before deciding whether to continue native work or
+start NitroUI. Record supported behavior in the owning contracts and
+keep the repeatable checks in qualification.

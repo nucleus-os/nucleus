@@ -4025,6 +4025,70 @@ efficiency improvement with ordinary latency unresolved.
 | Air | 227 → 157 | 138 → 153 | 5.56 → 5.62 | `20261231T233055.146Z-114073724` |
 | Linux | 109 → 78 | 88 → 94 | 2.71 → 2.73 | `20261231T233103.174Z-1726628242` |
 
+### Resizing the label table
+
+December 31, 2026 UTC. The [fullscreen handoff](../../graphics/application-render-qualification.md#fullscreen-with-a-large-layout)
+lets one size finish drawing while the UI lays out the next. The
+1,920-label table still moves **and resizes** every cell on expansion.
+Its [ordinary 250 edits](#large-table-updates) start after expansion.
+Keep these costs separate.
+
+Run `ApplicationSceneTests/aTableChanges` in `mac-display.macos-arm64`
+with the release build and ordinary desktop load. Temporary probes on
+the host with the new handoff (`040273f1b`) timed the main actor from
+entry to `runFrame` through scene publication and enqueue. Exclude
+launch and endpoint widths. Count UI turns, including turns that
+never result in a submission. These are wall times, one launch per case.
+
+**Ordinary expansion.** Median ms per intermediate width. Subtract
+overlapping spans on each turn before computing medians. Layout includes
+property updates. Text covers constructing `TextLayout` and its label
+paragraph on cache misses. Other display work includes building the
+drawing. Layer publication runs from the end of display through updating
+the accepted caches. Its commit column includes applying accepted mutations.
+The remaining time includes scene capture and enqueue.
+
+| Mac | Turns | Layout | Text | Other display | Layer publication | Of which commit | Remaining | Whole UI turn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M2 Ultra, 120 Hz | 14 | 0.33 | 11.76 | 4.15 | 11.55 | 5.19 | 2.09 | 29.35 |
+| M5 Air, 60 Hz | 22 | 0.13 | 7.06 | 2.49 | 7.13 | 3.42 | 1.19 | 18.02 |
+
+**Two controls.** Compare the later part of the expansion within each
+host, from 2,000 points on Studio and 1,677 on Air. Exclude the final
+widths of 2,560 and 1,710 points respectively. Each variant starts
+from the ordinary table.
+
+- **Text reuse.** Keep every assigned frame. For a wider single-line,
+  leading, clipping label, try its current bounded drawing when the
+  backend generation still matches and the prior layout reported no
+  excess lines. This tests the cost of replacing a paragraph. That check
+  alone cannot prove that text fits or that the drawing stays equivalent.
+- **Fixed width.** Cap each label's width at 40 points while moving it
+  with its column and row. This changes layout and hit regions. Use it
+  only to estimate the cost of moving the cells after width stops changing.
+
+| Mac | Case | Turns | Median UI ms | Run |
+| --- | --- | ---: | ---: | --- |
+| Studio | Ordinary | 9 | 29.40 | `20261231T234635.892Z-4229508735` |
+| Studio | Text reuse | 15 | 14.01 | `20261231T234833.883Z-1927664986` |
+| Studio | Fixed width | 22 | 5.23 | `20261231T234758.446Z-1644859470` |
+| Air | Ordinary | 5 | 17.86 | `20261231T234636.272Z-568946818` |
+| Air | Text reuse | 6 | 8.70 | `20261231T234834.422Z-3993523406` |
+| Air | Fixed width | 6 | 3.37 | `20261231T234758.502Z-60631449` |
+
+In those ranges text reuse took new label layouts from 900 to zero
+per turn. Both versions still authored 1,923 snapshots, created 902
+paint registrations and staged 5,415,168 bytes at the median. Fixed
+width reduced those counts to 3 snapshots, 2 registrations and
+1,605,056 bytes. Staged bytes count value strides in the publisher.
+They exclude spare capacity, heap overhead and downstream copies.
+
+These probes and controls were removed. The hosts sampled different
+widths as they progressed. Neither control established pixel equivalence,
+tail latency or display cadence. Compare identical requested sizes in
+both directions and measure rendering separately before attributing a
+visible improvement.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

@@ -837,14 +837,23 @@ published size to finish, the newest size to follow and a change of scale
 to invalidate old work.
 
 On December 31 the 1,920-label table took roughly 28–30 ms per UI turn
-on the 120 Hz Studio and 17–18 ms on the 60 Hz Air. The next resize
-revoked every intermediate frame. Temporary traces around UI delivery,
-drawable acquisition and admission showed the following on entry.
+on the 120 Hz Studio and 17–18 ms on the 60 Hz Air. The
+[UI breakdown](../frameworks/ui/native-layout-qualification.md#resizing-the-label-table)
+includes text creation, drawing and publication. Before the handoff
+change, the next resize revoked every intermediate frame. Temporary
+traces around UI delivery, drawable acquisition and admission showed
+the following on entry.
 
 | Mac | Original UI turns / intermediate submissions | With overlapping layout and recording |
 | --- | --- | --- |
 | Studio | 16 / 0 (`20261231T233504.873Z-990974435`) | 16 / 14 (`20261231T233826.540Z-1245757368`) |
 | Air | 23 / 0 (`20261231T233506.505Z-3298731607`) | 25 / 23 (`20261231T233828.041Z-2757248148`) |
+
+For the 14 and 23 intermediate submissions, median time from render
+entry to Metal admission was 14.83 ms on Studio and 8.63 ms on Air.
+This interval starts after drawable acquisition and ends before the
+presenting commands commit. It overlaps the next UI turn. Measure GPU
+execution separately.
 
 Only one intermediate Air drawable reported a presentation time. Separate
 runs sampled a temporary 64-point mark at the left edge of the table

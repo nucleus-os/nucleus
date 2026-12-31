@@ -79,10 +79,10 @@ Shared rendering and presentation are complete within the
 Preserve the [display qualifications](desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths)
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
-1. Review [native frame cost](graphics/native-frame-cost-plan.md) on Linux
-   and macOS. The [Swift structural checks](#native-ui) passed. Measure
-   the remaining work from mutation through presentation and review
-   the native baseline before moving on.
+1. Follow the [native resize plan](graphics/native-resize-plan.md) on
+   Linux and macOS. The [Swift structural checks](#native-ui) passed.
+   Review motion and frame cost against the native baseline before
+   moving on.
 2. Start [Hermes and Nitro](#nitroui-sdk) and establish the
    [Swift interaction reference](#native-application-foundations).
    Compare the same editable list in Swift and React on macOS and Linux.
@@ -453,19 +453,24 @@ Linux and macOS. The [quiet output](graphics/native-render-qualification.md#outp
 consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-**Next on Linux and macOS.** Follow
-[native frame cost Phase 5](graphics/native-frame-cost-plan.md#phase-5--qualify-the-result-and-review-the-baseline).
-Qualify the [publication changes](frameworks/ui/native-layout-qualification.md#publishing-accepted-changes)
-and [offscreen plan retention](frameworks/ui/native-layout-qualification.md#retaining-plans-across-output-edges)
-against the ordinary baseline. Review latency, tails and retained memory
-before revisiting the platform sequence.
+The frame cost investigation retained the [publication changes](frameworks/ui/native-layout-qualification.md#publishing-accepted-changes),
+[offscreen plan retention](frameworks/ui/native-layout-qualification.md#retaining-plans-across-output-edges)
+and [paint selection](frameworks/ui/native-layout-qualification.md#counting-visible-and-omitted-paints).
+The ordinary table showed less compilation work. Its overall latency
+improvement remains unproved. Keep it as a control in the resize review.
+
+**Next on Linux and macOS.** Start [native resize Phase 1](graphics/native-resize-plan.md#phase-1--reuse-text-across-compatible-widths)
+with a repeatable size trace and fresh pixel comparison. Follow
+[the measured costs](frameworks/ui/native-layout-qualification.md#resizing-the-label-table)
+through text, painting, geometry publication and rendering. Review
+the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
+before starting NitroUI platform Phase 2.
 Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
 to interpret [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
 Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
 independent of [window transitions](graphics/application-render-qualification.md#mac-window-transitions).
 Keep [memory bandwidth](frameworks/ui/native-layout-qualification.md#final-surface-traffic)
-and modest hardware outside claims until measured. Review the native
-results before starting NitroUI platform Phase 2. Reuse these controls
+and modest hardware outside claims until measured. Reuse these controls
 in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views).
 
 ### Native application foundations
@@ -512,8 +517,8 @@ ownership cases before comparing renderer behavior and the staged
 consumer before verifying published packages.
 
 1. [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
-   Phase 1 uses the [native UI](#native-ui) results. Review native frame
-   cost before starting Phase 2. In Phase 2, complete
+   Phase 1 uses the [native UI](#native-ui) results. Review native
+   resize and frame cost before starting Phase 2. In Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and

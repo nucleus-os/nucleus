@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 5 land in
 [NitroUI platform Phase 2](nitro-ui-platform-plan.md) after the
-[native frame cost review](../../README.md#native-ui). The Swift interaction
+[native resize and frame cost review](../../README.md#native-ui). The Swift interaction
 reference can proceed alongside them. Phase 5 verifies runtime integration.
 Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).

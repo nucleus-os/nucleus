@@ -1,7 +1,7 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-Review [native frame cost](../../graphics/native-frame-cost-plan.md)
+Review [native resize and frame cost](../../README.md#native-ui)
 before starting Phase 2. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before extending that
