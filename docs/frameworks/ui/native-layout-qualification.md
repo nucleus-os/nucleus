@@ -851,6 +851,63 @@ Only warmup logged pipeline compilation. The
 are created at initialization. Neither experiment established a repeatable
 presentation gain. Leave activity and compiler policy alone.
 
+#### Mac render thread priority after the phone investigation
+
+December 31, 2026 UTC, instrumented `7e4e5c175`, Xcode 27.3. Compare
+the [phone intervention](../../platforms/ios/ios-app-host-qualification.md#render-thread-priority)
+in foreground `ApplicationSceneTests/scrollAfterIdle` on both Macs.
+The last field of each mutation observation now contains render-thread
+CPU nanoseconds when available. Subtract it from submission end minus
+render entry to estimate off-CPU time. This includes waits, preemption
+and the small difference between clock boundaries.
+
+Temporarily extend the scroll to 4,500 edits with room for 5,000
+attempts. Leave the first 180 edits after idle untouched. In the
+synchronous submission observer request Default or User Interactive
+via `pthread_set_qos_class_self_np` for the next 360 edits and verify
+`qos_class_self()` on submission. Repeat Default, Interactive,
+Interactive, Default three times, then reverse the assignments in
+a second launch. Mark block boundaries for the harness to read the
+process energy counter. No additional load generator or profiler.
+
+| Mac | Default first | Interactive first |
+| --- | --- | --- |
+| M2 Ultra, 120 Hz | `20261231T060021.134Z-2184710652` | `20261231T060209.155Z-1711435417` |
+| M5 Air, 60 Hz | `20261231T060018.605Z-4087734288` | `20261231T060211.113Z-2215918533` |
+
+Each row pools 4,320 edits. Times are ms. Energy is the mean process
+counter delta per 360 edits in mJ. It excludes other processes and is
+unsuitable for estimating whole-device power.
+
+| Mac | Request | Callback to submit median / p99 | Off CPU p99 / max | Edit to drawable median / p99 | Energy |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Studio | Default | 2.34 / 3.54 | 0.053 / 0.296 | 15.75 / 15.98 | 157.4 |
+| Studio | Interactive | 2.36 / 3.47 | 0.027 / 0.044 | 15.78 / 15.90 | 153.9 |
+| Air | Default | 1.66 / 2.24 | 0.151 / 2.299 | 32.88 / 32.98 | 96.6 |
+| Air | Interactive | 1.66 / 2.09 | 0.002 / 0.019 | 32.89 / 32.99 | 95.2 |
+
+All 17,280 compared edits met the submission deadline and had drawable
+times within 1 ms of target. Interactive reduced the off-CPU tail,
+especially on the Air. Only two Default edits on the Air exceeded
+1 ms off CPU. The Studio had none. Energy differences were small
+compared with block variation and the earlier contention test went
+the other way. Keep the existing Mac policy. Neither the iPhone's
+deadline problem nor a consistent presentation benefit reproduced.
+
+With the priority experiment removed, the standard 720-edit control
+passed on Studio (`20261231T060359.075Z-2399369598`) and Air
+(`20261231T060513.529Z-1150886518`). Three and two initial submissions
+respectively were untimed after idle. All 540 edits after the first
+cycle on each Mac met deadline with p99 submission at 3.65 and 2.16 ms.
+
+**Air background check.** In a separate run
+`20261231T060435.828Z-1108359185`, the observer's report of a faint
+desktop under the fullscreen scroll prompted two ScreenCaptureKit
+samples of the fixture window only. AppKit window and view alpha,
+Metal layer and presentation opacity all read 1. Both downsampled
+captures had identical RGB and alpha 1 across 4,484 side-margin pixels
+each. These samples cannot test the final display composite or panel.
+
 **Foreground reference.** The workspace runs in
 `20261229T220907.720Z-1361633158` supplied the table below. Motion had
 one 16.67 ms interval. After removing the child launch, both tests passed

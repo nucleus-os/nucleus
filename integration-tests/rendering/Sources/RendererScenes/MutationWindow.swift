@@ -450,6 +450,7 @@ package final class MutationWindow: View {
             sample.work?.queued, sample.work?.received,
             sample.work?.rendering, sample.work?.reported,
             sample.work?.acquireNs, sample.work?.recordNs, sample.work?.finalizeNs,
+            sample.work?.renderThreadNs,
         ]
         let breakdown = stages.map { $0.map(String.init) ?? "" }.joined(separator: ",")
         return "observation \(edit.change.rawValue),\(data),\(outcome),\(breakdown)"
