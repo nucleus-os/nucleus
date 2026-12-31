@@ -2922,7 +2922,6 @@ updates were timed with zero repaints, glyph misses or plan rebuilds.
 Callback to submit median / p99 was 3.61 / 5.14 ms. Median publication
 for 360 edits was 1.23 ms, compared with 1.15 ms at the narrower size.
 Changing geometry alone did not reproduce Air's publication cost.
-Measure publication on Air separately from render work.
 
 The [fresh scene comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
 uses a 1438-point table on a 1440-point canvas to exercise both rounded
@@ -2932,6 +2931,57 @@ Metal with API and GPU validation (`20261231T130929.597Z-426989619`)
 and RTX 4090 Vulkan (`20261231T130902.123Z-152884904`). Studio's small
 edits, large updates and scrolling controls passed
 (`20261231T130837.603Z-2823866584`).
+
+### Table publication and CPU placement
+
+Compare work per edit as well as elapsed time. The 360-label updates
+executed nearly the same number of instructions during publication on
+the M5 Air and M2 Ultra. The difference in time spans the whole pass.
+Keep the existing scheduling policy. See also [Mac core placement](#mac-core-placement).
+
+For diagnosis only, sample process resource usage immediately before
+and after publication. Join the intervals to the 31 largest edits in
+the 250-step table run. These counters include concurrent process work.
+The performance-core column compares median performance-core instructions
+with median total instructions. Each timing column is an independent median.
+
+| Condition | Instructions (M) | Cycles (M) | Performance-core share | Publication (ms) | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Studio, 120 edits/s | 7.56 | 2.59 | ~100% | 1.27 | `20261231T143925.873Z-3760407208` |
+| Studio, every second callback | 7.68 | 2.44 | ~100% | 1.92 | `20261231T144042.896Z-710557629` |
+| Air, 60 edits/s | 7.58 | 4.16 | ~0% | 3.52 | `20261231T143921.930Z-181280927` |
+| Air, 4 ms of extra CPU work before each edit | 7.47 | 2.53 | ~100% | 0.92 | `20261231T144115.680Z-1888541736` |
+
+The Studio display stayed at 120 Hz. Halving the edit rate increased
+publication time even with similar core placement. On Air the artificial
+load raised whole-process instructions from 24.2 to 66.3 million per
+step. It changes scheduling, clock speed and cache conditions together.
+The shorter publication interval demonstrates sensitivity to CPU state.
+It does not justify keeping the CPU busy or forcing a core preference.
+
+| Median ms at normal cadence | Properties and layout | Display | Traversal | Staging and other | Commit and acceptance | Cache |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio | 0.08 | 0.35 | 0.33 | 0.31 | 0.12 | 0.09 |
+| Air | 0.44 | 1.07 | 0.68 | 0.73 | 0.22 | 0.26 |
+
+The table assigns 1,920 frames when a label invalidates intrinsic size.
+Temporarily skipping those assignments at unchanged table size saved
+about 0.35 million instructions per large publication on each Mac.
+Median publication was 3.19 ms on Air (`20261231T144144.352Z-3427507859`)
+and 1.21 ms on Studio (`20261231T144145.435Z-1560510080`). Air's median
+callback to submit for these edits moved from 8.78 to 8.74 ms.
+Keep the fixture unchanged. A general layout skip must account for
+parents that read child intrinsic sizes. For further work, profile
+display recording and the two walks that collect and bind changed
+paintings before changing layout invalidation.
+
+With all diagnostic changes removed, Air timed 250 of 250 updates with
+zero repaints, plan rebuilds and glyph misses. Renderer p99 was 1.64 ms.
+Callback to submit median / p99 was 5.88 / 9.09 ms. Of the 31 largest
+updates, 22 exceeded 8.33 ms. Their median publication was 3.47 ms and
+median callback to submit was 8.77 ms. The small edits, large updates
+and scrolling controls passed in the same run
+(`20261231T144218.460Z-3151603522`).
 
 ## Layout performance
 
