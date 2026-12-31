@@ -63,15 +63,33 @@ package struct FrameDamage: Sendable {
         var changes = Changes(bounds: bounds)
         guard !forceFull, let previous else { return changes.whole }
         changes.compared = drawn.count + previous.count
-        for (id, old) in previous where drawn[id] == nil {
-            // It lay right below the first layer above it that is left.
-            let above = previous.lazy.filter { $0.value.order > old.order }
-                .compactMap { drawn[$0.key]?.order }.min()
-            changes.add(old.coverage, order: (above ?? .max) - 1)
+        let common = drawn.compactMap { id, new in
+            previous[id].map { (new: new, old: $0) }
+        }.sorted { $0.new.order < $1.new.order }
+        if previous.count > common.count {
+            var removed: [(order: Int, area: RegionRect)] = []
+            for (id, old) in previous where drawn[id] == nil {
+                if backdrops.isEmpty {
+                    changes.add(old.coverage, order: -1)
+                } else {
+                    removed.append((old.order, old.coverage))
+                }
+            }
+            // Place each removal just below the first surviving layer in
+            // new order that used to be above it. As old orders increase,
+            // a skipped survivor can never qualify for a later removal.
+            removed.sort { $0.order < $1.order }
+            var above = common[...]
+            for old in removed {
+                while let first = above.first, first.old.order <= old.order {
+                    above.removeFirst()
+                }
+                changes.add(old.area, order: (above.first?.new.order ?? .max) - 1)
+            }
         }
         // Moving between windows or changing order can change the input
         // to a material even when none of the individual drawings changed.
-        var moved = reordered(drawn, previous)
+        var moved = reordered(common)
         for (id, new) in drawn {
             guard let old = previous[id] else {
                 changes.add(new.coverage, order: new.order)
@@ -155,12 +173,8 @@ package struct FrameDamage: Sendable {
     /// Where drawing order changed: the coverage of the fewest appearances
     /// whose moves explain it. Two that swapped are never both left out.
     private static func reordered(
-        _ drawn: [LayerAppearance: DrawnAppearance],
-        _ previous: [LayerAppearance: DrawnAppearance]
+        _ common: [(new: DrawnAppearance, old: DrawnAppearance)]
     ) -> [RegionRect] {
-        let common = drawn.compactMap { id, new in
-            previous[id].map { (new: new, old: $0) }
-        }.sorted { $0.new.order < $1.new.order }
         guard zip(common, common.dropFirst()).contains(where: { $0.old.order > $1.old.order })
         else { return [] }
         // The longest run still in its old order stays; the rest moved.

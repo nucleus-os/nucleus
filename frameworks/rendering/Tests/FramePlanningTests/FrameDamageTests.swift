@@ -84,6 +84,26 @@ import Testing
         #expect(Self.damage(after, since: before).repair == Region(rects[0]))
     }
 
+    @Test func removedLayersKeepTheirSideOfTheSurvivingFilter() {
+        let lower = RegionRect(x: 10, y: 10, width: 1, height: 1)
+        let upper = RegionRect(x: 30, y: 10, width: 1, height: 1)
+        let write = RegionRect(x: 50, y: 10, width: 10, height: 10)
+        let survivor = Self.appearance(write, order: 2048)
+        var previous = [survivor]
+        for order in 0..<4097 where order != survivor.order {
+            previous.append(Self.appearance(order < survivor.order ? lower : upper, order: order))
+        }
+        let exposed = Region(rectangles: [lower, upper])
+        for source in [lower, upper] {
+            let filter = PlacedBackdrop(
+                id: BackdropID(layer: LayerAppearance(layer: 0)), order: 0,
+                filter: .clear(reads: source), writes: write)
+            let damage = Self.damage(
+                [Self.appearance(write)], since: previous, backdrops: [filter])
+            #expect(damage.presented == (source == lower ? exposed.union(Region(write)) : exposed))
+        }
+    }
+
     /// The cursor is over the composition, which it leaves alone: drawing the
     /// blur again there would read pixels that already hold the finished frame.
     @Test func aCursorOverABackdropRepairsNothingUnderIt() {

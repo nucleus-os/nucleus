@@ -139,14 +139,19 @@ package struct BackdropRepair: Sendable, Equatable {
         output: RegionRect, limit: Int = FrameDamage.maximumRectangles
     ) {
         let (width, height) = (output.width, output.height)
-        presented = Region(rectangles: changes.map(\.area)).bounded(to: limit)
+        let changed = Region(rectangles: changes.map(\.area))
+        presented = changed.bounded(to: limit)
 
         /// What each backdrop changes of what it shows.
         var shown: [Region] = []
         var valid: [BackdropID: Region] = [:]
         for backdrop in backdrops {
-            var beneath = Region(
-                rectangles: changes.filter { backdrop.covers($0) }.map(\.area))
+            // A material above the entire edit samples the same union.
+            // Bound only after including the lower backdrops it sees.
+            var beneath =
+                changes.allSatisfy { backdrop.covers($0) }
+                ? changed
+                : Region(rectangles: changes.compactMap { backdrop.covers($0) ? $0.area : nil })
             for (other, changed) in zip(backdrops, shown)
             where !changed.isEmpty && backdrop.covers(other) {
                 beneath.formUnion(changed)

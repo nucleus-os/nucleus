@@ -2839,6 +2839,33 @@ Mac motion used 2.97 million instructions per edit, down from 3.23.
 Callback to submit p99 was 2.95 ms on Mac and 0.92 ms on Linux, previously
 2.94 and 0.79 ms. The saved work did not establish a tail latency gain.
 
+### Damage work on the Apple list
+
+December 31, 2026 UTC. Repeat `mutationToPresentation` and `scrollAfterIdle`
+from [set A](../../graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
+at unchanged modes on Studio (`20261231T084959.419Z-3745782563`)
+and Air (`20261231T085000.977Z-2551494693`). Reuse the exact
+damage union when a backdrop covers every edit. Subtract a single box
+in bands and clip one hit without a general sweep. Each column pairs
+set A with this repeat. Instructions cover the fixture process per
+edit. Damage is the median over all edit types in the launch.
+
+| Workload | Studio M instructions | Air M instructions | Studio damage µs | Air damage µs |
+| --- | ---: | ---: | ---: | ---: |
+| Small | 3.70 / 3.60 | 3.51 / 3.43 | 207 / 188 | 139 / 118 |
+| Large | 3.83 / 3.72 | 3.59 / 3.50 | 199 / 179 | 145 / 122 |
+| Rows | 4.18 / 4.01 | 3.92 / 3.83 | 198 / 188 | 156 / 138 |
+| Scroll | 6.06 / 5.99 | 5.77 / 5.73 | 389 / 406 | 348 / 345 |
+
+Callback to submission p99 for Motion move, Large text and Rows wrap
+was 2.11, 2.94 and 4.06 ms on Studio and 1.01, 1.67 and 2.47 ms on Air.
+Work fell modestly. Tail latency remains variable and the Studio still
+exceeds all three targets. All 1800 list edits per Mac were timed.
+Studio Plain ran one period late throughout despite 1.34 ms median
+submission for text. No other list or scroll launch exceeded half a
+period late. Scroll retired three untimed submissions on Studio and
+two on Air. Keep presentation timing separate from CPU savings.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

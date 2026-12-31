@@ -458,6 +458,42 @@ wakes and 4.8–126.5 µJ. Air recorded 2–5, 0–5 and 11–104 µJ.
 These are process counters including housekeeping. Use the
 [multiwindow checks](#mac-application-window-demand) for attribution.
 
+#### Windowed clear after repeated pauses
+
+Run `ApplicationSceneTests/metalWindowedDelay` on the same display
+lane. In one plain 800 × 600 AppKit window, warm 30 callbacks, pause
+the link for two seconds and clear 90 times. Repeat without replacing
+the window, layer or queue. Group records by series. The requested
+delay precedes encoding. Compare actual callback to submit, target
+and drawable time. The first three or more drawables may lack times.
+
+On December 31 the initial sequence requested 0, 1.5, 3 and 0 ms.
+Studio (`20261231T084851.784Z-2395371512`,
+`20261231T084959.419Z-3745782563`) had one late timed frame across
+both sequences. Air (`20261231T084850.250Z-3608981439`,
+`20261231T085000.977Z-2551494693`) ran a refresh late for every
+timed frame of the fourth burst in each launch. Reorder and repeat
+the delays to separate elapsed CPU work from position in the sequence.
+
+Air `20261231T085203.023Z-226124173` gave these medians in ms.
+The target stayed 49.92 ms after callback in every burst.
+
+| Burst | Requested delay | Submit | Shown minus target | Late / timed |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0.59 | 0.10 | 0 / 87 |
+| 2 | 0 | 0.59 | 16.76 | 87 / 87 |
+| 3 | 3 | 4.34 | 0.05 | 0 / 87 |
+| 4 | 1.5 | 2.47 | 16.76 | 87 / 87 |
+| 5 | 0 | 0.59 | 16.76 | 87 / 87 |
+| 6 | 3 | 4.34 | 16.76 | 87 / 87 |
+
+Equal submission times yielded both outcomes. The offset was already
+present on the first timed drawable and persisted through the burst.
+No CPU delay or fixed burst number predicts the extra period. Keep
+production pacing unchanged. To locate the first divergence, match
+surface IDs and swap events across the untimed frames of adjacent
+bursts in one trace.
+
 ### Metal resource checks
 
 In A, median composition GPU time for small glass / plain was 189 / 121 µs

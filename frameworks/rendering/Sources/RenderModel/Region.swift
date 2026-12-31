@@ -134,8 +134,22 @@ package struct Region: Equatable, Sendable {
     package func subtracting(_ other: Region) -> Region {
         if isEmpty || (other.isEmpty && rectangles.count == 1) { return self }
         if rectangles.count == 1, other.rectangles.count == 1 {
-            guard let overlap = rectangles[0].intersection(other.rectangles[0]) else { return self }
-            if overlap == rectangles[0] { return Region() }
+            let box = rectangles[0]
+            guard let cut = box.intersection(other.rectangles[0]) else { return self }
+            if cut == box { return Region() }
+            // Emit the sweep's three bands directly. As in an unbounded
+            // sweep, omit fragments whose origin cannot be represented.
+            var result = Region()
+            func append(_ x: Int64, _ y: Int64, _ endX: Int64, _ endY: Int64) {
+                if let part = Self.rect(minX: x, minY: y, maxX: endX, maxY: endY) {
+                    result.rectangles.append(part)
+                }
+            }
+            append(box.minX, box.minY, box.maxX, cut.minY)
+            append(box.minX, cut.minY, cut.minX, cut.maxY)
+            append(cut.maxX, cut.minY, box.maxX, cut.maxY)
+            append(box.minX, cut.maxY, box.maxX, box.maxY)
+            return result
         }
         return Self.combine(self, other, where: { $0 && !$1 })
     }
@@ -150,7 +164,23 @@ package struct Region: Equatable, Sendable {
             if overlap == other.rectangles[0] { return other }
             return Region(overlap)
         }
+        if rectangles.count == 1 { return other.clipped(to: rectangles[0]) }
+        if other.rectangles.count == 1 { return clipped(to: other.rectangles[0]) }
         return Self.combine(self, other, where: { $0 && $1 })
+    }
+
+    /// Most individual draws touch at most one of the repair rectangles.
+    /// Multiple clipped spans can coalesce, so normalize them together.
+    private func clipped(to box: RegionRect) -> Region {
+        var first: RegionRect?
+        for rect in rectangles {
+            guard let hit = rect.intersection(box) else { continue }
+            if first != nil {
+                return Region(rectangles: rectangles.compactMap { $0.intersection(box) })
+            }
+            first = hit
+        }
+        return first.map(Region.init) ?? Region()
     }
 
     package func translated(x: Int32, y: Int32) -> Region {

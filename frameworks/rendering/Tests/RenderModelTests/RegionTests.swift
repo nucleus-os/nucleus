@@ -193,7 +193,13 @@ extension RegionTests {
             let w = 1 + draw(16 - x), h = 1 + draw(16 - y)
             let subtract = draw(2) == 1
             let rect = RegionRect(x: Int32(x), y: Int32(y), width: Int32(w), height: Int32(h))
+            let box = Region(rect)
+            let clipped = Region(rectangles: region.rectangles.compactMap { $0.intersection(rect) })
+            #expect(region.intersection(box) == clipped)
+            #expect(box.intersection(region) == clipped)
+            let difference = region.subtracting(box)
             let accepted = region.apply(rect, subtracting: subtract, maximum: 256)
+            if subtract { #expect(region == difference) }
             #expect(accepted)
             for j in y..<(y + h) { for i in x..<(x + w) { grid[j * 16 + i] = !subtract } }
             let observed = grid.indices.map {

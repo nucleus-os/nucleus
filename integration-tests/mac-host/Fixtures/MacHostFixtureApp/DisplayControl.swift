@@ -202,6 +202,7 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
             }
             print(
                 "control rest=\(cases[frame.part].rest) of=\(cases[frame.part].frames)"
+                    + " series=\(frame.part) draw_after_ms=\(cases[frame.part].drawAfter * 1000)"
                     + " callback=\(since(frame.callback)) submit=\(since(frame.submit))"
                     + " target=\(since(frame.target)) shown=\(since(frame.shown))")
         }

@@ -21,6 +21,11 @@ enum MacHostFixtureApp {
         if CommandLine.arguments.contains("transition-control") {
             WindowTransition.start()
             DisplayControl.run([])
+        } else if CommandLine.arguments.contains("metal-delay") {
+            DisplayControl.run(
+                [0.0, 0.0, 0.003, 0.0015, 0.0, 0.003].map {
+                    .init(rest: 2, frames: 90, drawAfter: $0)
+                })
         } else if CommandLine.arguments.contains("metal-resume") {
             DisplayControl.run([
                 .init(rest: 2, frames: 90, drawAfter: 0.0015),

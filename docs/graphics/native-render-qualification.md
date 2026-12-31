@@ -128,6 +128,18 @@ and physical power require separate evidence.
 
 ### Incremental frame planning
 
+**Bulk removal control.** Run `collider test FramePlanningTests.linux-x86_64 --filter FrameDamageTests/removedLayersKeepTheirSideOfTheSurvivingFilter`.
+Remove 4096 appearances around a surviving filter. Only edits below
+it can change its result. The full comparison formerly rescanned all
+old appearances per removal. Reuse the survivors sorted for reorder
+detection and advance through them once in increasing old removal
+order. Without filters, simply add each removed area. On December 31,
+2026 UTC the two filter probes together took 1.370 s on Linux
+(`20261231T085040.603Z-2772978801`) and 0.008 s after the change
+(`20261231T085109.802Z-2240433789`). These test durations include
+fixture construction and assertions. They do not predict ordinary
+retained edit time.
+
 Use the [Swift list](../frameworks/ui/native-layout-qualification.md#swift-list-under-glass)
 to check the [per-output plan](rendering-architecture.md#per-output-frame-plans)
 between incremental compilation and drawing. Compare the following with

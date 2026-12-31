@@ -108,8 +108,14 @@ struct ApplicationSceneTests {
         try await clearAfterIdle(.windowed)
     }
 
-    private func clearAfterIdle(_ presentation: SceneApplication.Presentation) async throws {
-        let app = try await SceneApplication(part: "metal-resume", presentation: presentation)
+    @Test func metalWindowedDelay() async throws {
+        try await clearAfterIdle(.windowed, part: "metal-delay")
+    }
+
+    private func clearAfterIdle(
+        _ presentation: SceneApplication.Presentation, part: String = "metal-resume"
+    ) async throws {
+        let app = try await SceneApplication(part: part, presentation: presentation)
         defer { app.stop() }
         let end = try await app.measurement("control end")
         print(app.log)
