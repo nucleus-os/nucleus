@@ -104,6 +104,14 @@ package enum TablePixels {
                         label.fontSize = col == 0 ? 13 : 27
                         label.textColor = col == 0 ? Color(0.82, 0.54, 0.65, 1) : Color(1, 1, 1, 1)
                         if isolated { label.cornerRadius = 0.5 }
+                        if repeated {
+                            // Interleave disjoint backgrounds with the ink. The
+                            // isolated reference must agree after batching.
+                            let tile = View()
+                            tile.frame = label.frame
+                            tile.backgroundColor = Color(0.1, 0.3, 0.6, 0.5)
+                            root.addSubview(tile)
+                        }
                         root.addSubview(label)
                     }
                 }

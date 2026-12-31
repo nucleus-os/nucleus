@@ -336,8 +336,13 @@ Each 16-byte instance holds two signed 32-bit destination coordinates
 and four unsigned 16-bit atlas values for source x, y, width and height.
 Clipping advances both origins together. Metal and Vulkan read one texel
 per pixel using the integer difference between origins. The atlas already
-contains the premultiplied color. Join adjacent spans on the same page
-in batch order. A solid between spans starts a separate batch. A hit
+contains the premultiplied color. Join adjacent spans on the same page.
+Within one scene draw, earlier ink can also move past solid fills and
+untextured quads to join the next span on that page. Check the clipped
+destination of every earlier glyph against every crossed rectangle.
+Even a one-pixel intersection keeps the original order. Limit each search
+to 96 earlier glyphs and eight quads in at most four batches. Move only
+batch descriptors and join compatible solids exposed by the move. A hit
 needs no paint target or producer submission for that label.
 
 If a run fills a page partway through, place the entire run on the next

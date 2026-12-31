@@ -3257,7 +3257,7 @@ The Metal composition suite passed (`20261231T200106.865Z-1641546129`).
 All 250 steps matched fresh rendering at 1× and 2× with Metal API and GPU
 validation enabled (`20261231T195915.918Z-3347595962`).
 
-**Next decision.** Keep streaming records. Even for 360 labels, the
+**Decision at the time.** Keep streaming records. Even for 360 labels, the
 measured copy cost leaves little room for persistent GPU allocation to
 help this workload. Separate scene adoption, planning and damage before
 redesigning the instance format. Evaluate a compact glyph record against
@@ -3385,6 +3385,48 @@ fresh table pixels at 1× and 2× and mutation comparisons. The
 [record tests](../../../frameworks/rendering/Tests/FrameExecutionTests/FrameDrawsTests.swift)
 check clipped atlas coordinates, disjoint repairs and an overlapping
 solid between two glyphs.
+
+### Batching interleaved labels
+
+Repeat the Mixed panel above with the compact records at `1be7f173c`
+and with [bounded batching](../../graphics/rendering-architecture.md).
+On the Studio, count the Metal draw calls and slot bytes separately
+from timing. Each steady submission kept all 74 glyphs and 12,352 bytes.
+Twelve glyph draws became one. Joining newly adjacent solids saved
+another eleven draws, taking the total from 52 to 30
+(`20261231T210954.988Z-2452917423`, `20261231T211217.890Z-3141432348`).
+The earlier 40-draw measurement predates the separate glyph stream.
+
+With the counters removed, measure 360 moves at 120 Hz. The Studio
+ran batching first, then the control. Times in milliseconds.
+
+| Studio | Million instructions per move | Callback to submit p50 / p99 | GPU p50 / p99 | Scroll callback to submit p99 | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Adjacent | 5.324 | 2.32 / 3.44 | 0.117 / 0.145 | 3.41 | `20261231T211410.803Z-1680854900` |
+| Bounded | 5.277 | 2.43 / 3.36 | 0.119 / 0.151 | 3.45 | `20261231T211257.023Z-376346342` |
+
+The RTX 4090 ran the control first, then batching at 120 Hz. CPU is
+process time per Mixed submission. Measure from edit to submission
+on Linux. Both runs showed all 360 moves, with no missed compositor
+deadlines in any of the six mutation scenes.
+
+| Linux | Mixed CPU ms | Mixed p50 / p99 ms | Scroll p99 ms | Table p50 / p99 ms | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Adjacent | 1.063 | 0.66 / 1.25 | 1.24 | 3.17 / 4.92 | `20261231T211330.611Z-1800958592` |
+| Bounded | 1.029 | 0.63 / 1.44 | 1.21 | 3.10 / 5.64 | `20261231T211454.345Z-567141850` |
+
+Keep the bounded merge for the reduction in draws. The paired runs
+show no consistent latency gain. Linux Mixed and table tails rose,
+and process CPU also fell in unrelated controls. The table already
+batches its text. These results give little reason to search more
+widely or maintain a spatial index.
+
+Metal with API and GPU validation (`20261231T211524.002Z-3939696981`)
+and Vulkan (`20261231T211712.035Z-3004038972`) passed glyph residency,
+isolated text with interleaved translucent backgrounds, fresh table
+pixels and mutation comparisons. The record test puts a solid over
+one pixel column of the earliest merged label to verify that the
+entire batch stays ahead of that solid.
 
 ## Layout performance
 

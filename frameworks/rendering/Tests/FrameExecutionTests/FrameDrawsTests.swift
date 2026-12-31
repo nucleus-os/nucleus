@@ -600,6 +600,34 @@ import Testing
         #expect(draws.glyphs.map(\.atlas) == [SIMD4(22, 23, 5, 6), SIMD4(17, 23, 3, 6)])
     }
 
+    @Test func labelsCanPassDisjointSolidsButAllEarlierInkStillMatters() throws {
+        func label(_ x: Float) -> TextureQuad {
+            TextureQuad(
+                role: .paint, texture: .init(raw: 4),
+                dst: PlanRect(x: x, y: 10, w: 20, h: 8), src: nil, alpha: 1)
+        }
+        func solid(_ x: Float) -> FillQuad {
+            FillQuad(dst: PlanRect(x: x, y: 10, w: 20, h: 8), color: (1, 0, 0, 0.5))
+        }
+        var plan = Self.plan()
+        plan.appendFillQuad(solid(10))
+        plan.appendTextureQuad(label(10))
+        // The second background touches the first label and covers the second.
+        plan.appendFillQuad(solid(30))
+        plan.appendTextureQuad(label(30))
+        // Overlap the first label by one pixel, missing the most recent one.
+        plan.appendFillQuad(solid(-9))
+        plan.appendTextureQuad(label(50))
+        var shown = FrameDraws.Shown(width: 20, height: 8)
+        shown.glyphRun = .init(
+            page: 1,
+            glyphs: [.init(area: RegionRect(x: 0, y: 0, width: 20, height: 8), dx: 0, dy: 0)])
+        let draws = try Self.draws(plan, shown: shown).draws
+        #expect(draws.batches.map(\.program) == [.quad, .glyph, .quad, .glyph])
+        #expect(draws.batches.map(\.first) == [0, 0, 2, 2])
+        #expect(draws.batches.map(\.count) == [2, 2, 1, 1])
+    }
+
     @Test func glyphsAndOverlappingColorsKeepOrderAcrossRecordStreams() throws {
         let label = TextureQuad(
             role: .paint, texture: .init(raw: 4),

@@ -444,6 +444,8 @@ package struct FrameDraws: Sendable {
                 append(quad, by: .quad, replaces: true, source: .image(.retained))
             }
         case .draw(let pieces):
+            let start = batches.count
+            let firstGlyph = glyphs.count
             // What `operation` draws.
             var drawn: (operation: Int, isFlat: Bool)?
             for piece in pieces {
@@ -490,6 +492,9 @@ package struct FrameDraws: Sendable {
                     }
                     append(draw, in: piece.area)
                 }
+            }
+            if glyphs.count > firstGlyph, batches.count - start >= 3 {
+                combineLabels(from: start)
             }
         case .filter:
             preconditionFailure("a graph has a pass for each step of a filter")
@@ -1006,6 +1011,71 @@ package struct FrameDraws: Sendable {
     private mutating func append(_ record: Decoded, replaces: Bool, source: Source) {
         join(.decoded, replaces: replaces, source: source, at: decoded.count)
         decoded.append(record)
+    }
+
+    /// Move earlier ink past disjoint solids to the next label on its page.
+    /// Only batch descriptors move. Each record stream stays in painter's order.
+    private mutating func combineLabels(from start: Int) {
+        var previous: Int?
+        var end = start
+        for read in start..<batches.count {
+            let batch = batches[read]
+            if batch.program == .glyph {
+                if let index = previous, batches[index].source == batch.source,
+                    canDelay(batches[index], past: (index + 1)..<end)
+                {
+                    var ink = batches[index]
+                    ink.count += batch.count
+                    var next = index
+                    for i in (index + 1)..<end {
+                        let solid = batches[i]
+                        if next > start, batches[next - 1].program == solid.program,
+                            batches[next - 1].replaces == solid.replaces
+                        {
+                            batches[next - 1].count += solid.count
+                        } else {
+                            batches[next] = solid
+                            next += 1
+                        }
+                    }
+                    batches[next] = ink
+                    previous = next
+                    end = next + 1
+                    continue
+                }
+                previous = end
+            }
+            if read != end { batches[end] = batch }
+            end += 1
+        }
+        batches.removeLast(batches.count - end)
+    }
+
+    /// Bound the search even for long paragraphs and fragmented repairs.
+    private func canDelay(_ ink: Batch, past range: Range<Int>) -> Bool {
+        guard range.count <= 4, ink.count <= 96 else { return false }
+        var remaining = 8
+        for i in range {
+            let batch = batches[i]
+            guard batch.source == nil, batch.program == .quad || batch.program == .fill,
+                batch.count <= remaining
+            else { return false }
+            remaining -= batch.count
+            for q in batch.first..<(batch.first + batch.count) {
+                let area = quads[q].area
+                for g in ink.first..<(ink.first + ink.count) {
+                    let glyph = glyphs[g]
+                    let x = Float(glyph.origin.x)
+                    let y = Float(glyph.origin.y)
+                    if x < area.z, y < area.w, x + Float(glyph.atlas.z) > area.x,
+                        y + Float(glyph.atlas.w) > area.y
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+        return true
     }
 
     /// Count consecutive records starting at `index` of their kind in the last
