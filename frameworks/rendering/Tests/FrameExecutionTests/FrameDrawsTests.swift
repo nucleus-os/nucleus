@@ -594,11 +594,31 @@ import Testing
         let repair = Region(RegionRect(x: 15, y: 11, width: 8, height: 6))
         let draws = try Self.draws(plan, repair: repair, shown: shown).draws
         #expect(draws.batches.map(\.source) == [.glyphs(0)])
-        try #require(draws.quads.count == 2)
-        #expect(draws.quads[0].area == SIMD4(15, 11, 20, 17))
-        #expect(draws.quads[1].area == SIMD4(20, 11, 23, 17))
-        #expect(Self.texel(draws.quads[0], 15, 11) == SIMD2(22.5, 23.5))
-        #expect(Self.texel(draws.quads[1], 20, 11) == SIMD2(17.5, 23.5))
+        #expect(draws.batches.map(\.program) == [.glyph])
+        #expect(draws.quads.isEmpty)
+        #expect(draws.glyphs.map(\.origin) == [SIMD2(15, 11), SIMD2(20, 11)])
+        #expect(draws.glyphs.map(\.atlas) == [SIMD4(22, 23, 5, 6), SIMD4(17, 23, 3, 6)])
+    }
+
+    @Test func glyphsAndOverlappingColorsKeepOrderAcrossRecordStreams() throws {
+        let label = TextureQuad(
+            role: .paint, texture: .init(raw: 4),
+            dst: PlanRect(x: 10, y: 10, w: 20, h: 8), src: nil, alpha: 1)
+        var plan = Self.plan(label)
+        plan.appendFillQuad(
+            FillQuad(dst: PlanRect(x: 12, y: 12, w: 3, h: 3), color: (1, 0, 0, 0.5)))
+        plan.appendTextureQuad(label)
+        var shown = FrameDraws.Shown(width: 20, height: 8)
+        shown.glyphRun = .init(
+            page: 1,
+            glyphs: [
+                .init(area: RegionRect(x: 0, y: 0, width: 20, height: 8), dx: 1004, dy: 1016)
+            ])
+        let draws = try Self.draws(plan, shown: shown).draws
+        #expect(draws.batches.map(\.program) == [.glyph, .quad, .glyph])
+        #expect(draws.batches.map(\.first) == [0, 0, 1])
+        #expect(draws.glyphs.count == 2 && draws.quads.count == 1)
+        #expect(draws.glyphs.last?.atlas == SIMD4(1004, 1016, 20, 8))
     }
 
     @Test func aGlyphRunJoinsOnlyItsVisibleQuadsAcrossRepairPieces() throws {
@@ -624,14 +644,11 @@ import Testing
         try #require(batches.count == 1)
         let batch = batches[0]
         try #require(batch.count == 3)
-        let ink = draws.quads[batch.first..<(batch.first + batch.count)]
+        let ink = draws.glyphs[batch.first..<(batch.first + batch.count)]
+        #expect(ink.map(\.origin) == [SIMD2(12, 11), SIMD2(15, 11), SIMD2(25, 11)])
         #expect(
-            ink.map(\.area) == [
-                SIMD4(12, 11, 15, 16), SIMD4(15, 11, 18, 16), SIMD4(25, 11, 30, 16),
-            ])
-        #expect(
-            ink.map { Self.texel($0, $0.area.x, $0.area.y) } == [
-                SIMD2(32.5, 6.5), SIMD2(17.5, 7.5), SIMD2(75.5, 9.5),
+            ink.map(\.atlas) == [
+                SIMD4(32, 6, 3, 5), SIMD4(17, 7, 3, 5), SIMD4(75, 9, 5, 5),
             ])
     }
 

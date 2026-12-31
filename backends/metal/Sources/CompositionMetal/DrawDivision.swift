@@ -29,6 +29,7 @@ struct DrawDivision {
         for batch in frame.batches {
             let all = batch.first..<(batch.first + batch.count)
             switch batch.program {
+            case .glyph: draws.append(Draw(shader: .glyph, records: all))
             case .shrunk: draws.append(Draw(shader: .shrunk, records: all))
             case .shape: draws.append(Draw(shader: .shape, records: all))
             case .shadow: draws.append(Draw(shader: .shadow, records: all))

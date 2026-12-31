@@ -318,10 +318,16 @@ for the ordinary image budget. Metal fills unused space through the shared textu
 processor mapping. Vulkan records missing ink through Graphite before
 composition. Keep each run together through repair selection. Clip the
 repair piece to the label, then intersect its local pixels with the ink
-in paint order. Write visible quads straight into the frame's quad array
-and join the whole span to a batch once. Both encoders draw the same
-ordered, clipped, exact-texel quads. A hit needs no paint target or
-producer submission for that label.
+in paint order. Write each visible piece to a contiguous
+[glyph stream](../../frameworks/rendering/Sources/FrameExecution/FrameDraws.swift).
+Each 16-byte instance holds two signed 32-bit destination coordinates
+and four unsigned 16-bit atlas values for source x, y, width and height.
+Clipping advances both origins together. Metal and Vulkan read one texel
+per pixel using the integer difference between origins. The atlas already
+contains the premultiplied color. Join adjacent spans on the same page
+in batch order. A solid between spans starts a separate batch. A hit
+needs no paint target or producer submission for that label.
+
 If a run fills a page partway through, place the entire run on the next
 page. Batch by page in paint order. Fall back to ordinary painting when
 no page can take the run. If all three fill, retire the least recently

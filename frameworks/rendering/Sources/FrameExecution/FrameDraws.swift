@@ -18,6 +18,8 @@ package struct FrameDraws: Sendable {
         case fill
         /// A color, or an image filtered between its nearest pixels.
         case quad
+        /// A clipped, one-to-one copy from the glyph atlas.
+        case glyph
         /// An image shrunk by more than a pixel, averaged so that none of its
         /// pixels is skipped.
         case shrunk
@@ -52,8 +54,8 @@ package struct FrameDraws: Sendable {
         package var isStep: Bool {
             switch self {
             case .descend, .ascend, .halve, .gaussian: true
-            case .fill, .quad, .shrunk, .decoded, .shape, .shadow, .styled, .glass, .enlarge,
-                .convert:
+            case .fill, .quad, .glyph, .shrunk, .decoded, .shape, .shadow, .styled, .glass,
+                .enlarge, .convert:
                 false
             }
         }
@@ -63,7 +65,7 @@ package struct FrameDraws: Sendable {
         package func draws(replacing: Bool) -> Bool {
             switch self {
             case .descend, .ascend, .halve, .gaussian, .convert: replacing
-            case .enlarge: !replacing
+            case .glyph, .enlarge: !replacing
             case .fill, .quad, .shrunk, .decoded, .shape, .shadow, .styled, .glass: true
             }
         }
@@ -72,6 +74,7 @@ package struct FrameDraws: Sendable {
         package var recordStride: Int {
             switch self {
             case .styled: MemoryLayout<Styled>.stride
+            case .glyph: MemoryLayout<GlyphInstance>.stride
             case .decoded: MemoryLayout<Decoded>.stride
             case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
                 .gaussian, .enlarge, .convert:
@@ -126,6 +129,13 @@ package struct FrameDraws: Sendable {
         /// Integer offsets from the label's origin to the atlas texels.
         let dx: Int32
         let dy: Int32
+    }
+
+    /// The destination keeps full pixel coordinates. The source origin and
+    /// extent both fit within one 1,024-pixel atlas page, even after clipping.
+    @frozen package struct GlyphInstance: BitwiseCopyable, Sendable {
+        let origin: SIMD2<Int32>
+        let atlas: SIMD4<UInt16>
     }
 
     struct GlyphRun: Equatable, Sendable {
@@ -292,6 +302,7 @@ package struct FrameDraws: Sendable {
     }
 
     package private(set) var quads: [Quad] = []
+    package private(set) var glyphs: [GlyphInstance] = []
     package private(set) var styled: [Styled] = []
     package private(set) var decoded: [Decoded] = []
     package private(set) var batches: [Batch] = []
@@ -318,6 +329,7 @@ package struct FrameDraws: Sendable {
         shown: (FrameComposition.Content) -> Shown?
     ) throws(Refusal) {
         quads.removeAll(keepingCapacity: true)
+        glyphs.removeAll(keepingCapacity: true)
         styled.removeAll(keepingCapacity: true)
         decoded.removeAll(keepingCapacity: true)
         batches.removeAll(keepingCapacity: true)
@@ -954,26 +966,20 @@ package struct FrameDraws: Sendable {
             // from the same page, so they join the batch together, in order.
             let local = RegionRect(
                 x: area.x - origin.x, y: area.y - origin.y, width: area.width, height: area.height)
-            let first = quads.count
+            let first = glyphs.count
             for glyph in run.glyphs {
-                guard var part = glyph.area.intersection(local) else { continue }
-                part.x += origin.x
-                part.y += origin.y
-                var quad = Quad(area: Self.edges(part), color: SIMD4(repeating: 1))
-                let x = Float(glyph.area.x + glyph.dx)
-                let y = Float(glyph.area.y + glyph.dy)
-                quad.texels = SIMD4(
-                    x + 0.5, y + 0.5, x + Float(glyph.area.width) - 0.5,
-                    y + Float(glyph.area.height) - 0.5)
-                quad.column = SIMD4(1, 0, Float(glyph.dx) - Float(origin.x), 0)
-                quad.row = SIMD4(0, 1, Float(glyph.dy) - Float(origin.y), 0)
-                quad.features = [.image, .exact]
-                quads.append(quad)
+                guard let part = glyph.area.intersection(local) else { continue }
+                glyphs.append(
+                    GlyphInstance(
+                        origin: SIMD2(part.x + origin.x, part.y + origin.y),
+                        atlas: SIMD4(
+                            UInt16(part.x + glyph.dx), UInt16(part.y + glyph.dy),
+                            UInt16(part.width), UInt16(part.height))))
             }
-            if first < quads.count {
+            if first < glyphs.count {
                 join(
-                    .quad, replaces: false, source: .glyphs(run.page), at: first,
-                    count: quads.count - first)
+                    .glyph, replaces: false, source: .glyphs(run.page), at: first,
+                    count: glyphs.count - first)
             }
         case .quad(var quad, let program, let source, clip: _, opaque: _):
             let isHiding = draw.isHiding(area)

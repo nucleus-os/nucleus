@@ -478,6 +478,7 @@ package import VulkanC
     /// Where a frame's data lies in its slot's memory.
     private struct Placement {
         let quads: Int
+        let glyphs: Int
         let styled: Int
         let decoded: Int
         /// One for each upload.
@@ -486,6 +487,7 @@ package import VulkanC
         func records(of program: FrameDraws.Program) -> Int {
             switch program {
             case .styled: styled
+            case .glyph: glyphs
             case .decoded: decoded
             case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
                 .gaussian, .enlarge, .convert:
@@ -506,12 +508,14 @@ package import VulkanC
         }
         let placement = Placement(
             quads: take(draws.quads.count * MemoryLayout<FrameDraws.Quad>.stride),
+            glyphs: take(draws.glyphs.count * MemoryLayout<FrameDraws.GlyphInstance>.stride),
             styled: take(draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride),
             decoded: take(draws.decoded.count * MemoryLayout<FrameDraws.Decoded>.stride),
             uploads: uploads.map { take($0.bytes.count) })
         if try slot.reserve(end) { counted.allocations += 1 }
         guard let memory = slot.memory else { return placement }
         memory.write(draws.quads, at: placement.quads)
+        memory.write(draws.glyphs, at: placement.glyphs)
         memory.write(draws.styled, at: placement.styled)
         memory.write(draws.decoded, at: placement.decoded)
         for (upload, offset) in zip(uploads, placement.uploads) {

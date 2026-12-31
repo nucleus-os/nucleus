@@ -145,7 +145,7 @@ final class CompositionPipelines {
         case .halve: "halveFragment"
         case .gaussian: "gaussianFragment"
         case .enlarge: "enlargeFragment"
-        case .decoded, .convert: nil
+        case .glyph, .decoded, .convert: nil
         }
     }
 

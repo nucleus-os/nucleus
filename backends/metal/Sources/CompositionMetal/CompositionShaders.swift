@@ -119,6 +119,17 @@ enum CompositionShaders {
             const device Quad& q = data[i];
             return { place(id, q.area, scale), int2(q.column.z, q.row.z) };
         }
+        struct Glyph {
+            int2 origin;
+            ushort4 atlas;
+        };
+        vertex Moved glyphVertex(uint id [[vertex_id]], uint i [[instance_id]],
+                                 const device Glyph* data [[buffer(0)]],
+                                 constant float2& scale [[buffer(1)]]) {
+            Glyph g = data[i];
+            float4 area = float4(float2(g.origin), float2(g.origin + int2(g.atlas.zw)));
+            return { place(id, area, scale), int2(g.atlas.xy) - g.origin };
+        }
         fragment half4 copyFragment(Moved v [[stage_in]], texture2d<half> src [[texture(0)]]) {
             return src.read(uint2(int2(v.position.xy) + v.by));
         }

@@ -271,6 +271,7 @@ package struct PipelinePreparation: Sendable {
         switch program {
         case .fill: nil
         case .quad: ("quadVertex", "quadFragment")
+        case .glyph: ("glyphVertex", "glyphFragment")
         case .shrunk: ("quadVertex", "shrunkFragment")
         case .decoded: ("decodedVertex", "decodedFragment")
         case .shape: ("quadVertex", "shapeFragment")
@@ -294,11 +295,19 @@ package struct PipelinePreparation: Sendable {
         guard let names = Self.stages(of: key.program), let vertex = modules[names.vertex],
             let fragment = modules[key.video == nil ? names.fragment : "videoFragment"]
         else { preconditionFailure("no shaders draw \(key.program)") }
-        // A record is an array of four-component vectors, one attribute each.
         let stride = UInt32(key.program.recordStride)
-        let attributes = (0..<stride / 16).map {
-            VkVertexInputAttributeDescription(
-                location: $0, binding: 0, format: VK_FORMAT_R32G32B32A32_SFLOAT, offset: $0 * 16)
+        let attributes: [VkVertexInputAttributeDescription]
+        if key.program == .glyph {
+            attributes = [
+                .init(location: 0, binding: 0, format: VK_FORMAT_R32G32_SINT, offset: 0),
+                .init(location: 1, binding: 0, format: VK_FORMAT_R16G16B16A16_UINT, offset: 8),
+            ]
+        } else {
+            attributes = (0..<stride / 16).map {
+                VkVertexInputAttributeDescription(
+                    location: $0, binding: 0, format: VK_FORMAT_R32G32B32A32_SFLOAT, offset: $0 * 16
+                )
+            }
         }
         let records = VkVertexInputBindingDescription(
             binding: 0, stride: stride, inputRate: VK_VERTEX_INPUT_RATE_INSTANCE)

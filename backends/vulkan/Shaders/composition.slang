@@ -88,6 +88,25 @@ float overlap(float2 p, float4 rect) {
     return covered.x * covered.y;
 }
 
+#ifndef WEBGPU
+struct Glyph {
+    float4 position : SV_Position;
+    nointerpolation int2 offset : OFFSET;
+};
+
+[shader("vertex")]
+Glyph glyphVertex(uint id : SV_VulkanVertexID, [[vk::location(0)]] int2 origin : ORIGIN,
+                  [[vk::location(1)]] uint4 atlas : ATLAS) {
+    float4 area = float4(origin, origin + int2(atlas.zw));
+    return { place(id, area), int2(atlas.xy) - origin };
+}
+
+[shader("fragment")]
+float4 glyphFragment(Glyph glyph) : SV_Target {
+    return image.Load(int3(int2(glyph.position.xy) + glyph.offset, 0));
+}
+#endif
+
 // MARK: - Quads
 
 struct Quad {

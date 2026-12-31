@@ -3279,6 +3279,68 @@ near the admission limit show significant copying. Keep the publication
 and compiled scene indexed by ID. Their readers can span different
 orders and revisions.
 
+### Compact glyph instances
+
+December 31, 2026. Use [the previous controls](#drawings-in-traversal-order)
+on the same three physical displays under ordinary load, automatic clocks
+and no concurrent build on the measuring host. Keep the atlas, placements,
+repair selection and order. Change the record for a visible piece from a
+128-byte general quad to a 16-byte glyph instance.
+
+Repeat [the Metal record count](#from-shaped-text-to-a-metal-submission)
+on Studio. Count instances after clipping, all batches, render draws
+and the final slot write offset in a separate instrumented run
+(`20261231T205055.542Z-3069511314`). Compare matching instance counts.
+Each row still uses one glyph batch.
+
+| Scene | Glyphs | Batches before / after | Draws before / after | Slot bytes before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Table 120 | 600 | 4 / 5 | 5 / 6 | 77,472 / 10,272 |
+| Table 240 | 1,200 | 4 / 5 | 7 / 8 | 154,528 / 20,128 |
+| Table 360 | 1,800 | 4 / 5 | 9 / 10 | 231,584 / 29,984 |
+| Small text | 15 | 12 / 13 | 6 / 7 | 3,632 / 1,952 |
+| Scroll move | 89 | 12 / 12 | 10 / 10 | 13,488 / 3,520 |
+
+A solid could previously join an adjacent glyph batch. Separate programs
+now split them. Preserve overlap order. Check interleaved backgrounds and
+labels before extending this split to other types. Slot bytes measure
+record writes, independent of image traffic and buffer capacity.
+
+Without probes, Studio (`20261231T204639.653Z-2887020895`) and Air
+(`20261231T204525.124Z-310821071`) used 19.62 and 19.38 million process
+instructions per table step, previously 19.75 and 19.33. Mean submission
+fell from 92 to 73 µs and 172 to 154 µs. Table callback to submit p99
+went from 5.04 to 4.96 ms and 8.42 to 8.57 ms respectively. Six-scene
+instruction means were 3.524 and 3.341 million.
+
+On Linux, repeat the physical lane with the preceding revision between
+compact runs. Six scenes reports geometric mean process CPU per
+submission. Table reports callback to submission. Scroll p99 starts at
+the edit. Presentation evidence was estimated.
+
+| Build | Six scenes µs | Table median / p99 ms | Scroll p99 ms | Run |
+| --- | ---: | ---: | ---: | --- |
+| Compact | 909 | 3.10 / 7.72 | 1.70 | `20261231T204602.086Z-2688874561` |
+| Compact | 933 | 3.23 / 7.22 | 1.84 | `20261231T204832.732Z-2457726310` |
+| Original | 822 | 3.17 / 4.67 | 0.95 | `20261231T205202.134Z-3843335456` |
+| Compact | 806 | 2.98 / 5.00 | 1.23 | `20261231T205307.887Z-3962389363` |
+
+The second compact run reported one compositor miss in Small. The
+others reported none. The first two runs used more CPU even in Motion,
+where the steady edits draw no glyphs. The final run did not reproduce
+the CPU increase. Scroll p99 exceeded the intervening control in all
+three runs. Keep the smaller records for the space saving. Check the
+extra draws and the Linux tail when evaluating batching. These samples
+do not establish an end-to-end speedup.
+
+Every measured table kept its plan through all 250 updates. Metal with
+API and GPU validation (`20261231T204413.136Z-607981299`) and Vulkan
+(`20261231T204350.468Z-4174149346`) passed residency, isolated text,
+fresh table pixels at 1× and 2× and mutation comparisons. The
+[record tests](../../../frameworks/rendering/Tests/FrameExecutionTests/FrameDrawsTests.swift)
+check clipped atlas coordinates, disjoint repairs and an overlapping
+solid between two glyphs.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

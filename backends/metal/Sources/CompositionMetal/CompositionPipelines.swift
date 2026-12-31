@@ -24,6 +24,7 @@ struct CompositionPipelines {
         case lone
         /// Quads that show an image's pixels as they are, whole pixels away.
         case copy
+        case glyph
         /// One quad of a color that nothing cuts.
         case fill
         case shrunk, decoded, shape, shadow, styled, descend, ascend, glass, halve, gaussian
@@ -34,7 +35,7 @@ struct CompositionPipelines {
             switch self {
             case .lone, .fill, .decoded, .descend, .ascend, .glass, .halve, .gaussian, .enlarge:
                 true
-            case .quad, .copy, .shrunk, .shape, .shadow, .styled, .convert: false
+            case .quad, .copy, .glyph, .shrunk, .shape, .shadow, .styled, .convert: false
             }
         }
 
@@ -42,6 +43,7 @@ struct CompositionPipelines {
         var program: FrameDraws.Program {
             switch self {
             case .quad, .lone, .copy, .fill: .quad
+            case .glyph: .glyph
             case .shrunk: .shrunk
             case .decoded: .decoded
             case .shape: .shape
@@ -94,7 +96,7 @@ struct CompositionPipelines {
             descriptor.label = "composition \(shader.rawValue)"
             let input: Shader =
                 switch shader {
-                case .copy, .styled, .decoded: shader
+                case .copy, .glyph, .styled, .decoded: shader
                 default: .quad
                 }
             descriptor.vertexFunctionDescriptor = function(input.rawValue + "Vertex")
@@ -109,8 +111,9 @@ struct CompositionPipelines {
                     color.blendingState = replaces ? .disabled : .enabled
                     let hasOwn =
                         replaces && (shader == .quad || shader == .lone || shader == .fill)
+                    let fragment = shader == .glyph ? Shader.copy : shader
                     descriptor.fragmentFunctionDescriptor = function(
-                        shader.rawValue + (hasOwn ? "ReplacingFragment" : "Fragment"))
+                        fragment.rawValue + (hasOwn ? "ReplacingFragment" : "Fragment"))
                     let key = Key(format: format, shader: shader, replaces: replaces)
                     states[key] = try compiler.makeRenderPipelineState(
                         descriptor: descriptor, compilerTaskOptions: nil)

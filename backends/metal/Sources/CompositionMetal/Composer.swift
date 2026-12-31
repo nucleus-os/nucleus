@@ -136,7 +136,8 @@ package final class Composer {
         // The parts follow the frame's own records, as they are numbered.
         _ = slot.write(division.parts)
         let records = Records(
-            quads: quads, styled: slot.write(draws.styled), decoded: slot.write(draws.decoded),
+            quads: quads, glyphs: slot.write(draws.glyphs), styled: slot.write(draws.styled),
+            decoded: slot.write(draws.decoded),
             conversion: conversion.map { slot.write(one: $0.values) })
         // A material reads what the target holds by then.
         func texture(_ source: FrameDraws.Source) -> (any MTLTexture)? {
@@ -258,6 +259,7 @@ package final class Composer {
     /// Where the GPU finds what every pass of a frame reads.
     private struct Records {
         let quads: UInt64
+        let glyphs: UInt64
         let styled: UInt64
         let decoded: UInt64
         let conversion: UInt64?
@@ -265,6 +267,7 @@ package final class Composer {
         func address(of program: FrameDraws.Program) -> UInt64 {
             switch program {
             case .styled: styled
+            case .glyph: glyphs
             case .decoded: decoded
             case .fill, .quad, .shrunk, .shape, .shadow, .descend, .ascend, .glass, .halve,
                 .gaussian, .enlarge, .convert:
@@ -278,6 +281,7 @@ package final class Composer {
     private func size(of draws: FrameDraws) -> Int {
         let quad = MemoryLayout<FrameDraws.Quad>.stride
         return (draws.quads.count + division.parts.count) * quad
+            + draws.glyphs.count * MemoryLayout<FrameDraws.GlyphInstance>.stride
             + draws.styled.count * MemoryLayout<FrameDraws.Styled>.stride
             + draws.decoded.count * MemoryLayout<FrameDraws.Decoded>.stride
             + draws.runs.count * (MemoryLayout<SIMD4<Float>>.stride + quad)
