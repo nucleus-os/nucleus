@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Metal
 import NucleusPresentation
@@ -9,16 +8,21 @@ import Renderer
 import RendererMetal
 import RenderModel
 
-final class MacRenderExecutor: AsyncRenderWakeSink {
+final class AppleRenderExecutor: AsyncRenderWakeSink {
     enum Command: Sendable {
-        case configure(MacAttachment)
+        case configure(AppleAttachment)
         case arm(UInt64)
+        #if os(macOS)
         case retryLaunch(UInt64, UInt64)
+        #endif
         /// The GPU failed a frame of the attachment with this generation.
         case redraw(UInt64, UInt64)
         case detach(UInt64)
         case publish(UInt64, UInt64, ScenePublication, WindowFrameProbe?, Float, FrameTarget)
+        #if os(macOS)
         case drawable(MacTransitionDrawable)
+        #endif
+        case settle(DispatchSemaphore)
         case dropBaseline
         case resources
         case image(UInt64, MetalClientImage)
@@ -171,13 +175,13 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
     /// loop. Offscreen consumers can drive the same batch explicitly.
     final class Session {
         private let core: RenderCore<MetalRenderGPU>
-        private let executor: MacRenderExecutor
+        private let executor: AppleRenderExecutor
         private let owner = Thread.current
         private var outputs: [UInt64: MetalLayerPresenter] = [:]
         private var publication: ScenePublication?
         private(set) var stopping = false
 
-        init(core: RenderCore<MetalRenderGPU>, executor: MacRenderExecutor) {
+        init(core: RenderCore<MetalRenderGPU>, executor: AppleRenderExecutor) {
             self.core = core
             self.executor = executor
             core.onSurfaceReleaseSync = { [inbox = executor.inbox] _ in
@@ -212,15 +216,22 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
                     }
                     // A hidden or detached consumer cannot drain the bounded decode queue.
                     if !armed { outputs.values.first(where: { $0.isVisible })?.arm() }
+                #if os(macOS)
                 case .retryLaunch(let id, let generation):
                     outputs[id]?.retryLaunch(generation)
+                #endif
                 case .redraw(let id, let generation): outputs[id]?.redraw(generation)
                 case .detach(let id):
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)
                     _ = inbox.withLock { $0.windows.remove(id) }
+                #if os(macOS)
                 case .drawable(let result):
                     outputs[result.attachment.output.id]?.receive(result)
+                #endif
+                case .settle(let settled):
+                    core.gpu.waitForIdle()
+                    settled.signal()
                 case .publish(
                     let id, let generation, let scene, let probe, let headroom, let target):
                     var probe = probe
@@ -257,4 +268,3 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
         }
     }
 }
-#endif

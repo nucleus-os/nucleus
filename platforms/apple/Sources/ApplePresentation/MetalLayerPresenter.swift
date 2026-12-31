@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import FrameExecution
 import Metal
@@ -11,10 +10,12 @@ import RendererMetal
 import QuartzCore
 
 /// A single transfer from the acquisition worker to the render thread.
+#if os(macOS)
 struct MacTransitionDrawable: @unchecked Sendable {
-    let attachment: MacAttachment
+    let attachment: AppleAttachment
     let drawable: (any CAMetalDrawable)?
 }
+#endif
 
 /// A visible layer keeps its clock across ordinary resizes. The attachment generation
 /// fences recording, while submitted frames keep their slots until completion.
@@ -23,15 +24,15 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 {
     let outputID: UInt64
     private let core: RenderCore<MetalRenderGPU>
-    private let executor: MacRenderExecutor
+    private let executor: AppleRenderExecutor
     private let owner = Thread.current
-    private var attachment: MacAttachment?
+    private var attachment: AppleAttachment?
     private var link: CAMetalDisplayLink?
     var isVisible: Bool { attachment?.visible == true }
     private var acquiring = false
     private var pendingTransition: FrameTarget?
     private var previous: UInt64?
-    private var demand = MacFrameDemand()
+    private var demand = AppleFrameDemand()
     private var sampling = false
     private var changingRange = false
     private var needsLayout = false
@@ -45,9 +46,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var isPresented = false
     private var probe: WindowFrameProbe?
     private var observedSubmission: WindowFrameProbe.ID?
+    #if os(macOS)
     private var launchCheck: DesktopLaunchCheck?
+    #endif
 
-    init(core: RenderCore<MetalRenderGPU>, outputID: UInt64, executor: MacRenderExecutor) {
+    init(core: RenderCore<MetalRenderGPU>, outputID: UInt64, executor: AppleRenderExecutor) {
         self.core = core
         self.outputID = outputID
         self.executor = executor
@@ -55,12 +58,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func invalidate() {
         precondition(Thread.current === owner)
+        #if os(macOS)
         launchCheck = nil
+        #endif
         link?.invalidate()
         link = nil
         previous = nil
         offered = nil
-        demand = MacFrameDemand()
+        demand = AppleFrameDemand()
         sampling = false
         attachment = nil
         publication = nil
@@ -68,7 +73,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         changingRange = false
     }
 
-    func configure(_ value: MacAttachment, publication: ScenePublication?) {
+    func configure(_ value: AppleAttachment, publication: ScenePublication?) {
         guard value.output.gate.accepts(value.generation) else { return }
         pendingTransition = nil
         let geometry = value.geometry
@@ -105,6 +110,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         guard value.visible else { return }
         demand.requested = true
         demand.drawing = .redraw
+        #if os(macOS)
         if value.transitioning {
             link?.invalidate()
             link = nil
@@ -117,6 +123,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             }
             return
         }
+        #endif
         if let link {
             if old?.maximumFPS != geometry.maximumFPS {
                 link.preferredFrameRateRange = CAFrameRateRange(upTo: geometry.maximumFPS)
@@ -127,7 +134,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         }
     }
 
-    private func installDisplayLink(_ value: MacAttachment) {
+    private func installDisplayLink(_ value: AppleAttachment) {
         let geometry = value.geometry
         let clock = CAMetalDisplayLink(metalLayer: value.layer)
         clock.preferredFrameLatency = 1
@@ -143,10 +150,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         link?.isPaused = false
     }
 
+    #if os(macOS)
     func retryLaunch(_ generation: UInt64) {
         guard core.needsLaunchCheck else { return }
         redraw(generation)
     }
+    #endif
 
     /// Show the scene again, though the window was given it before. A later
     /// attachment draws it anyway.
@@ -249,20 +258,23 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             demand.drawing = .redraw
         }
         if demand.requiresPresentation { demand.drawing = .reply }
+        #if os(macOS)
         if attachment.transitioning {
             pendingTransition = target
             requestDrawable(attachment)
             return
         }
+        #endif
         guard let current = offered?.target,
             current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
         else { return }
         render(attachment, target: target)
     }
 
+    #if os(macOS)
     // A busy layer must never block the render loop serving other windows.
     // Keep one acquisition in flight and only the newest layout behind it.
-    private func requestDrawable(_ value: MacAttachment) {
+    private func requestDrawable(_ value: AppleAttachment) {
         guard !acquiring, pendingTransition != nil else { return }
         acquiring = true
         DispatchQueue.global(qos: .userInteractive).async { [executor] in
@@ -301,7 +313,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         render(attachment, target: target)
     }
 
-    private func render(_ attachment: MacAttachment, target: FrameTarget) {
+    #endif
+
+    private func render(_ attachment: AppleAttachment, target: FrameTarget) {
         defer { offered = nil; acquired = nil }
         guard let publication else { return }
         let output = attachment.output
@@ -310,7 +324,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if let observe = output.gate.observe, output.gate.usage.submitted == 0 {
             observe(.recording)
         }
+        #if os(macOS)
         if launchCheck == nil { launchCheck = core.beginLaunchCheck(outputID: outputID) }
+        #endif
         var outcome = OutputRenderOutcome.blocked
         observedSubmission = nil
         let before = core.compilation
@@ -401,7 +417,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             gate.observe == nil
             ? nil
             : publication.map {
-                MacTickGate.Stage.retirement(
+                AppleTickGate.Stage.retirement(
                     serial: serial, revision: $0.scene.revision, drawable: drawable)
             }
         let observation = probe.map { probe in
@@ -430,9 +446,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 executor.send(.redraw(outputID, generation))
             }
         }
+        #if os(macOS)
         let check = launchCheck
         launchCheck = nil
-        if observation != nil || check != nil {
+        let observePresentation = observation != nil || check != nil
+        #else
+        let observePresentation = observation != nil
+        #endif
+        if observePresentation {
             drawable.addPresentedHandler {
                 [
                     output = attachment.output, generation = attachment.generation,
@@ -445,6 +466,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                             drawable.presentedTime, display: geometry.displayID,
                             refresh: geometry.refresh))
                 }
+                #if os(macOS)
                 guard let check, output.gate.accepts(generation) else { return }
                 if drawable.presentedTime > 0 {
                     check.resolve()
@@ -453,6 +475,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 } else {
                     check.resolve("Metal gave no time for the launch drawables.")
                 }
+                #endif
             }
         }
         return (drawable, completed)
@@ -486,4 +509,3 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     func didPresentFrame() {}
 
 }
-#endif

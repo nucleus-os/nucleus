@@ -35,8 +35,9 @@ implementation and qualification records.
   contracts, layers, the render model, UI and the application model.
 - `backends/skia/` owns the renderer, text shaping and their native
   bridges. `backends/vulkan/` and `backends/metal/` own device
-  submission. `platforms/macos/` and `platforms/android/` own their
-  application hosts and presentation integrations.
+  submission. `platforms/apple/` owns the shared Metal presentation
+  path for the AppKit and UIKit hosts in `platforms/macos/` and
+  `platforms/ios/`. Android owns its host in `platforms/android/`.
 - `platforms/linux/window-client/` owns the Linux application host and shared Wayland
   client stack.
 - `desktop/compositor/` and `desktop/shell/` own the Linux compositor and

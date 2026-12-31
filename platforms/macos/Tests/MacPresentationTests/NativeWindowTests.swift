@@ -2,7 +2,7 @@
 import Foundation
 import FrameExecution
 import Layers
-import MacPresentation
+import ApplePresentation
 import Metal
 import NucleusGraphics
 import NucleusPresentation
@@ -162,16 +162,16 @@ import Testing
 
     /// The host's side of a window's frames.
     @MainActor private final class Observer {
-        weak var output: (any MacWindowOutput)?
+        weak var output: (any AppleWindowOutput)?
         /// What the UI does once while the render thread records.
-        var whileRecording: ((any MacWindowOutput) -> Void)?
-        nonisolated let retirements = AsyncStream<MacTickGate.Stage>.makeStream()
+        var whileRecording: ((any AppleWindowOutput) -> Void)?
+        nonisolated let retirements = AsyncStream<AppleTickGate.Stage>.makeStream()
         nonisolated let links = Lock(0)
         nonisolated let acquisition = Lock<(@Sendable () -> Void)?>(nil)
         nonisolated let checked = Lock<UInt64>(0)
         nonisolated let independent = Lock<UInt64>(0)
 
-        nonisolated func observe(_ stage: MacTickGate.Stage) {
+        nonisolated func observe(_ stage: AppleTickGate.Stage) {
             if case .acquiring = stage {
                 acquisition.withLock { $0 }?()
                 return
@@ -245,9 +245,9 @@ import Testing
 
     /// An application with one window.
     @MainActor private final class TestWindow {
-        let output: any MacWindowOutput
+        let output: any AppleWindowOutput
         let observer = Observer()
-        private let services: MacApplicationServices
+        private let services: AppleApplicationServices
         private let context: Context
         private let root: Layer
         private let sketch: Layer
@@ -262,11 +262,11 @@ import Testing
         /// the piece at its end.
         init(
             _ script: Script = Script(), step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1),
-            shared: MacApplicationServices? = nil, id: UInt64 = 1
+            shared: AppleApplicationServices? = nil, id: UInt64 = 1
         ) throws {
             services = try #require(
                 shared
-                    ?? MacApplicationServices(makeComposer: script.makeComposer))
+                    ?? AppleApplicationServices(makeComposer: script.makeComposer))
             context = try services.makeContext()
             var creation = Layers.LayerTransaction(context: context)
             root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 256, height: 256)))
@@ -492,7 +492,7 @@ import Testing
     }
 
     @Test func onlyChangedWindowsSubmitASharedRevision() async throws {
-        let shared = try #require(MacApplicationServices())
+        let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
         let quiet = try TestWindow(shared: shared, id: 2)
         active.open()
@@ -519,7 +519,7 @@ import Testing
     }
 
     @Test func aHiddenPeerRestoresEditsFromAnotherPublisher() async throws {
-        let shared = try #require(MacApplicationServices())
+        let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
         let quiet = try TestWindow(shared: shared, id: 2)
         active.open()
@@ -540,7 +540,7 @@ import Testing
     }
 
     @Test func animationLeavesAnIndependentWindowIdle() async throws {
-        let shared = try #require(MacApplicationServices())
+        let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
         let quiet = try TestWindow(shared: shared, id: 2)
         active.open()
@@ -557,7 +557,7 @@ import Testing
     }
 
     @Test func aBlockedTransitionDoesNotHoldAnotherWindow() async throws {
-        let shared = try #require(MacApplicationServices())
+        let shared = try #require(AppleApplicationServices())
         let moving = try TestWindow(shared: shared)
         let peer = try TestWindow(shared: shared, id: 2)
         moving.open()

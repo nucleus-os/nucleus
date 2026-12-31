@@ -88,6 +88,22 @@ the [execution index](../README.md#active-execution-plans) for outstanding
 capabilities and proposed platforms. The [NitroUI integration](nitro-ui/nitro-ui-native-integration-plan.md)
 describes future mixed authoring over NucleusUI.
 
+### Scene registration and attachment
+
+The [host lifetime](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
+owns one application, its ordered window group declarations and the next
+scene identity. Registration walks the body once and retains factories.
+Each attachment consumes an identity before invoking user code. The
+factory builds its root inside fresh UI and visual contexts. Detaching
+the host releases the factories and application after scene teardown.
+
+Eager launch attaches every declaration before handing control to the
+host. Failure rolls back the launch. The [UIKit delegate](../../platforms/ios/Sources/UIKitHost/UIKitSceneDelegate.swift)
+instead connects the default group per native session. A rejected
+connection leaves existing scenes intact. A disconnected session cannot
+reactivate its old output. A later connection gets a new identity even
+when UIKit restores the same session.
+
 ### Returning application launch
 
 On Android the UI looper enters the consumer synchronously. The

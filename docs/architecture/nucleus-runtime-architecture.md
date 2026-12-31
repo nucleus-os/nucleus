@@ -285,7 +285,7 @@ storage. A malformed slice drops that draw and leaves other slices usable.
 converts elapsed durations and finite second readings into bounded
 nanoseconds. It has no clock source or epoch. [UIClock](../../frameworks/ui/Sources/NucleusUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
-sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/MacPresentation/MacDisplayLinkClock.swift)
+sampling uses the presentation clock. The [Mac display link](../../platforms/apple/Sources/ApplePresentation/AppleDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
@@ -351,16 +351,26 @@ release alone cannot retire GPU work. Drain work on the submitting owner
 before teardown. Final child destruction never waits for the device.
 
 [Mac assembly](../../platforms/macos/Sources/MacHost/MacApplicationAssembly.swift)
-creates [presentation services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
+creates [presentation services](../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift)
 that select the device, render core, text backend and external images.
 The controller supplies a window layer, logical size, backing scale,
 published root and display target to the [window output](../../platforms/macos/Sources/MacHost/MacSceneController.swift).
-The [Metal adapter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+The [Metal adapter](../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
 The controller revokes the attachment before disconnecting the scene.
 The render thread drains the queue before AppKit receives the termination reply. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
 asynchronous transfer, cancellation and shutdown. The desktop product uses
 the same adapter through its application facade.
+
+The [UIKit host](../../platforms/ios/Sources/UIKitHost/UIKitHost.swift)
+shares those services on devices. A window supplies a Metal-backed view
+and derives scale, dimensions, safe area and refresh preference from its
+own UIKit environment. Inactive foreground windows can still display
+content. Backgrounding revokes that window's generation and disables
+its link. When the last foreground window leaves, the render owner
+settles painting and composition before returning control to UIKit.
+AppKit alone can switch to transition acquisition. Simulator builds
+exercise the same scene declarations with in-memory publication.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
@@ -1869,7 +1879,7 @@ either order. A launch without capture requires only presentation. The
 CLI converts the rows to PNG and owns the directory's lifetime.
 
 Linux delivers surface ticks directly to rendering. macOS runs a
-`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift).
+`CAMetalDisplayLink` per visible window on one [Metal thread](../../platforms/apple/Sources/ApplePresentation/AppleRenderExecutor.swift).
 A link whose layer has no free drawable puts its update off. The end of an
 AppKit transaction can then deliver that update on the main thread. The
 presenter skips it, because the next refresh returns to the Metal thread.
@@ -1877,7 +1887,7 @@ presenter skips it, because the next refresh returns to the Metal thread.
 Use the current display opportunity when it has no earlier work.
 On [Wayland](../../platforms/linux/window-client/Sources/WindowClientRender/FrameTurns.swift)
 a still scene leaves the tick for the UI. On
-[Metal](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+[Metal](../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
 the render thread keeps at most one unused update drawable for the
 requested UI turn. The UI receives only the target. Its publication
 can start rendering to that drawable if it names the same target, the
@@ -2012,7 +2022,7 @@ completion returns its serial. The first failure of a row also asks the
 same attachment to draw its scene again. Closing a window never waits for
 a completion.
 
-The [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+The [tick gate](../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift)
 keeps one unclaimed target and one scheduled delivery per window.
 The UI runs its normal frame order and publishes immutable roots and scene
 state. The Metal thread adopts every publication and samples retained

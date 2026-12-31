@@ -10,7 +10,7 @@ import RendererMetal
 import RendererMetalTestSupport
 import Testing
 
-@testable import MacPresentation
+@testable import ApplePresentation
 
 private struct OffscreenWake: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
@@ -32,9 +32,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
     core.attachOutputGeometry(
         outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 16, logicalHeight: 16,
         pixelWidth: 16, pixelHeight: 16, fractionalScale: 1)
-    let executor = MacRenderExecutor()
-    let session = MacRenderExecutor.Session(core: core, executor: executor)
-    let images = MacExternalImages(device: metal, executor: executor)
+    let executor = AppleRenderExecutor()
+    let session = AppleRenderExecutor.Session(core: core, executor: executor)
+    let images = AppleExternalImages(device: metal, executor: executor)
     let surface = images.makeSurface()
     var producer = try MetalDevice(
         device: images.device, shaders: .source("kernel void unused() {}"))
@@ -102,9 +102,9 @@ private struct OffscreenWake: AsyncRenderWakeSink {
         RenderCore(
             gpu: gpu, resourceHost: host, asyncRenderWakeSink: OffscreenWake(),
             makeComposer: { MetalFrameComposer($0, $1) }))
-    let executor = MacRenderExecutor()
-    let session = MacRenderExecutor.Session(core: core, executor: executor)
-    let images = MacExternalImages(device: metal, executor: executor)
+    let executor = AppleRenderExecutor()
+    let session = AppleRenderExecutor.Session(core: core, executor: executor)
+    let images = AppleExternalImages(device: metal, executor: executor)
     let surface = images.makeSurface()
     // Resume device delivery after the host disappears. No timer decides the ordering.
     let delivered: any MTLDevice = await withCheckedContinuation { continuation in

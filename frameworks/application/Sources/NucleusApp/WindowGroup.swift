@@ -31,11 +31,12 @@ public struct WindowGroup<Content: View>: Scene, _PrimitiveScene {
         self.makeContent = content
     }
 
-    func _materializePrimitive(using materializer: SceneMaterializer) throws {
-        try materializer.present(
-            title: title,
-            role: role,
-            activationPolicy: activationPolicy,
-            makeContent: makeContent)
+    func collectGroups(into groups: inout [SceneGroup]) {
+        groups.append(
+            SceneGroup(
+                title: title,
+                role: role,
+                activationPolicy: activationPolicy,
+                makeContent: makeContent))
     }
 }

@@ -12,7 +12,7 @@ import RendererMetal
 import RendererMetalTestSupport
 import Testing
 
-@testable import MacPresentation
+@testable import ApplePresentation
 
 private struct IgnoredWake: AsyncRenderWakeSink {
     nonisolated func signalRenderWork() {}
@@ -24,8 +24,8 @@ private final class MacRenderer: GPUViewTestRenderer {
     private let core: RenderCore<MetalRenderGPU>
     private let scene: ScenePublisher<MetalRenderGPU>
     let presenter: MetalOffscreenPresenter
-    private let session: MacRenderExecutor.Session
-    private let clientImages: MacExternalImages
+    private let session: AppleRenderExecutor.Session
+    private let clientImages: AppleExternalImages
 
     private let side: Int
     private let scale: Double
@@ -46,9 +46,9 @@ private final class MacRenderer: GPUViewTestRenderer {
             MetalOffscreenPresenter(
                 gpu: gpu, outputID: 1, width: side, height: side,
                 rotatingSurfaces: rotatingSurfaces))
-        let executor = MacRenderExecutor()
-        session = MacRenderExecutor.Session(core: core, executor: executor)
-        clientImages = MacExternalImages(device: metal, executor: executor)
+        let executor = AppleRenderExecutor()
+        session = AppleRenderExecutor.Session(core: core, executor: executor)
+        clientImages = AppleExternalImages(device: metal, executor: executor)
     }
 
     var images: any ExternalImageService { clientImages }

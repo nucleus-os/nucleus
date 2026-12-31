@@ -2,7 +2,7 @@ import NucleusPresentation
 import Testing
 
 #if os(macOS)
-@testable import MacPresentation
+@testable import ApplePresentation
 #else
 @testable import NucleusWindowClientWayland
 #endif

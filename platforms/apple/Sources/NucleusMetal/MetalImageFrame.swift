@@ -1,4 +1,4 @@
-// Metal frames for `ExternalImageView`. A producer renders into a texture it
+// Shared Metal frames for `ExternalImageView`. A producer renders into a texture it
 // creates on `metalDevice`, on its own command queue, and signals a shared event
 // when the render completes. Composition waits on that ready value on the GPU,
 // so the producer commits without waiting on the CPU. When the last composition

@@ -1,7 +1,7 @@
 // AppKit owns the event loop and window lifetimes. Product assembly
 // supplies the shared services and binds each window's presentation target.
 #if os(macOS)
-internal import MacPresentation
+internal import ApplePresentation
 import AppKit
 import Dispatch
 internal import NucleusApp
@@ -10,7 +10,7 @@ internal import NucleusUI
 
 @MainActor
 final class NucleusMacHost: PlatformAppHost {
-    private let services: MacApplicationServices
+    private let services: AppleApplicationServices
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
     weak var immersiveOwner: MacSceneController?
@@ -22,7 +22,7 @@ final class NucleusMacHost: PlatformAppHost {
         eventMask: [.warning, .critical], queue: .main)
     let lifetime = ApplicationLifetime()
 
-    init(services: MacApplicationServices) {
+    init(services: AppleApplicationServices) {
         self.services = services
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)

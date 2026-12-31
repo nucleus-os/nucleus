@@ -5218,9 +5218,9 @@ passed a separate debug repeat run with warmup outside the wait.
 ### Mac windows on Metal
 
 Run `collider test apple-gpu.MacPresentationTests.macos-arm64` on Apple
-silicon. A test has the [application services](../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift)
+silicon. A test has the [application services](../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift)
 make the production composer with a watcher around it, which counts frames and
-can fail one. The host, its display links and its [tick gate](../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+can fail one. The host, its display links and its [tick gate](../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift)
 are the production ones, over layers that no window shows. The tests read the
 pixels back from each presented drawable.
 

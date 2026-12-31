@@ -6,7 +6,7 @@
 // AppKit runs one requested UI frame per delivered presentation target.
 #if os(macOS)
 import AppKit
-internal import MacPresentation
+internal import ApplePresentation
 import NucleusApp
 import NucleusPresentation
 import NucleusDiagnostics
@@ -22,7 +22,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     let outputID: UInt64
     let nsWindow: NSWindow
     private let view: MacSceneView
-    private let presenter: any MacWindowOutput
+    private let presenter: any AppleWindowOutput
 
     private var cursor: Cursor = .arrow
     private var isClosed = false
@@ -38,7 +38,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene: WindowScene,
         window: Window,
         outputID: UInt64,
-        makeOutput: (UInt64, CAMetalLayer) -> (any MacWindowOutput)?
+        makeOutput: (UInt64, CAMetalLayer) -> (any AppleWindowOutput)?
     ) {
         self.host = host
         self.request = request
@@ -114,31 +114,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         // A display's headroom changes with its brightness, which posts no
         // notification; each frame reads it.
         updateDisplayHeadroom()
-        // The scene asks for its own next frame while it animates.
-        runSceneFrame(target)
-    }
-
-    /// Run the scene's frame and route the window's published root to this
-    /// window's output, handing the input the frame shows to the presenter,
-    /// which can match a known visual effect to drawable feedback.
-    private func runSceneFrame(_ target: FrameTarget) {
-        guard !isClosed, scene.activationState != .disconnected else { return }
         do {
-            let frame = try scene.runFrame(
-                FrameTime(
-                    targetPresentationNanoseconds: target.presentationNanoseconds,
-                    deadlineNanoseconds: target.deadlineNanoseconds,
-                    refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
-            let published = frame.published
-            let root = published.visualContent.first {
-                $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
-            }?.rootLayerID
-            guard !isClosed else { return }
-            let animationEnd = presenter.publish(
-                target: target,
-                contextID: scene.visualContext.id.rawValue, root: root,
-                input: frame.inputTimestampsNanoseconds)
-            if let animationEnd { scene.uiContext.requestFrame(at: animationEnd) }
+            try presenter.runFrame(target, scene: scene, window: window)
         } catch {
             NucleusLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
@@ -169,7 +146,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         }
         guard
             presenter.resize(
-                MacWindowGeometry(
+                AppleWindowGeometry(
                     size: CGSize(width: width, height: height),
                     backing: view.convertToBacking(view.bounds).size,
                     scale: scale, maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0,

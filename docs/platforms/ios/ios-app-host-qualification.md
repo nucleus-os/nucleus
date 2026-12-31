@@ -14,10 +14,10 @@ family 27.0. This audit preceded the mobile builds below.
 
 | Area | Observation | Consequence |
 | --- | --- | --- |
-| Application | [Launch](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift) materializes the body before `host.run()`. The materializer owns the next scene ID. [WindowScene](../../../frameworks/ui/Sources/NucleusUI/WindowScene.swift) already separates activation from terminal disconnect. | Retain declarations across [UIKit scene connections](https://developer.apple.com/documentation/uikit/managing-your-app-s-life-cycle). Preserve the existing activation and teardown semantics. |
+| Application | At the audit, [launch](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift) constructed every scene before `host.run()`. [WindowScene](../../../frameworks/ui/Sources/NucleusUI/WindowScene.swift) already separated activation from terminal disconnect. | Retain declarations across [UIKit scene connections](https://developer.apple.com/documentation/uikit/managing-your-app-s-life-cycle). Preserve the existing activation and teardown semantics. |
 | Input | [Events](../../../frameworks/ui/Sources/NucleusUI/Event.swift) already identify individual touch sequences. Scene insets already carry cutouts and keyboard edges. | Test gaps with native events before changing the portable API. |
-| Presentation | [Application services](../../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift) share a store and executor across outputs. The [presenter](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift) combines display pacing, AppKit transition acquisition and Metal 4 feedback. | Share submission and lifetime rules. Isolate host policy and destination-specific dependencies. Removing the macOS file guards alone cannot provide Simulator support. |
-| Graphics | `collider graph MacHost RendererMetal --platform macos` reaches RendererMetal through MacPresentation. The path to CompositionMetal passes through PaintingMetal. The path to GPUMetal is absent. | Qualify the application renderer independently of general GPU and GPU view products. |
+| Presentation | [Application services](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) share a store and executor across outputs. The [presenter](../../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift) combines display pacing, AppKit transition acquisition and Metal 4 feedback. | Share submission and lifetime rules. Isolate host policy and destination-specific dependencies. Removing the macOS file guards alone cannot provide Simulator support. |
+| Graphics | `collider graph MacHost RendererMetal --platform macos` reaches RendererMetal through ApplePresentation. The path to CompositionMetal passes through PaintingMetal. The path to GPUMetal is absent. | Qualify the application renderer independently of general GPU and GPU view products. |
 | Toolchain | [Skia](../../../collider/internal/skia/prebuilt.go) sets the Mac target OS. The [Swift frontend](../../../collider/internal/framework/frontend.go) names the macOS SDK. [Apple packaging](../../../collider/internal/applesdk/apple.go) emits one macOS arm64 entry. | Share Mac build tools while keying compiled inputs and archives by destination. |
 
 Repeat the header check with `xcrun --sdk iphoneos --show-sdk-path`
@@ -51,8 +51,9 @@ collider build test.ios-simulator.macos-arm64 app.MobileProbe.ios-arm64 \
   Two deterministic targets moved a view. Both produced a publication,
   a recorded transaction and a hit on the moved view. The scene disconnected
   and a separate 2 × 2 raster clear read back the expected RGBA pixels.
-- The unsigned [device probe](../../../integration-tests/ios/Fixtures/MobileProbe/DeviceProbe.swift)
-  builds Graphite painting and Metal 4 composition. It requires commit
+- The unsigned [device fixture](../../../integration-tests/ios/Fixtures/MobileProbe/MobileProbe.swift)
+  now uses the shared host for Graphite painting and Metal 4 composition.
+  It requires matching commit
   feedback and a positive drawable presentation time. Signing, installation,
   launch and validation on the A16 are pending. Use an explicitly selected
   phone and local provisioning. Record validation output and presentation
@@ -63,6 +64,30 @@ collider build test.ios-simulator.macos-arm64 app.MobileProbe.ios-arm64 \
   edit reaches the device bundle without rebuilding Skia. Skia settings
   affect each dependent bundle. Published SDK packaging and external
   client checks remain in Phase 8.
+
+## Shared host checks
+
+December 31, 2026 UTC, Phase 3 changes based on `aac98e443`, same
+toolchain and deployment targets as the [mobile probe](#mobile-probe).
+Rerun the command above for the current fixture. One application
+declares a window with a colored marker. Both builds use the
+[UIKit delegate](../../../platforms/ios/Sources/UIKitHost/UIKitSceneDelegate.swift).
+The device build uses the full rendering path in place of the initial
+standalone texture probe.
+
+| Check | Evidence |
+| --- | --- |
+| Both arm64 executables and NucleusUI interfaces | `20261231T031222.958Z-1572535271` passed, including the unsigned device link and both platform and deployment checks. |
+| iPad mini Simulator, 27.0 | The same run launched Settings on the disposable tablet after the first recorded frame. The app reported background entry and key resignation. Returning to the app preserved scene identity and marker position. A second publication and hit test passed. Disconnect during the next callback prevented publication and a stale activation could not revive the scene. Raster readback passed. |
+| Application and Android lifecycle | `20261231T031310.854Z-251521836` checked eager rollback and a failed deferred connection followed by a frame callback, hit test and another connection with a fresh ID. `20261231T030401.378Z-4226968687` exercised Android host lifecycle. The Linux UI suite reused its passing result. |
+| Mac host, frame timing, presentation and viewport | Air `20261231T031207.648Z-812816501`. Studio `20261231T030952.506Z-3076570980` passed the host and presentation suites before an unrelated fixture compile error, fixed in the mobile run above. Studio timing passed in that mobile run. GPU viewport passed in `20261231T030633.813Z-2492735619`. |
+| Mac display controls | Air `20261231T030912.540Z-986541708` and Studio `20261231T031050.193Z-524364833` passed ordinary transitions, immersive reversal and close, scroll after idle and Metal resume. These automated checks sample the window. Missing samples during Spaces transitions leave the attended exit check open. |
+
+On a provisioned phone, require successful retirement and a positive
+drawable time for the same submission. Verify the blue marker on a dark
+background, then exercise background entry, foreground recovery and
+disconnect with validation enabled. The Simulator evidence covers
+neither GPU scheduling in the background nor physical pixels.
 
 ## Simulator decision
 

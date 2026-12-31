@@ -1,9 +1,9 @@
 # iOS and iPadOS application host plan
 
-Status: active. Phase 2 is in progress. Both arm64 probes build and the iPad
-Simulator runs the [recording checks](ios-app-host-qualification.md#mobile-probe).
-The physical Metal 4 validation run remains open. No mobile target
-has qualified for distribution.
+Status: active. Phase 3 is in progress. Phase 2 established both arm64
+builds and the [Simulator checks](ios-app-host-qualification.md#mobile-probe).
+Its physical Metal 4 validation now runs through the shared host and
+remains pending alongside the Phase 3 phone checks.
 
 ## Invariant
 
@@ -52,9 +52,13 @@ These findings set the build and lifecycle work below.
 **Gate.** Rebuild both destinations from the Mac role. Show the
 [invalidation checks](ios-app-host-qualification.md#build-and-package-checks),
 a device frame with validation enabled and a Simulator launch. Record the
-preview decision. A device probe is independent of a complete UI host.
+preview decision. Use the current fixture for outstanding device evidence.
 
 ## Phase 3 — Connect scenes and share presentation
+
+The [registration and attachment contract](../../frameworks/application-framework-architecture.md#scene-registration-and-attachment)
+serves eager and deferred hosts. The [UIKit host](../../../platforms/ios/Sources/UIKitHost/UIKitHost.swift)
+and AppKit now consume [one presentation module](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift).
 
 1. Split application construction from scene attachment in the
    [application host](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift).

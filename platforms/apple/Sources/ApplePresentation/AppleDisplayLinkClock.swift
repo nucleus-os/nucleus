@@ -1,4 +1,3 @@
-#if os(macOS)
 package import NucleusPresentation
 import TimeConversion
 package import QuartzCore
@@ -7,7 +6,7 @@ package import QuartzCore
 /// the existing scene. A publication can satisfy its own display tick.
 /// If it missed that tick, use the next one to catch up before taking
 /// another request. Independent animation still drives both owners.
-struct MacFrameDemand {
+struct AppleFrameDemand {
     /// A check lets the renderer settle an unchanged output without a
     /// submission. A required redraw survives intervening checks.
     enum Drawing { case none, check, redraw, reply }
@@ -64,4 +63,3 @@ extension FrameTarget {
         saturatingNanoseconds(seconds: seconds, roundToNearest: true)
     }
 }
-#endif

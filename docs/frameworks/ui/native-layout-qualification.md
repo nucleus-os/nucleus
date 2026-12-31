@@ -2210,7 +2210,7 @@ up without a gap between the third and fourth swaps. This locates a
 delay downstream of GPU execution. These recoveries do not identify
 what delayed queueing inside macOS or prove how every backlog starts.
 
-**Why it persists.** The [Mac gate](../../../platforms/macos/Sources/MacPresentation/MacOutput.swift)
+**Why it persists.** The [Mac gate](../../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift)
 returns capacity on GPU completion. The display can still be showing
 an older frame when the next GPU slot opens. In a temporary build, record the
 submission serial, drawable ID, admission time and presentation handler
@@ -2236,7 +2236,7 @@ be late while the display is on time.
 
 **Check whether the target has room.** Test this only on a fixed
 refresh display with a single stream of ordered presentations. At
-the start of the [Mac display link callback](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift),
+the start of the [Mac display link callback](../../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift),
 take the most recent reported submission in serial order. Given a
 nonzero drawable time, round the interval from that time to the offered
 target to the nearest number of refresh periods. If that many subsequent

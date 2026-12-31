@@ -1,5 +1,5 @@
-#if os(macOS)
 import Metal
+import Dispatch
 package import NucleusApp
 import AppHostBundle
 import FrameExecution
@@ -19,13 +19,15 @@ package import NucleusPresentation
 /// The controller supplies window geometry, published content and pacing.
 /// The output owns acquisition, rendering and retirement for that window.
 @MainActor
-package protocol MacWindowOutput: AnyObject {
-    nonisolated var gate: MacTickGate { get }
+package protocol AppleWindowOutput: AnyObject {
+    nonisolated var gate: AppleTickGate { get }
     var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
     func arm()
     func setVisible(_ visible: Bool)
+    #if os(macOS)
     func setTransitioning(_ active: Bool)
-    @discardableResult func resize(_ geometry: MacWindowGeometry) -> Bool
+    #endif
+    @discardableResult func resize(_ geometry: AppleWindowGeometry) -> Bool
     func setHeadroom(_ headroom: Float)
     /// Returns when the first of the scene's layer animations ends, which is
     /// the next the renderer needs of the UI.
@@ -35,16 +37,37 @@ package protocol MacWindowOutput: AnyObject {
     func detach()
 }
 
+extension AppleWindowOutput {
+    package func runFrame(_ target: FrameTarget, scene: WindowScene, window: Window) throws {
+        guard scene.activationState != .disconnected else { return }
+        let frame = try scene.runFrame(
+            FrameTime(
+                targetPresentationNanoseconds: target.presentationNanoseconds,
+                deadlineNanoseconds: target.deadlineNanoseconds,
+                refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
+        guard scene.activationState != .disconnected else { return }
+        let root = frame.published.visualContent.first {
+            $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
+        }?.rootLayerID
+        if let end = publish(
+            target: target, contextID: scene.visualContext.id.rawValue,
+            root: root, input: frame.inputTimestampsNanoseconds)
+        {
+            scene.uiContext.requestFrame(at: end)
+        }
+    }
+}
+
 @MainActor
-package final class MacApplicationServices {
+package final class AppleApplicationServices {
     private let resourceHost: SwiftResourceHost
-    private let executor: MacRenderExecutor
+    private let executor: AppleRenderExecutor
     private let store: RetainedTreeStore
     private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
     private var roots: [UInt64: [UInt64]] = [:]
     private let hostBundle: NucleusAppHostBundle
     private let textSystem: TextSystem
-    private let externalImages: MacExternalImages
+    private let externalImages: AppleExternalImages
 
     private var awaitingCredit = Set<UInt64>()
 
@@ -60,7 +83,7 @@ package final class MacApplicationServices {
                 MetalRenderGPU, FrameDriver
             ) -> (any FrameComposer<MetalFrameTarget>)?
     ) {
-        let log = NucleusLogger(subsystem: "mac-host")
+        let log = NucleusLogger(subsystem: "apple-presentation")
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7),
             device.supportsFamily(.metal4)
         else {
@@ -75,10 +98,10 @@ package final class MacApplicationServices {
         let resourceHost = SwiftResourceHost()
         self.resourceHost = resourceHost
         store = RetainedTreeStore(resourceHost: resourceHost)
-        executor = MacRenderExecutor()
+        executor = AppleRenderExecutor()
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
-        self.externalImages = MacExternalImages(device: device, executor: executor)
+        self.externalImages = AppleExternalImages(device: device, executor: executor)
         store.publicationWake = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -111,17 +134,17 @@ package final class MacApplicationServices {
             imageSourceResolver: .directResourcesOnly,
             externalImages: externalImages,
             diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "mac-host").error(
+                NucleusLogger(subsystem: "apple-presentation").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
     }
 
     package func makeOutput(
         id: UInt64, layer: CAMetalLayer,
-        observe: (@Sendable (MacTickGate.Stage) -> Void)? = nil
-    ) -> (any MacWindowOutput)? {
+        observe: (@Sendable (AppleTickGate.Stage) -> Void)? = nil
+    ) -> (any AppleWindowOutput)? {
         guard executor.reserveWindow(id) else { return nil }
-        return MacOutput(
+        return AppleOutput(
             id: id, layer: layer, device: externalImages.device, services: self, executor: executor,
             observe: observe)
     }
@@ -167,6 +190,13 @@ package final class MacApplicationServices {
     /// draw again.
     package func relieveMemory() { executor.send(.relieve) }
 
+    /// Called only after the last foreground output has revoked admission.
+    /// The render owner never waits on the UI thread to retire its queues.
+    package func settleBeforeBackground() {
+        let settled = DispatchSemaphore(value: 0)
+        if executor.send(.settle(settled)) { settled.wait() }
+    }
+
     package func whenStopped(_ reply: @escaping @MainActor @Sendable () -> Void) {
         executor.whenStopped(reply)
     }
@@ -177,4 +207,3 @@ package final class MacApplicationServices {
         executor.send(.stop)
     }
 }
-#endif

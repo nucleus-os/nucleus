@@ -1,6 +1,6 @@
 #if os(macOS)
 import NucleusPresentation
-@testable import MacPresentation
+@testable import ApplePresentation
 import QuartzCore
 import Testing
 
@@ -33,7 +33,7 @@ import Testing
         let untimed = FrameTarget.immediate(10)
         #expect(!untimed.accepts(reply: untimed, at: 8))
 
-        var demand = MacFrameDemand()
+        var demand = AppleFrameDemand()
         demand.requested = true
         let first = demand.takeRequest(animating: false)
         let duplicate = demand.takeRequest(animating: false)
@@ -53,7 +53,7 @@ import Testing
     }
 
     @Test func repeatedDamageChecksAllowLocalInput() {
-        var demand = MacFrameDemand()
+        var demand = AppleFrameDemand()
         for _ in 0..<3 {
             demand.requested = true
             demand.adopt(checkDamage: true)
@@ -63,7 +63,7 @@ import Testing
     }
 
     @Test func aCleanTurnChecksResourcesWithoutErasingARetry() {
-        var demand = MacFrameDemand()
+        var demand = AppleFrameDemand()
         demand.adopt(checkDamage: true)
         #expect(demand.needsDraw && !demand.requiresPresentation)
         demand.adopt(checkDamage: false)
@@ -103,7 +103,7 @@ import Testing
         #expect(target.presentationNanoseconds - FrameTarget.nanoseconds(now) < 17_000_000)
     }
     @Test func drawableRetirementCannotReleaseAReplacement() throws {
-        let gate = MacTickGate()
+        let gate = AppleTickGate()
         let old = gate.revoke()
         let first = try #require(gate.reserve(old))
         let second = try #require(gate.reserve(old))
@@ -124,7 +124,7 @@ import Testing
 
     /// A GPU that fails every frame is not asked for another at each refresh.
     @Test func onlyTheFirstFailureOfARowAsksForAnotherFrame() throws {
-        let gate = MacTickGate()
+        let gate = AppleTickGate()
         let generation = gate.revoke()
         func retire(success: Bool) throws -> Bool {
             gate.retire(try #require(gate.reserve(generation)), success: success)
@@ -142,7 +142,7 @@ import Testing
     }
 
     @Test func busyUIKeepsOneLatestTickAndRevocationCancelsDelivery() async {
-        let gate = MacTickGate()
+        let gate = AppleTickGate()
         let generation = gate.revoke()
         await Task.detached {
             for tick in 1...1000 {

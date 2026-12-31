@@ -339,7 +339,7 @@ physical tick counts, latency and energy remain unmeasured.
 
 ## Mac window transitions
 
-The [Mac presenter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+The [Mac presenter](../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
 waits for the resized window's own publication. Repeat the checks below
 against the [steady-state reference](../frameworks/ui/native-layout-qualification.md#direct-and-composited-presentation).
 Settled fullscreen bounds alone cannot establish continuity.

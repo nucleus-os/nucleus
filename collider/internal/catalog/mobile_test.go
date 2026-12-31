@@ -33,7 +33,7 @@ func TestMobileDestinations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hasMetal, hasUI, hasSkia := false, false, false
+			hasMetal, hasUI, hasSkia, hasHost, hasPresentation := false, false, false, false, false
 			for i, p := range tasks {
 				if p.Role != role.MacOS || p.Target != d.Name {
 					t.Fatalf("wrong execution role or destination: %s %s %s", p.Name, p.Role, p.Target)
@@ -43,6 +43,12 @@ func TestMobileDestinations(t *testing.T) {
 				}
 				if strings.HasPrefix(p.Name, "framework.CompositionMetal.") {
 					hasMetal = true
+				}
+				if strings.HasPrefix(p.Name, "framework.UIKitHost.") {
+					hasHost = true
+				}
+				if strings.HasPrefix(p.Name, "framework.ApplePresentation.") {
+					hasPresentation = true
 				}
 				if strings.HasPrefix(p.Name, "framework.NucleusUI.sdk.") {
 					hasUI = true
@@ -93,8 +99,8 @@ func TestMobileDestinations(t *testing.T) {
 					checkEdit("")
 				}
 			}
-			if !hasUI || !hasSkia || hasMetal != (d == macroot.Device) {
-				t.Fatalf("UI %t Skia %t Metal 4 %t", hasUI, hasSkia, hasMetal)
+			if !hasHost || !hasUI || !hasSkia || hasMetal != (d == macroot.Device) || hasPresentation != hasMetal {
+				t.Fatalf("UIKit %t UI %t Skia %t presentation %t Metal 4 %t", hasHost, hasUI, hasSkia, hasPresentation, hasMetal)
 			}
 			args := skia.Mobile(d).KeyArguments()
 			if !slices.Contains(args, `ios_min_target="27.0"`) || !slices.Contains(args, "ios_use_simulator="+strconv.FormatBool(d == macroot.Simulator)) {

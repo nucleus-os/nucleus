@@ -136,6 +136,36 @@ import Testing
         #expect(host.presentedScenes.isEmpty)
     }
 
+    @Test func deferredConnectionsAreIndependent() throws {
+        let host = InMemoryAppHost()
+        try NucleusAppRuntime.register(FailingApp.self, on: host)
+        #expect(host.presentedScenes.isEmpty)
+        try NucleusAppRuntime.attach(0, on: host)
+        let first = try #require(host.presentedScenes.first?.scene)
+        first.transition(to: .active)
+        #expect(throws: Failure.rejected) { try NucleusAppRuntime.attach(1, on: host) }
+        #expect(first.activationState == .active)
+        #expect(host.presentedScenes.count == 1)
+        let window = try #require(first.windows.first)
+        let root = try #require(window.contentView)
+        first.setFrameRequestHandler {}
+        window.setFrame(Rect(width: 120, height: 80))
+        window.orderFront()
+        var callbacks = 0
+        let request = root.requestFrames { _ in callbacks += 1 }
+        _ = try first.runFrame(FrameTime(targetPresentationNanoseconds: 16_666_667))
+        request.cancel()
+        #expect(callbacks == 1)
+        #expect(first.hitTest(at: Point(x: 30, y: 40))?.view === root)
+        try NucleusAppRuntime.attach(0, on: host)
+        let second = host.presentedScenes[1]
+        #expect(second.request.id.rawValue == 3)
+        #expect(first.uiContext !== second.scene.uiContext)
+        #expect(first.windows[0].contentView !== second.scene.windows[0].contentView)
+        host.detach()
+        #expect(throws: PlatformAppHostError.detached) { try NucleusAppRuntime.attach(0, on: host) }
+    }
+
     @Test func appMaterializesMultipleScenesOnceIntoIndependentContexts() throws {
         let host = InMemoryAppHost()
         defer { host.detach() }

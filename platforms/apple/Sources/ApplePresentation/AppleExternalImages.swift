@@ -4,7 +4,6 @@
 // as every other client texture. Presenting a frame publishes the view's
 // content change, and that commit asks the scene's window for a frame.
 
-#if os(macOS)
 import Metal
 import NucleusMetal
 import Renderer
@@ -12,15 +11,15 @@ import RendererMetal
 import NucleusUI
 
 @MainActor
-final class MacExternalImages: MetalExternalImageService {
-    private let executor: MacRenderExecutor
+final class AppleExternalImages: MetalExternalImageService {
+    private let executor: AppleRenderExecutor
     private var nextID: UInt64 = 1
     let device: any MTLDevice
     /// Cleared at shutdown, after which the core no longer accepts frames and
     /// views leaving their hierarchy have nothing to return.
     private var isActive = true
 
-    init(device: any MTLDevice, executor: MacRenderExecutor) {
+    init(device: any MTLDevice, executor: AppleRenderExecutor) {
         self.device = device
         self.executor = executor
     }
@@ -49,4 +48,3 @@ final class MacExternalImages: MetalExternalImageService {
         isActive = false
     }
 }
-#endif

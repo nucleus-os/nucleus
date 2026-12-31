@@ -119,11 +119,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		}
 		build := framework.Build{Graph: graph, Configuration: sdkConfiguration, Role: role.MacOS, Target: target, Skia: prebuilt.Name}
 		bundle := mobileprobe.Bundle(destination, build.ProductTask("MobileProbe"))
-		roots := []string{"MobileProbe"}
-		if target == framework.IOS {
-			roots = append(roots, "PaintingMetal")
-		}
-		steps := append([]task.Task{prebuilt}, build.Tasks(roots)...)
+		steps := append([]task.Task{prebuilt}, build.Tasks([]string{"MobileProbe"})...)
 		steps = append(steps, bundle)
 		if destination == macroot.Simulator {
 			steps = append(steps, mobileprobe.Simulator(bundle.Name))

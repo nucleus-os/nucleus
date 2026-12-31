@@ -2,7 +2,7 @@
 import Foundation
 import NucleusRendering
 import NucleusPresentation
-import MacPresentation
+import ApplePresentation
 import Layers
 import QuartzCore
 import Testing
@@ -12,10 +12,10 @@ import Testing
 /// slowly until the system has cached them.
 let patience = Duration.seconds(180)
 
-extension MacWindowOutput {
+extension AppleWindowOutput {
     func resize(width: Double, height: Double, scale: Double, maximumFPS: Int) {
         resize(
-            MacWindowGeometry(
+            AppleWindowGeometry(
                 size: CGSize(width: width, height: height),
                 backing: CGSize(width: width * scale, height: height * scale),
                 scale: scale, maximumFPS: maximumFPS))
@@ -24,12 +24,12 @@ extension MacWindowOutput {
 
 @Suite struct MacPresentationTests {
     @MainActor private final class Probe {
-        weak var output: (any MacWindowOutput)?
+        weak var output: (any AppleWindowOutput)?
         nonisolated let markers = AsyncStream<(UInt64, UInt64)>.makeStream()
         var recording = false
         var retirement = false
 
-        nonisolated func hold(_ stage: MacTickGate.Stage) {
+        nonisolated func hold(_ stage: AppleTickGate.Stage) {
             precondition(!Thread.isMainThread)
             if case .linkCreated = stage { return }
             if case .checked = stage { return }
@@ -65,7 +65,7 @@ extension MacWindowOutput {
     }
 
     @Test @MainActor func unattachedLayerRunsAndStopsOnRenderOwner() async throws {
-        let services = try #require(MacApplicationServices())
+        let services = try #require(AppleApplicationServices())
         let context = try services.makeContext()
         var creation = Layers.LayerTransaction(context: context)
         let root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 48, height: 48)))
@@ -145,6 +145,9 @@ extension MacWindowOutput {
         var markers = probe.markers.stream.makeAsyncIterator()
         let (firstSerial, firstRevision) = try #require(await markers.next())
         var retired = [firstSerial: firstRevision]
+        output.setVisible(false)
+        services.settleBeforeBackground()
+        #expect(output.gate.usage.outstanding == 0)
         output.detach()
         output.detach()
         var replacement = Layers.LayerTransaction(context: context)

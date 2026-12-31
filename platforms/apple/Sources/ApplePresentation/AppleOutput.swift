@@ -1,11 +1,10 @@
-#if os(macOS)
 import Metal
 package import QuartzCore
 import NucleusSynchronization
 package import NucleusPresentation
 
 /// AppKit resolves points, backing pixels and screen identity together.
-package struct MacWindowGeometry: Equatable, Sendable {
+package struct AppleWindowGeometry: Equatable, Sendable {
     let size: CGSize
     let pixels: CGSize
     let scale: Double
@@ -29,11 +28,11 @@ package struct MacWindowGeometry: Equatable, Sendable {
 
 /// The UI owns layer configuration. Only the render thread attaches the
 /// display link to this layer and consumes its update drawables.
-struct MacAttachment: @unchecked Sendable {
-    let output: MacOutput
+struct AppleAttachment: @unchecked Sendable {
+    let output: AppleOutput
     let layer: CAMetalLayer
     let generation: UInt64
-    let geometry: MacWindowGeometry
+    let geometry: AppleWindowGeometry
     let needsLayout: Bool
     let transitioning: Bool
     let visible: Bool
@@ -42,7 +41,7 @@ struct MacAttachment: @unchecked Sendable {
 
 /// A queued delivery holds one replaceable target. Revocation cancels it
 /// immediately, even if the render thread is still inside recording.
-package final class MacTickGate: Sendable {
+package final class AppleTickGate: Sendable {
     /// The render thread and Metal's completion queue hand each stage to the
     /// observer. Nothing draws into a drawable that is retired but still held.
     package enum Stage: @unchecked Sendable {
@@ -124,28 +123,28 @@ package final class MacTickGate: Sendable {
 }
 
 @MainActor
-final class MacOutput: MacWindowOutput {
+final class AppleOutput: AppleWindowOutput {
     nonisolated let id: UInt64
-    nonisolated let gate: MacTickGate
-    let services: MacApplicationServices
+    nonisolated let gate: AppleTickGate
+    let services: AppleApplicationServices
     private let layer: CAMetalLayer
-    private let executor: MacRenderExecutor
+    private let executor: AppleRenderExecutor
     private var visible = false
     private var transitioning = false
     private var generation: UInt64 = 0
     private var detached = false
     private var extended = false
-    private var geometry: MacWindowGeometry?
+    private var geometry: AppleWindowGeometry?
     private var needsLayout = false
     private var headroom: Float = 1
     private var awaitingPublication: FrameTarget?
     var onTick: (@MainActor (FrameTarget) -> Void)?
 
     init(
-        id: UInt64, layer: CAMetalLayer, device: any MTLDevice, services: MacApplicationServices,
-        executor: MacRenderExecutor, observe: (@Sendable (MacTickGate.Stage) -> Void)?
+        id: UInt64, layer: CAMetalLayer, device: any MTLDevice, services: AppleApplicationServices,
+        executor: AppleRenderExecutor, observe: (@Sendable (AppleTickGate.Stage) -> Void)?
     ) {
-        gate = MacTickGate(observe: observe)
+        gate = AppleTickGate(observe: observe)
         self.id = id
         self.layer = layer
         self.services = services
@@ -160,9 +159,11 @@ final class MacOutput: MacWindowOutput {
         if visible && !detached { executor.send(.arm(id)) }
     }
 
+    #if os(macOS)
     nonisolated func retryLaunch(_ generation: UInt64) {
         executor.send(.retryLaunch(id, generation))
     }
+    #endif
 
     func deliver() {
         guard let target = gate.take(), !detached, visible else { return }
@@ -170,11 +171,13 @@ final class MacOutput: MacWindowOutput {
         onTick?(target)
     }
 
+    #if os(macOS)
     func setTransitioning(_ active: Bool) {
         guard transitioning != active else { return }
         transitioning = active
         configure()
     }
+    #endif
 
     func setVisible(_ visible: Bool) {
         guard self.visible != visible else { return }
@@ -182,7 +185,7 @@ final class MacOutput: MacWindowOutput {
         configure()
     }
 
-    func resize(_ geometry: MacWindowGeometry) -> Bool {
+    func resize(_ geometry: AppleWindowGeometry) -> Bool {
         guard !detached, self.geometry != geometry else { return false }
         // A display-only output can reuse its retained scene immediately.
         // A window must first publish its new logical viewport, even if
@@ -217,7 +220,7 @@ final class MacOutput: MacWindowOutput {
         if rangeChanged { applyRange() }
         executor.send(
             .configure(
-                MacAttachment(
+                AppleAttachment(
                     output: self, layer: layer, generation: generation, geometry: geometry,
                     needsLayout: needsLayout, transitioning: transitioning, visible: visible,
                     extended: extended)))
@@ -247,4 +250,3 @@ final class MacOutput: MacWindowOutput {
         services.remove(id)
     }
 }
-#endif

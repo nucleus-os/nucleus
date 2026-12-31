@@ -76,6 +76,8 @@ package enum PlatformAppHostError: Error, Sendable, Equatable {
 package final class ApplicationLifetime {
     fileprivate var started = false
     fileprivate var application: (any App)?
+    fileprivate var groups: [SceneGroup] = []
+    fileprivate var nextSceneID: UInt64 = 1
     package fileprivate(set) var isDetached = false
 
     package init() {}
@@ -126,6 +128,7 @@ extension PlatformAppHost {
         guard !lifetime.isDetached else { return }
         lifetime.isDetached = true
         tearDownScenes()
+        lifetime.groups.removeAll()
         lifetime.application = nil
     }
 }
@@ -212,6 +215,20 @@ package enum NucleusAppRuntime {
 
     /// An embedding owner can launch independently of process registration.
     package static func start<A: App>(_ appType: A.Type, on host: any PlatformAppHost) throws {
+        try register(appType, on: host)
+        do {
+            for index in host.lifetime.groups.indices {
+                try attach(index, on: host)
+            }
+        } catch {
+            host.detach()
+            throw error
+        }
+        host.run()
+    }
+
+    /// UIKit owns the launch loop and can connect the first session later.
+    package static func register<A: App>(_ appType: A.Type, on host: any PlatformAppHost) throws {
         let lifetime = host.lifetime
         try lifetime.checkAttached()
         guard !lifetime.started else { throw PlatformAppHostError.alreadyLaunched }
@@ -219,14 +236,22 @@ package enum NucleusAppRuntime {
         let app = A()
         try lifetime.checkAttached()
         lifetime.application = app
-        do {
-            try app.body._materialize(using: SceneMaterializer(host: host))
-            try lifetime.checkAttached()
-        } catch {
-            host.detach()
-            throw error
+        var groups: [SceneGroup] = []
+        app.body.collectDeclarations(into: &groups)
+        try lifetime.checkAttached()
+        lifetime.groups = groups
+    }
+
+    /// A failed connection consumes its identity but owns no other sessions.
+    package static func attach(_ index: Int, on host: any PlatformAppHost) throws {
+        let lifetime = host.lifetime
+        try lifetime.checkAttached()
+        guard lifetime.groups.indices.contains(index) else {
+            throw PlatformAppHostError.presentationFailed("unknown scene group")
         }
-        host.run()
+        let id = SceneID(rawValue: lifetime.nextSceneID)
+        lifetime.nextSceneID += 1
+        try lifetime.groups[index].attach(id, on: host)
     }
 }
 
@@ -288,27 +313,18 @@ package final class InMemoryAppHost: PlatformAppHost {
 }
 
 @MainActor
-final class SceneMaterializer {
-    private let host: any PlatformAppHost
-    private var nextSceneID: UInt64 = 1
+struct SceneGroup {
+    let title: String
+    let role: WindowRole
+    let activationPolicy: SceneActivationPolicy
+    let makeContent: @MainActor () throws -> View
 
-    init(host: any PlatformAppHost) {
-        self.host = host
-    }
-
-    func present<Content: View>(
-        title: String,
-        role: WindowRole,
-        activationPolicy: SceneActivationPolicy,
-        makeContent: () throws -> Content
-    ) throws {
+    func attach(_ id: SceneID, on host: any PlatformAppHost) throws {
         let request = ScenePresentationRequest(
-            id: SceneID(rawValue: nextSceneID),
+            id: id,
             title: title,
             role: role,
             activationPolicy: activationPolicy)
-        nextSceneID &+= 1
-        precondition(nextSceneID != 0, "scene identity exhausted")
 
         try host.lifetime.checkAttached()
         let services = try host.makeServices(for: request)
@@ -344,6 +360,7 @@ final class SceneMaterializer {
         do {
             try host.lifetime.checkAttached()
             try host.present(scene, request: request)
+            try host.lifetime.checkAttached()
         } catch {
             do {
                 try scene.disconnect()

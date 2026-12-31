@@ -1,6 +1,7 @@
 package mobileprobe
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -36,9 +37,13 @@ func Simulator(app string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			run := func(ctx context.Context, args ...string) (string, error) {
+			simctl := func(ctx context.Context, args ...string) *exec.Cmd {
 				command := exec.CommandContext(ctx, tool, args...)
 				command.Env = append(os.Environ(), "DEVELOPER_DIR="+x.Developer)
+				return command
+			}
+			run := func(ctx context.Context, args ...string) (string, error) {
+				command := simctl(ctx, args...)
 				data, err := command.Output()
 				if err != nil {
 					var exit *exec.ExitError
@@ -68,13 +73,43 @@ func Simulator(app string) task.Task {
 			if _, err = run(ctx, "install", id, filepath.Join(tree, executable+".app")); err != nil {
 				return nil, err
 			}
-			result, err := run(ctx, "launch", "--console", id, identifier)
+			// Keep the original console attached across both real UIKit
+			// transitions. A fresh process cannot satisfy this handshake.
+			launch := simctl(ctx, "launch", "--console", id, identifier)
+			launch.Stderr = env.Log
+			console, err := launch.StdoutPipe()
 			if err != nil {
 				return nil, err
 			}
-			fmt.Fprintln(env.Log, result)
-			if !strings.Contains(result, "MobileProbe passed recorded=2 presentation=unmeasured") {
-				return nil, fmt.Errorf("missing successful scene recording")
+			if err := launch.Start(); err != nil {
+				return nil, err
+			}
+			var report strings.Builder
+			lines := bufio.NewScanner(console)
+			for lines.Scan() {
+				line := lines.Text()
+				fmt.Fprintln(env.Log, line)
+				fmt.Fprintln(&report, line)
+				switch line {
+				case "MobileProbe active":
+					_, err = run(ctx, "launch", id, "com.apple.Preferences")
+				case "MobileProbe background":
+					_, err = run(ctx, "launch", id, identifier)
+				}
+				if err != nil {
+					cancel()
+					break
+				}
+			}
+			if lines.Err() != nil {
+				cancel()
+			}
+			if err := errors.Join(err, lines.Err(), launch.Wait()); err != nil {
+				return nil, err
+			}
+			result := report.String()
+			if !strings.Contains(result, "MobileProbe passed recorded=2 resumed=1 presentation=unmeasured") {
+				return nil, fmt.Errorf("missing successful scene resume")
 			}
 			file := filepath.Join(dir, "report")
 			return map[string]string{"report": file}, os.WriteFile(file, []byte(result), 0644)

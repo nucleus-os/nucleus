@@ -1,57 +1,75 @@
-import Layers
-import NucleusGeometry
-import NucleusGraphics
+import NucleusApp
 import NucleusUI
-import SkiaGraphiteBridge
 import UIKit
+import UIKitHost
+#if targetEnvironment(simulator)
+import Layers
+import SkiaGraphiteBridge
+#else
+import NucleusPresentation
+#endif
+
+private struct ProbeApp: App {
+    var body: some Scene {
+        WindowGroup("Mobile") {
+            let root = View()
+            root.backgroundColor = Color(0.12, 0.14, 0.18, 1)
+            let mark = View()
+            mark.backgroundColor = Color(0.2, 0.6, 0.8, 1)
+            mark.frame = Rect(x: 40, y: 100, width: 32, height: 32)
+            root.addSubview(mark)
+            return root
+        }
+    }
+}
 
 @main
-final class MobileProbe: UIResponder, UIApplicationDelegate {
+final class MobileProbe: UIResponder, UIKitApplication {
+    var host: UIKitHost?
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        do {
+            let host = try UIKitHost()
+            try NucleusAppRuntime.register(ProbeApp.self, on: host)
+            self.host = host
+            #if targetEnvironment(simulator)
+            host.onActive = { [weak self] connection in
+                guard let self else { return }
+                do {
+                    try record(connection)
+                } catch { report("failed \(error)") }
+            }
+            #else
+            WindowFrameProbe.capture = { [weak self] _, _ in
+                WindowFrameProbe { [weak self] id, event in
+                    Task { @MainActor in self?.receive(id, event) }
+                }
+            }
+            host.onActive = { [weak self] _ in
+                Task { @MainActor in
+                    do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                    guard let self, !self.finished else { return }
+                    self.finish("failed no confirmed drawable before timeout")
+                }
+            }
+            #endif
+            return true
+        } catch {
+            report("failed \(error)")
+            return false
+        }
+    }
+
     func application(
         _ application: UIApplication, configurationForConnecting session: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
-        configuration.delegateClass = ProbeScene.self
+        configuration.delegateClass = UIKitSceneDelegate.self
         return configuration
-    }
-}
-
-@MainActor
-final class ProbeScene: UIResponder, UIWindowSceneDelegate {
-    var window: UIWindow?
-    #if !targetEnvironment(simulator)
-    private var probe: DeviceProbe?
-    #endif
-
-    func scene(
-        _ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions
-    ) {
-        guard let scene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: scene)
-        let controller = UIViewController()
-        controller.view.backgroundColor = .systemBackground
-        window.rootViewController = controller
-        self.window = window
-        window.makeKeyAndVisible()
-    }
-
-    func sceneDidBecomeActive(_ scene: UIScene) {
-        guard let view = window?.rootViewController?.view else { return }
-        do {
-            try record(view.bounds.size)
-            #if targetEnvironment(simulator)
-            try checkRaster()
-            report("passed recorded=2 presentation=unmeasured")
-            #else
-            guard probe == nil else { return }
-            let probe = try DeviceProbe()
-            self.probe = probe
-            try probe.show(in: view) { [weak self] in self?.report($0) }
-            #endif
-        } catch {
-            report("failed \(error)")
-        }
     }
 
     func report(_ message: String) {
@@ -63,6 +81,13 @@ final class ProbeScene: UIResponder, UIWindowSceneDelegate {
     }
 
     #if targetEnvironment(simulator)
+    private var firstScene: WindowScene?
+    private var backgrounded = false
+
+    private func signal(_ state: String) {
+        print("MobileProbe \(state)")
+        unsafe fflush(stdout)
+    }
     /// Verify painting in isolation. A raster surface cannot establish
     /// that an entire scene was composed or presented.
     private func checkRaster() throws {
@@ -78,40 +103,78 @@ final class ProbeScene: UIResponder, UIWindowSceneDelegate {
             pixels == Array(repeating: [UInt8(0), 0, 255, 255], count: 4).flatMap({ $0 })
         else { throw Failure("raster readback") }
     }
-    #endif
 
-    private func record(_ size: CGSize) throws {
-        let context = Application.makeInMemoryVisualContext()
-        try Application.withContext(context) {
-            let bounds = Rect(width: size.width, height: size.height)
-            let window = Window(title: "Mobile", frame: bounds)
-            let root = View()
-            let mark = View()
-            mark.backgroundColor = Color(0.2, 0.6, 0.8, 1)
-            root.addSubview(mark)
-            window.setContentView(root)
-            window.orderFront()
-            let scene = WindowScene(
-                windows: [window], uiContext: window.uiContext, visualContext: context)
-            scene.transition(to: .active)
-            scene.setFrameRequestHandler {}
-            guard let sink = context.commitSink as? InMemoryCommitSink else {
-                throw Failure("recording sink")
+    private func record(_ connection: UIKitConnection) throws {
+        let scene = connection.scene
+        guard scene.activationState == .active, scene.keyWindow === connection.window,
+            connection.window.frame.width > 0,
+            let mark = connection.window.contentView?.subviews.first,
+            let sink = scene.visualContext.commitSink as? InMemoryCommitSink
+        else { throw Failure("scene attachment") }
+        let step = firstScene == nil ? 1 : 2
+        if step == 2 {
+            guard firstScene === scene, backgrounded, mark.frame.x == 60 else {
+                throw Failure("resume identity")
             }
-            for step in 1...2 {
-                let before = sink.transactions.count
-                mark.frame = Rect(x: Double(step * 40), y: 40, width: 32, height: 32)
-                let frame = try scene.runFrame(
-                    FrameTime(targetPresentationNanoseconds: UInt64(step) * 16_666_667))
-                guard frame.published.hasVisualContent, sink.transactions.count > before,
-                    scene.hitTest(at: Point(x: mark.frame.x + 8, y: 48))?.view === mark
-                else {
-                    throw Failure("scene publication \(step)")
-                }
-            }
-            try scene.disconnect()
         }
+        do {
+            let before = sink.transactions.count
+            mark.frame = Rect(x: Double(step * 60), y: 100, width: 32, height: 32)
+            let frame = try scene.runFrame(
+                FrameTime(targetPresentationNanoseconds: UInt64(step) * 16_666_667))
+            guard frame.published.hasVisualContent, sink.transactions.count > before,
+                scene.hitTest(at: Point(x: mark.frame.x + 8, y: 108))?.view === mark
+            else { throw Failure("scene publication \(step)") }
+            if step == 1 {
+                firstScene = scene
+                scene.onActivationChange = { [weak self, weak scene] state in
+                    guard state == .background, scene?.keyWindow == nil else { return }
+                    self?.backgrounded = true
+                    self?.signal("background")
+                }
+                signal("active")
+                return
+            }
+        }
+        let callback = mark.requestFrames { _ in connection.disconnect() }
+        defer { callback.cancel() }
+        do {
+            _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 50_000_001))
+            throw Failure("published after disconnect")
+        } catch is UIError {
+            connection.transition(to: .active)
+            guard scene.activationState == .disconnected else { throw Failure("stale activation") }
+        }
+        try checkRaster()
+        report("passed recorded=2 resumed=1 presentation=unmeasured")
     }
+    #else
+    private var retired = Set<WindowFrameProbe.ID>()
+    private var shown: [WindowFrameProbe.ID: UInt64] = [:]
+    private var finished = false
+
+    private func receive(_ id: WindowFrameProbe.ID, _ event: WindowFrameProbe.Event) {
+        guard !finished else { return }
+        switch event {
+        case .retired(_, let success, _):
+            guard success else { finish("failed Metal commit"); return }
+            retired.insert(id)
+        case .presented(let info):
+            if info.source == .drawable && info.time > 0 { shown[id] = info.time }
+        case .discarded, .untimed, .cancelled:
+            retired.remove(id)
+        case .submitted: break
+        }
+        if retired.contains(id), let time = shown[id] { finish("passed presentation=\(time)") }
+    }
+
+    private func finish(_ result: String) {
+        finished = true
+        host?.onActive = nil
+        WindowFrameProbe.capture = nil
+        report(result)
+    }
+    #endif
 }
 
 struct Failure: Error {

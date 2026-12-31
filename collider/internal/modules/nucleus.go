@@ -18,6 +18,8 @@ var Owners = []Owner{
 	{Root: "platforms/linux", Modules: linuxModules},
 	{Root: "platforms/linux/window-client", Modules: windowModules},
 	{Root: "platforms/macos", Modules: macosModules},
+	{Root: "platforms/apple", Modules: appleModules},
+	{Root: "platforms/ios", Modules: iosModules},
 	{Root: "platforms/android", Modules: androidModules},
 	{Root: "platforms/windows", Modules: windowsModules},
 	{Root: "sdk", Modules: sdkModules},
