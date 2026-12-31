@@ -202,6 +202,17 @@ Studio iPad mini run `20261231T040317.470Z-2483601001` passed the
 background round trip, two-window transfer, restoration and picker
 scenarios on the [mobile probe toolchain](#mobile-probe).
 
+Air run `20261231T041500.888Z-3649682466` on `529a3987d`, Xcode 27.3
+(27C47), SDKs 27.3 and Simulator 27.0 (24A5380i), passed the compact
+phone and mini plus the unsigned device link. Both switched appearance,
+copied and pasted multiline text, cancelled by delegate and by task,
+verified staged bytes and checked export cleanup. The mini also kept
+a 192 × 128 UIKit thumbnail alive across the pressure notification and
+compared its encoded pixels with a fresh thumbnail. This exercises the
+fixture's UIKit reader separately from production GPU resources.
+Linux UI run `20261231T040631.313Z-2966593556` checked that native lift
+can cancel the touch without prematurely completing the drag.
+
 | Service | Automated evidence | Remaining observations |
 | --- | --- | --- |
 | Snapshot protection | Before reporting background entry the window checks for an opaque system-background cover above its content. The cover is absent on reactivation. | Inspect the actual app switcher image with disposable credentials. |
@@ -309,6 +320,11 @@ resources and the last presented publication for each real output.
 | Repeat under memory pressure | Track live and peak bytes, cache reclamation and recovery. Distinguish simulated warnings from physical pressure and process termination. |
 
 ## Physical rendering
+
+December 31, 2026 UTC. Both Mac roles reached the A16 and A19 Pro
+phones on iOS 27.4 with Developer Mode and developer services available.
+Neither command-line session listed a valid code-signing identity.
+No device app was installed or measured.
 
 | Target | Purpose | Evidence |
 | --- | --- | --- |
