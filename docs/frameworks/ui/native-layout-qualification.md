@@ -3029,6 +3029,85 @@ reused 52,560 registered paintings and created no new text layouts
 after warmup. The Linux address sanitizer checks for view links and
 retained layout lifetime passed (`20261231T145606.317Z-1700330449`).
 
+### Prepared text and binding experiments
+
+Measure the cost of reusing an existing value separately from shaping or
+rasterizing a new one. For the 31 largest edits, temporary timers around
+360 labels gave the following median totals in ms. The last column times
+two consecutive clock reads per label. The intervals include probe cost,
+and paint lookup is part of staging, separate from display.
+
+| Host | Find paragraph | Check and return drawing | Finish paint | Find registration | Timer control | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Studio | 0.197 | 0.065 | 0.042 | 0.102 | 0.006 | `20261231T150807.947Z-1595504380` |
+| Air | 0.506 | 0.217 | 0.157 | 0.292 | 0.012 | `20261231T150809.425Z-2978816307` |
+
+**Where reuse could help.** A diagnostic used the table's known repeating
+values to address warmed paragraphs and recordings by digit. It also
+tried a weak reference to a paint registration in a single publisher.
+Rotate five cases every eight steps. The table shows lower medians
+for six or seven large updates per case, in ms. Each cell gives
+publication / callback to submit. Studio ran `20261231T151016.319Z-2438744247`
+and Air `20261231T151018.017Z-283874168`.
+
+| Reused directly | Studio | Air |
+| --- | ---: | ---: |
+| Ordinary lookup | 1.51 / 5.05 | 4.11 / 9.46 |
+| Paragraph | 1.36 / 4.85 | 3.59 / 8.98 |
+| Paragraph and drawing | 1.26 / 4.79 | 3.91 / 9.00 |
+| Paint binding | 1.46 / 5.09 | 3.81 / 9.24 |
+| All three | 1.21 / 4.89 | 2.91 / 8.12 |
+
+Even the control paid for extra storage and probes. This experiment
+uses foreknowledge of stable sizes, typography and one publisher.
+Judge feasibility with separate launches without those timers.
+
+**Ordinary lifetime checks.** A retained recording carried an identity
+with a weak reference to its last accepted registration. Check publisher
+scope, residency and dimensions before using it. Mutations drop the
+identity. This puts a reference on the recording copy path. Large-edit
+publication rose to 1.39 ms on Studio and 4.06 ms on Air. Keep paint
+ownership in the publisher.
+
+**Application-owned values.** A model indexed the same formatted strings
+by cell value. Each prepared value could retain one paragraph, checking
+font, width, alignment, wrapping and backend generation. The control
+kept only strings. The 9,000 possible slots held 3,845 distinct values
+after warmup. This adds ownership outside the shared 4,096-entry history.
+On Air the prepared version reduced display time by 0.20 ms but changed
+callback to submit by only 0.08 ms. Keep the existing label API.
+
+The following medians cover the 31 largest edits. Total means callback
+to submit in ms. The ordinary rows bracket the experiments.
+
+| Check | Studio display / UI / total | Air display / UI / total | Studio run | Air run |
+| --- | ---: | ---: | --- | --- |
+| Ordinary labels | 0.32 / 1.12 / 4.89 | 0.98 / 3.36 / 8.51 | `20261231T145602.547Z-3468342501` | `20261231T145559.958Z-1129446385` |
+| Binding identity | 0.32 / 1.39 / 5.11 | 1.04 / 4.06 / 9.19 | `20261231T151206.701Z-1829525065` | `20261231T151204.447Z-811477681` |
+| Stored string | 0.30 / 1.09 / 4.99 | 1.01 / 3.19 / 8.51 | `20261231T151448.377Z-3004333521` | `20261231T151449.560Z-3044934017` |
+| Prepared value | 0.25 / 1.07 / 4.93 | 0.81 / 3.25 / 8.43 | `20261231T151335.523Z-1458094314` | `20261231T151333.569Z-4012509515` |
+| Fixed cells | 0.31 / 1.05 / 4.96 | 1.08 / 2.76 / 8.07 | `20261231T151524.346Z-2049904101` | `20261231T151525.251Z-65392216` |
+| Ordinary repeat | 0.26 / 0.99 / 4.75 | 1.00 / 3.04 / 8.55 | `20261231T151915.328Z-1560568281` | `20261231T151912.265Z-388438453` |
+
+**Fixed cells.** Suppress only the table labels' intrinsic-size invalidation
+on text replacement. Preserve paragraph invalidation, display, accessibility
+and normal layout on resize. Process instructions per step fell from
+24.30 to 23.69 million on Studio and 23.89 to 23.24 million on Air
+against the ordinary repeat. Air exceeded 8.33 ms on 12 of 31 large edits,
+down from 19. Studio showed no latency gain. All 250 steps at both scales
+matched fresh rendering on Vulkan (`20261231T151633.977Z-1150745210`)
+and Metal with API and GPU validation (`20261231T151638.858Z-3532950794`).
+
+Keep all probes out of the runtime. Investigate separating stale
+measurement from the decision to schedule layout. A parent that assigns
+fixed frames can still read intrinsic sizes or baselines. For example,
+[menu rows](../../../frameworks/ui/Sources/NucleusUI/MenuPresentationController.swift)
+read the widths of their title and shortcut labels. Only skip scheduling
+when the current attachment guarantees independent placement and the
+child has no local layout work. Preserve measurement invalidation,
+clear any such guarantee on reparenting and test the transition back
+to measured placement before considering an SDK change.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
