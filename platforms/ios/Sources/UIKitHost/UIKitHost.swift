@@ -83,7 +83,7 @@ package final class UIKitHost: PlatformAppHost {
         #else
         let result = services.makeServices(for: request)
         #endif
-        result.pasteboard.replaceAdapter(SystemClipboard())
+        result.pasteboard.replaceAdapter(SystemClipboard(window: connecting))
         return result
     }
 
@@ -150,23 +150,39 @@ package final class UIKitConnection {
     package var windowScene: UIWindowScene? { native.windowScene }
     package let documents = SceneDocuments()
     package var documentID: UUID?
-    private let shield = UIView()
+    private let shield = UIImageView()
+    private var pasteRequests = 0
+    private var previewNeeded = false
     package var obscured: Bool { shield.superview === native && native.subviews.last === shield }
+    package var hasPrivacyImage: Bool { shield.image != nil }
+
+    // Paste authorization can interrupt the foreground scene. It never
+    // exempts the scene from background protection or removes an existing cover.
+    package func duringPasteRequest<T, E: Error>(
+        _ read: @MainActor () async throws(E) -> T
+    ) async throws(E) -> T {
+        pasteRequests += 1
+        defer { pasteRequests -= 1 }
+        return try await read()
+    }
 
     /// A scene may let UIKit keep its normal preview while its content
     /// is public. Re-enabling protection also covers an inactive scene
     /// receiving a late import. Never unveil a covered scene until active.
     package var protectsSnapshot = true {
         didSet {
-            if protectsSnapshot, host != nil, scene.activationState != .active {
-                protectSnapshot()
-            }
+            if protectsSnapshot, host != nil, previewNeeded { protectSnapshot() }
         }
     }
 
     private func protectSnapshot() {
         shield.frame = native.bounds
         shield.backgroundColor = .systemBackground
+        shield.isOpaque = true
+        if shield.superview == nil {
+            shield.image = PrivacyPreview.image(
+                window.contentView, dark: native.traitCollection.userInterfaceStyle == .dark)
+        }
         shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         shield.accessibilityElementsHidden = true
         native.addSubview(shield)
@@ -287,12 +303,19 @@ package final class UIKitConnection {
         if state == .disconnected { disconnect(); return }
         let wasVisible = foreground
         if state != .active {
-            // UIKit also enters inactive on the way *in*. Keep the
-            // outgoing shield if present, but never install one on launch.
-            if protectsSnapshot && (wasVisible || state == .background) { protectSnapshot() }
+            // Decide once per interruption. A paste may finish and edit a
+            // field before UIKit dismisses its alert. Background always wins.
+            if state == .background {
+                previewNeeded = true
+            } else if scene.activationState == .active {
+                previewNeeded = pasteRequests == 0
+            }
+            if protectsSnapshot && previewNeeded { protectSnapshot() }
             surface.cancelInput()
         } else {
+            previewNeeded = false
             shield.removeFromSuperview()
+            shield.image = nil
         }
         foreground = state != .background
         if !foreground {
@@ -328,6 +351,7 @@ package final class UIKitConnection {
         documents.window = nil
         documents.cancel()
         shield.removeFromSuperview()
+        shield.image = nil
         surface.detach()
         native.connection = nil
         host.remove(native)

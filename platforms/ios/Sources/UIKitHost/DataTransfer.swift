@@ -4,10 +4,21 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class SystemClipboard: PasteboardAdapter {
+    private weak var window: SceneWindow?
     private var closed = false
     private var reads: [ObjectIdentifier: Representation] = [:]
+    init(window: SceneWindow?) { self.window = window }
+
     func readString() async throws(PasteboardFailure) -> String? {
         guard !closed, !Task.isCancelled else { throw .cancelled }
+        guard let connection = window?.connection else { throw .cancelled }
+        return try await connection.duringPasteRequest {
+            () throws(PasteboardFailure) -> String? in
+            try await self.readText()
+        }
+    }
+
+    private func readText() async throws(PasteboardFailure) -> String? {
         guard
             let provider = UIPasteboard.general.itemProviders.first(where: {
                 $0.hasItemConformingToTypeIdentifier(UTType.utf8PlainText.identifier)

@@ -188,13 +188,35 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     guard !connection.obscured else { throw Failure("public incoming preview") }
     connection.transition(to: .active)
     secret.stringValue = "fixture"
+    try await connection.duringPasteRequest {
+        connection.transition(to: .inactive)
+        guard !connection.obscured else { throw Failure("paste authorization covered") }
+    }
+    area.stringValue = "pasted"
+    guard !connection.obscured else { throw Failure("paste dismissal flash") }
+    connection.transition(to: .active)
+    area.stringValue = ""
+    try await connection.duringPasteRequest {
+        connection.transition(to: .inactive)
+        connection.transition(to: .background)
+        guard connection.obscured, connection.hasPrivacyImage else {
+            throw Failure("paste background preview")
+        }
+        connection.transition(to: .inactive)
+        guard connection.obscured else { throw Failure("paste unveiled background preview") }
+        connection.transition(to: .active)
+    }
     connection.transition(to: .inactive)
-    guard connection.obscured else { throw Failure("private outgoing preview") }
+    guard connection.obscured, connection.hasPrivacyImage else {
+        throw Failure("private outgoing preview")
+    }
     connection.transition(to: .background)
     connection.transition(to: .inactive)
     guard connection.obscured else { throw Failure("private incoming preview") }
     connection.transition(to: .active)
-    guard !connection.obscured else { throw Failure("private reactivation") }
+    guard !connection.obscured, !connection.hasPrivacyImage else {
+        throw Failure("private reactivation")
+    }
     secret.stringValue = ""
     var count: Int { page.opens }
     func frame(_ i: UInt64) throws {

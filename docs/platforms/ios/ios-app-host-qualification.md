@@ -217,7 +217,7 @@ can cancel the touch without prematurely completing the drag.
 
 | Service | Automated evidence | Remaining observations |
 | --- | --- | --- |
-| Snapshot protection | A private scene checks for the opaque system-background cover on resignation and its removal on reactivation. The empty fixture allows normal previews until an edit, paste, drop or import. | Repeat the protected phone check on tablets and with two scenes. |
+| Snapshot protection | A private scene checks for an opaque blurred preview on resignation and releases it on activation. The empty fixture allows normal previews until an edit, paste, drop or import. | Repeat the protected phone check on tablets and with two scenes. |
 | Clipboard and drag | One scene writes text to UIPasteboard and another reads and clears it. The second accepts UTF-8 bytes through an NSItemProvider and retained drop destination. Duplicate source completion is ignored. | Test paste denial and cross-window drop with real input. Only single-item copy is projected. |
 | Documents | Present UIDocumentPickerViewController, cancel, then supply an app-local URL through the delegate. Verify UTF-8 import and reject a late cancellation from the previous picker. Stage an export and simulate destination selection. | Exercise external provider permission loss. The fixture does not grant itself a security scope. |
 | Restoration | Persist only the activity type and document UUID from the UIKit delegate. A fresh process reconstructs the activity and reopens the transferred document into a fresh scene. | Repeat the controlled restart after actual OS eviction. |
@@ -235,20 +235,40 @@ Use only disposable values. Keep the app's console attached. It reports
 scene transitions and whether the opaque cover is above the surface.
 Determine what the switcher actually displays by observation.
 
+The [preview](../../../platforms/ios/Sources/UIKitHost/PrivacyPreview.swift)
+uses only the root fill and visible background rectangles among the
+first 64 immediate children. Coarse layout and colors can remain visible.
+Never include text, image pixels or a capture of the drawable. Apply
+one Dual Kawase downsample and upsample on a 32 × 64 grid, transposed
+in landscape. The CPU path needs no GPU submission after suspension.
+An opaque system background backs the image if creation fails.
+
+Entering the switcher can leave a scene inactive without entering the
+background. Cover a private scene on resignation. A paste read in that
+scene can also trigger resignation. Keep its existing foreground image
+through the interruption, including the interval between receiving
+the paste and UIKit dismissing the alert. A pending read is a proxy
+for authorization. Other foreground interruptions during that read
+can also stay visible. Always cover a private scene on
+[background entry](https://developer.apple.com/documentation/uikit/uiscenedelegate/scenedidenterbackground(_:))
+and keep it covered until active, even if the paste completes meanwhile.
+
 1. Press Open, edit Title, Password and Notes, enter the switcher and
    return. Check that the preview hides the fields and the app recovers.
 2. Cancel Import text. Export notes to Files, then import that file.
    Require Notes matched. The fixture compares the original note bytes
    in memory. It exports neither the title nor the password.
-3. Copy disposable text in another app and press Paste notes. Check the
-   result, lift the export button and cancel away from the destination.
+3. Copy disposable text in another app and press Paste notes. If UIKit
+   prompts, require the scene to remain visible behind the alert and
+   through dismissal. Check the result, lift the export button and
+   cancel away from the destination.
 4. Return Home. After background entry, relaunch with `--services` and
    `--terminate-existing`. A match requires UIKit to return the document
    UUID on the new connection. The protected fixture file supplies only
    the comparison value. Never restore the form or infer OS eviction
    from a developer-requested restart.
 
-December 31 UTC, Studio run `20261231T071153.223Z-2463283938`,
+December 31 UTC, before the blurred preview, Studio run `20261231T071153.223Z-2463283938`,
 Xcode 27.3 (27C47), iPhone 14 Pro Max on iOS 27.4. The observer saw a
 black switcher preview and the form returned on activation. The scene
 reported a cover on resignation and removed it on return. The observer
@@ -271,6 +291,16 @@ timestamp. Count visible recovery separately from timing. Compact
 phone and iPad mini Simulator checks passed interaction, background
 and return in `20261231T071415.991Z-339077088`. The mini also completed
 sixteen session cycles and the fresh-process restoration check.
+
+December 31 UTC on the same device, `20261231T072050.610Z-2354755411`.
+The observer confirmed a blurred switcher card with no readable text
+and a visible scene behind Allow Paste. Completing the read before
+reactivation briefly brought the cover back. After moving that decision
+to the scene transition, the observer reported no flash on dismissal
+in `20261231T072254.183Z-3744655654`. This last result is visual only.
+The Simulator fixture explicitly ends the read, edits Notes and checks
+for an uncovered scene before reactivation. A separate case backgrounds
+the scene during the read and requires the image to survive until active.
 
 ## Native data comparisons
 
