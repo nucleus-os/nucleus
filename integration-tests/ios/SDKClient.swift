@@ -1,8 +1,78 @@
 import Darwin
 import Nucleus
 import NucleusFoundation
+import os
+import UIKit
 
 @main
+private enum Entry {
+    @MainActor static func main() {
+        if CommandLine.arguments.contains("--idle-uikit") {
+            ControlDelegate.main()
+        } else {
+            MobileClient.main()
+        }
+    }
+}
+
+private final class ControlDelegate: UIResponder, UIApplicationDelegate {
+    private var control: UIWindow?
+
+    func application(
+        _ application: UIApplication, configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        UISceneConfiguration(name: nil, sessionRole: session.role)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // A restored scene can retain the delegate class from the other mode.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(connect), name: UIScene.didActivateNotification, object: nil)
+        return true
+    }
+
+    @objc private func connect(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene, control == nil else { return }
+        print("SDK client UIKit scene active")
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        control = window
+        window.makeKeyAndVisible()
+        root.view.backgroundColor = UIColor(red: 0.09, green: 0.12, blue: 0.19, alpha: 1)
+        let size = min(root.view.bounds.width, root.view.bounds.height) / 3
+        let marker = UIView(frame: CGRect(x: 0, y: 0, width: size, height: size))
+        marker.center = root.view.center
+        root.view.addSubview(marker)
+        marker.backgroundColor = UIColor(red: 0.16, green: 0.68, blue: 0.98, alpha: 1)
+        compareIdle { green in
+            marker.backgroundColor =
+                green
+                ? UIColor(red: 0.16, green: 0.89, blue: 0.53, alpha: 1)
+                : UIColor(red: 0.16, green: 0.68, blue: 0.98, alpha: 1)
+        }
+    }
+}
+
+@MainActor
+private func compareIdle(_ update: @escaping @MainActor (Bool) -> Void) {
+    let log = OSLog(subsystem: "org.nucleus.mobileprobe", category: .pointsOfInterest)
+    Task {
+        try? await Task.sleep(for: .seconds(3))
+        let gaps = [50, 125, 250, 500, 1000, 2000]
+        for (index, gap) in (gaps + gaps.reversed()).enumerated() {
+            try? await Task.sleep(for: .milliseconds(gap))
+            os_signpost(.event, log: log, name: "IdleEdit")
+            update(index.isMultiple(of: 2))
+        }
+        print("SDK client completed idle edits")
+    }
+}
+
 struct MobileClient: App {
     var body: some Scene {
         WindowGroup("SDK client") {
@@ -29,7 +99,16 @@ final class ClientView: View {
         marker.frame = Rect(
             x: (bounds.width - size) / 2, y: (bounds.height - size) / 2,
             width: size, height: size)
-        guard size > 0, !checked, CommandLine.arguments.contains("--check-sdk") else { return }
+        guard size > 0, !checked else { return }
+        if CommandLine.arguments.contains("--idle-nucleus") {
+            checked = true
+            compareIdle { [marker] green in
+                marker.backgroundColor =
+                    green ? Color(0.16, 0.89, 0.53, 1) : Color(0.16, 0.68, 0.98, 1)
+            }
+            return
+        }
+        guard CommandLine.arguments.contains("--check-sdk") else { return }
         checked = true
         print("SDK client layout \(bounds.width)x\(bounds.height)")
         #if targetEnvironment(simulator)

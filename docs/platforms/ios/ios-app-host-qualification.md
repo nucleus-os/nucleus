@@ -703,6 +703,58 @@ arguments for the interactive square. Keep the iPhone Air client,
 physical 27.0 runtime, privacy and resource audit, distribution signing
 and hosted results open. No published SDK or tablet support change.
 
+### Isolated color edits against UIKit
+
+Use the same signed SDK client for both launches. Run Metal System Trace
+with Points of Interest on the 14 Pro Max, once per mode. Keep the phone
+untouched. Check that the trace includes all twelve `IdleEdit` events.
+
+```sh
+for mode in uikit nucleus; do
+    xcrun xctrace record --device "$device" --template "Metal System Trace" \
+        --instrument "Points of Interest" --time-limit 15s --output "$mode.trace" \
+        --launch -- "$bundle" "--idle-$mode"
+done
+```
+
+The UIKit launch bypasses the Nucleus runtime and changes a UIView's
+background color. The Nucleus launch changes the corresponding view in
+the SDK app. Both wait three seconds, then request sleeps of 50, 125,
+250, 500, 1,000 and 2,000 ms and repeat in reverse. The first edit
+includes startup idle. Use the actual signpost spacing for later edits.
+
+From each signpost until the earlier of the next edit and 100 ms,
+require one built-in display queue event and join the swap by ID.
+Check Nucleus surface IDs against the app's present requests. UIKit
+uses compositor surfaces, so its attribution relies on the isolated
+sequence. Exclude ambiguous samples and keep unmatched queues untimed.
+Compare the last two distinct built-in VSync request times before
+each edit. These events describe system timing. Optical latency remains
+unmeasured.
+
+December 31, 2026 UTC. Build `20261231T065653.520Z-2978511539` on
+iOS 27.4 with Xcode 27.3. One launch per mode, UIKit first. All
+24 edits matched swaps. Times below start at the edit, in milliseconds.
+
+| Mode | Median to queue | Median to swap | Swap after each requested two-second sleep |
+| --- | ---: | ---: | ---: |
+| UIKit | 19.67 | 33.37 | 30.10, 33.63 |
+| Nucleus | 22.49 | 25.01 | 33.63, 37.31 |
+
+The last sync interval before each of the four long-idle edits was
+100.08 ms. UIKit swapped on the second subsequent sync in both cases,
+after first syncs at 17.59 and 21.12 ms. Nucleus requested presentation
+at 6.84 and 10.41 ms and swapped on the first subsequent sync both times.
+Actual edit spacings were 2,105 and 2,098 ms for UIKit and 2,017 and
+2,040 ms for Nucleus. The two paths sampled different sync phases.
+
+Keep demand-driven wakeup and display-paced rendering. Neither the
+pooled medians across different sleeps nor two long-idle samples per
+mode establish a speed advantage. Both paths show variable cadence.
+Reopen scheduling if phase-matched real touches repeatedly show an
+extra sync before Nucleus swaps. This test supplies no touch timestamps
+and does not establish what determined the first sync time.
+
 ## Shared regression checks
 
 Repeat [Mac demand and transition tests](../../graphics/application-render-qualification.md#mac-application-window-demand)
