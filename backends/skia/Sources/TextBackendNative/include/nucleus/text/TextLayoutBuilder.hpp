@@ -59,6 +59,7 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextStyle final {
   /// Extra advance after every character, in points.
   float letterSpacing{0.0f};
   int fontWeight{400};
+  uint32_t fontWidth{FontWidthStandard};
   bool italic{false};
   bool underline{false};
   bool strikeThrough{false};

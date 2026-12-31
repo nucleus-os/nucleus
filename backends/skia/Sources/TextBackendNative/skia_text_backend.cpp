@@ -29,7 +29,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <new>
 #include <string>
 #include <utility>
@@ -54,33 +53,6 @@ void interopVoid(Body &&body) noexcept
         body();
     } catch (...) {
     }
-}
-
-static sk_sp<SkTypeface> g_typeface;
-// Guards the lazy `g_typeface` init and every read of it. The rest of the font
-// infra (sharedFontMgr/Collection/Unicode) is already mutex-guarded, but this
-// global was not — `TextLayoutService`'s const methods run on any thread (main +
-// a Fabric layout thread), so a concurrent first-use raced the non-atomic sk_sp.
-static std::mutex g_typeface_mutex;
-
-static SkTypeface* getDefaultTypeface() {
-    std::lock_guard<std::mutex> guard(g_typeface_mutex);
-    auto fontMgr = nucleus::text::sharedFontMgr();
-    if (!g_typeface && fontMgr) {
-        for (const char* family : nucleus::text::defaultFontFamilies()) {
-            g_typeface = fontMgr->matchFamilyStyle(family, SkFontStyle::Normal());
-            if (g_typeface) break;
-        }
-        if (!g_typeface) {
-            g_typeface = fontMgr->matchFamilyStyle(nullptr, SkFontStyle::Normal());
-        }
-    }
-    return g_typeface.get();
-}
-
-static sk_sp<skia::textlayout::FontCollection> getTextFontCollection() {
-    (void)getDefaultTypeface();
-    return nucleus::text::sharedFontCollection();
 }
 
 static sk_sp<SkUnicode> getTextUnicode() {
@@ -132,26 +104,13 @@ static uint32_t nucleusFontSlant(const SkFontStyle& style) {
 }
 
 static sk_sp<SkTypeface> matchTextTypeface(const std::string& family_name, uint32_t weight, uint32_t width, uint32_t slant) {
-    (void)getDefaultTypeface();
     const SkFontStyle style(skiaFontWeight(weight), skiaFontWidth(width), skiaFontSlant(slant));
-    auto fontMgr = nucleus::text::sharedFontMgr();
-    if (fontMgr && !family_name.empty()) {
-        if (auto typeface = fontMgr->matchFamilyStyle(family_name.c_str(), style)) {
-            return typeface;
-        }
-    }
-    if (fontMgr) {
-        for (const char* family : nucleus::text::defaultFontFamilies()) {
-            if (auto typeface = fontMgr->matchFamilyStyle(family, style)) {
-                return typeface;
-            }
-        }
-        if (auto typeface = fontMgr->matchFamilyStyle(nullptr, style)) {
-            return typeface;
-        }
-    }
-    std::lock_guard<std::mutex> guard(g_typeface_mutex);
-    return sk_ref_sp(g_typeface.get());
+    auto collection = nucleus::text::sharedFontCollection();
+    if (!collection) return nullptr;
+    std::vector<SkString> families;
+    if (!family_name.empty()) families.emplace_back(family_name.c_str());
+    auto faces = collection->findTypefaces(families, style);
+    return faces.empty() ? nullptr : faces.front();
 }
 
 static uint32_t copyFontName(uint8_t* dst, const SkString& name) {
@@ -207,7 +166,7 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
     }
     style.setFontStyle(SkFontStyle(
         text_style.fontWeight > 0 ? text_style.fontWeight : SkFontStyle::kNormal_Weight,
-        SkFontStyle::kNormal_Width,
+        skiaFontWidth(text_style.fontWidth),
         text_style.italic ? SkFontStyle::kItalic_Slant : SkFontStyle::kUpright_Slant));
     style.setColor(skiaColor(text_style));
     if (text_style.letterSpacing != 0.0f && std::isfinite(text_style.letterSpacing)) {
@@ -324,7 +283,7 @@ static std::unique_ptr<skia::textlayout::Paragraph> buildParagraphRuns(
     ParagraphStyle paragraph = skiaParagraphStyle(paragraph_style, default_style);
     if (paragraph_style.direction == nucleus::text::ParagraphDirection::Automatic)
         paragraph.setTextDirection(firstStrongIsRtl(runs) ? TextDirection::kRtl : TextDirection::kLtr);
-    auto builder = ParagraphBuilder::make(paragraph, getTextFontCollection(), getTextUnicode());
+    auto builder = ParagraphBuilder::make(paragraph, nucleus::text::sharedFontCollection(), getTextUnicode());
     if (!builder) return nullptr;
     for (const auto& run : runs) {
         TextStyle style = skiaTextStyle(run.style);
@@ -337,7 +296,8 @@ static bool sameTextStyle(const nucleus::text::TextStyle& lhs, const nucleus::te
     return lhs.fontFamily == rhs.fontFamily && lhs.locale == rhs.locale
         && lhs.pointSize == rhs.pointSize && lhs.lineHeight == rhs.lineHeight
         && lhs.baselineShift == rhs.baselineShift
-        && lhs.fontWeight == rhs.fontWeight
+        && lhs.fontWeight == rhs.fontWeight && lhs.fontWidth == rhs.fontWidth
+        && lhs.letterSpacing == rhs.letterSpacing
         && lhs.italic == rhs.italic && lhs.underline == rhs.underline
         && lhs.strikeThrough == rhs.strikeThrough
         && lhs.tabularDigits == rhs.tabularDigits && lhs.red == rhs.red
@@ -591,7 +551,7 @@ bool TextRunList::append(
         run.style.baselineShift = baselineShift;
         run.style.letterSpacing = letterSpacing;
         run.style.fontWeight = skiaFontWeight(weight);
-        (void)width;
+        run.style.fontWidth = width;
         run.style.italic = slant == FontSlantItalic || slant == FontSlantOblique;
         run.style.underline = underline;
         run.style.strikeThrough = strikeThrough;
@@ -846,8 +806,6 @@ void TextLayoutService::invalidateFontCollection() const noexcept
 {
     interopVoid([] {
         nucleus::text::invalidateSharedFonts();
-        std::lock_guard<std::mutex> guard(g_typeface_mutex);
-        g_typeface.reset();
     });
 }
 

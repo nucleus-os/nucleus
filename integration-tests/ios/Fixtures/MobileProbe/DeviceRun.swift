@@ -10,7 +10,17 @@ import UIKitHost
 /// of the measured interval and preserve incomplete attempts in the trace.
 final class DeviceRun: View {
     enum Workload: String {
-        case small, scroll, table, idle
+        case small, scroll, table, idle, sustained
+
+        var scrolls: Bool { self == .scroll || self == .sustained }
+        var count: Int {
+            switch self {
+            case .sustained: 7200
+            case .scroll: 720
+            case .idle: 1
+            default: 250
+            }
+        }
     }
 
     static var selected: Workload? {
@@ -27,14 +37,15 @@ final class DeviceRun: View {
     private var step = 0
     private var startTime: UInt64 = 0
     private var size = Size.zero
-    private let history = Lock(WindowFrameHistory(capacity: 1536))
+    private let history: Lock<WindowFrameHistory>
 
     init(_ workload: Workload) {
         self.workload = workload
+        history = Lock(WindowFrameHistory(capacity: workload.count + 512))
         if workload == .table {
             content = LabelTable(at: 0)
         } else {
-            let scroll = workload == .scroll
+            let scroll = workload.scrolls
             content = MutationList(side: 10, count: scroll ? 24 : 4, scrolling: scroll)
         }
         super.init()
@@ -76,7 +87,7 @@ final class DeviceRun: View {
         }
         request = requestFrames { [weak self] _ in self?.advance() }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(60))
+            try? await Task.sleep(for: .seconds(180))
             self.fail("timeout")
         }
     }
@@ -84,8 +95,7 @@ final class DeviceRun: View {
     private func advance() {
         if step == 0 { size = bounds.size }
         guard size == bounds.size else { fail("geometry changed") }
-        let count = workload == .scroll ? 720 : (workload == .idle ? 1 : 250)
-        if step == LabelTable.warm + count {
+        if step == LabelTable.warm + workload.count {
             request?.cancel()
             request = nil
             Task { @MainActor in
@@ -113,7 +123,7 @@ final class DeviceRun: View {
         startTime = DispatchTime.now().uptimeNanoseconds
         if let list = content as? MutationList {
             let index = max(0, step - LabelTable.warm - 1)
-            if workload == .scroll && step > LabelTable.warm {
+            if workload.scrolls && step > LabelTable.warm {
                 guard list.scroll(step: index) else { fail("scroll range") }
                 list.apply(index.isMultiple(of: 30) ? .text : .move)
             } else {
@@ -134,7 +144,7 @@ final class DeviceRun: View {
             "frames warm=\(LabelTable.warm) steps=\(step) lost=\(record.lostEvents) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
         )
         print(
-            "step generation serial edit published callback target interval deadline queued received rendering acquireNs submit retired gpuStart gpuEnd feedback shown"
+            "step generation serial edit published callback target interval deadline queued received rendering acquireNs submit retired gpuStart gpuEnd feedback shown planNs damageNs paintingNs compositeNs submitNs finalizeNs"
         )
         for s in record.samples.values.sorted(by: { $0.id.serial < $1.id.serial }) {
             let feedback: String
@@ -160,8 +170,13 @@ final class DeviceRun: View {
                 s.end, s.retirement?.time, s.retirement?.composition?.lowerBound,
                 s.retirement?.composition?.upperBound,
             ]
+            let costs = [
+                s.work?.planNs, s.work?.damageNs, s.work?.paintingNs,
+                s.work?.compositeNs, s.work?.submitNs, s.work?.finalizeNs,
+            ]
             print(
-                fields.map { String($0 ?? 0) }.joined(separator: " "), feedback, s.shown?.time ?? 0)
+                fields.map { String($0 ?? 0) }.joined(separator: " "), feedback, s.shown?.time ?? 0,
+                costs.map { String($0 ?? 0) }.joined(separator: " "))
         }
         guard failed == 0, record.lostEvents == 0 else { fail("presentation") }
         if visible.isEmpty,

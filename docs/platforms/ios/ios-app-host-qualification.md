@@ -373,8 +373,8 @@ can include skipped slots. A completed trace alone cannot pass a gate.
 
 | Target | Purpose | Evidence |
 | --- | --- | --- |
-| iPhone 14 Pro Max, A16 | Primary development, regression and sustained-load reference | First [device series](#a16-first-series). Recovery gate open. |
-| iPhone Air, A19 Pro | Focused comparison of modern device behavior | Unmeasured |
+| iPhone 14 Pro Max, A16 | Primary development, regression and sustained-load reference | [First series](#a16-first-series), [system font](#system-font-device-series), [touch and recovery](#a16-recovery-and-sustained-scroll) |
+| iPhone Air, A19 Pro | Focused comparison of modern device behavior | [System font series](#system-font-device-series) |
 | iPhone 12, A14 | Oldest proposed phone GPU family for [Metal 4](https://developer.apple.com/videos/play/wwdc2025/205/) | Unmeasured |
 | Physical iPad | Multitasking, Pencil, external input, memory, thermal and display behavior | Unmeasured |
 
@@ -456,6 +456,95 @@ retired without a timestamp. The visual check establishes continuity
 only. It supplies no missing timing samples. The Simulator exercised
 both normal and protected previews on compact phone and iPad mini
 in `20261231T050438.812Z-4036347133`.
+
+### System font device series
+
+December 31, 2026 UTC, changes on `5385a8fba`, Xcode 27.3 (27C47),
+SDK 27.3, deployment 27.0. Both phones ran iOS 27.4 at 3× with Low
+Power Mode off, nominal thermal state at start and finish and mostly
+8.33 ms target intervals. One fresh process per workload per setting.
+
+Temporary instrumentation sampled the first character of twelve small
+layouts on A16. All selected TimesNewRomanPSMT in
+`20261231T051857.624Z-946118072`. Passing Core Text's system face
+directly to Skia selected SF in `20261231T052034.674Z-3916116641`
+and stopped the private-name warnings. Treat the first series as a
+different workload. The fixture now checks family against UIKit, bold,
+distinct italic face, condensed width and mixed runs with width and
+spacing changes. The compact Simulator passed in
+`20261231T052937.857Z-779731047`. Skia reported the italic face as
+upright in style metadata despite its italic PostScript name. Glyph
+parity and accurate italic metadata remain separate checks.
+
+The A19 Pro build `20261231T052203.005Z-2504827170` used the corrected
+system face. A16 build `20261231T052326.297Z-300584980` also consolidated
+descriptor and paragraph fallback. Use these as separate observations,
+not a controlled chip comparison.
+
+**With Metal API and GPU validation** both phones completed small,
+scroll and table without reported validation errors. A16 timed all
+1,220 edits. A19 Pro timed 1,219 with one untimed scroll edit.
+
+**Without validation** times below are median / p99 milliseconds for
+confirmed edits. GPU covers final composition only. The last two columns
+count submissions past deadline across all edits and confirmed drawable
+times more than 1 ms past target respectively.
+
+| Phone and workload | Timed | Edit to publication | Publication to submit | GPU | Edit to drawable | Late submit | Late drawable |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A16 small | 249 / 250 | 0.553 / 0.933 | 2.349 / 5.366 | 1.036 / 1.211 | 16.305 / 16.580 | 1 | 2 |
+| A16 scroll | 716 / 720 | 0.311 / 0.618 | 2.912 / 5.454 | 1.164 / 1.267 | 16.363 / 22.955 | 6 | 13 |
+| A16 table | 250 / 250 | 1.143 / 1.680 | 2.466 / 2.685 | 0.611 / 0.767 | 16.593 / 16.655 | 0 | 0 |
+| A19 Pro small | 250 / 250 | 0.285 / 0.554 | 1.322 / 3.720 | 0.907 / 1.192 | 16.471 / 16.594 | 0 | 0 |
+| A19 Pro scroll | 720 / 720 | 0.173 / 0.531 | 2.296 / 4.891 | 0.995 / 1.164 | 16.477 / 16.601 | 2 | 4 |
+| A19 Pro table | 250 / 250 | 1.102 / 1.777 | 2.738 / 3.019 | 0.546 / 0.560 | 16.582 / 16.661 | 0 | 1 |
+
+After two idle seconds the first callback arrived 8.48 ms after the
+edit on A16 and 5.00 ms on A19 Pro. Both submitted before deadline
+and finished composition before desired presentation. Neither returned
+a positive drawable time. Preserve the missing samples. The earlier
+swap traces cannot supply those timestamps.
+
+### A16 recovery and sustained scroll
+
+Same device configuration, build `20261231T052552.161Z-3515183186`,
+validation off. Set `MOBILE_WORKLOAD=touch` for a moving marker and
+tap-driven background changes. Tap, rotate both ways, go Home, reopen
+and tap again. Match the exact input timestamp at publication and
+require successful retirement and positive drawable time. All 27 taps
+matched. Median / maximum milliseconds were 13.71 / 22.57 to publication,
+14.35 / 16.20 from publication to drawable and 27.56 / 35.91 end to end
+from UIKit touch time. This measures a running animation, excluding
+physical sensor and panel delay. The observer confirmed color changes
+and return. Across five activations and two size changes all seven
+initial samples retired, but only two had presentation times.
+
+Run `MOBILE_WORKLOAD=recovery` with both Metal validations enabled.
+Build `20261231T053329.796Z-3535546788` passed the strengthened font
+checks, then timed retired frames at 430 × 932, 932 × 430 and 430 × 932
+points through UIKit geometry requests. The fixture drove the connection
+to background, observed no ticks for 500 ms, reactivated and confirmed
+a timed frame in cycle two. Disconnect rejected stale activation and
+stopped ticks. No validation errors appeared. OS suspension, eviction
+and restoration and a protected app-switcher preview with disposable
+text still need physical checks.
+
+Set `MOBILE_WORKLOAD=sustained` for 7,200 scroll edits. Two runs timed
+7,177 and 7,184 edits with no history overflow. The second took 60.37 s
+and stayed nominal at the endpoints. Median / p99 milliseconds were
+3.43 / 6.16 from callback to submit, 0.52 / 1.46 planning, 0.82 / 1.99
+damage, 1.20 / 1.25 final GPU and 16.41 / 16.62 edit to timed drawable.
+53 timed edits exceeded target by over 1 ms. All 16 untimed edits
+were among the 20 late submissions. On those 20, median render start
+to submission rose from 2.91 to 8.37 ms while median GPU time was
+1.16 ms. Damage was the longest measured stage eight times and
+submission six. Check thread scheduling alongside these stages before
+changing pacing. Elapsed stage time includes preemption.
+
+A separate Power Profiler run reported a median 700 million instructions
+per second across 61 distinct samples with CPU impact 0.1 and display
+impact 3. GPU impact was 1 in 60 samples. Relative impact cannot give
+joules. Idle wakeups and longer thermal behavior remain unmeasured.
 
 ## Shared regression checks
 

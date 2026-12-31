@@ -9,7 +9,6 @@ class FontCollection;
 class Paragraph;
 }
 
-class SkFontMgr;
 class SkUnicode;
 template <typename T>
 class sk_sp;
@@ -31,7 +30,6 @@ bool borrowParagraph(
     void *bodyContext,
     ParagraphBorrowBody body) noexcept;
 float paragraphLayoutWidth(uint64_t handle) noexcept;
-sk_sp<SkFontMgr> sharedFontMgr() noexcept;
 /// The UI families text without an explicit family resolves through, most
 /// preferred first. Apple targets name the system font; every other target
 /// lists the sans families a desktop or device image is expected to carry.

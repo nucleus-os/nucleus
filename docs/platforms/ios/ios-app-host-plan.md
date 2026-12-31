@@ -2,9 +2,11 @@
 
 Status: active. Phase 6 has [native service coverage](ios-app-host-qualification.md#native-services)
 in Simulator and [initial data comparisons](ios-app-host-qualification.md#native-data-comparisons)
-on macOS. Phase 7 is underway with [local staging and device workloads](ios-app-host-qualification.md#physical-rendering)
-for the A16. Physical gates for Phases 2–6,
-including input and system service checks, remain open.
+on macOS. Phase 7 has [A16 and A19 Pro measurements](ios-app-host-qualification.md#system-font-device-series)
+and [A16 touch and recovery evidence](ios-app-host-qualification.md#a16-recovery-and-sustained-scroll).
+First presentation after idle still lacks drawable timestamps. Keep
+physical service, protected preview and OS-driven recovery checks open
+before expanding support claims.
 
 ## Invariant
 

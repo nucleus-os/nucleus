@@ -1,5 +1,7 @@
 import NucleusApp
+import NucleusTypography
 import NucleusUI
+import TextBackend
 import UIKit
 import UIKitHost
 #if targetEnvironment(simulator)
@@ -17,6 +19,7 @@ private struct ProbeApp: App {
     var body: some Scene {
         WindowGroup("Mobile") {
             #if !targetEnvironment(simulator)
+            if TouchRun.selected { return TouchRun() as View }
             if let workload = DeviceRun.selected { return DeviceRun(workload) as View }
             #endif
             let root = ProbeRoot()
@@ -40,6 +43,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
     ) -> Bool {
         do {
             let host = try UIKitHost()
+            try verifyFonts()
             try NucleusAppRuntime.register(ProbeApp.self, on: host)
             self.host = host
             #if targetEnvironment(simulator)
@@ -72,6 +76,12 @@ final class MobileProbe: UIResponder, UIKitApplication {
                 } catch { report("failed \(error)") }
             }
             #else
+            if TouchRun.selected {
+                host.onActive = { connection in
+                    (connection.window.contentView as? TouchRun)?.activate(connection)
+                }
+                return true
+            }
             if DeviceRun.selected != nil {
                 host.onActive = { connection in
                     (connection.window.contentView as? DeviceRun)?.start(connection)
@@ -118,6 +128,31 @@ final class MobileProbe: UIResponder, UIKitApplication {
             report("failed \(error)")
             return false
         }
+    }
+
+    private func verifyFonts() throws {
+        let system = TextSystem()
+        guard SkiaTextLayoutBackend.install(in: system) else { throw Failure("font backend") }
+        let regular = Font.systemFont(ofSize: 17).resolvedDescriptor(in: system)
+        let bold = Font.systemFont(ofSize: 17, weight: .bold).resolvedDescriptor(in: system)
+        let italic = Font.systemFont(ofSize: 17, slant: .italic).resolvedDescriptor(in: system)
+        let narrow = Font.systemFont(ofSize: 17, width: .condensed).resolvedDescriptor(in: system)
+        func width(_ second: TextStyle) -> Double {
+            let sample = "MMMMMMMM"
+            let text = AttributedText(runs: [
+                TextRun(text: sample, font: .systemFont(ofSize: 17)),
+                TextRun(text: sample, style: second),
+            ])
+            return system.layout(text, containerWidth: nil, paragraphStyle: ParagraphStyle())
+                .usedRect.width
+        }
+        let standard = width(TextStyle(font: .systemFont(ofSize: 17)))
+        guard regular.familyName == UIFont.systemFont(ofSize: 17).familyName,
+            bold.weight > regular.weight, italic.postScriptName != regular.postScriptName,
+            narrow.width == .condensed,
+            width(TextStyle(font: .systemFont(ofSize: 17, width: .condensed))) < standard,
+            width(TextStyle(font: .systemFont(ofSize: 17), letterSpacing: 2)) > standard
+        else { throw Failure("system font variants") }
     }
 
     func application(

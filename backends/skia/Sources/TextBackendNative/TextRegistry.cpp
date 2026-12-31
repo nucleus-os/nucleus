@@ -8,6 +8,12 @@
 #include <include/utils/SkPaintFilterCanvas.h>
 #if defined(__APPLE__)
 #include <include/ports/SkFontMgr_mac_ct.h>
+#include <TargetConditionals.h>
+#if TARGET_OS_IOS
+#include <include/ports/SkTypeface_mac.h>
+#include <modules/skparagraph/include/TypefaceFontProvider.h>
+#include <cstring>
+#endif
 #elif defined(_WIN32)
 #include <include/ports/SkTypeface_win.h>
 #elif defined(__ANDROID__)
@@ -29,6 +35,7 @@
 #include <cmath>
 #include <mutex>
 #include <unordered_map>
+#include <vector>
 
 namespace nucleus::text {
 namespace {
@@ -76,9 +83,45 @@ std::unordered_map<uint64_t, ParagraphRecord> g_paragraphs;
 std::atomic<uint64_t> g_next_handle{1};
 
 std::mutex g_font_mutex;
-sk_sp<SkFontMgr> g_font_mgr;
 sk_sp<skia::textlayout::FontCollection> g_font_collection;
 sk_sp<SkUnicode> g_unicode;
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+// On iOS the SF family cannot be reopened by its private name. Preserve
+// the system face Core Text supplies. SkParagraph caches matches by style.
+class SystemFonts final : public skia::textlayout::TypefaceFontProvider {
+ public:
+  sk_sp<SkTypeface> onMatchFamilyStyle(const char* family,
+                                      const SkFontStyle& style) const override {
+    if (!family || std::strcmp(family, "System Font") != 0) return nullptr;
+    CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 0, nullptr);
+    if (!font) return nullptr;
+    if (style.slant() != SkFontStyle::kUpright_Slant) {
+      if (auto italic = CTFontCreateCopyWithSymbolicTraits(
+              font, 0, nullptr, kCTFontTraitItalic, kCTFontTraitItalic)) {
+        CFRelease(font);
+        font = italic;
+      }
+    }
+    auto face = SkMakeTypefaceFromCTFont(font);
+    CFRelease(font);
+    if (!face || (style.weight() == SkFontStyle::kNormal_Weight &&
+                  style.width() == SkFontStyle::kNormal_Width)) return face;
+    // OpenType wdth is a percentage of normal width.
+    float width = 100;
+    switch (style.width()) {
+      case SkFontStyle::kExtraCondensed_Width: width = 62.5f; break;
+      case SkFontStyle::kCondensed_Width: width = 75; break;
+      case SkFontStyle::kExpanded_Width: width = 125; break;
+    }
+    SkFontArguments::VariationPosition::Coordinate axes[] = {
+        {SkSetFourByteTag('w', 'g', 'h', 't'), static_cast<float>(style.weight())},
+        {SkSetFourByteTag('w', 'd', 't', 'h'), width}};
+    auto variant = face->makeClone(SkFontArguments().setVariationDesignPosition({axes, 2}));
+    return variant ? variant : face;
+  }
+};
+#endif
 
 sk_sp<SkFontMgr> makePlatformFontManager() {
 #if defined(__APPLE__)
@@ -102,7 +145,7 @@ sk_sp<SkFontMgr> makePlatformFontManager() {
 
 std::span<const char *const> defaultFontFamilies() noexcept {
 #if defined(__APPLE__)
-  // CoreText exposes the system UI font (SF) under this family name.
+  // SystemFonts handles this alias before Core Text family matching on iOS.
   static constexpr const char *families[] = {"System Font"};
 #elif defined(_WIN32)
   static constexpr const char *families[] = {"Segoe UI", "Arial"};
@@ -243,27 +286,17 @@ float paragraphLayoutWidth(uint64_t handle) noexcept {
   }
 }
 
-sk_sp<SkFontMgr> sharedFontMgr() noexcept {
-  try {
-    std::lock_guard<std::mutex> lock(g_font_mutex);
-    if (!g_font_mgr) {
-      g_font_mgr = makePlatformFontManager();
-    }
-    return g_font_mgr;
-  } catch (...) {
-    return nullptr;
-  }
-}
-
 sk_sp<skia::textlayout::FontCollection> sharedFontCollection() noexcept {
   try {
     std::lock_guard<std::mutex> lock(g_font_mutex);
     if (!g_font_collection) {
       auto collection = sk_make_sp<skia::textlayout::FontCollection>();
-      if (!g_font_mgr) {
-        g_font_mgr = makePlatformFontManager();
-      }
-      collection->setDefaultFontManager(g_font_mgr);
+      std::vector<SkString> families;
+      for (const char* family : defaultFontFamilies()) families.emplace_back(family);
+      collection->setDefaultFontManager(makePlatformFontManager(), families);
+#if defined(__APPLE__) && TARGET_OS_IOS
+      collection->setAssetFontManager(sk_make_sp<SystemFonts>());
+#endif
       collection->enableFontFallback();
       g_font_collection = std::move(collection);
     }
@@ -289,7 +322,6 @@ void invalidateSharedFonts() noexcept {
   try {
     std::lock_guard<std::mutex> lock(g_font_mutex);
     g_font_collection.reset();
-    g_font_mgr.reset();
   } catch (...) {
   }
 }
