@@ -382,6 +382,7 @@ Flags:
 
 - `--check`: Verify unsigned Xcode staging without provisioning or installing
 - `--device` `<string>`: Register and install on one paired physical device matching this exact model or UDID
+- `--login-session`: Run only the MobileProbe Xcode step in this Mac user's logged-in desktop session
 
 ## `collider plan`
 

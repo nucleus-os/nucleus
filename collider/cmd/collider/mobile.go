@@ -23,7 +23,7 @@ import (
 
 func mobileCommand() *cobra.Command {
 	var device string
-	var check bool
+	var check, loginSession bool
 	cmd := &cobra.Command{
 		Use: "mobile", Short: "Stage MobileProbe on Mac and optionally provision, sign and install it",
 		Args: cobra.NoArgs,
@@ -31,10 +31,11 @@ func mobileCommand() *cobra.Command {
 			if runtime.GOOS != "darwin" || (!check && device == "") {
 				return fmt.Errorf("on macOS specify --check or --device MODEL")
 			}
-			return stageMobile(cmd, device, check)
+			return stageMobile(cmd, device, check, loginSession)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "Verify unsigned Xcode staging without provisioning or installing")
+	cmd.Flags().BoolVar(&loginSession, "login-session", false, "Run only the MobileProbe Xcode step in this Mac user's logged-in desktop session")
 	cmd.Flags().StringVar(&device, "device", "", "Register and install on one paired physical device matching this exact model or UDID")
 	return cmd
 }
@@ -92,7 +93,7 @@ func developmentTeam(data []byte) (string, error) {
 	return team, nil
 }
 
-func stageMobile(cmd *cobra.Command, device string, check bool) error {
+func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) error {
 	ctx := cmd.Context()
 	root := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 	run := func(name string, args ...string) error {
@@ -114,7 +115,17 @@ func stageMobile(cmd *cobra.Command, device string, check bool) error {
 		destination = "platform=iOS,id=" + device
 	}
 	if !check {
-		data, err := exec.CommandContext(ctx, "security", "find-certificate", "-a", "-c", "Apple Development", "-p").Output()
+		certArgs := []string{"find-certificate", "-a", "-c", "Apple Development", "-p"}
+		if loginSession {
+			// SSH's default search list may include only the system keychain.
+			// Only the public certificate is needed to select the team.
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			certArgs = append(certArgs, filepath.Join(home, "Library", "Keychains", "login.keychain-db"))
+		}
+		data, err := exec.CommandContext(ctx, "/usr/bin/security", certArgs...).Output()
 		if err != nil {
 			return fmt.Errorf("read Apple Development certificate in a local Terminal: %w", err)
 		}
@@ -157,7 +168,15 @@ func stageMobile(cmd *cobra.Command, device string, check bool) error {
 	}
 	input := filepath.Join(dir, "input", "MobileProbe.app")
 	project := filepath.Join(dir, "Signing.xcodeproj")
-	if err := os.CopyFS(project, os.DirFS(filepath.Join(root, "integration-tests", "ios", "Signing.xcodeproj"))); err != nil {
+	// Leave local schemes, workspace settings and user data out of signing.
+	projectData, err := os.ReadFile(filepath.Join(root, "integration-tests", "ios", "Signing.xcodeproj", "project.pbxproj"))
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(project, 0700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(project, "project.pbxproj"), projectData, 0600); err != nil {
 		return err
 	}
 	plist := filepath.Join(input, "Info.plist")
@@ -174,7 +193,13 @@ func stageMobile(cmd *cobra.Command, device string, check bool) error {
 		"CONFIGURATION_BUILD_DIR=" + filepath.Join(dir, "out"),
 		"PRODUCT_BUNDLE_IDENTIFIER=" + bundle, "PROBE_INPUT=" + input,
 	}
-	if err := run("xcodebuild", append(args, signing...)...); err != nil {
+	args = append(args, signing...)
+	if loginSession {
+		err = mobileLoginBuild(ctx, dir, args, cmd.ErrOrStderr())
+	} else {
+		err = run("xcodebuild", args...)
+	}
+	if err != nil {
 		return err
 	}
 	app := filepath.Join(dir, "out", "MobileProbe.app")

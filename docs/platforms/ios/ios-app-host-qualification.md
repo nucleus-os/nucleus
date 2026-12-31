@@ -323,9 +323,9 @@ resources and the last presented publication for each real output.
 
 December 31, 2026 UTC. Both Mac roles reached the A16 and A19 Pro
 phones on iOS 27.4 with Developer Mode and developer services available.
-Both local login sessions report a valid development identity. Remote
-sessions cannot use the signing key. Keep account access in the local
-Mac session. No device presentation is qualified by an unsigned check.
+Both local login sessions report a valid development identity. SSH
+alone cannot use the signing key. Keep account access in the Mac login
+session. No device presentation is qualified by an unsigned check.
 
 From a Mac checkout, run `collider mobile --check` to stage the device
 build in a temporary Xcode project and compare the unsigned executable
@@ -337,6 +337,18 @@ sign it. Collider verifies its signature and installs only that fixture.
 A model matching several devices requires a local UDID instead. Keep
 Xcode output private. The project and signed copy are discarded after
 the invocation. The reusable Collider product remains unsigned.
+
+For a trusted checkout reached over SSH, use
+`collider mobile --login-session --device "iPhone 14 Pro Max"`.
+Add `--check` for an unsigned rehearsal. Sign in to the Mac desktop
+as the same user first. Only the Xcode project runs in that session,
+including its executable copy phase. Review the project and fixture
+before invoking it. Xcode may still prompt on the Mac for new key
+permissions or account access. Collider reads the public certificate
+to identify the team. It loads a temporary launchd job for that build
+and unloads it before signature verification and installation. It
+stores no password and installs no persistent agent. Keep the phone
+unlocked for deployment and launch.
 
 Launch via `xcrun devicectl device process launch --device "$device"
 --terminate-existing --console "$bundle"` with the selected device and
@@ -433,6 +445,17 @@ every inactive window, including on the way in. Retest the empty page
 with normal previews, then check protection after entering disposable
 text. A second activation with correlated feedback, rotation and
 disconnect under validation remain open.
+
+December 31 UTC, fixture `38d7fb8b7`. Both Mac roles passed unsigned
+login-session staging. The Studio signed, verified and installed on
+the A16 through that session in `20261231T051044.522Z-903563750`.
+The desktop job and staging directory were gone afterward. With Metal
+API and GPU validation enabled, the observer confirmed normal exit
+and return through Home twice without editing. The first drawable
+retired without a timestamp. The visual check establishes continuity
+only. It supplies no missing timing samples. The Simulator exercised
+both normal and protected previews on compact phone and iPad mini
+in `20261231T050438.812Z-4036347133`.
 
 ## Shared regression checks
 
