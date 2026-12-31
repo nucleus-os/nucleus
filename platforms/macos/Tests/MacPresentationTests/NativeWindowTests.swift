@@ -171,8 +171,13 @@ import Testing
         var whileRecording: ((any MacWindowOutput) -> Void)?
         nonisolated let retirements = AsyncStream<MacTickGate.Stage>.makeStream()
         nonisolated let links = Lock(0)
+        nonisolated let checked = Lock<UInt64>(0)
 
         nonisolated func observe(_ stage: MacTickGate.Stage) {
+            if case .checked(let revision) = stage {
+                checked.withLock { $0 = revision }
+                return
+            }
             if case .linkCreated = stage {
                 links.withLock { $0 += 1 }
                 return
@@ -249,10 +254,12 @@ import Testing
         /// a shadow, and glass over some of each. The plate cuts the corners of
         /// the piece at its end.
         init(
-            _ script: Script = Script(), step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1)
+            _ script: Script = Script(), step: Int = 0, ground: Color = Color(0.1, 0.2, 0.3, 1),
+            shared: MacApplicationServices? = nil, id: UInt64 = 1
         ) throws {
             services = try #require(
-                MacApplicationServices(wakeSink: Wake(), makeComposer: script.makeComposer))
+                shared
+                    ?? MacApplicationServices(wakeSink: Wake(), makeComposer: script.makeComposer))
             context = try services.makeContext()
             var creation = Layers.LayerTransaction(context: context)
             root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 256, height: 256)))
@@ -297,7 +304,7 @@ import Testing
             let layer = CAMetalLayer()
             layer.framebufferOnly = false
             output = try #require(
-                services.makeOutput(id: 1, layer: layer, observe: observer.observe))
+                services.makeOutput(id: id, layer: layer, observe: observer.observe))
             observer.output = output
             watchdog = Task { [sink = observer.retirements.continuation] in
                 try await Task.sleep(for: patience)
@@ -351,14 +358,18 @@ import Testing
             output.setVisible(true)
         }
 
-        /// Repaint two separate parts of the scene and publish it.
-        func change(to step: Int) throws {
+        /// Repaint two separate parts of the scene.
+        func edit(to step: Int) throws {
             var transaction = Layers.LayerTransaction(context: context)
             try transaction.setProperties(
                 .init(content: .paint(try Self.curve(step, in: context))), for: sketch)
             try transaction.setProperties(
                 .init(content: .paint(try Self.end(step, in: context))), for: end)
             try transaction.commit()
+        }
+
+        func change(to step: Int) throws {
+            try edit(to: step)
             publish()
             output.arm()
         }
@@ -407,14 +418,18 @@ import Testing
             }
         }
 
+        func detach() {
+            output.detach()
+            watchdog.cancel()
+        }
+
         /// Close the window and end the application.
         func close() async {
-            output.detach()
+            detach()
             services.invalidate()
             await withCheckedContinuation { continuation in
                 services.whenStopped { continuation.resume() }
             }
-            watchdog.cancel()
         }
     }
 
@@ -455,6 +470,32 @@ import Testing
         }
         #expect(first.pixels.isNear(Color(0.2, 0.7, 0.4, 1), x: 160, y: 40))
         #expect(second.pixels.isNear(Color(0.8, 0.8, 0.3, 1), x: 160, y: 40))
+    }
+
+    @Test func onlyChangedWindowsSubmitASharedRevision() async throws {
+        let shared = try #require(MacApplicationServices(wakeSink: Wake()))
+        let active = try TestWindow(shared: shared)
+        let quiet = try TestWindow(shared: shared, id: 2)
+        active.open()
+        _ = try await active.nextFrame()
+        quiet.open()
+        let baseline = try await quiet.nextFrame()
+        try active.change(to: 1)
+        let edit = try await active.nextFrame()
+        try await quiet.wait { quiet.observer.checked.withLock { $0 } == edit.revision }
+        #expect(quiet.usage.submitted == 1)
+
+        // A different publisher can carry this window's edit, too.
+        try quiet.edit(to: 1)
+        try active.change(to: 0)
+        let publication = try await active.nextFrame()
+        let changed = try await quiet.nextFrame()
+        #expect(changed.revision == publication.revision)
+        #expect(changed.pixels != baseline.pixels)
+        #expect(changed.pixels == edit.pixels)
+        quiet.detach()
+        await active.close()
+        #expect(quiet.usage == (2, 2, 0, 0))
     }
 
     @Test func duplicateGeometryPreservesRecording() async throws {

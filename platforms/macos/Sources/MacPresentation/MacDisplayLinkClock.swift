@@ -8,20 +8,22 @@ package import QuartzCore
 /// If it missed that tick, use the next one to catch up before taking
 /// another request. Independent animation still drives both owners.
 struct MacFrameDemand {
-    /// A clean turn still checks the renderer for resource or output
-    /// invalidation. Only a new drawing or a retry requires a drawable.
+    /// A check lets the renderer settle an unchanged output without a
+    /// submission. A required redraw survives intervening checks.
     enum Drawing { case none, check, redraw, reply }
     var drawing = Drawing.none
     var requested = false
     var needsDraw: Bool { drawing != .none }
     var requiresPresentation: Bool { drawing == .redraw || drawing == .reply }
 
-    mutating func adopt(unchanged: Bool) {
-        if !requiresPresentation { drawing = unchanged ? .check : .redraw }
+    mutating func adopt(checkDamage: Bool) {
+        if !requiresPresentation { drawing = checkDamage ? .check : .redraw }
     }
 
     mutating func takeRequest(animating: Bool) -> Bool {
-        guard requested, (drawing != .reply && drawing != .check) || animating else { return false }
+        // Another window can publish before every tick. Its damage check
+        // must never prevent this window from receiving its own UI turn.
+        guard requested, drawing != .reply || animating else { return false }
         requested = false
         return true
     }

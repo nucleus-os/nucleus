@@ -125,26 +125,30 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// attachment draws it anyway.
     func redraw(_ generation: UInt64) {
         guard attachment?.generation == generation else { return }
-        demand.adopt(unchanged: false)
+        demand.adopt(checkDamage: false)
         link?.isPaused = false
     }
 
-    func adopt(_ scene: ScenePublication, probe: WindowFrameProbe?) {
+    func adopt(_ scene: ScenePublication, publisher: UInt64, probe observation: WindowFrameProbe?) {
+        let probe = publisher == outputID ? observation : nil
         let next = scene.scene
-        let unchanged =
+        let stableRoots =
             publication.map {
                 let old = $0.scene
-                return old.source === next.source && old.revision == next.revision
+                return old.source === next.source
                     && old.lockGeneration == next.lockGeneration
                     && old.rootContexts[outputID] == next.rootContexts[outputID]
                     && old.rootLayers[outputID] == next.rootLayers[outputID]
                     && !old.isAnimating && !next.isAnimating
             } ?? false
+        let sameRevision = publication?.scene.revision == next.revision
         publication = scene
         // A clean UI turn can come before the last edit is drawn. Keep that
         // edit's observation.
-        if !unchanged || probe != nil { self.probe = probe }
-        demand.adopt(unchanged: unchanged)
+        if !stableRoots || !sameRevision || probe != nil { self.probe = probe }
+        // A shared revision may include edits to several windows. Check
+        // damage for peers without forcing presentation of identical pixels.
+        demand.adopt(checkDamage: stableRoots && (sameRevision || publisher != outputID))
         link?.isPaused = false
     }
 
@@ -248,6 +252,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         // shown, so only its own outcome tells whether it is still due.
         switch outcome {
         case .submitted, .unchanged:
+            output.gate.observe?(.checked(revision))
             guard demand.needsDraw else { return }
             demand.drawing = .none
             guard core.everyOutputShows(revision) else { return }

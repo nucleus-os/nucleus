@@ -46,6 +46,7 @@ package final class MacTickGate: Sendable {
     /// observer. Nothing draws into a drawable that is retired but still held.
     package enum Stage: @unchecked Sendable {
         case linkCreated
+        case checked(UInt64)
         case recording
         case retirement(serial: UInt64, revision: UInt64, drawable: any CAMetalDrawable)
     }

@@ -32,6 +32,7 @@ extension MacWindowOutput {
         nonisolated func hold(_ stage: MacTickGate.Stage) {
             precondition(!Thread.isMainThread)
             if case .linkCreated = stage { return }
+            if case .checked = stage { return }
             if case .retirement(let serial, let revision, _) = stage {
                 markers.continuation.yield((serial, revision))
                 if serial != 1 { return }
@@ -45,7 +46,7 @@ extension MacWindowOutput {
                 }
                 let usage = output.gate.usage
                 switch stage {
-                case .linkCreated: return
+                case .linkCreated, .checked: return
                 case .recording:
                     #expect(usage.submitted == 0)
                     #expect(!recording)

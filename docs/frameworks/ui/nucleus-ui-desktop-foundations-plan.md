@@ -97,15 +97,19 @@ The keymap binds keystroke sequences to commands:
   predicate over the names along the focus chain, such as
   `CodeEditor && !Completion`, decides where it applies. The binding of the
   deepest matching context wins.
-- **One source of commands.** While an input method composes, keystrokes go
-  to it first. Otherwise the keymap matches first, and a keystroke it leaves
-  unbound goes to the platform's text input, `interpretKeyEvents` on macOS
-  and text-input-v3 with xkb compose on Linux, which produces only
-  characters, dead keys, and compositions. The platform's text key bindings
-  issue no commands: macOS's `doCommand(by:)` selectors do nothing and
-  `DefaultKeyBinding.dict` is not read. The default macOS keymap carries
-  Cocoa's standard text bindings, its Control-key movements and deletions and
-  its Option-arrow word moves, so text fields behave as native ones.
+- **One command execution path.** Give active composition first refusal.
+  Otherwise resolve explicit user overrides and application shortcuts
+  before passing unclaimed text input to the host. A held sequence waits
+  for resolution. Replay a failed prefix through ordinary input once,
+  bypassing the failed match. Never feed a consumed event to a second
+  interpreter. An explicit suppression consumes the key. Removing a
+  binding restores ordinary fallback.
+- **Native editing.** On macOS leave standard text navigation, selection
+  and deletion to AppKit's key interpretation. Map supported selectors
+  to the same validated Nucleus commands as menus and explicit bindings.
+  Let AppKit resolve system and user text bindings. Keep the editor,
+  document, selection and undo history in Nucleus. On Linux retain the
+  editing keymap and text-input-v3 with xkb compose.
 - **Typing wins over defaults.** No default binding claims a keystroke that
   types a printable character in the active layout: Option-L types `@` under
   the German Mac layout and AltGr-Q under the German PC layout, whatever a
@@ -149,8 +153,11 @@ binding to ⌘Z matches the key labelled Z under QWERTY, AZERTY, and QWERTZ in
 both hosts' key translation. Option-L under the German Mac layout and AltGr-Q
 under the German PC layout type `@` while a default binding names them.
 `TextField` and `TextView` editing passes its existing tests through the
-default bindings, and Cocoa's standard Control-key and Option-arrow text
-bindings work in both on macOS. A command item's shortcut text changes when a
+host bindings. Exercise the macOS selector mapping with Control-key
+editing, Option-arrow movement, selection, a user override and a
+failed chord. Verify composition, text insertion and command execution
+each occur exactly as requested, including when a menu matches.
+A command item's shortcut text changes when a
 user keymap rebinds its command, and a choice menu returns the chosen key and
 registers no command.
 

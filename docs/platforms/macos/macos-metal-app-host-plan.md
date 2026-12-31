@@ -4,6 +4,8 @@ Status: active. Phases 1 through 5 supply the application host and
 external GPU composition. [Swift SDK distribution](../../distribution/swift-sdk-distribution.md)
 supersedes Phase 6. Phase 7 requires the keymap in Phase 1 of the
 [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md).
+The [Apple platform audit](apple-platform-audit-plan.md) owns the
+Phase 4 scheduling and transition follow-up.
 Phase 8 follows Phase 7. The [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
 owns integration of NitroUI applications.
 
@@ -364,10 +366,15 @@ window placement. Exercise these conversions after resize and a screen change.
   adapter:
   - marked text is preedit and `insertText` is commit;
   - `firstRect(forCharacterRange:)` positions the candidate window;
-  - `interpretKeyEvents` receives only keystrokes the keymap leaves unbound,
-    and `doCommand(by:)` does nothing: the keymap is the only source of
-    commands, and its default macOS bindings carry Cocoa's standard text
-    bindings.
+  - Give active composition first refusal. After explicit user overrides
+    and application shortcuts, pass remaining text events through
+    [AppKit key interpretation](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/HandlingKeyEvents/HandlingKeyEvents.html)
+    using `interpretKeyEvents`. Route supported `doCommand(by:)`
+    selectors through the focused Nucleus responder chain. Map movement,
+    selection and deletion explicitly. Preserve the order of multiple
+    callbacks from one interpretation. Never redispatch the original
+    event or invoke an arbitrary selector on the editor. Give unsupported
+    selectors normal responder fallback without reentering interpretation.
 
   Focused secure fields enable secure event input.
 - **Pasteboard.** `NSPasteboard` backs the `Pasteboard` service. Dragging
@@ -382,7 +389,9 @@ window placement. Exercise these conversions after resize and a screen change.
   including the standard application and Edit menus. Each item validates its
   command at the key window's responder chain and shows the keymap's binding.
 
-Gate: the text-input, pasteboard, accessibility, and menu translators pass
+Gate: cover marked text, dead keys, user text bindings, unsupported
+selectors, shortcut overrides and a menu equivalent with no duplicate
+edit. The text-input, pasteboard, accessibility, and menu translators pass
 behavior tests on the `macos-arm64` lane. The user runs the UI sample
 in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
 

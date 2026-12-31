@@ -52,16 +52,26 @@ import Testing
         #expect(simultaneous && demand.needsDraw)
     }
 
+    @Test func repeatedDamageChecksAllowLocalInput() {
+        var demand = MacFrameDemand()
+        for _ in 0..<3 {
+            demand.requested = true
+            demand.adopt(checkDamage: true)
+            let received = demand.takeRequest(animating: false)
+            #expect(received && demand.needsDraw && !demand.requiresPresentation)
+        }
+    }
+
     @Test func aCleanTurnChecksResourcesWithoutErasingARetry() {
         var demand = MacFrameDemand()
-        demand.adopt(unchanged: true)
+        demand.adopt(checkDamage: true)
         #expect(demand.needsDraw && !demand.requiresPresentation)
-        demand.adopt(unchanged: false)
+        demand.adopt(checkDamage: false)
         #expect(demand.requiresPresentation)
-        demand.adopt(unchanged: true)
+        demand.adopt(checkDamage: true)
         #expect(demand.requiresPresentation)
         demand.drawing = .reply
-        demand.adopt(unchanged: true)
+        demand.adopt(checkDamage: true)
         #expect(demand.drawing == .reply)
     }
 

@@ -2000,6 +2000,14 @@ advances animation lifecycle. Configuration and arm requests coalesce per
 window. Admission limits are 128 windows through detach, 64 external
 surfaces and 128 imported or queued frames through GPU release.
 
+A scene revision spans windows. Its publisher identifies the UI reply
+and owns its input observation. Every output still adopts the scene.
+With stable roots, source and lock generation and no retained animation,
+a peer checks damage before submitting. A check may settle the revision
+without drawing and can run alongside a pending UI request. A required
+redraw survives the check. Publisher identity alone cannot establish
+which windows changed.
+
 Each Linux client connection has one Swift actor running its reactor on a
 dedicated thread. That thread connects, polls the display alongside its
 request wake, dispatches native listeners, flushes and disconnects. It

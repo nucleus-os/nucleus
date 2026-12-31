@@ -1,0 +1,125 @@
+# Apple platform architecture audit
+
+Status: active. Phase 1 is complete. Phase 2 removed redundant peer
+submissions for static scenes. Window-local wakeups remain open.
+
+Nucleus owns application meaning, layout, retained content, effects,
+input state and submission correctness. Give the host control over
+platform gestures, geometry and system services. Each window has one
+source of drawables at a time. Separate what needs work from when to
+run it and how to obtain its target.
+
+For each experiment compare correctness, work on both processors,
+latency distribution, memory, energy and the code each platform must
+maintain. Record unavailable measures. Retain, replace or defer each
+candidate on evidence. Keep the [native baseline](../../README.md#native-ui)
+review ahead of language integration.
+
+## Phase 1 — Trace ownership
+
+Complete. Follow a discrete edit from input through retirement.
+
+| Boundary | Current owner | Audit result |
+| --- | --- | --- |
+| Events and geometry | [Scene controller](../../../platforms/macos/Sources/MacHost/MacSceneController.swift) | AppKit supplies bounds and visibility. The main actor updates input mapping and arms the presenter. Even an isolated edit normally waits for a display tick. |
+| UI delivery | [Output and tick gate](../../../platforms/macos/Sources/MacPresentation/MacOutput.swift) | One replaceable target crosses to the main actor. Geometry revocation protects admission but can repeatedly cancel delivery during animated resize. |
+| Publication | [Application services](../../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift) | Each window supplies roots to one shared scene. The publisher can carry another window's edits. |
+| Scheduling | [Executor](../../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift) and [presenter](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift) | The render thread adopts publications in order. Every output wakes. The publisher can reuse an unexpired offer. Retained animation is currently scene-wide. |
+| Asynchronous work | [Host wake sink](../../../platforms/macos/Sources/MacHost/MacHost.swift) | Completion signals coalesce into one main-actor task which requests every window. Decode readiness and publication credit have different consumers. |
+| Admission and retirement | [Presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks) | Preserve the generation check at commit, two outstanding slots per window, independent retirement and the distinction between GPU completion and visible presentation. |
+
+The [two-window control](../../graphics/application-render-qualification.md#mac-application-window-demand)
+confirmed redundant submissions. The [fullscreen probe](../../graphics/application-render-qualification.md#fullscreen-motion-remains-open)
+identified lost intermediate layouts. Neither explains all steady-state
+latency. The [desktop keymap](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md#phase-1--dispatch-commands-and-bind-keys)
+now assigns native editing interpretation to AppKit and command execution
+to the shared responder chain. Implementation stays in the desktop plans.
+
+## Phase 2 — Route demand per window
+
+The host and Metal suites passed the damage check on the Studio
+(`20261231T010200.326Z-4052109844`) and Air
+(`20261231T010203.483Z-1597148632`). A peer can still wake to find
+nothing changed.
+
+1. Trace publication, credit, resource and animation wakeups separately.
+   Count UI deliveries, link ticks, render checks and submissions per
+   window. Include one active window among several stationary ones.
+2. Use known dependencies to settle unaffected revisions before waking
+   a link. Preserve ordered damage, shared resources, removed roots,
+   lock changes, retry, observation and release obligations. When the
+   affected set is unknown keep the damage check. Verify a hidden output
+   cannot block settlement for active windows or miss its restore.
+3. Compare a single edit after idle with sustained input. Test whether
+   publishing from an event shortens the path without extra frames or
+   stealing the next display offer. Keep continuous animation display
+   paced. Remove redundant state only after testing late UI replies.
+
+**Gate.** Independent edits leave proven unaffected windows idle.
+Shared edits reach every dependent window. No starvation, duplicate
+admission or lost final update across hide, detach and late completion.
+
+## Phase 3 — Hand geometry pacing to AppKit
+
+Repeat the fullscreen probe with real animation timing and safe layout
+publication. Give AppKit's original window the transition. Release link
+ownership before direct acquisition and restore it on every exit path.
+Bound work so a busy layer cannot stall other windows. Exercise live
+resize separately, including tracking modes, reversal and release.
+
+**Gate.** Pass the [transition matrix](../../graphics/application-render-qualification.md#mac-window-transitions)
+with visible intermediate layouts, stable text and control sizes,
+camera-safe bounds, aligned input and no final snap. Include attended
+motion checks and verify steady-state Direct presentation returns.
+
+## Phase 4 — Requalify frame delivery
+
+Compare isolated input, scrolling, large edits, idle resume, fullscreen
+and returned windows with the [physical controls](../../frameworks/ui/native-layout-qualification.md#native-frame-headroom).
+Keep plain Metal clears and the [backlog](../../frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
+as separate controls. Check window-local energy and wakeups at rest.
+
+**Gate.** Account for input to presentation, missing timestamps and
+late runs per launch. Resolve repeatable regressions. Keep unmeasured
+hardware outside claims.
+
+## Phase 5 — Audit Metal resources
+
+Trace full-surface traffic, pass loads and stores, temporary textures,
+painting dependencies, existing residency sets, pipeline compilation
+and memory pressure. Evaluate heaps and archives where allocation or
+compilation is measured. Preserve one composition authority and shared
+glass semantics. Reopen external surface delegation only with evidence
+for synchronization, lifetime and presentation feedback.
+
+**Gate.** Explain the dominant costs at native and scaled resolutions.
+Compare cold start, steady state, memory peaks and retirement under churn.
+
+## Phase 6 — Compare native data paths
+
+Compare ImageIO downsampling with decoding a large source for a small
+destination. Match orientation, alpha, profiles and cancellation.
+Compare Core Text with the existing SkParagraph path at the immutable
+layout boundary. Include multilingual shaping, fallback, wrapping,
+selection, caret positions, glyph reuse and changing labels.
+
+**Gate.** Record separate decisions for image and text paths. Require
+semantic equivalence and an end-to-end benefit before replacing either.
+
+## Phase 7 — Audit system services
+
+Trace keyboard interpretation, composition, accessibility, menus,
+clipboard, drag and drop, appearance and secure content to the platform
+boundary. Reconcile gaps in [Mac host Phase 7](macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
+
+**Gate.** Assign each operation one executor and a behavioral test in
+its owning plan. Keep native service implementation in that plan.
+
+## Phase 8 — Consolidate Apple boundaries
+
+Review dependencies from Phase 1 onward. Keep AppKit and UIKit lifecycle
+policy local. Share verified Metal, image, text and media mechanisms
+where hosts have equivalent contracts. Avoid speculative host layers.
+
+**Gate.** Record ownership in the runtime architecture and repeatable
+checks in qualification. Retire this plan and resume native review.

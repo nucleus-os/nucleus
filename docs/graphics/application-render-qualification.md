@@ -300,6 +300,26 @@ across detach and replacement. Deliver an old callback after reattach.
 Check [Android lifecycle and input](../platforms/android/android-render-stack-plan.md#phase-3--close-lifecycle-and-input)
 on device. Package verification alone cannot establish device behavior.
 
+### Mac application window demand
+
+Use the [two-window test](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
+in the Mac presentation suite. Share one application and store between
+two outputs with distinct contexts, roots and offscreen Metal layers.
+Wait for both to draw. Edit the first alone. Wait for the second to
+check that revision and require its submitted count to stay at one.
+Then edit both and publish through the first. Require the second to
+draw the new revision with the expected pixels and retire both serials.
+
+On the Studio at `7c89c27e3`, a probe with Metal API and GPU validation
+enabled changed one window and then the other. Each edit submitted
+both windows. The first redundant frame matched its predecessor byte
+for byte (`20261231T005917.176Z-1335433066`). Permitting a damage
+check reduced four post-launch submissions to two across those edits
+(`20261231T005936.120Z-1127109389`). The peer still received a display
+tick and entered the renderer. These counts establish redundant work,
+without measuring its physical cost. Keep wakeup, damage check,
+submission and visible presentation counts separate.
+
 ## Mac window transitions
 
 The [Mac presenter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)

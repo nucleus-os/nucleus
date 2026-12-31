@@ -204,7 +204,7 @@ final class MacRenderExecutor: Sendable {
                     core.adopt(scene)
                     publication = scene
                     for output in outputs.values {
-                        output.adopt(scene, probe: output.outputID == id ? probe : nil)
+                        output.adopt(scene, publisher: id, probe: probe)
                     }
                     outputs[id]?.renderReply(to: target)
                 case .dropBaseline:
