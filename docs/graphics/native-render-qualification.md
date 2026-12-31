@@ -227,8 +227,10 @@ Linux `20261229T200714.165Z-1671177055` passed these cases.
 
 The [partial scene control](render-benchmarking.md#partial-scene-selection)
 now holds the number of selected roots constant as unrelated content grows.
-The first partial view indexes visible paintings. Subsequent clip crossings
-update the affected placements. Many dynamic images or effects still cost
+The [membership checks](../frameworks/ui/native-layout-qualification.md#counting-visible-and-omitted-paints)
+also cover a nearly complete output. Verify shared handles across both
+counting directions, including an unvisited root and a hidden replacement.
+Many dynamic images or effects still cost
 work for their frame-time decisions. The full walk still handles structural
 edits, changed filters and uncertain coverage. A large overlapping page can
 intersect a small repair. Exercise those cases separately before extending

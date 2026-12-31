@@ -2032,6 +2032,14 @@ sizes. Publication still grew. These roots draw static rectangles.
 Dynamic images, filters and changes to the selected roots need
 separate coverage. See the [physical table and controls](../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency).
 
+After [changing paint selection](../frameworks/ui/native-layout-qualification.md#counting-visible-and-omitted-paints),
+repeat with the same 128 visible roots. Run `20261231T232645.469Z-292326850`
+on December 31 passed all three sizes, including held-reader checks.
+For 1,000 / 10,000 / 100,000 layers, the 128 warm steps spent
+0.120 / 0.147 / 0.135 ms compiling, 0.358 / 0.366 / 0.368 ms planning
+and 0.022 ms selecting at each size. The small viewport kept counting
+visible placements.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

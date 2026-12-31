@@ -182,8 +182,11 @@ external inputs. This saved work on Studio. Keep per-output repair and
 per-pass reads for other cases. Ancestor motion, hidden paint changes,
 new targets, full repair, glass and repeated reads passed. All 1,500
 comparisons matched fresh pixels across Metal and Vulkan. Air did less
-work but had a higher tail in the offscreen pair. Check the ordinary
-workload separately.
+work but had a higher tail in the offscreen pair. The
+[membership follow-up](../frameworks/ui/native-layout-qualification.md#counting-visible-and-omitted-paints)
+removed command lookups for replacements. Near-complete outputs can
+count omitted paints when every missing use is known. This reduced
+the planning gap with the ordinary table on all three hosts.
 
 ## Phase 5 — Qualify the result and review the baseline
 

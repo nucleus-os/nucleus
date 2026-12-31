@@ -3944,9 +3944,86 @@ presentation and scrolling after idle passed on Studio
 (`20261231T224442.731Z-873238301`) and Linux
 (`20261231T224438.337Z-1690766153`). All three showed 250 table
 frames with zero rebuilds. Median planning took 0.094 / 0.136 / 0.088 ms
-respectively. The offscreen case still costs more to plan. If the gap
-matters in the [baseline review](../../graphics/native-frame-cost-plan.md#phase-5--qualify-the-result-and-review-the-baseline),
-measure the work of maintaining partial paint membership separately.
+respectively. The offscreen case still cost more to plan. The following
+comparison isolates the work of selecting paints for that output.
+
+### Counting visible and omitted paints
+
+December 31, 2026 UTC. Repeat the [single offscreen view](#retaining-plans-across-output-edges)
+with the ordinary table, display rates, load and clock policy. Start at
+`1228513be`. Run each of the following once per host in the order shown.
+
+1. **Commands.** Find the previous and next painting by walking the
+   command pages of each changed placement. Count visible uses.
+2. **Bindings.** Use the retained content area to establish whether
+   each placement drew. Read both handles from the revision bindings.
+   Keep the visible counts.
+3. **Adaptive.** Also move the compiler's use counts from a separate
+   dictionary onto the registration pages. On partial outputs count
+   omitted placements when cheaper and [provably complete](../../graphics/rendering-architecture.md#per-output-frame-plans).
+
+Compile and plan are means in µs across all 250 updates. Planning
+includes assembling the frame's content. Callback to submit is in ms.
+Instructions are millions per update from the Mac process counters.
+Every launch showed all 250 frames with zero rebuilds and glyph misses.
+
+| Host | Selection | Compile | Plan | Instructions | Mean to submit | p99 to submit | Run |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Studio | Commands | 200 | 270 | 18.61 | 3.15 | 4.99 | `20261231T231244.972Z-2820326417` |
+| Studio | Bindings | 207 | 203 | 18.29 | 3.15 | 5.01 | `20261231T231323.666Z-2381574219` |
+| Studio | Adaptive | 111 | 102 | 17.40 | 3.11 | 4.79 | `20261231T232554.232Z-1679044386` |
+| Air | Commands | 231 | 457 | 18.31 | 5.96 | 8.46 | `20261231T231246.864Z-1242990190` |
+| Air | Bindings | 237 | 346 | 17.95 | 5.81 | 8.30 | `20261231T231324.273Z-2993923674` |
+| Air | Adaptive | 157 | 162 | 16.95 | 5.44 | 7.60 | `20261231T232555.866Z-1059605205` |
+| Linux | Commands | 110 | 249 | — | 2.79 | 5.51 | `20261231T231240.669Z-3448092262` |
+| Linux | Bindings | 110 | 177 | — | 2.74 | 4.27 | `20261231T231319.591Z-1773684980` |
+| Linux | Adaptive | 74 | 121 | — | 2.68 | 5.11 | `20261231T232609.405Z-3684232040` |
+
+Keep both changes for the reduction in planning and compilation work.
+Only the first comparison isolates binding lookup. The adaptive result
+includes the storage change. Each distinct registration now carries one
+integer per page copy, replacing the separate dictionary. Recheck memory
+with held frames if many readers keep different revisions. A single
+launch per case cannot establish a latency improvement.
+
+A prototype limited exceptions to 16 layers. That places a new cutoff
+in the scrolling path. A second prototype required every layer to have
+an indexed placement. Studio had 1,925 placements for 1,926 layers but
+could account for all 1,923 paints, including one omitted use
+(`20261231T232231.844Z-2285536973`). Use painted layer counts instead.
+Test transitions between 0 and 64 hidden layers, shared images, an
+unvisited root and an old reader in [incremental planning](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift).
+Model, planning and execution suites passed on Linux
+(`20261231T232550.221Z-3271148575`) and Air
+(`20261231T232648.956Z-3415105021`).
+
+With 64 stationary views offscreen, mean planning time was 102 µs on
+Studio and 164 µs on Air, within 2 µs of the single omission on each.
+Both showed all 250 frames without a rebuild. Runs were Studio
+`20261231T232931.554Z-2123255810` and Air
+`20261231T232934.948Z-3054793327`.
+
+With one omission, all 1,500 comparisons against independent fresh
+rendering matched byte for byte at 1×, 1.5× and 2× on Metal with API
+and GPU validation (`20261231T232638.168Z-3363040943`) and Vulkan
+(`20261231T232634.299Z-2495896722`). Each scale examined at most
+four extra candidates and reused 52,560 bindings. The
+[small viewport control](../../graphics/render-benchmarking.md#partial-scene-selection)
+also passed with 100,000 layers.
+
+**Ordinary control.** Remove all temporary views. Compare means with
+the [earlier ordinary launches](#retaining-plans-across-output-edges).
+The one-omission penalty in the new build was 2 / 9 / 27 µs of planning
+on Studio / Air / Linux. With the entire table visible, compile time
+fell on each machine but mean callback to submission rose slightly.
+These launches were separated in time. Treat the result as an
+efficiency improvement with ordinary latency unresolved.
+
+| Host | Compile µs | Plan µs | Mean to submit ms | Final run |
+| --- | ---: | ---: | ---: | --- |
+| Studio | 204 → 112 | 94 → 100 | 3.04 → 3.11 | `20261231T233054.599Z-655736088` |
+| Air | 227 → 157 | 138 → 153 | 5.56 → 5.62 | `20261231T233055.146Z-114073724` |
+| Linux | 109 → 78 | 88 → 94 | 2.71 → 2.73 | `20261231T233103.174Z-1726628242` |
 
 ## Layout performance
 

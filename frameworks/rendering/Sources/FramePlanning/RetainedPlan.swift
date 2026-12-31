@@ -12,12 +12,13 @@ struct RetainedPlan: Sendable {
         let placement =
             MemoryLayout<DrawnAppearance>.stride
             + DamageState.maximumContentRects * MemoryLayout<RegionRect>.stride
+        // Either side of the visibility boundary may own a use count.
         let layer =
             2 * placement + MemoryLayout<Range<Int>>.stride
             + MemoryLayout<LayerAppearance>.stride * 4
+            + MemoryLayout<(PaintContentHandle, Int)>.stride
         let command =
-            MemoryLayout<PlanOp>.stride + 2 * MemoryLayout<Int>.stride
-            + MemoryLayout<PaintContentHandle>.stride
+            MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
         // Restricted roots may share a larger handle index than they draw.
         let binding = MemoryLayout<LayerContent>.stride
@@ -63,14 +64,77 @@ struct RetainedPlan: Sendable {
     /// A visibility change can shift the operation indices that follow.
     var firstChange = Int.max
     var visibilityChanged = false
-    /// Built at the first partial view. Keep updating it across transitions
-    /// back to full visibility so crossing the same edge stays incremental.
+    /// No counts are needed while the output shows the complete scene.
     var membership: FramePaints.Membership?
 
-    mutating func selectPaints(in ops: PlanOperations) {
-        var selected = FramePaints.Membership()
+    // Start on the smaller side. Switch only at a twofold difference.
+    // A restricted walk that fell back to visible counts cannot assume
+    // it will find all the missing paints on a second walk.
+    private func countExcluded(visible: UInt64, hidden: UInt64, layers: Int) -> Bool {
+        guard let membership else { return hidden < visible }
+        if membership.excluded { return hidden < 2 * visible }
+        return positions.count == layers && 2 * hidden < visible
+    }
+
+    private func paint(
+        _ id: UInt64, at owner: Int, in bindings: ContentBindings, excluded: Bool
+    ) -> UInt64? {
+        let visible = self[owner]?.contentArea != nil
+        guard visible != excluded, case .paint(let handle) = bindings[id] else { return nil }
+        return handle.raw
+    }
+
+    // Each layer appears at most once and each content area represents
+    // exactly one paint. The hidden uses must account for the difference
+    // from the entire scene, even when the output walks only some roots.
+    mutating func selectPaints(in ops: PlanOperations, excluding hidden: UInt64? = nil) {
+        if let hidden {
+            var selected = FramePaints.Membership(excluded: true)
+            for (id, owner) in positions {
+                if let handle = paint(id, at: owner, in: ops.bindings, excluded: true) {
+                    selected.add(handle)
+                }
+            }
+            if selected.placements == hidden {
+                membership = selected
+                return
+            }
+        }
+        var selected = FramePaints.Membership(excluded: false)
         ops.visitPaints { _, handle in selected.add(handle.raw) }
         membership = selected
+    }
+
+    mutating func updatePaints(
+        from previous: FramePlan, index: RetainedPlan, to plan: FramePlan, patch: FramePlan,
+        paintedLayers: UInt64, layers: Int
+    ) {
+        let visible = plan.counters.textureQuads
+        guard visible != paintedLayers else { membership = nil; return }
+        let hidden = paintedLayers - visible
+        let excluded = countExcluded(visible: visible, hidden: hidden, layers: layers)
+        // A previously complete output starts with zero excluded uses.
+        if membership == nil && excluded {
+            membership = FramePaints.Membership(excluded: true)
+        }
+        guard membership?.excluded == excluded else {
+            selectPaints(in: plan.ops, excluding: excluded ? hidden : nil)
+            return
+        }
+        // The content area proves whether the layer's paint was drawn.
+        // Use the immutable bindings without reopening command pages.
+        func update(_ owner: Int) {
+            let id = plan.appearances[owner].id.layer
+            let before = index.paint(id, at: owner, in: previous.ops.bindings, excluded: excluded)
+            let after = paint(id, at: owner, in: plan.ops.bindings, excluded: excluded)
+            guard before != after else { return }
+            if let before { membership?.remove(before) }
+            if let after { membership?.add(after) }
+        }
+        // A geometry edit can change the binding of an empty slot.
+        for appearance in patch.appearances { update(positions[appearance.id.layer]!) }
+        for owner in rebound { update(owner) }
+        if excluded, membership?.placements != hidden { selectPaints(in: plan.ops) }
     }
 
     init?(
@@ -109,7 +173,7 @@ struct RetainedPlan: Sendable {
                 if op.opaqueArea != nil { lastOpaque = cursor }
                 if case .textureQuad(let quad) = op {
                     guard !sawPaint, quad.layerId == id.layer, quad.role == .paint,
-                        let handle = quad.texture, handle.isValid
+                        let handle = quad.texture, handle.isValid, op.footprint != nil
                     else { return nil }
                     sawPaint = true
                     if quad.localPaintDamage != nil { localPaint.insert(id.layer) }
@@ -186,8 +250,11 @@ extension CompiledView {
                 contexts: rootContexts, roots: rootLayerIDs)
             if result.retained != nil {
                 result.seal(bindings: snapshot.tree.layers.bindings)
-                if result.counters.textureQuads != paintedLayers {
-                    result.retained?.selectPaints(in: result.ops)
+                let visible = result.counters.textureQuads
+                if visible != paintedLayers {
+                    let hidden = paintedLayers - visible
+                    result.retained?.selectPaints(
+                        in: result.ops, excluding: hidden < visible ? hidden : nil)
                 }
             }
         }
@@ -346,21 +413,9 @@ extension FramePlan {
         result.work.rebound = next.rebound.count
         result.ops.replace(replacements, from: patch.ops, work: &result.work)
         result.ops.bindings = snapshot.tree.layers.bindings
-        if next.membership != nil {
-            // A placement can leave the clip, enter it, or change paint
-            // alongside geometry. Inspect only its old and new commands.
-            func update(_ owner: Int) {
-                let before = ops.paintOfOwner(owner)
-                let after = result.ops.paintOfOwner(owner)
-                guard before != after else { return }
-                if let before { next.membership?.remove(before.raw) }
-                if let after { next.membership?.add(after.raw) }
-            }
-            for owner in next.changed { update(owner) }
-            for owner in next.rebound { update(owner) }
-        } else if result.counters.textureQuads != paintedLayers {
-            next.selectPaints(in: result.ops)
-        }
+        next.updatePaints(
+            from: self, index: index, to: result, patch: patch, paintedLayers: paintedLayers,
+            layers: snapshot.tree.layers.count)
         result.resourceSummary.seal(result.ops)
         guard
             RetainedPlan.fits(

@@ -5,6 +5,42 @@ import Testing
 
 @MainActor
 @Suite struct RenderPaintContentTests {
+    @Test func missingRegistrationStaysIncompleteUntilItsLastUse() {
+        let handle = PaintContentHandle(raw: 1)
+        var lookups = 0
+        var paints: FramePaints = [:]
+        for _ in 0..<2 {
+            paints.addUse(handle) {
+                lookups += 1
+                return nil
+            }
+        }
+        let held = paints
+        #expect(lookups == 1 && !paints.complete && paints.count == 0)
+        paints.removeUse(handle)
+        #expect(!paints.complete)
+        paints.removeUse(handle)
+        #expect(paints.complete && !held.complete)
+    }
+
+    @Test func overridingAnImageKeepsSharedPlacementsInTheFrame() throws {
+        let store = SwiftResourceHost().paintContents
+        let handle = store.register(
+            [.init(kind: .image, imageHandle: 7)], width: 4, height: 4)
+        var scene: FramePaints = [:]
+        for _ in 0..<2 { scene.addUse(handle) { store.registration(handle) } }
+        var omitted = FramePaints.Membership(excluded: true)
+        omitted.add(handle.raw)
+        var selected = scene.restricted(to: omitted)
+        let original = try #require(selected[handle])
+        selected[handle] = original.keepingTexture(for: [7])
+        #expect(selected.count == 1 && selected[handle] != nil)
+        omitted.add(handle.raw)
+        let hidden = scene.restricted(to: omitted)
+        #expect(hidden.count == 0 && hidden[handle] == nil && hidden.dynamic.isEmpty)
+        #expect(selected.dynamic[handle] != nil && scene.dynamic[handle] != nil)
+    }
+
     @Test func shaderSurvivesUntilLastPaintRetires() {
         let host = SwiftResourceHost()
         let effects = host.runtimeEffects

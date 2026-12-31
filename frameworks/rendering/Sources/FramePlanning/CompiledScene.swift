@@ -35,7 +35,6 @@ package struct CompiledView: Sendable {
     fileprivate(set) var clips = LayerIndex<RenderClip>()
     fileprivate var paintStore: ObjectIdentifier?
     fileprivate var paints: FramePaints = [:]
-    fileprivate var hasAllPaints = false
     fileprivate(set) var paintedLayers: UInt64 = 0
     // The compiler can advance several publications between drawings.
     // A consumer may use this delta only from exactly the same baseline.
@@ -44,7 +43,7 @@ package struct CompiledView: Sendable {
     /// Only a retained plan proves that each placement names a single
     /// layer's painting. Locked or uncertain plans acquire their own list.
     package func paintings(for plan: FramePlan, from store: PaintContentStore) -> FramePaints? {
-        guard let retained = plan.retained, hasAllPaints, paintStore == ObjectIdentifier(store)
+        guard let retained = plan.retained, paints.complete, paintStore == ObjectIdentifier(store)
         else { return nil }
         if plan.counters.textureQuads == paintedLayers { return paints }
         guard let membership = retained.membership else { return nil }
@@ -61,7 +60,6 @@ package final class CompiledScene {
     private var source: RenderSnapshot.Source?
     private var revision: UInt64?
     private var pending: (revision: UInt64, ids: Set<UInt64>)?
-    private var uses: [PaintContentHandle: Int] = [:]
     /// Only images can replace their source under the same name.
     private var imageUsers: [UInt64: Set<UInt64>] = [:]
 
@@ -99,7 +97,6 @@ package final class CompiledScene {
         if cold {
             view = CompiledView(lease: scene.lease)
             view.paintStore = ObjectIdentifier(paints)
-            uses = [:]
             imageUsers = [:]
             source = scene.source
             ids = initial ? scene.changed : Set(scene.tree.layers.keys)
@@ -153,7 +150,6 @@ package final class CompiledScene {
         } else {
             for id in ids { compile(id) }
         }
-        view.hasAllPaints = view.paints.count == uses.count
         view.tree = scene.tree
         revision = scene.revision
         return ids.count
@@ -175,11 +171,10 @@ package final class CompiledScene {
         registration: PaintContentStore.Registration?
     ) {
         view.paintedLayers += 1
-        if uses[handle] == nil {
+        view.paints.addUse(handle) {
             if registration == nil { paintLookups += 1 }
-            view.paints.bind(handle, to: registration ?? paints.registration(handle))
+            return registration ?? paints.registration(handle)
         }
-        uses[handle, default: 0] += 1
         if let paint = view.paints.dynamic[handle] {
             for image in paint.imageDependencies { imageUsers[image, default: []].insert(id) }
         }
@@ -193,11 +188,7 @@ package final class CompiledScene {
                 if imageUsers[image]?.isEmpty == true { imageUsers[image] = nil }
             }
         }
-        uses[handle]! -= 1
-        if uses[handle] == 0 {
-            uses[handle] = nil
-            view.paints[handle] = nil
-        }
+        view.paints.removeUse(handle)
     }
 
     /// Source bytes can change under an existing handle without a layer edit.

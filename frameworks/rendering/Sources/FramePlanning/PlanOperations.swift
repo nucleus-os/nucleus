@@ -322,13 +322,6 @@ package struct PlanOperations: RandomAccessCollection, Sendable {
 
     func range(of owner: Int) -> Range<Int> { root!.range(of: owner) }
 
-    func paintOfOwner(_ owner: Int) -> PlanTextureHandle? {
-        for index in range(of: owner) {
-            if case .textureQuad(let quad) = self[index] { return quad.texture }
-        }
-        return nil
-    }
-
     func visitPaints(_ visit: (TextureQuad, PlanTextureHandle) -> Void) {
         func walk(_ page: Page) {
             for command in page.geometry {

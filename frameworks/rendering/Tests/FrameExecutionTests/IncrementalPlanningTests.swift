@@ -562,6 +562,97 @@ import Testing
         #expect(compiler.paintLookups == 0)
     }
 
+    @Test func anUnvisitedPaintCannotLeakIntoANearlyCompleteOutput() throws {
+        let store = try make(32, painted: true)
+        let compiler = CompiledScene()
+        let registry = store.resourceHost.paintContents
+        let outside = registry.register([.init(kind: .image, imageHandle: 9)], width: 1, height: 1)
+        let roots = Array(UInt64(1)...32)
+        var prior: FramePlan?
+        for step in 0...2 {
+            var tx = Transaction(contextId: compositorContextId)
+            tx.paintReplacements = [
+                .init(nodeId: 33, paint: outside),
+                .init(nodeId: 1, paint: step == 1 ? outside : .init(raw: 2)),
+            ]
+            try store.ingest(tx).get()
+            let sample = try #require(store.publish())
+            compiler.update(sample, paints: registry)
+            let plan = compiler.view.plan(
+                for: sample, previous: prior, damage: sample.damage, target: target,
+                frame: .init(outputId: 1), rootContexts: [compositorContextId],
+                rootLayerIDs: roots, lockContexts: nil, retain: true, sampleTime: nil)
+            let paints = try #require(compiler.view.paintings(for: plan, from: registry))
+            #expect(plan.reused == (step > 0))
+            #expect((paints[outside] != nil) == (step == 1))
+            #expect((paints.dynamic[outside] != nil) == (step == 1))
+            prior = plan
+        }
+    }
+
+    @Test func sharedPaintsRemainScopedWhileTheVisibleFractionChanges() throws {
+        let store = try make(63, painted: true)
+        let registry = store.resourceHost.paintContents
+        let compiler = CompiledScene()
+        let handles = (1...17).map { image in
+            registry.register(
+                [.init(kind: .image, imageHandle: UInt64(image))], width: 1, height: 1)
+        }
+        var history = CompositionHistory()
+        history.format = .init(width: 512, height: 512, range: .standard)
+        var held: FramePaints?
+        var last = 0
+        // Change which side is smaller twice. Each original paint has
+        // four users. Move some of the users without changing their names.
+        for (step, hidden) in [0, 1, 16, 17, 32, 33, 48, 63, 64, 60, 32, 7, 0].enumerated() {
+            var edit = Transaction(contextId: compositorContextId)
+            if step == 0 {
+                for i in 0..<64 {
+                    edit.paintReplacements.append(
+                        .init(nodeId: UInt64(i + 1), paint: handles[i / 4]))
+                }
+            } else {
+                for i in min(last, hidden)..<max(last, hidden) {
+                    var move = LayerPropertyUpdate(nodeId: UInt64(i + 1))
+                    move.position = .init(x: i < hidden ? 600 : Float(i), y: 0)
+                    edit.propertyUpdates.append(move)
+                }
+                // Both shared and exclusive names change behind the edge.
+                edit.paintReplacements = [
+                    .init(nodeId: 1, paint: handles[step.isMultiple(of: 2) ? 16 : 15]),
+                    .init(nodeId: 64, paint: handles[step.isMultiple(of: 3) ? 16 : 15]),
+                ]
+            }
+            try store.ingest(edit).get()
+            let sample = try #require(store.publish())
+            let next = draft(sample, store: store, compiler: compiler, history: history)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: sample.tree, damage: sample.damage, target: target, frame: next.plan.frame)
+            let expected = Set(fresh.resourceSummary.paintRequests.map { $0.reference.handle.raw })
+            let paints = next.content.paints
+            #expect(next.plan.reused == (step > 0))
+            #expect(next.plan.ops.count == 64 - hidden)
+            if hidden == 17 || hidden == 7 {
+                #expect(next.plan.retained?.membership?.excluded == true)
+            } else if hidden == 60 {
+                #expect(next.plan.retained?.membership?.excluded == false)
+            }
+            #expect(next.content.resourceLookups == 0)
+            #expect(paints.count == expected.count)
+            #expect(Set(paints.dynamic.keys.map(\.raw)) == expected)
+            for handle in handles {
+                #expect((paints[handle] != nil) == expected.contains(handle.raw))
+            }
+            if step == 2 { held = paints }
+            history.drawing = .init(next.plan)
+            history.isIntact = true
+            last = hidden
+        }
+        let earlier = try #require(held)
+        #expect(earlier.count == 12 && earlier[handles[16]] == nil)
+        #expect(earlier[handles[4]] != nil)
+    }
+
     @Test(arguments: [false, true])
     func offscreenChildReentersThroughParentWithItsLatestPaint(underGlass: Bool) throws {
         let store = try make(32, painted: true)

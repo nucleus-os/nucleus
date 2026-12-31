@@ -180,18 +180,28 @@ binding on reentry, including changes made while outside. Damage its
 new or old area and move the affected filter indices. Rebuild if a
 window-relative filter boundary or occlusion would need a new decision.
 
-Sharing a painting changes no placement. Each retained texture command
-names one layer's painting. A layer occurs at most once and uses at most
-one texture. If the number of these commands equals the number of painted
-layers in the same complete compiled scene, borrow that scene's immutable
-painting table. The first partial view counts visible uses by handle.
-Update those counts for changed placements, including crossings into
-and out of the clip. Keep the index across a return to full visibility.
-The [frame's view](../../frameworks/rendering/Sources/RenderModel/FramePaints.swift)
-checks membership for individual lookups and restricts the enumeration
-of dynamic inputs. Locked scenes, incomplete compilations and different
-registries still resolve the output's own ordered requests. Sharing a
-handle never widens an output's access.
+Each retained layer occurs once and draws at most one painting. The
+[compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+keeps the scene's use count beside each immutable registration. Count
+placements even for a missing registration. The scene table can supply
+an output only when all registrations are present and the registry
+matches. Locked and uncertain scenes resolve their own ordered requests.
+
+If every painted layer draws, borrow the scene table directly. For a
+partial output start by counting the smaller side, visible or omitted
+placements. Exclusions are valid only if they account for every missing
+painted layer in the scene. An unvisited root can break that proof.
+Fall back to visible counts immediately if it fails. A handle remains
+available while even one of its uses is visible. Apply this rule to
+individual lookups and enumeration of dynamic inputs in the
+[frame's view](../../frameworks/rendering/Sources/RenderModel/FramePaints.swift).
+
+Read the old and new paint handles from the two revisions' bindings.
+The retained content area determines whether each use drew. Include
+geometry changes to empty slots. Avoid switching sides around half
+visibility by waiting for a twofold difference. A restricted walk
+already counting visible uses stays with them until full visibility or
+a new walk. Drop the output counts on return to full visibility.
 
 A damage region over budget tries joining repeated horizontal and vertical
 spans as well as neighbors in sweep order. Keep the smallest cover that
