@@ -156,6 +156,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         link?.isPaused = false
     }
 
+    /// Decoded pictures change the renderer's image generation. Only
+    /// ask the UI for a scene if we have no usable one.
+    func resourcesReady() {
+        guard publication != nil, !needsLayout else { return arm() }
+        demand.adopt(checkDamage: true)
+        link?.isPaused = false
+    }
+
     #if os(macOS)
     func retryLaunch(_ generation: UInt64) {
         guard core.needsLaunchCheck else { return }
@@ -172,6 +180,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func adopt(_ scene: ScenePublication, publisher: UInt64, probe observation: WindowFrameProbe?) {
+        // Only our own layout reply can make this viewport drawable.
+        if !isVisible || (needsLayout && publisher != outputID) {
+            publication = scene
+            return
+        }
         let probe = publisher == outputID ? observation : nil
         let next = scene.scene
         let stableRoots =
@@ -184,7 +197,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             } ?? false
         let sameRevision = publication?.scene.revision == next.revision
         let canRest =
-            publisher != outputID && stableRoots && !sampling && !needsLayout
+            publisher != outputID && stableRoots && !sampling
             && !demand.needsDraw && !demand.requested && !changingRange && offered == nil
             && core.settleIndependentWindow(outputID, scene: next)
         publication = scene
@@ -217,6 +230,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         else { return }
         offered = nil
         let start = FrameTarget.nanoseconds(CACurrentMediaTime())
+        attachment.output.gate.observe?(.tick)
         var target = FrameTarget(
             presentation: update.targetPresentationTimestamp,
             deadline: update.targetTimestamp, previous: previous)
@@ -233,12 +247,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if output.gate.offer(target, generation: attachment.generation, requested: wantsUI) {
             Task { @MainActor in output.deliver() }
         }
-        defer {
-            link.isPaused =
-                changingRange
-                || !(demand.requested || demand.needsDraw || sampling || offered != nil)
-            if link.isPaused { previous = nil }
-        }
+        defer { updatePacing() }
         guard demand.needsDraw || sampling || wantsUI, output.gate.usage.outstanding < 2 else {
             return
         }
@@ -269,8 +278,18 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     @objc private func expireOffer(_ timer: Timer) {
         guard timer === expiry else { return }
         offered = nil
+        updatePacing()
         // Drain the update's autorelease pool even if no commands arrive.
         CFRunLoopStop(CFRunLoopGetCurrent())
+    }
+
+    /// A UI reply or expiry can end the turn between display callbacks.
+    /// Do not request a drawable just to discover that the window is idle.
+    private func updatePacing() {
+        guard let link else { return }
+        link.isPaused =
+            changingRange || !(demand.requested || demand.needsDraw || sampling || offered != nil)
+        if link.isPaused { previous = nil }
     }
 
     func renderReply(to target: FrameTarget, generation: UInt64) {
@@ -300,6 +319,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             return
         }
         render(attachment, target: target)
+        // This publication may have started an animation on a still link.
+        sampling = publication.map { core.needsAnimation(outputID, scene: $0.scene) } == true
+        updatePacing()
     }
 
     #if os(macOS)

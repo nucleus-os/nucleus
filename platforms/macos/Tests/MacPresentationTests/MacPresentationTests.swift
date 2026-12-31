@@ -32,6 +32,7 @@ extension AppleWindowOutput {
         nonisolated func hold(_ stage: AppleTickGate.Stage) {
             precondition(!Thread.isMainThread)
             if case .linkCreated = stage { return }
+            if case .tick = stage { return }
             if case .checked = stage { return }
             if case .independent = stage { return }
             if case .retirement(let serial, let revision, _) = stage {
@@ -47,7 +48,7 @@ extension AppleWindowOutput {
                 }
                 let usage = output.gate.usage
                 switch stage {
-                case .linkCreated, .checked, .independent, .acquiring: return
+                case .linkCreated, .tick, .checked, .independent, .acquiring: return
                 case .recording:
                     #expect(usage.submitted == 0)
                     #expect(!recording)

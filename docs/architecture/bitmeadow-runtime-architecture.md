@@ -1916,8 +1916,10 @@ attachment still matches and the submission deadline has yet to pass.
 On Apple platforms, release an unused offer at its deadline even if
 the UI never replies. The next update can depend on that slot. Only
 an offer waiting for the UI arms a one-shot timer on the render loop.
-Consumption, replacement and reconfiguration cancel it. A late reply
-still publishes and cannot consume a newer offer. Submission checks
+Consumption, replacement and reconfiguration cancel it. Reevaluate
+display demand on reply and expiry so a still window can pause without
+another callback. A reply that starts an animation keeps the link active.
+A late reply still publishes and cannot consume a newer offer. Submission checks
 the attachment again after recording. GPU retirement and presentation
 feedback retain their own identities.
 
@@ -2068,11 +2070,18 @@ The same index scopes animation demand. Moving links or missing evidence
 keep conservative behavior. A peer can still check damage alongside a
 pending UI request. A required redraw survives the check.
 
-Publication credit returns to the windows that failed to publish.
+Publication credit returns to the windows that failed to publish. The
+Apple executor keeps one shared snapshot between batches. When several
+snapshots occupy the store, draining the batch returns credit. Drop
+the baseline only when it alone blocks publication and no releases
+are pending.
 Decode completions go to the render thread. It checks pending handles
 and output image generations, since another frame may have drained a
-completion already. With only hidden consumers one visible window can
-drain the queue. Unknown consumers or memory pressure allow a general wake.
+completion already. A drained queue with current image generations wakes
+no window. Known consumers check their retained scenes directly. A
+missing scene or pending layout requires a UI turn. With only hidden
+consumers one visible window can drain the queue. Unknown consumers
+or memory pressure allow a general wake.
 
 Each Linux client connection has one Swift actor running its reactor on a
 dedicated thread. That thread connects, polls the display alongside its

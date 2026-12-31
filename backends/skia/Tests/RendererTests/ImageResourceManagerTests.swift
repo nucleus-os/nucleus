@@ -508,10 +508,10 @@ import Testing
             rawSource(byte: UInt8($0))
         }
         for (index, source) in sources.enumerated() {
-            _ = manager.picture(
-                handle: UInt64(index + 1),
-                source: source,
-                outputID: 1)
+            for output: UInt64 in [1, 2] {
+                _ = manager.picture(
+                    handle: UInt64(index + 1), source: source, outputID: output)
+            }
         }
         for _ in 0..<5_000
         where decodeCount.withLock({ $0 }) < sources.count {
@@ -529,11 +529,13 @@ import Testing
                 requested = wake.claim()
             }
             try #require(requested)
+            #expect(manager.pendingConsumers() == [1, 2])
             manager.drainCompletions()
             #expect(uploadCount.withLock { $0 } - before <= 4)
             manager.recordingSubmitted()
         }
         #expect(uploadCount.withLock { $0 } == sources.count)
+        #expect(manager.pendingConsumers() == [])
         let beforeDraw = decodeCount.withLock { $0 }
         let readyImageIsValid =
             unsafe manager.picture(

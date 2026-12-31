@@ -1,13 +1,12 @@
 # Apple platform architecture audit
 
-Status: active. Phase 1 is complete. Phase 2 routes demand per window.
-The isolated event comparison is complete. Wake counts under load remain open.
+Status: active. Phases 1 and 2 are complete.
 Phase 3 has a [fullscreen implementation under qualification](../../graphics/application-render-qualification.md#appkit-paced-fullscreen).
 
-The [UIKit host plan](../ios/ios-app-host-plan.md) owns the next Apple
-implementation work. Its build probes can proceed independently of this
-audit. Apply the window demand and transition controls below when sharing
-presentation. Retain Mac-specific performance and service work here.
+The [UIKit host plan](../ios/ios-app-host-plan.md) owns mobile
+qualification. Apply the window demand and transition controls below
+when sharing presentation. Retain Mac-specific performance and service
+work here.
 
 Nucleus owns application meaning, layout, retained content, effects,
 input state and submission correctness. Give the host control over
@@ -43,27 +42,18 @@ to the shared responder chain. Implementation stays in the desktop plans.
 
 ## Phase 2 — Route demand per window
 
-The host and Metal suites passed the damage check on the Studio
+Complete. The host and Metal suites passed the damage check on the Studio
 (`20261231T010200.326Z-4052109844`) and Air
 (`20261231T010203.483Z-1597148632`). The subsequent
 [window tests](../../graphics/application-render-qualification.md#mac-application-window-demand)
-exercise settlement before waking the display link, local animation
-and restoration. Keep the general damage path when independence is
-uncertain. Still test publication pressure and concurrent decode
-completion across several windows, including a hidden consumer.
+cover seven windows under publication pressure, three stationary
+peers of an animated window and image completion during hide and
+restore. Keep the general damage path when independence is uncertain.
 
-1. Trace publication, credit, resource and animation wakeups separately.
-   Count UI deliveries, link ticks, render checks and submissions per
-   window. Include one active window among several stationary ones.
-2. Use known dependencies to settle unaffected revisions before waking
-   a link. Preserve ordered damage, shared resources, removed roots,
-   lock changes, retry, observation and release obligations. When the
-   affected set is unknown keep the damage check. Verify a hidden output
-   cannot block settlement for active windows or miss its restore.
-3. [Isolated edits and sustained scrolling](../../frameworks/ui/native-layout-qualification.md#event-driven-presentation-after-idle)
-   support keeping the display link. Immediate submission won five of
-   twelve phase-matched swap comparisons, tied five and lost two.
-   Median paired savings were 4.13 ms at submission and 0.015 ms at swap.
+[Isolated edits and sustained scrolling](../../frameworks/ui/native-layout-qualification.md#event-driven-presentation-after-idle)
+support keeping the display link. Immediate submission won five of
+twelve phase-matched swap comparisons, tied five and lost two.
+Median paired savings were 4.13 ms at submission and 0.015 ms at swap.
 
 **Gate.** Independent edits leave proven unaffected windows idle.
 Shared edits reach every dependent window. No starvation, duplicate

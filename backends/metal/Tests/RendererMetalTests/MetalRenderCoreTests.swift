@@ -92,6 +92,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
 
         // Nothing changed, so the next pass presents nothing.
         #expect(!scene.renderReady(backend: presenter))
+        #expect(core.resourceConsumers() == [])
     }
 
     /// A frame copy asked for before a pass is taken by that pass's frame and

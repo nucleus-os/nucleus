@@ -46,6 +46,7 @@ package final class AppleTickGate: Sendable {
     /// observer. Nothing draws into a drawable that is retired but still held.
     package enum Stage: @unchecked Sendable {
         case linkCreated
+        case tick
         case acquiring
         case checked(UInt64)
         case independent(UInt64)

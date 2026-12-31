@@ -167,11 +167,17 @@ import Testing
         var whileRecording: ((any AppleWindowOutput) -> Void)?
         nonisolated let retirements = AsyncStream<AppleTickGate.Stage>.makeStream()
         nonisolated let links = Lock(0)
+        nonisolated let ticks = Lock(0)
+        nonisolated let checks = Lock(0)
         nonisolated let acquisition = Lock<(@Sendable () -> Void)?>(nil)
         nonisolated let checked = Lock<UInt64>(0)
         nonisolated let independent = Lock<UInt64>(0)
 
         nonisolated func observe(_ stage: AppleTickGate.Stage) {
+            if case .tick = stage {
+                ticks.withLock { $0 += 1 }
+                return
+            }
             if case .acquiring = stage {
                 acquisition.withLock { $0 }?()
                 return
@@ -182,6 +188,7 @@ import Testing
                 return
             }
             if case .checked(let revision) = stage {
+                checks.withLock { $0 += 1 }
                 checked.withLock { $0 = revision }
                 return
             }
@@ -348,14 +355,27 @@ import Testing
                 ], payload: payload, width: 32, height: 32, in: context)
         }
 
+        var deliveries = 0
+        var held: FrameTarget?
+        var holdFirst = false
+
+        func reply(_ target: FrameTarget) {
+            output.publish(
+                target: target, contextID: context.id.rawValue, root: root.id.rawValue,
+                input: [])
+        }
+
         /// Publish the scene the next time the window asks for it.
         private func publish() {
             output.onTick = { [weak self] target in
                 guard let self else { return }
-                output.onTick = nil
-                output.publish(
-                    target: target, contextID: context.id.rawValue, root: root.id.rawValue,
-                    input: [])
+                deliveries += 1
+                if holdFirst && deliveries == 1 {
+                    held = target
+                    return
+                }
+                if !holdFirst { output.onTick = nil }
+                reply(target)
             }
         }
 
@@ -373,6 +393,24 @@ import Testing
             try transaction.setProperties(
                 .init(content: .paint(try Self.end(step, in: context))), for: end)
             try transaction.commit()
+        }
+
+        func installPicture() throws -> UInt64 {
+            let handle = try context.runtimeHost.operations.imageRegistrar.register(
+                pixels: [255, 0, 0, 255], width: 1, height: 1, rowStride: 4,
+                order: .rgba, isPremultiplied: true)
+            let paint = try PaintContent.register(
+                [PaintCommand(kind: .image, w: 20, h: 40, imageHandle: handle)],
+                width: 20, height: 40, in: context)
+            var transaction = Layers.LayerTransaction(context: context)
+            try transaction.setProperties(.init(content: .paint(paint)), for: end)
+            try transaction.commit()
+            return handle
+        }
+
+        func releasePicture(_ handle: UInt64) {
+            context.runtimeHost.lifecycle.imageLifecycle.release(
+                resourceHostHandle: context.commitSink.resourceHostHandle, handle: handle)
         }
 
         func animate() throws {
@@ -491,6 +529,98 @@ import Testing
         #expect(second.pixels.isNear(Color(0.8, 0.8, 0.3, 1), x: 160, y: 40))
     }
 
+    @Test func publicationPressureReturnsEveryVisibleWindowItsTurn() async throws {
+        let shared = try #require(AppleApplicationServices())
+        let active = try TestWindow(shared: shared)
+        let peers = try (2...7).map { try TestWindow(shared: shared, id: UInt64($0)) }
+        for peer in peers {
+            peer.holdFirst = true
+            peer.open()
+        }
+        try await active.wait { peers.allSatisfy { $0.held != nil } }
+        // While the render owner holds one snapshot, publish more than
+        // the remaining three credits. Hide the last blocked publisher.
+        active.observer.whileRecording = { _ in
+            for peer in peers {
+                if let target = peer.held { peer.reply(target) }
+            }
+            peers.last?.output.setVisible(false)
+        }
+        active.open()
+        _ = try await active.nextFrame()
+        for peer in peers.dropLast() {
+            _ = try await peer.nextFrame()
+        }
+        let hidden = try #require(peers.last)
+        #expect(hidden.usage.submitted == 0)
+        #expect(hidden.deliveries == 1)
+        #expect(peers[3].deliveries >= 2 && peers[4].deliveries >= 2)
+        hidden.output.setVisible(true)
+        _ = try await hidden.nextFrame()
+        try await Task.sleep(for: .milliseconds(100))
+        for (index, peer) in ([active] + peers).enumerated() {
+            print(
+                "pressure window=\(index + 1) deliveries=\(peer.deliveries)",
+                "ticks=\(peer.observer.ticks.withLock { $0 })",
+                "checks=\(peer.observer.checks.withLock { $0 }) submitted=\(peer.usage.submitted)")
+            #expect(peer.usage == (1, 1, 0, 0))
+        }
+        for peer in peers { peer.detach() }
+        await active.close()
+    }
+
+    @Test func aHiddenConsumerReturnsDecodeCreditThroughAVisiblePeer() async throws {
+        let shared = try #require(AppleApplicationServices())
+        let visible = try TestWindow(shared: shared)
+        let hidden = try TestWindow(shared: shared, id: 2)
+        let handle = try hidden.installPicture()
+        defer { hidden.releasePicture(handle) }
+        visible.open()
+        _ = try await visible.nextFrame()
+        try await visible.wait { visible.observer.checks.withLock { $0 } > 0 }
+        let checks = visible.observer.checks.withLock { $0 }
+        // Revoke admission before recording starts the decode. The
+        // completion must reach a live output without another UI turn.
+        hidden.observer.whileRecording = { $0.setVisible(false) }
+        hidden.open()
+        try await visible.wait { visible.observer.checks.withLock { $0 } > checks }
+        #expect(visible.observer.independent.withLock { $0 } > 0)
+        #expect(visible.usage.submitted == 1)
+        #expect(hidden.usage.submitted == 0)
+        hidden.output.setVisible(true)
+        let restored = try await hidden.nextFrame()
+        #expect(restored.pixels.isNear(Color(1, 0, 0, 1), x: 160, y: 40))
+        hidden.detach()
+        await visible.close()
+    }
+
+    @Test func aDecodedPictureNeedsNoNewPublication() async throws {
+        let shared = try #require(AppleApplicationServices())
+        let quiet = try TestWindow(shared: shared)
+        let active = try TestWindow(shared: shared, id: 2)
+        let handle = try active.installPicture()
+        defer { active.releasePicture(handle) }
+        quiet.open()
+        _ = try await quiet.nextFrame()
+        var extraTurns = 0
+        quiet.output.onTick = { _ in extraTurns += 1 }
+        active.open()
+        let first = active.output.onTick
+        active.output.onTick = { target in
+            first?(target)
+            active.output.onTick = { _ in extraTurns += 1 }
+        }
+        let initial = try await active.nextFrame()
+        let ready = try await active.nextFrame()
+        #expect(initial.revision == ready.revision)
+        #expect(initial.pixels != ready.pixels)
+        #expect(ready.pixels.isNear(Color(1, 0, 0, 1), x: 160, y: 40))
+        #expect(quiet.usage.submitted == 1)
+        #expect(extraTurns == 0)
+        quiet.detach()
+        await active.close()
+    }
+
     @Test func onlyChangedWindowsSubmitASharedRevision() async throws {
         let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
@@ -580,17 +710,23 @@ import Testing
     @Test func animationLeavesAnIndependentWindowIdle() async throws {
         let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
-        let quiet = try TestWindow(shared: shared, id: 2)
+        let peers = try (2...4).map { try TestWindow(shared: shared, id: UInt64($0)) }
         active.open()
         _ = try await active.nextFrame()
-        quiet.open()
-        _ = try await quiet.nextFrame()
+        for peer in peers {
+            peer.open()
+            _ = try await peer.nextFrame()
+        }
+        let before = peers.map { $0.observer.ticks.withLock { $0 } }
         try active.animate()
         let movement = try await active.nextFrame()
         try await active.wait { active.usage.completed == 3 }
-        #expect(quiet.observer.independent.withLock { $0 } == movement.revision)
-        #expect(quiet.usage.submitted == 1)
-        quiet.detach()
+        for (peer, ticks) in zip(peers, before) {
+            #expect(peer.observer.independent.withLock { $0 } == movement.revision)
+            #expect(peer.observer.ticks.withLock { $0 } == ticks)
+            #expect(peer.usage.submitted == 1)
+            peer.detach()
+        }
         await active.close()
     }
 

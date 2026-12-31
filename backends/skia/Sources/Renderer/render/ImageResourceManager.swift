@@ -102,11 +102,15 @@ package enum RenderImageResidency: Sendable, Equatable {
     }
 
     /// Inspect ready work without taking any upload credit from the next frame.
-    func pendingConsumers() -> Set<UInt64> {
+    /// Nil means pending work with no known consumer. An empty set means
+    /// another frame already drained the work that signalled the host.
+    func pendingConsumers() -> Set<UInt64>? {
         var handles = decodeQueue.completedHandles
         handles.append(contentsOf: deferredCompletions.map(\.handle))
         handles.append(contentsOf: waiting.prefix(Self.maximumCompletionDrainPerFrame))
-        return ledger.consumers(of: handles)
+        guard !handles.isEmpty else { return [] }
+        let consumers = ledger.consumers(of: handles)
+        return consumers.isEmpty ? nil : consumers
     }
 
     func outputRevision(_ outputID: UInt64) -> UInt64 {

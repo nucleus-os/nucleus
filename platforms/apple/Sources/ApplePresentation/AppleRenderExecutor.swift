@@ -212,15 +212,19 @@ final class AppleRenderExecutor: AsyncRenderWakeSink {
                     output.configure(attachment, publication: publication)
                 case .arm(let id): outputs[id]?.arm()
                 case .resources:
-                    let consumers = core.resourceConsumers()
+                    guard let consumers = core.resourceConsumers() else {
+                        for output in outputs.values where output.isVisible { output.arm() }
+                        continue
+                    }
+                    if consumers.isEmpty { continue }
                     var armed = false
-                    for (id, output) in outputs
-                    where output.isVisible && (consumers?.contains(id) ?? true) {
-                        output.arm()
+                    for id in consumers {
+                        guard let output = outputs[id], output.isVisible else { continue }
+                        output.resourcesReady()
                         armed = true
                     }
                     // A hidden or detached consumer cannot drain the bounded decode queue.
-                    if !armed { outputs.values.first(where: { $0.isVisible })?.arm() }
+                    if !armed { outputs.values.first(where: { $0.isVisible })?.resourcesReady() }
                 #if os(macOS)
                 case .retryLaunch(let id, let generation):
                     outputs[id]?.retryLaunch(generation)

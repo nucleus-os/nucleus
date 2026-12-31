@@ -695,14 +695,14 @@ extension RenderCore {
         guard let frameDriver, !lacksRoom, !resourceHost.images.hasPendingMutations else {
             return nil
         }
-        var consumers = frameDriver.imageResources.pendingConsumers()
+        guard var consumers = frameDriver.imageResources.pendingConsumers() else { return nil }
         for id in admission.outputIDs
         where admission.needsResources(
             id, imageRevision: frameDriver.imageRevision(outputID: id))
         {
             consumers.insert(id)
         }
-        return consumers.isEmpty ? nil : consumers
+        return consumers
     }
 
     package func needsAnimation(_ id: UInt64, scene: RenderSnapshot) -> Bool {

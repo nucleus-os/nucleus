@@ -306,6 +306,37 @@ on device. Package verification alone cannot establish device behavior.
 
 ### Mac application window demand
 
+In the [window suite](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
+hold six initial layout replies until another window enters recording.
+Publish all six while the renderer holds one of four snapshot slots.
+Hide the last blocked window. Require the other blocked windows to
+receive new turns, the hidden window to wait for restoration and every
+window to submit and retire exactly once. Count display callbacks
+separately from UI deliveries and completed render checks.
+
+| Offscreen run | UI deliveries | Display callbacks | Render checks | Submissions |
+| --- | ---: | ---: | ---: | ---: |
+| Studio before, `20261231T080722.743Z-3114506288` | 10 | 25 | 8 | 8 |
+| Studio after, `20261231T081219.670Z-733128899` | 10 | 19 | 7 | 7 |
+| Air after, `20261231T081221.781Z-1107445007` | 10 | 16 | 7 | 7 |
+
+The extra submission belonged to the window recording when credit ran
+out. Retaining its baseline while queued snapshots returned credit
+removed that repeat. Pause the link when a reply or expiry leaves no
+work. Callback counts vary with delivery order. These controls measure
+work only. Physical latency, CPU and GPU time, memory and energy effects
+remain unmeasured.
+
+On both Macs, animating one window added no display callbacks to three
+stationary peers. A decoded image changed the consumer's pixels within
+the same scene revision without another UI delivery. Hide the consumer
+during recording and require a visible peer to drain the decode without
+submitting. The restored window must show the decoded pixels immediately.
+The [renderer test](../../backends/skia/Tests/RendererTests/ImageResourceManagerTests.swift)
+used two workers and two consumers for 21 images. Both consumers remained
+eligible across bounded drains and neither remained pending after the
+last upload (`20261231T081214.955Z-1828947086` on Linux).
+
 Exercise the last available drawable in the [native window suite](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift).
 Present twice on a detached layer, take a UI turn without publishing,
 then edit again. Require the third image to match a fresh window and

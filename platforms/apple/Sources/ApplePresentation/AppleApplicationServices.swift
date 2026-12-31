@@ -169,7 +169,10 @@ package final class AppleApplicationServices {
         let start = ContinuousClock.now
         guard let scene = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
             awaitingCredit.insert(id)
-            if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
+            // This executor retains one shared scene between batches.
+            // Queued snapshots will return credit as the batch drains.
+            let usage = store.snapshotUsage
+            if usage.revisions == 1 && usage.pending == 0 { executor.send(.dropBaseline) }
             return false
         }
         if !awaitingCredit.isEmpty { awaitingCredit.remove(id) }
