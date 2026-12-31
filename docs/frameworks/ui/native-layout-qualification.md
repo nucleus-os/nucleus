@@ -2983,6 +2983,52 @@ median callback to submit was 8.77 ms. The small edits, large updates
 and scrolling controls passed in the same run
 (`20261231T144218.460Z-3151603522`).
 
+### Display traversal and accepted paint references
+
+The [display pass](../../../frameworks/ui/Sources/NucleusUI/ViewLayoutAndDisplay.swift)
+keeps one child array per active branch, with the same traversal storage
+as layout. Previously a dense pass pushed 1,920 separate references for
+the table. The publisher reads retained generations and placement in
+place, compares shared text storage before copying layout values and
+stages paint ownership changes in order. The
+[acceptance pass](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
+settles the entire batch and checks each affected registration for
+eviction once. This trades a hash table of distinct changes for a list
+proportional to the number of changed appearances.
+
+Keep the same table and edit cadence as the preceding checks. Each row
+gives median ms for the 31 updates changing 360 labels and callback to
+submit p99 across all 250 updates. Display is included in publication.
+
+| Host | Display | Publication | Callback to submit | All p99 | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Studio before | 0.32 | 1.23 | 4.90 | 5.14 | `20261231T130745.636Z-3451414303` |
+| Studio after | 0.32 | 1.12 | 4.89 | 5.02 | `20261231T145602.547Z-3468342501` |
+| Air before | 1.02 | 3.47 | 8.77 | 9.09 | `20261231T144218.460Z-3151603522` |
+| Air after | 0.98 | 3.36 | 8.51 | 9.02 | `20261231T145559.958Z-1129446385` |
+
+All 250 updates per host had drawable times, with no plan rebuilds,
+registrations, full snapshots, repaints or glyph misses. Process
+instructions per edit went from 24.53 to 24.34 million on Studio and
+24.15 to 23.99 million on Air. These single runs show modest savings
+in publication. Air still exceeded 8.33 ms on 21 of 31 large edits,
+within its own 60 Hz interval. Neither host establishes a stable gain
+in whole-frame latency.
+
+The same final runs include 1,800 list edits and 720 scroll edits
+each. Callback to submit p99 for Small text, Large text, Rows wrap and
+Scroll move was 2.89, 2.98, 4.30 and 2.11 ms on Studio and 1.90, 1.63,
+2.33 and 2.07 ms on Air. Air Small text previously measured 1.64 ms
+and Studio Rows wrap 4.03 ms (`20261231T130837.603Z-2823866584` for
+Studio controls). Keep both in comparisons of future traversal changes.
+
+The fresh table comparison matched every step at 1× and 2× on
+RTX 4090 Vulkan (`20261231T145623.600Z-2510699701`) and Metal with
+API and GPU validation (`20261231T145755.889Z-884854710`). Each case
+reused 52,560 registered paintings and created no new text layouts
+after warmup. The Linux address sanitizer checks for view links and
+retained layout lifetime passed (`20261231T145606.317Z-1700330449`).
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

@@ -692,19 +692,21 @@ package final class ViewLayerPublisher: ~Sendable {
                 transaction: &transaction)
             if transaction.mutations.count != mutationCount { didMutate = true }
 
+            let upserts = cacheDelta.visualUpserts
+            let additional =
+                upserts.isEmpty
+                ? traversalUpdates.count
+                : traversalUpdates.count { upserts.index(forKey: $0.view.id) == nil }
             metrics.cacheUpserts = UInt64(
-                cacheDelta.visualUpserts.count + cacheDelta.placementUpserts.count
-                    + traversalUpdates.count {
-                        cacheDelta.visualUpserts.index(forKey: $0.view.id) == nil
-                    })
+                upserts.count + cacheDelta.placementUpserts.count + additional)
             metrics.cacheRemovals = UInt64(
                 cacheDelta.visualRemovals.count
                     + cacheDelta.placementRemovals.count)
-            metrics.paintCacheKeysReconciled = UInt64(cacheDelta.paintReferenceChanges.count)
 
             guard didMutate else {
                 transaction.abort()
-                apply(cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates)
+                apply(
+                    cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates, metrics: &metrics)
                 linkedViews = links
                 for handle in transactionCompletionHandles {
                     handle.resolve(.completed)
@@ -733,7 +735,7 @@ package final class ViewLayerPublisher: ~Sendable {
             #if PUBLICATION_PHASES
             PublicationPhases.end(.accepted)
             #endif
-            apply(cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates)
+            apply(cacheDelta: &cacheDelta, traversalUpdates: traversalUpdates, metrics: &metrics)
             #if PUBLICATION_PHASES
             PublicationPhases.end(.cache)
             #endif

@@ -114,6 +114,14 @@ extension ViewLayerPublisher {
         var rootPlacementID: WindowID?
         var siblingIndex: UInt32
         var hierarchy: Hierarchy
+
+        func matches(_ state: borrowing VisualLayerCache) -> Bool {
+            guard hierarchy != .rebuild, state.parentViewID == parentViewID,
+                state.rootPlacementID == rootPlacementID
+            else { return false }
+            if hierarchy == .reordered { return true }
+            return state.siblingIndex == siblingIndex
+        }
     }
 
     func appendDirtyViewTrees(
@@ -129,16 +137,14 @@ extension ViewLayerPublisher {
         while let item = work.popLast() {
             let view = item.view
             metrics.nodesVisited &+= 1
-            let state = visualLayers[view.id]
-            let hierarchyChanged =
-                item.hierarchy == .rebuild
-                || state?.parentViewID != item.parentViewID
-                || state?.rootPlacementID != item.rootPlacementID
-                || (item.hierarchy != .reordered && state?.siblingIndex != item.siblingIndex)
-            let ownChanged =
-                state == nil || state?.dirtyGenerations != view.dirtyGenerations
+            // Read the retained fields in place. Only a structural edit needs
+            // to carry the old children across snapshot creation.
+            let index = visualLayers.index(forKey: view.id)
+            let previous = index.map { visualLayers.values[$0].dirtyGenerations }
+            let hierarchyChanged = index.map { !item.matches(visualLayers.values[$0]) } ?? true
+            let ownChanged = previous != view.dirtyGenerations
             let subtree = view.subtreeDirtyGenerations.latest
-            let subtreeChanged = state?.subtreeGeneration != subtree
+            let subtreeChanged = index.map { visualLayers.values[$0].subtreeGeneration } != subtree
 
             guard hierarchyChanged || ownChanged || subtreeChanged
             else {
@@ -146,10 +152,8 @@ extension ViewLayerPublisher {
                 continue
             }
 
-            let structureChanged =
-                state == nil
-                || state?.dirtyGenerations.structure
-                    != view.dirtyGenerations.structure
+            let structureChanged = previous?.structure != view.dirtyGenerations.structure
+            let state = structureChanged ? index.map { visualLayers.values[$0] } : nil
             let childIDs: [ViewID]?
             if structureChanged {
                 let ids = view.childViews.map(\.id)
@@ -164,11 +168,11 @@ extension ViewLayerPublisher {
 
             var update = TraversalUpdate(view: view, subtree: subtree, children: childIDs)
             if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
-                let state, let change = isolatedChange(of: view, from: state)
+                let index, let change = isolatedChange(of: view, from: visualLayers.values[index])
             {
                 if case .paint = change {
                     metrics.dirtyContent &+= 1
-                    if state.dirtyGenerations.accessibility != view.dirtyGenerations.accessibility {
+                    if previous?.accessibility != view.dirtyGenerations.accessibility {
                         metrics.dirtyAccessibility &+= 1
                     }
                 } else {
@@ -178,7 +182,7 @@ extension ViewLayerPublisher {
                 if case .translation = change { metrics.translationsAuthored &+= 1 }
             } else if hierarchyChanged || ownChanged {
                 recordDirtyDomains(
-                    previous: state?.dirtyGenerations,
+                    previous: previous,
                     current: view.dirtyGenerations,
                     metrics: &metrics)
                 #if PUBLICATION_PHASES
@@ -188,7 +192,7 @@ extension ViewLayerPublisher {
                 snapshots.append(
                     makeSnapshot(
                         view,
-                        acceptedContent: state?.dirtyGenerations.content,
+                        acceptedContent: previous?.content,
                         parentViewID: item.parentViewID,
                         rootPlacementID: item.rootPlacementID,
                         siblingIndex: item.siblingIndex))

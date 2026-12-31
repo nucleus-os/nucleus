@@ -45,6 +45,9 @@ extension ViewLayerPublisher {
         let content: PaintContent
         var users = 0
         var recent = false
+        /// During acceptance only. Nil until this entry participates, then
+        /// true if any of its departing users edited a label.
+        var pendingEdit: Bool?
 
         init(_ key: PaintCacheKey, _ content: PaintContent) {
             self.key = key
@@ -53,14 +56,11 @@ extension ViewLayerPublisher {
     }
 
     struct PaintReferenceChange {
-        let entry: PaintCacheEntry
-        var delta = 0
-        var edited = false
-
-        mutating func add(_ count: Int, edited: Bool) {
-            delta += count
-            self.edited = self.edited || edited
+        enum Kind {
+            case acquire, release, editLabel
         }
+        let entry: PaintCacheEntry
+        let kind: Kind
     }
 
     /// A label changing value can come back to this value. Removing a
@@ -192,8 +192,10 @@ extension ViewLayerPublisher {
             metrics.contentRegistrations &+= 1
             metrics.registrationsCreated &+= 1
         }
-        if let previous { cacheDelta.change(previous, by: -1, edited: editedLabel) }
-        cacheDelta.change(entry, by: 1)
+        if let previous {
+            cacheDelta.change(previous, editedLabel ? .editLabel : .release)
+        }
+        cacheDelta.change(entry, .acquire)
         metrics.paintBytes &+=
             UInt64(recording.payload.count)
             &+ UInt64(recording.commands.count)
@@ -240,29 +242,37 @@ extension ViewLayerPublisher {
         for state: VisualLayerCache,
         cacheDelta: inout PublicationCacheDelta
     ) {
-        if let entry = state.paint { cacheDelta.change(entry, by: -1) }
+        if let entry = state.paint { cacheDelta.change(entry, .release) }
     }
 
     func applyPaintCacheDelta(
         _ cacheDelta: PublicationCacheDelta
-    ) {
+    ) -> UInt64 {
         for (key, entry) in cacheDelta.paintInsertions { paintCache[key] = entry }
         // Settle every new user before recycling any old entry. An entry
         // evicted by one edit can be acquired by another in this transaction.
-        for change in cacheDelta.paintReferenceChanges.values {
-            change.entry.users += change.delta
-            precondition(change.entry.users >= 0, "paint reference count became negative")
+        for change in cacheDelta.paintReferenceChanges {
+            let entry = change.entry
+            entry.users += change.kind == .acquire ? 1 : -1
+            entry.pendingEdit = change.kind == .editLabel || entry.pendingEdit == true
         }
         var evicted = recentLabels.expire(
             for: semanticContext?.services.textSystem.layoutGeneration)
-        for change in cacheDelta.paintReferenceChanges.values where change.entry.users == 0 {
+        var reconciled: UInt64 = 0
+        for change in cacheDelta.paintReferenceChanges {
             let entry = change.entry
-            if change.edited, let old = recentLabels.remember(entry), old.users == 0 {
+            guard let edited = entry.pendingEdit else { continue }
+            entry.pendingEdit = nil
+            reconciled += 1
+            precondition(entry.users >= 0, "paint reference count became negative")
+            guard entry.users == 0 else { continue }
+            if edited, let old = recentLabels.remember(entry), old.users == 0 {
                 evicted.append(old)
             }
             if !entry.recent { paintCache[entry.key] = nil }
         }
         for old in evicted where !old.recent && old.users == 0 { paintCache[old.key] = nil }
+        return reconciled
     }
 
 }

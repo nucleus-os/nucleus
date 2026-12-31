@@ -2,27 +2,40 @@
 internal import Tracy
 #endif
 
-/// The siblings still to visit at each level of a layout pass. Keep shallow
+/// The siblings still to visit at each level of a layout or display pass. Keep shallow
 /// schedules local: only a deeper tree needs a buffer.
 @MainActor
-private struct LayoutWork: ~Copyable {
+private struct ViewWork: ~Copyable {
+    enum Pass {
+        case layout(ObjectIdentifier)
+        case display
+    }
+
     /// One parent's children as they were when it finished. A callback can
     /// detach any of them, and the list keeps them alive until it is done.
     @MainActor
     struct Level {
-        let parent: ObjectIdentifier
+        let pass: Pass
         let children: [View]
         /// The positions to visit, or none for all of them.
         let chosen: [Int32]
         var next = 0
 
-        /// The next child that is still here and still has work.
+        /// Layout follows the current parent. Display visits the original
+        /// sibling order and checks pending work at the time of the visit.
         mutating func advance() -> NodeView? {
             while next < (chosen.isEmpty ? children.count : chosen.count) {
                 let index = chosen.isEmpty ? next : Int(chosen[next])
                 next += 1
                 let child = NodeView(children[index])
-                if child.borrow({ $0.hasLayoutWork && $0.isChild(of: parent) }) { return child }
+                switch pass {
+                case .layout(let parent):
+                    if child.borrow({ $0.hasLayoutWork && $0.isChild(of: parent) }) { return child }
+                case .display:
+                    if child.borrow({ $0.displayNeedsUpdate || $0.subtreeDisplayNeedsUpdate }) {
+                        return child
+                    }
+                }
             }
             return nil
         }
@@ -70,6 +83,16 @@ struct PendingChildren {
 
     mutating func childrenMoved() { if !isEmpty { self = .all } }
 
+    /// An empty list selects every child.
+    func takeIndices(from others: inout [Int32]) -> [Int32] {
+        var chosen: [Int32] = []
+        swap(&chosen, &others)
+        if dense { return [] }
+        chosen.append(first)
+        chosen.sort()
+        return chosen
+    }
+
     // Return true only for an additional sparse index. The common case
     // uses one word and never asks the view for overflow storage.
     mutating func needsOverflow(
@@ -103,7 +126,7 @@ extension View {
 
     // A single branch runs before every pending sibling. Keep it off
     // the stack, including at each ancestor along a deep edited path.
-    fileprivate func takePendingLayout(into work: inout LayoutWork) -> View? {
+    fileprivate func takePendingLayout(into work: inout ViewWork) -> View? {
         if pendingLayout.isEmpty { return nil }
         if let only = onlyPendingLayout {
             pendingLayout = PendingChildren()
@@ -119,19 +142,11 @@ extension View {
             }
             return child
         }
-        var chosen: [Int32] = []
-        if !otherPendingLayout.isEmpty {
-            swap(&chosen, &otherPendingLayout)
-            if pendingLayout.dense {
-                chosen = []
-            } else {
-                chosen.append(pendingLayout.first)
-                chosen.sort()
-            }
-        }
+        let chosen =
+            otherPendingLayout.isEmpty ? [] : pendingLayout.takeIndices(from: &otherPendingLayout)
         pendingLayout = PendingChildren()
         work.append(
-            LayoutWork.Level(parent: ObjectIdentifier(self), children: childViews, chosen: chosen))
+            .init(pass: .layout(ObjectIdentifier(self)), children: childViews, chosen: chosen))
         return nil
     }
 }
@@ -215,7 +230,7 @@ extension View {
         let schedule = Trace.enabled ? Trace.beginZone("nucleus.layout.schedule") : nil
         defer { schedule?.end() }
         #endif
-        var work = LayoutWork()
+        var work = ViewWork()
         repeat {
             settleLayout(&work)
             while let child = work.next() { child.borrow { $0.settleLayout(&work) } }
@@ -226,7 +241,7 @@ extension View {
     /// Run this view's layout and hook, and then its pending children. An
     /// only child is handled here, several wait in `work`. A view that a
     /// callback moved elsewhere is left to its new parent.
-    private func settleLayout(_ work: inout LayoutWork) {
+    private func settleLayout(_ work: inout ViewWork) {
         var view = self
         while true {
             let generation = view.attachmentGeneration
@@ -262,31 +277,28 @@ extension View {
     public func displayIfNeeded() {
         guard !uiContext.deferringLayoutChanges, displayNeedsUpdate || subtreeDisplayNeedsUpdate
         else { return }
-        var work: [View] = [self]
-        while let view = work.popLast() {
-            guard view.displayNeedsUpdate || view.subtreeDisplayNeedsUpdate else {
-                continue
-            }
+        var work = ViewWork()
+        var view = self
+        while true {
             if view.displayNeedsUpdate {
                 let requestedDamage = view.takePaintDamage()
                 view.displayNeedsUpdate = false
                 view.finishPaint(view.recordDisplay(), damage: requestedDamage)
             }
-            guard view.subtreeDisplayNeedsUpdate else { continue }
-            let pending = view.pendingDisplay
-            view.pendingDisplay = PendingChildren()
-            if pending.dense {
-                work.append(contentsOf: view.childViews.reversed())
-            } else if view.otherPendingDisplay.isEmpty {
-                work.append(view.childViews[Int(pending.first)])
-            } else {
-                view.otherPendingDisplay.append(pending.first)
-                view.otherPendingDisplay.sort()
-                for index in view.otherPendingDisplay.reversed() {
-                    work.append(view.childViews[Int(index)])
+            if view.subtreeDisplayNeedsUpdate {
+                let pending = view.pendingDisplay
+                view.pendingDisplay = PendingChildren()
+                if !pending.dense, view.otherPendingDisplay.isEmpty {
+                    view = view.childViews[Int(pending.first)]
+                    continue
                 }
+                let chosen =
+                    view.otherPendingDisplay.isEmpty
+                    ? [] : pending.takeIndices(from: &view.otherPendingDisplay)
+                work.append(.init(pass: .display, children: view.childViews, chosen: chosen))
             }
-            if !view.otherPendingDisplay.isEmpty { view.otherPendingDisplay = [] }
+            guard let next = work.next() else { return }
+            view = next.view
         }
     }
 }

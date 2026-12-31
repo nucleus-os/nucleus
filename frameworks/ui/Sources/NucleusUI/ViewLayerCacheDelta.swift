@@ -58,13 +58,10 @@ extension ViewLayerPublisher {
         var placementRemovals: Set<WindowID> = []
         var hiddenLayerCountDelta = 0
         var paintInsertions: [PaintCacheKey: PaintCacheEntry] = [:]
-        var paintReferenceChanges: [ObjectIdentifier: PaintReferenceChange] = [:]
+        var paintReferenceChanges: [PaintReferenceChange] = []
 
-        mutating func change(_ entry: PaintCacheEntry, by delta: Int, edited: Bool = false) {
-            paintReferenceChanges[
-                ObjectIdentifier(entry), default: PaintReferenceChange(entry: entry)
-            ]
-            .add(delta, edited: edited)
+        mutating func change(_ entry: PaintCacheEntry, _ kind: PaintReferenceChange.Kind) {
+            paintReferenceChanges.append(.init(entry: entry, kind: kind))
         }
 
         func visual(
@@ -123,7 +120,10 @@ extension ViewLayerPublisher {
         }
     }
 
-    func apply(cacheDelta: inout PublicationCacheDelta, traversalUpdates: [TraversalUpdate]) {
+    func apply(
+        cacheDelta: inout PublicationCacheDelta, traversalUpdates: [TraversalUpdate],
+        metrics: inout ViewPublicationMetrics
+    ) {
         for viewID in cacheDelta.visualRemovals {
             visualLayers[viewID] = nil
         }
@@ -172,7 +172,7 @@ extension ViewLayerPublisher {
         }
 
         hiddenVisualLayerCount += cacheDelta.hiddenLayerCountDelta
-        applyPaintCacheDelta(cacheDelta)
+        metrics.paintCacheKeysReconciled = applyPaintCacheDelta(cacheDelta)
         if !cacheDelta.visualRemovals.isEmpty || !cacheDelta.placementRemovals.isEmpty {
             visualLayers.trimPublicationCapacity()
             placementLayers.trimPublicationCapacity()

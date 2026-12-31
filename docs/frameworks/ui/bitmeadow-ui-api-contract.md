@@ -251,8 +251,11 @@ digest when it is the complete recording. Different retained digests
 prove a change. Hash floating-point values with the same equality as
 the commands, including both signs of zero. Any change to commands,
 payload, layouts or shader sources invalidates that digest.
-Accepted appearances share a reference, and
-only an accepted transaction changes the counts. When a same-size
+Accepted appearances share a reference. Stage acquisitions and releases
+in order. Only after acceptance, settle all counts before recycling any
+registration. A swap can release and reacquire the same painting. Check
+each entry once for eviction, including every departing user's reason
+for releasing it. When a same-size
 `Label` edit releases the last user of a short, single-foreground label,
 the publisher can keep its registration among 4,096 recent entries.
 Removal alone adds nothing. Eviction preserves live users. Replacing the
@@ -344,6 +347,9 @@ before draining deferred edits. No frame read depends on the cursor.
 Layout and display track their pending child positions independently.
 Each pass follows a single branch directly, orders sparse work by child
 index and visits every child after an edit invalidates those positions.
+Both passes keep the original child array alive while callbacks run.
+Display checks pending work as each sibling comes up. Layout also checks
+that the child still belongs to the scheduling parent.
 The publisher orders removals only when a cached subtree may have left.
 
 Layout requests follow the current hierarchy. `layoutIfNeeded()` checks

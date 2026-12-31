@@ -77,6 +77,33 @@ import struct Layers.LayerTransaction
         #expect(!root.subtreeDisplayNeedsUpdate)
     }
 
+    @Test func displayKeepsPendingSiblingsAliveAcrossHierarchyEdits() {
+        final class Probe: View {
+            var onDraw: (() -> Void)?
+            override func draw(in context: GraphicsContext) { onDraw?() }
+        }
+        let root = View()
+        let first = Probe()
+        first.frame = Rect(width: 8, height: 8)
+        root.addSubview(first)
+        var draws: [Int] = []
+        for index in 1...32 {
+            let child = Probe()
+            child.frame = first.frame
+            child.onDraw = { draws.append(index) }
+            root.addSubview(child)
+        }
+        first.onDraw = { [weak root] in
+            guard let root else { return }
+            root.removeSubviews(Array(root.childViews.dropFirst()))
+        }
+        root.displayIfNeeded()
+        #expect(draws == Array(1...32))
+        #expect(root.childViews.count == 1)
+        root.displayIfNeeded()
+        #expect(draws.count == 32)
+    }
+
     @Test func windowDeinitReleasesRoot() throws {
         weak var weakRoot: View?
         do {

@@ -83,8 +83,14 @@ public struct PaintRecording: Sendable, Equatable {
         guard lhs.commands == rhs.commands, lhs.payload == rhs.payload,
             lhs.shaderSources == rhs.shaderSources, lhs.textLayouts.count == rhs.textLayouts.count
         else { return false }
-        for (a, b) in zip(lhs.textLayouts, rhs.textLayouts) {
-            if let storage = a.storage, storage === b.storage { continue }
+        for index in lhs.textLayouts.indices {
+            if let storage = lhs.textLayouts[index].storage,
+                storage === rhs.textLayouts[index].storage
+            {
+                continue
+            }
+            let a = lhs.textLayouts[index]
+            let b = rhs.textLayouts[index]
             guard a.storage?.generation == b.storage?.generation,
                 a.text.utf8.elementsEqual(b.text.utf8), a == b
             else { return false }

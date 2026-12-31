@@ -389,6 +389,32 @@ private final class PayloadPaintView: View {
         #expect(publisher.retainedPaintRegistrationCount == 0)
     }
 
+    @Test func sharedPaintSwapsReconcileOnceOnlyAfterAcceptance() throws {
+        let (registrar, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let labels = [Label("A"), Label("A"), Label("B")]
+        for label in labels {
+            label.frame = Rect(width: 100, height: 20)
+            root.addSubview(label)
+        }
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.paintCacheKeysReconciled == 2)
+        labels[0].text = "B"
+        labels[1].text = "B"
+        labels[2].text = "C"
+        registrar.rejectRegistration = registrar.registrationCount + 1
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(publisher.retainedPaintRegistrationCount == 2)
+        labels[2].text = "A"
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.contentCacheHits == 3)
+        #expect(publisher.lastMetrics.paintCacheKeysReconciled == 2)
+        root.removeSubviews(labels)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.retainedPaintRegistrationCount == 0)
+    }
+
     @Test func failedPaintPreparationLeavesAcceptedContentAndRetriesNewerWork() throws {
         let (registrar, context) = makeCountingContext()
         try Application.withContext(context) {
