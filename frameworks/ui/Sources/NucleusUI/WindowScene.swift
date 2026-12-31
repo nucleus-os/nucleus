@@ -24,16 +24,25 @@ public struct SceneInsets: Equatable, Sendable {
     public let systemBars: EdgeInsets
     /// Space occupied by display cutouts.
     public let displayCutout: EdgeInsets
+    /// Additional unobscured rectangles outside the conservative safe area,
+    /// in scene points. Empty when the host reports no extra space.
+    public let additionalSafeAreas: [Rect]
+    /// Known display exclusions in scene points. An empty list can also
+    /// mean a host reports only edge insets.
+    public let displayExclusions: [Rect]
     /// Space occupied by an on-screen keyboard.
     public let keyboard: EdgeInsets
 
     package init(
         systemBars: EdgeInsets = .zero, displayCutout: EdgeInsets = .zero,
-        keyboard: EdgeInsets = .zero
+        keyboard: EdgeInsets = .zero, additionalSafeAreas: [Rect] = [],
+        displayExclusions: [Rect] = []
     ) {
         self.systemBars = systemBars
         self.displayCutout = displayCutout
         self.keyboard = keyboard
+        self.additionalSafeAreas = additionalSafeAreas
+        self.displayExclusions = displayExclusions
     }
 
     /// Edges clear of system bars and cutouts, including any overlap only once.
@@ -1040,6 +1049,7 @@ public final class WindowScene: ~Sendable {
     }
 
     public func hitTest(at point: Point) -> WindowHitTestResult? {
+        guard !insets.displayExclusions.contains(where: { $0.contains(point) }) else { return nil }
         for window in windowsForDisplay().reversed()
         where window.isVisible && window.participatesInHitTesting {
             let localPoint = window.windowPoint(fromScene: point)

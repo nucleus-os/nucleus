@@ -29,7 +29,9 @@ enum MacHostFixtureApp {
                 .init(rest: 2, frames: 12),
             ])
         } else {
-            if CommandLine.arguments.contains("transition") { WindowTransition.start() }
+            if CommandLine.arguments.contains(where: WindowTransition.scenes.contains) {
+                WindowTransition.start()
+            }
             SceneFixture.main()
         }
     }
@@ -43,7 +45,8 @@ private struct SceneFixture: App {
         guard let name = arguments.firstIndex(of: "--scene"),
             let value = arguments.dropFirst(name + 1).first,
             MovingScene.Part(rawValue: value) != nil
-                || MutationWindow.Variant(rawValue: value) != nil || value == "transition"
+                || MutationWindow.Variant(rawValue: value) != nil
+                || WindowTransition.scenes.contains(value)
         else {
             // Before anything shows.
             FileHandle.standardError.write(Data("usage: MacHostFixtureApp --scene <part>\n".utf8))
@@ -54,7 +57,7 @@ private struct SceneFixture: App {
 
     var body: some Scene {
         WindowGroup("Mac host fixture") {
-            if part == "transition" {
+            if WindowTransition.scenes.contains(part) {
                 TransitionView()
             } else if let variant = MutationWindow.Variant(rawValue: part) {
                 MutationWindow(variant)
@@ -93,6 +96,24 @@ final class TransitionView: View {
         }
         label.frame = Rect(x: w / 2 - 100, y: h / 2 - 16, width: 200, height: 32)
         label.text = "Nucleus  \(Int(w)) × \(Int(h))  #\(layouts)"
+    }
+
+    func matchesRegions(width: Double, height: Double, top: Double) -> Bool {
+        guard let scene = window?.windowScene, matches(width: width, height: height),
+            scene.insets.safeArea.top == top
+        else { return false }
+        let regions = scene.insets.additionalSafeAreas
+        if top == 0 { return regions.isEmpty && scene.insets.displayExclusions.isEmpty }
+        guard regions.count == 2, scene.insets.displayExclusions.count == 1 else { return false }
+        let y = top / 2
+        let left = Point(x: 32, y: y)
+        let right = Point(x: width - 32, y: y)
+        let center = Point(x: width / 2, y: y)
+        return regions[0].contains(left) && regions[1].contains(right)
+            && scene.hitTest(at: left)?.view === corners[0]
+            && scene.hitTest(at: right)?.view === corners[1]
+            && scene.insets.displayExclusions[0].contains(center)
+            && scene.hitTest(at: center) == nil
     }
 
     func matches(width: Double, height: Double) -> Bool {

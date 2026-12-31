@@ -64,6 +64,7 @@ public final class AccessibilityTree: ~Sendable {
     }
 
     private weak var scene: WindowScene?
+    private var exclusions: [Rect] = []
     private var cache: [ViewID: CacheRecord] = [:]
     private var handlers: [AccessibilityID: ActionHandler] = [:]
     private var collections: [CollectionReference] = []
@@ -107,6 +108,10 @@ public final class AccessibilityTree: ~Sendable {
                 notifications: [])
         }
 
+        if exclusions != scene.insets.displayExclusions {
+            exclusions = scene.insets.displayExclusions
+            cache.removeAll(keepingCapacity: true)
+        }
         var nextNodes: [AccessibilityID: AccessibilityNodeSnapshot] = [:]
         var nextHandlers: [AccessibilityID: ActionHandler] = [:]
         var nextCollections: [CollectionReference] = []
@@ -325,7 +330,9 @@ public final class AccessibilityTree: ~Sendable {
             return result
         }
 
-        let isElement = view.isAccessibilityElement
+        let isElement =
+            view.isAccessibilityElement
+            && (exclusions.isEmpty || !excluded(sceneFrame(of: view, in: window)))
         let semanticParent = isElement ? view.accessibilityID : parentID
         let normalChildren =
             view.storedAccessibilityChildren
@@ -431,6 +438,8 @@ public final class AccessibilityTree: ~Sendable {
         itemIndex: Int? = nil
     ) -> SubtreeResult {
         currentMetrics.nodesVisited &+= 1
+        let frame = window.sceneRect(fromWindow: owner.convert(virtual.frame, to: nil))
+        let hidden = excluded(frame)
         var childResults: [SubtreeResult] = []
         childResults.reserveCapacity(virtual.children.count)
         for child in virtual.children {
@@ -438,7 +447,7 @@ public final class AccessibilityTree: ~Sendable {
                 build(
                     virtual: child,
                     owner: owner,
-                    parentID: virtual.id,
+                    parentID: hidden ? parentID : virtual.id,
                     window: window))
         }
         var result = SubtreeResult.empty
@@ -448,7 +457,10 @@ public final class AccessibilityTree: ~Sendable {
         }
         let properties = virtual.properties
         let childIDs = childResults.flatMap(\.roots)
-        let localInWindow = owner.convert(virtual.frame, to: nil)
+        if hidden {
+            result.roots = childIDs
+            return result
+        }
         let node = AccessibilityNodeSnapshot(
             id: virtual.id,
             parentID: parentID,
@@ -468,7 +480,7 @@ public final class AccessibilityTree: ~Sendable {
                 ? nil
                 : properties.textSelection,
             relationships: properties.relationships,
-            frameInScene: window.sceneRect(fromWindow: localInWindow),
+            frameInScene: frame,
             liveRegion: properties.liveRegion,
             itemIndex: itemIndex)
         result.nodes[node.id] = node
@@ -506,6 +518,14 @@ public final class AccessibilityTree: ~Sendable {
             subtreeScrolling: view.subtreeDirtyGenerations.scrolling,
             subtreeAccessibility:
                 view.subtreeDirtyGenerations.accessibility)
+    }
+
+    private func excluded(_ frame: Rect) -> Bool {
+        exclusions.contains {
+            !frame.isEmpty && $0.x <= frame.x && $0.y <= frame.y
+                && frame.x + frame.width <= $0.x + $0.width
+                && frame.y + frame.height <= $0.y + $0.height
+        }
     }
 
     private func sceneFrame(of view: View, in window: Window) -> Rect {

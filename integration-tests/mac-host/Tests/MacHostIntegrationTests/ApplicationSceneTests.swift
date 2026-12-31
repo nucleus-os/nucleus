@@ -37,6 +37,19 @@ struct ApplicationSceneTests {
         try await measure(["mutation-scroll"])
     }
 
+    @Test func immersivePresentation() async throws {
+        for name in ["immersive-close", "immersive"] {
+            let app = try await SceneApplication(part: name)
+            defer { app.stop() }
+            let result = try await app.measurement("transition end")
+            print(app.log)
+            #expect(result == "transition end ok=true")
+            if name == "immersive" { #expect(!app.frontmost) }
+            app.stop()
+            try await app.awaitEnd()
+        }
+    }
+
     @Test func windowTransitions() async throws {
         for name in ["transition-control", "transition"] {
             let app = try await SceneApplication(part: name)

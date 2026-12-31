@@ -29,6 +29,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private var attached = false
     private var restoredFrame: (window: NSRect, content: NSRect)?
     private var transition: UUID?
+    private var immersive: MacImmersivePresentation?
     private var transitioning: Bool { transition != nil }
 
     init?(
@@ -48,7 +49,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         let style = MacWindowStyle(role: request.role, activationPolicy: request.activationPolicy)
         switch style.kind {
         case .window:
-            nsWindow = NSWindow(
+            nsWindow = MacApplicationWindow(
                 contentRect: contentRect, styleMask: style.styleMask,
                 backing: .buffered, defer: false)
         case .panel:
@@ -79,6 +80,11 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         }
         scene.setFrameRequestHandler { [weak self] in
             self?.requestFrame()
+        }
+        if request.role == .application && request.activationPolicy == .automatic {
+            window.requestImmersive = { [weak self] active in
+                self?.setImmersive(active) ?? false
+            }
         }
         window.requestFullScreen = { [weak self] active in
             guard let self, !self.isClosed, self.nsWindow.styleMask.contains(.fullScreen) != active
@@ -145,6 +151,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     /// window and the render core, and request an asynchronous frame.
     func viewGeometryDidChange() {
         guard !isClosed else { return }
+        if let immersive { scene.insets = immersive.insets(in: view) }
         let size = view.bounds.size
         let scale = Double(nsWindow.backingScaleFactor)
         let width = max(1, Double(size.width))
@@ -209,6 +216,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     func applicationActivationDidChange(isActive: Bool) {
         guard !isClosed else { return }
+        if !isActive { restoreImmersive() }
         scene.transition(to: isActive ? .active : .inactive)
         requestFrame()
     }
@@ -220,6 +228,85 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             current: Float(screen.maximumExtendedDynamicRangeColorComponentValue),
             potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
         presenter.setHeadroom(scene.displayHeadroom.current)
+    }
+
+    // MARK: Immersive presentation
+
+    private func setImmersive(_ active: Bool) -> Bool {
+        guard !isClosed else { return false }
+        if !active {
+            guard let immersive else { return false }
+            if !immersive.exiting {
+                immersive.exiting = true
+                animateImmersive(immersive, entering: false)
+            }
+            return true
+        }
+        guard host.immersiveOwner == nil, !transitioning, restoredFrame == nil,
+            NSApp.isActive, let native = nsWindow as? MacApplicationWindow,
+            native.isKeyWindow, native.isVisible, !native.styleMask.contains(.fullScreen),
+            let screen = native.screen
+        else { return false }
+        let session = MacImmersivePresentation(native, screen: screen)
+        immersive = session
+        host.immersiveOwner = self
+        session.enter { [weak self] in _ = self?.setImmersive(false) }
+        guard immersive === session else { return false }
+        animateImmersive(session, entering: true)
+        return true
+    }
+
+    private func animateImmersive(_ session: MacImmersivePresentation, entering: Bool) {
+        let token = UUID()
+        transition = token
+        presenter.setTransitioning(true)
+        let destination = entering ? session.screenFrame : session.content
+        let finish = { @MainActor [weak self] in
+            guard let self, self.transition == token, self.immersive === session else { return }
+            self.transition = nil
+            if !entering || self.nsWindow.frame != destination {
+                self.restoreImmersive()
+                return
+            }
+            self.viewGeometryDidChange()
+            self.presenter.setTransitioning(false)
+            self.presenter.setVisible(
+                self.attached && self.nsWindow.occlusionState.contains(.visible))
+            self.window.confirmPresentation(.immersive)
+        }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            nsWindow.setFrame(destination, display: true)
+            finish()
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                nsWindow.animator().setFrame(destination, display: true)
+            } completionHandler: {
+                finish()
+            }
+        }
+    }
+
+    private func restoreImmersive() {
+        guard let session = immersive else { return }
+        let interrupted = transitioning
+        immersive = nil
+        transition = nil
+        session.restore(closing: isClosed, interrupted: interrupted)
+        host.immersiveOwner = nil
+        scene.insets = SceneInsets()
+        if !isClosed {
+            viewGeometryDidChange()
+            presenter.setTransitioning(false)
+            presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
+        }
+        window.confirmPresentation(.windowed)
+    }
+
+    func screenConfigurationChanged() {
+        // Hiding and restoring system chrome also changes the visible frame.
+        if let immersive, !immersive.isOnOriginalDisplay { restoreImmersive() }
+        viewGeometryDidChange()
     }
 
     // MARK: NSWindowDelegate
@@ -283,7 +370,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window: NSWindow) { reconcileFullScreen() }
 
     private func reconcileFullScreen() {
-        guard !isClosed else { return }
+        guard !isClosed, immersive == nil else { return }
         if transitioning {
             transition = nil
             presenter.setTransitioning(false)
@@ -296,7 +383,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     func windowDidChangeScreen(_ notification: Notification) {
         updateDisplayHeadroom()
-        viewGeometryDidChange()
+        screenConfigurationChanged()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -305,6 +392,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        restoreImmersive()
         MacInputTranslation.setKey(false, for: window)
         requestFrame()
     }
@@ -327,7 +415,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        window.requestImmersive = nil
         window.requestFullScreen = nil
+        restoreImmersive()
         window.confirmFullScreen(false)
         presenter.detach()
         scene.onCursorChange = nil

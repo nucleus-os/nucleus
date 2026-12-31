@@ -1986,6 +1986,17 @@ installing the link again. An outstanding wait never occupies the
 render thread. Ordinary occlusion suspension resumes after the animation.
 Panels and Reduce Motion use the system transition.
 
+Ordinary fullscreen uses a Space managed by AppKit. An explicit immersive
+request instead borrows application presentation options for the key
+window in its current Space. The same geometry handoff drives the
+shadowless, borderless window to the full screen frame. Reduce Motion
+applies that frame immediately. The host restores system controls on
+exit, loss of focus, display reconfiguration or close. Only confirmed
+state reaches presentation observers. Scene insets describe the safe
+edges, extra usable rectangles and excluded regions in logical points.
+Hit testing skips excluded points. Accessibility omits elements wholly
+inside an exclusion while retaining visible children.
+
 After a logical resize, the window waits for its own UI publication
 before drawing or sampling retained animations into the new viewport.
 Another window's publication cannot satisfy that request. The render

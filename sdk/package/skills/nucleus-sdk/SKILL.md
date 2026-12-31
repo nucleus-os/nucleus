@@ -50,6 +50,13 @@ point arguments in declaration order. Use `BackdropView(effect:
 .gaussianBlur(sigma: 8))` below controls for a clear within-window filter.
 Use `VisualEffectView` for semantic materials. Call `window.toggleFullScreen()`
 from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmation.
+For an immersive workspace, check `window.supportsImmersivePresentation`
+and call `window.requestPresentation(.immersive)` from a gesture. A true
+result can mean the request is pending. Observe `presentationMode` or
+`onPresentationModeChange`. Provide a visible exit that requests `.windowed`.
+Return to windowed before switching fullscreen modes. On Mac immersive
+presentation hides the menu bar and Dock in the current Space. Escape
+or losing focus restores the window.
 
 Lay out in points and never round a frame to pixels: the renderer moves the edges of
 resting views, borders, separators and images to whole display pixels. Draw a divider
@@ -317,8 +324,11 @@ final class RootView: View {
   standard display.
 - In root layout, read `window?.windowScene?.insets` in logical points.
   Use `safeArea` for controls clear of bars and cutouts or `unobscured` to
-  include the keyboard. Backgrounds can fill the window. Android reports
-  these edges and hosts without inset reporting return zero.
+  include the keyboard. Backgrounds can fill the window. An immersive
+  scene may also have `additionalSafeAreas` beside a cutout. Lay out
+  controls entirely inside individual rectangles and keep them clear
+  of `displayExclusions`. Both arrays use scene coordinates. Hosts
+  without inset reporting return zero edges and empty arrays.
 - On Android, read `uiContext.services.filesDirectory` from a view for the
   app's private files. Handle a missing directory and persist relative
   names, since Android supplies the current path on attachment.

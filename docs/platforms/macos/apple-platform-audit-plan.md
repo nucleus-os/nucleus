@@ -91,20 +91,22 @@ drawable. With automatic menu reveal, another window covered the strip
 in the window ordering. Hiding the menu bar and Dock made the fixture
 frontmost there. Keep that application-wide policy out of ordinary windows.
 
-Before exposing a custom presentation mode, verify a reversible way
-to access system controls. Test an explicit exit, activation loss,
-switching apps, a second window, close and interruption. Restore prior
-presentation options, frame, style, shadow, focus and screen association.
-Measure the animation separately. The coverage probe changed size directly.
+The opt-in `Window.requestPresentation(.immersive)` uses the current
+Space. Escape and `.windowed` restore the ordinary window. The key
+window borrows application presentation options only while active.
+Run `ApplicationSceneTests/immersivePresentation` for coverage,
+interruption, exit, a second key window, hiding and close. Repeat
+`windowTransitions` to guard the ordinary Spaces path.
 
 Keep the unobscured main rectangle and the optional upper regions from
 [NSScreen](https://developer.apple.com/documentation/AppKit/NSScreen/auxiliaryTopLeftArea-uglc)
 separate. Convert each to window-local points. Allow backgrounds across
 the full surface. Exclude the gap between the upper regions from
-controls, hit testing and accessibility. Verify real pointer delivery
-on each side, menu reveal, scale and display changes, and a screen
-without a camera cutout. Confirm Direct presentation and smooth entry
-and exit before choosing a host API.
+controls, hit testing and accessibility. Remaining attended checks
+include real pointer delivery on each side, access to system controls
+after exit, switching applications, scale and display changes and
+motion quality. Isolate any transient scaling on exit from the
+interrupted entry, key change and hide cases in the automated run.
 
 ## Phase 4 — Requalify frame delivery
 

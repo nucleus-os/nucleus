@@ -1,4 +1,5 @@
 import AppKit
+import Nucleus
 import QuartzCore
 @unsafe @preconcurrency import ScreenCaptureKit
 
@@ -6,6 +7,8 @@ import QuartzCore
 /// report what the Spaces animation does outside that window.
 @MainActor
 enum WindowTransition {
+    static let scenes = ["transition", "immersive", "immersive-close"]
+
     static func start() {
         Task { @MainActor in
             do {
@@ -22,8 +25,26 @@ enum WindowTransition {
     private static func exercise() async throws -> Bool {
         guard let window = NSApp.keyWindow, let view = window.contentView,
             let metal = view.layer as? CAMetalLayer
-        else { return false }
+        else { print("missing key Metal window", NSApp.keyWindow as Any); return false }
         let original = view.bounds.size
+        if CommandLine.arguments.contains("immersive-close") {
+            guard let sceneWindow = TransitionView.current?.window else { return false }
+            let options = NSApp.presentationOptions
+            // Keep the process alive while the last scene disconnects.
+            let other = NSWindow(
+                contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
+            other.isReleasedWhenClosed = false
+            other.orderBack(nil)
+            guard sceneWindow.requestPresentation(.immersive) else { return false }
+            try await Task.sleep(for: .seconds(1))
+            guard sceneWindow.presentationMode == .immersive else { return false }
+            window.close()
+            return NSApp.presentationOptions == options && sceneWindow.presentationMode == .windowed
+                && !sceneWindow.supportsImmersivePresentation
+        }
+        if CommandLine.arguments.contains("immersive") {
+            return try await immersive(window, view, metal)
+        }
         let control = CommandLine.arguments.contains("transition-control")
         var ok = true
         for phase in ["initial", "enter", "exit", "resize", "restore", "reveal", "enter", "exit"] {
@@ -116,16 +137,118 @@ enum WindowTransition {
         return ok && view.bounds.size == original
     }
 
-    private static func sample(_ window: NSWindow) async throws -> (
+    private static func immersive(_ native: NSWindow, _ view: NSView, _ metal: CAMetalLayer)
+        async throws -> Bool
+    {
+        guard let root = TransitionView.current, let window = root.window,
+            let screen = native.screen,
+            window.supportsImmersivePresentation
+        else { print("missing immersive support", native); return false }
+        let frame = native.frame
+        let mask = native.styleMask
+        let options = NSApp.presentationOptions
+        let shadow = native.hasShadow
+        let responder = native.firstResponder
+        var changes = [WindowPresentationMode]()
+        window.onPresentationModeChange = { changes.append($0) }
+        defer { window.requestPresentation(.windowed) }
+        guard window.requestPresentation(.immersive) else { return false }
+        try await Task.sleep(for: .milliseconds(60))
+        guard window.requestPresentation(.windowed) else { return false }
+        try await Task.sleep(for: .seconds(1))
+        print("summary interrupted", native.frame, window.presentationMode)
+        guard native.frame == frame, native.styleMask == mask, window.presentationMode == .windowed,
+            NSApp.presentationOptions == options, native.hasShadow == shadow
+        else { return false }
+        changes.removeAll()
+        enum Exit: CaseIterable { case request, escape, secondWindow, hide }
+        for exit in Exit.allCases {
+            let before = root.layouts
+            guard window.requestPresentation(.immersive) else {
+                print("request declined", native, NSApp.isActive); return false
+            }
+            try await Task.sleep(for: .seconds(1))
+            let backing = view.convertToBacking(view.bounds).size
+            print(
+                "summary immersive \(native.frame) \(metal.drawableSize) layouts=\(root.layouts-before) exit=\(exit)"
+            )
+            guard window.presentationMode == .immersive, window.isFullScreen,
+                !window.requestPresentation(.fullScreen),
+                native.isKeyWindow, native.frame == screen.frame, !native.hasShadow,
+                view.bounds.size == screen.frame.size, metal.drawableSize == backing,
+                root.matchesRegions(
+                    width: screen.frame.width, height: screen.frame.height,
+                    top: screen.safeAreaInsets.top),
+                NSApp.presentationOptions == [.hideDock, .hideMenuBar]
+            else { return false }
+            for x in [screen.frame.minX + 32, screen.frame.maxX - 32] {
+                let point = NSPoint(
+                    x: x, y: screen.frame.maxY - max(16, screen.safeAreaInsets.top / 2))
+                guard
+                    NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+                        == native.windowNumber
+                else { return false }
+            }
+            guard let pixels = try await sample(native, topInset: screen.safeAreaInsets.top),
+                pixels.covered, pixels.corners
+            else { print("missing upper marks"); return false }
+            switch exit {
+            case .escape:
+                guard
+                    let escape = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: CACurrentMediaTime(), windowNumber: native.windowNumber,
+                        context: nil,
+                        characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                        isARepeat: false, keyCode: 53)
+                else { return false }
+                native.sendEvent(escape)
+            case .secondWindow:
+                let other = NSWindow(
+                    contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+                other.isReleasedWhenClosed = false
+                other.makeKeyAndOrderFront(nil)
+                try await Task.sleep(for: .milliseconds(200))
+                guard other.isKeyWindow, !window.requestPresentation(.immersive) else {
+                    return false
+                }
+                other.close()
+                native.makeKeyAndOrderFront(nil)
+            case .hide:
+                NSApp.hide(nil)
+                try await Task.sleep(for: .milliseconds(300))
+                guard !NSApp.isActive, window.presentationMode == .windowed else { return false }
+            case .request:
+                guard window.requestPresentation(.windowed) else { return false }
+            }
+            try await Task.sleep(for: .seconds(1))
+            print("summary restored \(native.frame) \(metal.drawableSize) changes=\(changes.count)")
+            guard window.presentationMode == .windowed, !window.isFullScreen,
+                native.frame == frame, native.styleMask == mask, native.hasShadow == shadow,
+                native.firstResponder === responder, NSApp.presentationOptions == options,
+                view.bounds.size == NSSize(width: 800, height: 600),
+                window.windowScene?.insets.displayExclusions.isEmpty == true,
+                // Hidden scenes defer layout until they become visible again.
+                (exit == .hide || root.matchesRegions(width: 800, height: 600, top: 0)),
+                metal.drawableSize == view.convertToBacking(view.bounds).size
+            else { return false }
+        }
+        return changes
+            == Exit.allCases.flatMap { _ in [WindowPresentationMode.immersive, .windowed] }
+    }
+
+    private static func sample(_ window: NSWindow, topInset: CGFloat? = nil) async throws -> (
         covered: Bool, corners: Bool, transparent: Bool
     )? {
         let content = try await SCShareableContent.currentProcess
         guard let own = content.windows.first(where: { Int($0.windowID) == window.windowNumber })
         else { return nil }
         let config = SCStreamConfiguration()
-        config.width = 128
+        config.width = topInset == nil ? 128 : 640
+        config.ignoreShadowsSingleWindow = true
         guard own.frame.width > 0 else { return nil }
-        config.height = max(1, Int((128 * own.frame.height / own.frame.width).rounded()))
+        config.height = max(
+            1, Int((CGFloat(config.width) * own.frame.height / own.frame.width).rounded()))
         let size = window.frame.size
         config.showsCursor = false
         let image = try await SCScreenshotManager.captureImage(
@@ -134,7 +257,7 @@ enum WindowTransition {
         guard window.frame.size == size, size == own.frame.size else { return nil }
         let bitmap = NSBitmapImageRep(cgImage: image)
         var samples: [Double] = []
-        for x in [5, 64, 122] {
+        for x in [5, image.width / 2, image.width - 6] {
             for y in [image.height / 4, image.height / 2, image.height * 7 / 8] {
                 if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
                     // ScreenCaptureKit can include transparent padding while
@@ -145,11 +268,14 @@ enum WindowTransition {
             }
         }
         guard samples.count == 9, let lowest = samples.min() else { return nil }
-        // The two lower marks sit 32 points inside the frame, away from chrome.
+        // Sample inside the upper strip in immersive mode and below chrome otherwise.
         let inset = Int((32 * Double(image.width) / size.width).rounded())
+        let row =
+            topInset.map { Int(max(16, $0 / 2) * CGFloat(image.height) / size.height) }
+            ?? image.height - 1 - inset
         let corners = [inset, image.width - 1 - inset].allSatisfy { x in
             guard
-                let color = bitmap.colorAt(x: x, y: image.height - 1 - inset)?.usingColorSpace(
+                let color = bitmap.colorAt(x: x, y: row)?.usingColorSpace(
                     .sRGB)
             else { return false }
             return color.blueComponent > lowest + 0.1

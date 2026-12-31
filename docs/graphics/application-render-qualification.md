@@ -685,6 +685,38 @@ No claim about animation or physical menu interaction follows from
 these tests. Keep [custom coverage](../platforms/macos/apple-platform-audit-plan.md#custom-fullscreen-coverage)
 separate from the normal fullscreen path.
 
+**Opt-in immersive mode.** The SDK fixture uses the same window,
+layer and geometry handoff as ordinary fullscreen. For a separate HUD
+sample, temporarily request `.immersive` in the scrolling fixture at
+step 30. The Air sampled Direct at 3420 × 2224
+(`20261231T021346.276Z-3274764241`) and the Studio at 5120 × 2880
+(`20261231T021348.026Z-315448470`). These samples establish the
+settled presentation path only.
+
+Run `ApplicationSceneTests/immersivePresentation` alongside
+`ApplicationSceneTests/windowTransitions`. The first closes an active
+scene, then tests cancellation, an explicit exit, Escape, a second
+key window and hiding the application in another launch. Sample the
+upper marks at 640 pixels across, excluding the shadow. Keep shadows
+out of ordinary window samples too. Including them put the probes in
+the shadow on both the AppKit control and the application.
+Both tests passed on the Air (`20261231T021830.086Z-2476108932`)
+and Studio (`20261231T021855.567Z-1106031520`). The Air performed
+16 layouts per immersive entry and the Studio 31.
+Both restored the 1600 × 1200 drawable. The Air's two upper marks
+were frontmost and hittable, and the gap rejected scene hits.
+
+An observer saw a brief enlarged, lower-resolution image on exit
+during a run with several different exits. In temporary captures on
+the Air the default animation expanded the view from 800 to 1103
+points by 45 ms (`20261231T021442.499Z-2512408979`). With ease-in
+and ease-out it reached 865 points at 45 ms. An explicit cancellation
+now reverses the animation from its current size
+(`20261231T021548.595Z-1028569464`). A direct frame reset alone
+allowed the original animator to finish after restoration. Captures
+of the window alone cannot establish what was visible during a
+system transition. The reported flash still needs attended verification.
+
 ## Evidence
 
 ### Host checks on December 29 2026

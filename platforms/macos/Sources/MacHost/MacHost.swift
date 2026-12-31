@@ -13,6 +13,7 @@ final class NucleusMacHost: PlatformAppHost {
     private let services: MacApplicationServices
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
+    weak var immersiveOwner: MacSceneController?
     private var nextOutputID: UInt64 = 1
     private var colorScheme: SystemColorScheme
     private var appearanceObservation: NSKeyValueObservation?
@@ -115,7 +116,9 @@ final class NucleusMacHost: PlatformAppHost {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    for controller in self.controllers.values { controller.viewGeometryDidChange() }
+                    for controller in self.controllers.values {
+                        controller.screenConfigurationChanged()
+                    }
                 }
             },
             center.addObserver(

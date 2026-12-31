@@ -38,6 +38,17 @@ public enum TitlebarSeparatorStyle: Sendable, Equatable {
     case automatic, none, line, shadow
 }
 
+/// The presentation the host provides for a top-level window.
+public enum WindowPresentationMode: Sendable, Equatable {
+    /// A normal window managed by the host.
+    case windowed
+    /// The platform's conventional fullscreen experience.
+    case fullScreen
+    /// An exclusive visual workspace extending into usable display edges.
+    /// The host may hide system controls and reserve an exit gesture.
+    case immersive
+}
+
 @MainActor
 open class Window: Responder, ~Sendable {
     public let id: WindowID
@@ -72,24 +83,68 @@ open class Window: Responder, ~Sendable {
     public private(set) var contentViewController: ViewController?
     public private(set) var isVisible: Bool
 
-    /// Whether the host has confirmed fullscreen presentation for this window.
-    public private(set) var isFullScreen = false
+    /// Current host-confirmed presentation, including changes initiated outside the app.
+    public private(set) var presentationMode: WindowPresentationMode = .windowed
+
+    /// Whether this host offers immersive presentation. Requests can still be declined.
+    public var supportsImmersivePresentation: Bool { requestImmersive != nil }
+
+    /// Whether the host has confirmed conventional or immersive fullscreen.
+    public var isFullScreen: Bool { presentationMode != .windowed }
+
+    /// Called after the host confirms a change of presentation.
+    public var onPresentationModeChange: (@MainActor (WindowPresentationMode) -> Void)?
 
     /// Receives confirmed fullscreen changes, including user-initiated exits.
     public var onFullScreenChange: (@MainActor (Bool) -> Void)?
 
     package var requestFullScreen: (@MainActor (Bool) -> Void)?
+    package var requestImmersive: (@MainActor (Bool) -> Bool)?
+    private var enteringImmersive = false
 
     package func confirmFullScreen(_ active: Bool) {
-        guard isFullScreen != active else { return }
-        isFullScreen = active
-        onFullScreenChange?(active)
+        confirmPresentation(active ? .fullScreen : .windowed)
+    }
+
+    package func confirmPresentation(_ mode: WindowPresentationMode) {
+        enteringImmersive = false
+        guard presentationMode != mode else { return }
+        let previouslyFull = isFullScreen
+        presentationMode = mode
+        onPresentationModeChange?(mode)
+        if presentationMode == mode && isFullScreen != previouslyFull {
+            onFullScreenChange?(isFullScreen)
+        }
+    }
+
+    /// Ask the host from a user gesture. Returns true for a dispatched request
+    /// or the current mode. Observe presentationMode for actual confirmation.
+    /// Return to windowed before switching between fullscreen modes.
+    @discardableResult
+    public func requestPresentation(_ mode: WindowPresentationMode) -> Bool {
+        if enteringImmersive {
+            return mode == .immersive || (mode == .windowed && requestImmersive?(false) == true)
+        }
+        if mode == presentationMode { return true }
+        guard mode == .windowed || presentationMode == .windowed else { return false }
+        if mode == .immersive {
+            enteringImmersive = true
+            guard requestImmersive?(true) == true else {
+                enteringImmersive = false
+                return false
+            }
+            return true
+        }
+        if presentationMode == .immersive { return requestImmersive?(false) ?? false }
+        guard let requestFullScreen else { return false }
+        requestFullScreen(mode == .fullScreen)
+        return true
     }
 
     /// Ask the host to enter or exit fullscreen. Hosts may decline. In a browser
     /// invoke this directly from a user gesture.
     public func toggleFullScreen() {
-        requestFullScreen?(!isFullScreen)
+        requestPresentation(isFullScreen || enteringImmersive ? .windowed : .fullScreen)
     }
     public private(set) var isKeyWindow: Bool
     /// The responder keyboard events route to. Set through

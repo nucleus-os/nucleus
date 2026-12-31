@@ -220,6 +220,11 @@ test on the Skia text stack.
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.
   - `SceneActivationPolicy.nonactivating` maps to a nonactivating panel.
+  - Only an automatic application window offers immersive presentation.
+    Entry requires a visible, active key window outside a fullscreen
+    transition. The host admits one owner at a time. Repeat the
+    [coverage checks](../../graphics/application-render-qualification.md#coverage-beside-the-camera)
+    when changing system controls, screen geometry or exit handling.
 - **Pointer and scroll input.** `NSEvent` pointer events translate into
   NucleusUI events. Scroll events forward their phase and momentum phase, so
   momentum comes from AppKit.

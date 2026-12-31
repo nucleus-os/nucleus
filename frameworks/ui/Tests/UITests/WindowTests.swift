@@ -32,6 +32,30 @@ import class Layers.InMemoryCommitSink
         }
     }
 
+    @Test func immersiveNeedsAnAuthorizedHostAndConfirmation() {
+        let window = Window(title: "Canvas")
+        var changes: [WindowPresentationMode] = []
+        window.onPresentationModeChange = { changes.append($0) }
+        #expect(!window.supportsImmersivePresentation)
+        #expect(!window.requestPresentation(.immersive))
+        window.requestImmersive = { _ in false }
+        #expect(!window.requestPresentation(.immersive))
+        window.requestImmersive = { _ in true }
+        #expect(window.requestPresentation(.immersive))
+        #expect(window.presentationMode == .windowed)
+        window.confirmPresentation(.immersive)
+        window.confirmPresentation(.immersive)
+        #expect(window.isFullScreen)
+        #expect(!window.requestPresentation(.fullScreen))
+        window.requestImmersive = { active in
+            #expect(!active)
+            return true
+        }
+        window.toggleFullScreen()
+        window.confirmPresentation(.windowed)
+        #expect(changes == [.immersive, .windowed])
+    }
+
     @Test func fullscreenFollowsHostConfirmation() {
         let window = Window(title: "Display")
         var requests: [Bool] = []
@@ -176,6 +200,16 @@ import class Layers.InMemoryCommitSink
 
         let hit = try #require(scene.hitTestWindow(at: Point(x: 10, y: 10)))
         #expect(hit === overlay)
+
+        scene.insets = SceneInsets(
+            displayCutout: EdgeInsets(top: 12, left: 0, bottom: 0, right: 0),
+            additionalSafeAreas: [Rect(width: 40, height: 12), Rect(x: 60, width: 40, height: 12)],
+            displayExclusions: [Rect(x: 40, width: 20, height: 12)])
+        #expect(scene.insets.safeArea.top == 12)
+        #expect(scene.hitTestWindow(at: Point(x: 39, y: 8)) === overlay)
+        #expect(scene.hitTestWindow(at: Point(x: 40, y: 8)) == nil)
+        #expect(scene.hitTestWindow(at: Point(x: 60, y: 8)) === overlay)
+        #expect(scene.hitTestWindow(at: Point(x: 40, y: 12)) === overlay)
 
         overlay.orderOut()
         #expect(!overlay.isVisible)

@@ -377,6 +377,23 @@ import Testing
         }
     }
 
+    @Test func displayExclusionInvalidatesCachedElements() {
+        let root = View()
+        let button = Button(title: "Install")
+        button.frame = Rect(x: 10, y: 20, width: 80, height: 30)
+        root.addSubview(button)
+        let (scene, _) = makeScene(root: root)
+        let tree = scene.accessibilityTree
+        tree.publish()
+        #expect(tree.snapshot.nodes[button.accessibilityID] != nil)
+        scene.insets = SceneInsets(displayExclusions: [Rect(x: 110, y: 70, width: 80, height: 30)])
+        tree.publish()
+        #expect(tree.snapshot.nodes[button.accessibilityID] == nil)
+        scene.insets = SceneInsets()
+        tree.publish()
+        #expect(tree.snapshot.nodes[button.accessibilityID] != nil)
+    }
+
     @Test func treeFramesAndActionsUseStableSemanticIdentity() throws {
         let root = View()
         let button = Button(title: "Install")
