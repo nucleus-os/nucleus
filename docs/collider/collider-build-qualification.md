@@ -869,7 +869,7 @@ copies a body that uses one into the module's file (`createLoad` and
 and ships only in the desktop. Repeat the four modes after a toolchain
 change.
 
-**Sharing the bodies of `package` functions gains nothing.** Package
+**Sharing bodies alone did not help the six scenes.** Package
 optimization, the public frameworks' mode, shares them without the faulty
 pass. A trial compiled `RenderModel`, `FramePlanning`, `FrameExecution` and
 `Renderer` that way. It needed one change to the sources: `RenderModel`
@@ -927,9 +927,9 @@ and packaged the slice again. The other 88 tasks were reused
 
 #### Time at module boundaries
 
-**No module is worth merging for speed.** Merging two modules can save no
-more than the time spent in a function whose direct caller lies in the
-other. Time Profiler recorded the six scenes in the `sdk` configuration
+Direct call samples show where to investigate. They miss costs such as
+temporary allocations in the caller and lost generic specialization.
+Time Profiler recorded the six scenes in the `sdk` configuration
 while `20261230T004714.573Z-959402987` ran. The table counts samples whose
 innermost function of ours was called from another module, with the Swift
 runtime's work beneath it. That includes the function's own work, which a
@@ -945,7 +945,139 @@ merge would keep.
 To repeat it, record with `xctrace record --template "Time Profiler"
 --all-processes` during the lane, export the `time-profile` table and
 resolve each address against `nm -n` of the fixture. The mangled name gives
-the module. Reconsider a merge when one boundary passes 5% of a thread.
+the module. Check suspected costs with a focused change to the caller
+and a build that combines the two modules.
+
+#### Rendering module experiments
+
+**December 31, 2026.** Keep the SDK module boundaries. The most promising
+lead is how planning uses the generic layer index.
+
+**Scope.** At `a9145be6e`, Collider declared 290 first-party modules,
+including 142 Swift libraries. Of the 119 libraries outside validation,
+33 were public. Count declared direct imports across all targets once
+per importing library. Then inspect target closures with `collider graph`
+for Nucleus on macOS, Linux and Windows and AndroidJNI on Android.
+
+| Module | Direct library clients outside validation | Constraint |
+| --- | ---: | --- |
+| RenderModel | 23 | AppHostBundle, RenderHost and the shell use model data independently of planning. |
+| FramePlanning | 10 | CompositorWaylandRuntime imports planning without execution. |
+| FrameExecution | 14 | Execution introduces Tracy, outside the model domain. |
+| CompositionMetal / CompositionVulkan | 1 each | Both isolate composition from the C++ painting dependency. |
+| RendererMetal / RendererVulkan | 2 / 6 | Native presentation also uses renderer services. Vulkan has platform-specific imports and exclusions. |
+
+Keep the public UI, layer and presentation contracts distinct. They have
+26, 18 and 17 direct library clients respectively. Merging execution into
+the model would bring instrumentation into the model dependency closure.
+Test the two adjacent core boundaries separately. For each experiment,
+combine the Swift sources in one compile, remove the absorbed imports
+from the Mac fixture closure and keep the public frameworks intact.
+These temporary configurations qualify only that workload.
+
+**Runtime comparison.** Use the Mac display lane's `aTableChanges`,
+`mutationToPresentation` and `scrollAfterIdle` with ordinary desktop load,
+automatic clocks and no competing builds. Studio used M2 Ultra at
+5120 × 2880 and 120 Hz. Air used M5 at 2560 × 1664 and 60 Hz. The first
+three metrics are million process instructions per step. Six scenes is
+the geometric mean of Small, Large, Rows, Plain, Motion and Scroll with
+equal weight. Scroll p99 is callback to submit across all 720 edits.
+Use the linked Mac fixture's file length, excluding its dSYM.
+
+| Build | Table | Six scenes | Scroll | Scroll p99 ms | Fixture bytes | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Current | 20.51 | 3.572 | 5.690 | 3.41 | 37260432 | `20261231T195807.437Z-1320485258` |
+| Package optimization | 20.82 | 3.577 | 5.736 | 3.42 | 37279472 | `20261231T200554.462Z-808607483` |
+| Planning + execution | 20.55 | 3.552 | 5.706 | 3.41 | 37262000 | `20261231T200802.096Z-1592158866` |
+| Model + planning | 19.66 | 3.454 | 5.379 | 3.29 | 37275472 | `20261231T200945.891Z-4024489315` |
+| Metal combined | 19.93 | 3.530 | 5.658 | 3.45 | 37239664 | `20261231T201118.865Z-3770202578` |
+| Local index | 19.79 | 3.503 | 5.425 | 3.36 | 37297232 | `20261231T201229.784Z-325925459` |
+| Current repeat | 19.93 | 3.570 | 5.677 | 3.46 | 37260432 | `20261231T201355.208Z-2553918025` |
+| Model + planning repeat | 19.72 | 3.481 | 5.370 | 3.27 | 37275472 | `20261231T201556.504Z-3035859486` |
+| Inline lookup | 19.97 | 3.569 | 5.627 | 3.57 | 37257760 | `20261231T201939.774Z-1581071127` |
+| Air current | 19.51 | 3.388 | 5.333 | 2.16 | 37260432 | `20261231T201356.033Z-2616623674` |
+| Air model + planning | 19.30 | 3.305 | 5.003 | 2.00 | 37275472 | `20261231T201538.511Z-1783624627` |
+
+The current repeat forced the six private compiles with an unused
+conditional definition. The other first-party libraries retained their
+normal settings. The package optimization trial selected FramePlanning,
+FrameExecution and CompositionMetal. The Metal trial combined
+CompositionMetal, RendererMetal and PaintingMetal under PaintingMetal
+with its C++ import mode.
+
+**Where specialization matters.** Model plus planning reduced Scroll
+instructions by 5–6% on both Macs. On Studio the six-scene mean fell
+2.5–3.3%. The table's two controls differed by 2.8% themselves. On Air
+the median for 360-label edits went from 8.17 to 7.96 ms. Eight and
+three of 31 respectively exceeded the 8.33 ms comparison point, which
+is half that display's period. These samples do not establish a
+general latency improvement.
+
+Inspect the linked fixture with `nm` and `xcrun swift-demangle`.
+Combining model and planning emitted dedicated `LayerIndex.Page.lookup`
+functions for CompiledLayer, RenderClip and optional DrawnAppearance.
+The control had none of those three specializations. Two further trials
+kept the existing modules.
+
+- Local index used a temporary copy of the generic index for planning's
+  three record types, omitting snapshot capture. It recovered most of
+  the scroll instruction savings. Do not maintain a second index.
+- Inline lookup used package optimization for RenderModel and exposed
+  the page storage within the package. Mark the getter, recursive lookup
+  and its bit, offset and prefix helpers `@inlinable`. The lock import
+  required the diagnostic exception described above. This emitted all
+  three specializations but barely changed the six-scene instruction
+  count. Look at updates and the surrounding callers as well as reads.
+
+**Build cost.** Rebuild only the affected modules with warm prerequisites.
+On Studio, execution of the six separate compiles took 11.8, 12.7 and
+12.0 s for model, planning and execution and 2.4, 2.5 and 2.4 s for
+composition, renderer and painting. Model plus planning took 23.5 s,
+planning plus execution 22.9 s and combined Metal 5.5 s. These are task
+times, not a clean checkout build or a sum along a serial critical path.
+
+Change `let levels = levels` to `let levels = self.levels` in
+`GaussianBlur.steps` and build `framework.MacHostFixtureApp.sdk.macos-arm64`.
+With separate modules the build took 14.95 s, 11.5 s in planning
+(`20261231T201809.439Z-1279685994`). With model and planning combined it
+took 26.44 s, 22.4 s in the combined module
+(`20261231T201730.002Z-1759424217`). Both executed just the edited
+module and the fixture link. This isolates recompilation cost without
+changing behavior.
+
+**Linux check.** Run the same three tests on `session-seat.linux-x86_64`
+with the RTX 4090 driving HDMI-A-2 at 3840 × 2160, fixed 120 Hz.
+Use ordinary desktop load, automatic clocks and no competing builds.
+The fixture uses release shared libraries. The compositor links statically.
+Process instruction counters were unavailable. Report process CPU time
+per submission for the six scenes (geometric mean) and Scroll. Table
+times measure callback to submit. Scroll starts at the edit because an
+idle gap can precede it in the callback interval. Presentation times
+were estimated.
+
+| Build | Table median / p99 ms | 360 labels median ms | Six scenes µs | Scroll µs | Scroll edit to submit p99 ms | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Current | 3.08 / 4.58 | 4.17 | 808 | 1193 | 1.29 | `20261231T202152.718Z-3909407260` |
+| Vulkan combined | 3.04 / 5.17 | 4.00 | 816 | 1223 | 1.17 | `20261231T202307.402Z-1904735233` |
+| Model + planning | 2.91 / 7.31 | 3.64 | 859 | 1199 | 1.78 | `20261231T202642.441Z-3760445677` |
+
+All three runs passed. The compositor counted one missed deadline in
+Motion and two in Scroll with model plus planning, zero in the other
+two runs. One launch per configuration cannot attribute these misses
+or the mixed timing changes to the module layout.
+
+Combining composition, renderer and painting reduced their summed
+Vulkan library size from 4,938,840 to 4,684,152 bytes. Combining model
+and planning reduced their total from 7,779,776 to 7,578,112 bytes.
+These include symbols. The latter also exposed planning's `LogicalRect`
+to a model client. Two references in `RouterWindowDriver.swift` needed
+explicit `CompositorServer.LogicalRect` qualification.
+
+**Decision.** Keep the compiler settings and module graph. Measure
+`LayerIndex` mutation and the surrounding work in `CompiledScene.update`
+and `RetainedPlan` separately. Compare a focused change against both
+the local index and the unchanged build before exposing storage or
+moving ownership.
 
 ### Swift frontend comparison
 

@@ -3133,8 +3133,9 @@ without creating text layouts or registering new paintings.
 
 December 31, 2026. Use the Studio's M2 Ultra for rendering and display at
 5120 × 2880, 120 Hz, automatic clocks and ordinary desktop load. No other
-build ran during measurement. Air was unavailable and Linux display runs
-are pending. These measurements describe the Mac application renderer.
+build ran during measurement. The [module experiments](../../collider/collider-build-qualification.md#rendering-module-experiments)
+later ran the ordinary scenes on Air and Linux. The instrumented results
+and extra Mixed panel below cover only the Studio.
 
 **Method.** In temporary probes read thread instructions and monotonic
 time at the boundaries of publication, render entry, composition setup,
