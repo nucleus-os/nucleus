@@ -102,6 +102,36 @@ private extension GlyphAtlas {
         #expect(atlas.resolve(label(7, scale: 1.5), by: painter, work: &work) == nil)
     }
 
+    @Test func sharedGlyphsRequireNativeRoundingAtEveryUse() throws {
+        let paints: FramePaints = [
+            .init(raw: 1): .init(commands: label(1).content.commands, width: 7.75, height: 4.25)
+        ]
+        func request(_ widths: [Float]) throws -> FramePaintRequest {
+            var plan = FramePlan(FrameInfo(width: 100, height: 100, scale: 2))
+            for (index, width) in widths.enumerated() {
+                plan.appendTextureQuad(
+                    TextureQuad(
+                        role: .paint, texture: .init(raw: 1),
+                        dst: PlanRect(x: Float(index * 20), y: 0, w: width, h: index == 0 ? 9 : 8),
+                        src: nil, alpha: 1))
+            }
+            let composition = FrameComposition(
+                plan, output: RegionRect(x: 0, y: 0, width: 100, height: 100),
+                repair: nil, paints: paints)
+            try #require(composition.paintings.count == 1)
+            return composition.paintings[0]
+        }
+        for widths: [Float] in [[15, 16], [16, 15], [15, 16, 15]] {
+            let shared = try request(widths)
+            #expect(shared.glyphLayout == 1)
+            #expect(shared.extent == PixelSize(width: 16, height: 9))
+        }
+        #expect(try request([14, 15, 16]).glyphLayout == nil)
+        #expect(try request([15, 16, 17]).glyphLayout == nil)
+        #expect(try request([15.5, 16]).glyphLayout == nil)
+        #expect(try request([16, 15.5]).glyphLayout == nil)
+    }
+
     @Test func cachedPlacementRequiresEveryUseToMatch() throws {
         let storage = ImageStorage(limits: .init(budget: 8 << 20, ceiling: 8 << 20))
         let painter = Painter()

@@ -197,6 +197,24 @@ package struct PaintPlacement: Equatable, Sendable {
         }
     }
 
+    /// Snapping the same bounds gives at most two adjacent sizes per axis.
+    /// TextureQuad.placing clips the larger run at smaller uses. Check both
+    /// against the original bounds so successive uses cannot drift by a pixel each.
+    static func canShareGlyphs(
+        _ held: PixelSize?, _ next: PixelSize?,
+        of content: PaintContentStore.Content?, scale: Double
+    ) -> Bool {
+        if held == next { return true }
+        guard let content else { return false }
+        func native(_ size: PixelSize?) -> Bool {
+            guard let size, let width = Int32(exactly: size.width),
+                let height = Int32(exactly: size.height)
+            else { return false }
+            return fits(width, content.width, scale) && fits(height, content.height, scale)
+        }
+        return native(held) && native(next)
+    }
+
     /// Whether `pixels` are the whole pixels nearest the edges of `length` at
     /// `scale`, and no stretching of it.
     static func fits(_ pixels: Int32, _ length: Float, _ scale: Double) -> Bool {

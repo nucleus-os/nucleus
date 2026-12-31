@@ -23,7 +23,8 @@ package enum TablePixels {
             let extent = Double(side)
             table = LabelTable(at: step)
             root.frame = Rect(width: extent, height: extent)
-            table.frame = root.bounds
+            // Shared labels snap to two different pixel widths at both 1× and 2×.
+            table.frame = Rect(width: extent - 2, height: extent)
             root.backgroundColor = Color(0.09, 0.09, 0.10, 1)
             mark.backgroundColor = Color(0.42, 0.43, 0.46, 1)
             root.addSubview(table)

@@ -279,8 +279,12 @@ Each page keeps placements for up to 4,096 combinations of immutable
 paint, layout, scale and pixel extent. It retains neither text nor fonts.
 The [composition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 uses the same lookup to select direct drawing, list image dependencies
-and identify a single plain text command. Any use that disallows
-glyphs or changes the extent rules them out for the whole request.
+and identify a single plain text command. When visible uses have different
+pixel extents, each must fit the same logical bounds at output scale.
+Snapping can give two adjacent sizes per axis. Keep the larger extent on
+each axis and clip the run at each smaller destination without stretching
+the ink. A use that requires resampling or disallows glyphs isolates the
+whole request.
 For an eligible request, [resolution](../../frameworks/rendering/Sources/FrameExecution/ContentPainter.swift)
 can use the cached placements and record a read of their page without
 opening the painting again. A miss prepares one painting, checks the

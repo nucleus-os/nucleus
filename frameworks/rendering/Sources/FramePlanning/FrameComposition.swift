@@ -694,11 +694,17 @@ package struct FrameComposition: Sendable {
                     let shown = quad.shownPainting(on: output)
                     if let place = painted[reference] {
                         var request = paintings[place]
-                        if !quad.allowsGlyphs || request.extent != quad.paintExtent {
+                        let extent = quad.paintExtent
+                        if request.glyphLayout != nil,
+                            !quad.allowsGlyphs
+                                || !PaintPlacement.canShareGlyphs(
+                                    request.extent, extent, of: painting,
+                                    scale: Double(plan.frame.scale))
+                        {
                             request.glyphLayout = nil
                         }
                         request.shown = request.shown.flatMap { a in shown.map { a.union($0) } }
-                        if let extent = quad.paintExtent {
+                        if let extent {
                             let held = request.extent ?? extent
                             request.extent = PixelSize(
                                 width: max(held.width, extent.width),

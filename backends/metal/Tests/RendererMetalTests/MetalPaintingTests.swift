@@ -183,6 +183,32 @@ private let side = 256
         return transaction
     }
 
+    @Test func sharedLabelClipsAtEachRoundedEdge() throws {
+        try withLabel { label in
+            @MainActor func render(_ commands: [PaintCommand]) throws -> [UInt8] {
+                let stage = try Stage()
+                let paint = stage.host.paintContents.register(commands, width: 23.5, height: 48)
+                var transaction = Transaction(contextId: compositorContextId)
+                transaction.created = [
+                    Self.layer(1, paint, x: 16, y: 16, w: 24, h: 48),
+                    Self.layer(2, paint, x: 96, y: 16, w: 23, h: 48),
+                ]
+                transaction.inserted = [
+                    LayerInserted(nodeId: 1, parentId: 0, index: 0),
+                    LayerInserted(nodeId: 2, parentId: 0, index: 1),
+                ]
+                let pixels = try stage.show(transaction)
+                let composer = try #require(stage.core.composer as? MetalFrameComposer)
+                #expect((composer.painted == 0) == (commands.count == 1))
+                return pixels
+            }
+            let shared = try render([label])
+            let isolated = try render([label, Self.unseen])
+            #expect(shared.contains { $0 > 100 && $0 < 255 })
+            #expect(differing(shared, isolated) == 0)
+        }
+    }
+
     @Test func editingOneLabelKeepsItsNeighborAndMovingItNeedsNoPaint() throws {
         try withLabel(checkLabels)
     }

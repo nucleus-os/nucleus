@@ -2899,8 +2899,39 @@ median / p99 / maximum was 3.73 / 5.14 / 5.21 ms on Studio and
 UI / resolution / draw preparation intervals were 1.25 / 0.51 / 0.31 ms
 and 3.47 / 0.62 / 0.29 ms. Studio painted no new items. Air painted
 up to 63 per frame. A glyph miss counter cannot establish how many
-requests qualified for the atlas. Check placement and painting
-eligibility on the smaller display before changing atlas policy.
+requests qualified for the atlas.
+
+### Shared labels at fractional column widths
+
+At 1710 points across 32 columns, a label is 41.4375 points wide.
+Its edges can snap to 82 or 83 pixels at 2×. Previously, seeing both
+widths for one painting excluded every use from the atlas before lookup.
+The [shared placement rule](../../graphics/rendering-architecture.md#glyph-composition)
+now clips the larger run to each destination.
+
+On Studio at 120 Hz, temporarily sizing just the table to 1710 × 1074
+points reproduced the 63-repaint peak. Across 250 warmed updates,
+peak repaints fell to zero. Renderer p99 was 2.13 ms before and 1.45 ms
+after. Callback to submit p99 was 5.22 and 5.26 ms respectively. The
+diagnostic run included temporary publication probes, so use this
+comparison to establish eliminated work only
+(`20261231T130306.052Z-2453573041`, `20261231T130710.947Z-1468125001`).
+
+At Studio's normal size (`20261231T130745.636Z-3451414303`), all 250
+updates were timed with zero repaints, glyph misses or plan rebuilds.
+Callback to submit median / p99 was 3.61 / 5.14 ms. Median publication
+for 360 edits was 1.23 ms, compared with 1.15 ms at the narrower size.
+Changing geometry alone did not reproduce Air's publication cost.
+Measure publication on Air separately from render work.
+
+The [fresh scene comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+uses a 1438-point table on a 1440-point canvas to exercise both rounded
+widths at 1× and 2×. All 250 updates per scale matched isolated painting
+byte for byte with zero repaints, glyph misses or plan rebuilds on
+Metal with API and GPU validation (`20261231T130929.597Z-426989619`)
+and RTX 4090 Vulkan (`20261231T130902.123Z-152884904`). Studio's small
+edits, large updates and scrolling controls passed
+(`20261231T130837.603Z-2823866584`).
 
 ## Layout performance
 
