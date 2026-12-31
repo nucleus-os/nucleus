@@ -317,9 +317,12 @@ of the CLI, sample migration and NitroUI.
 
 ### macOS application host
 
-The [SDK documentation](distribution/swift-sdk-distribution.md#sdk-documentation)
-ships on GitHub Pages. Follow the [macOS host plan](platforms/macos/macos-metal-app-host-plan.md)
-for text input and subsequent application work.
+Start with [Mac window transitions](platforms/macos/macos-window-transition-plan.md)
+on the existing Swift host. Establish what the user sees before changing
+resize or presentation. The [macOS host plan](platforms/macos/macos-metal-app-host-plan.md)
+owns the subsequent text input and bundle work. The
+[SDK documentation](distribution/swift-sdk-distribution.md#sdk-documentation)
+ships on GitHub Pages.
 
 ### Linux applications and desktop
 
@@ -435,12 +438,15 @@ Linux and macOS. The [quiet output](graphics/native-render-qualification.md#outp
 consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-**Next.** Improve [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
+**Next on macOS.** Qualify [window transitions](platforms/macos/macos-window-transition-plan.md)
+as part of the native baseline. Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
+as an independent control. Resume work on
+[native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom)
+after transition qualification.
 The [physical repeat](frameworks/ui/native-layout-qualification.md#scrolling-through-a-clip)
 still exceeds the three Mac submission targets. Reduce work from
 [publication to submission](frameworks/ui/native-layout-qualification.md#publication-to-submission).
-Investigate [delivery after idle](frameworks/ui/native-layout-qualification.md#resuming-after-idle)
-separately. Keep [memory bandwidth](frameworks/ui/native-layout-qualification.md#final-surface-traffic)
+Keep [memory bandwidth](frameworks/ui/native-layout-qualification.md#final-surface-traffic)
 and modest hardware outside claims until measured. Review the native
 results before starting NitroUI platform Phase 2. Reuse these controls
 in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views).
@@ -454,7 +460,8 @@ Swift applications remain usable without JavaScript or a particular shell.
    establishes commands and the keymap for applications, macOS menus
    and shell bindings. The [gesture recognizers](frameworks/ui/nucleus-ui-api-contract.md#gestures)
    in Phase 2 are complete.
-2. After the keymap, complete [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
+2. After the keymap and [Mac window transitions](platforms/macos/macos-window-transition-plan.md),
+   complete [macOS Phase 7](platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus).
    Use the [Linux Phase 2 host](platforms/linux/linux-app-host-plan.md#phase-2--input-text-input-clipboard-and-cursor).
    Verify [native interaction](frameworks/ui/nucleus-ui-desktop-foundations-plan.md#shared-native-behavior)
    with the [Swift list](frameworks/nitro-ui/nitro-ui-native-qualification.md#one-application)

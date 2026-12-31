@@ -1,6 +1,12 @@
 # macOS Metal app host plan
 
-Status: active. Phases 1 through 5 are complete and supply the application host and external GPU composition for the external GPU sample; Phase 7 is next, after Phase 1 of the [NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md), and Phase 8 follows it. NitroUI applications run on macOS through the [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md), whose gates run on macOS. The [Swift SDK distribution](../../distribution/swift-sdk-distribution.md) owns external consumption.
+Status: active. Phases 1 through 5 supply the application host and
+external GPU composition. [Swift SDK distribution](../../distribution/swift-sdk-distribution.md)
+supersedes Phase 6. Next, qualify [window transitions](macos-window-transition-plan.md)
+on the Phase 4 host. Phase 7 also requires the keymap in Phase 1 of the
+[NucleusUI desktop foundations plan](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md).
+Phase 8 follows Phase 7. The [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
+owns integration of NitroUI applications.
 
 ## Invariant
 
@@ -197,7 +203,9 @@ test on the Skia text stack.
 - **Windows.**
   - Each scene becomes an `NSWindow` whose content view is backed by a
     `CAMetalLayer`.
-  - Live resize replaces the attachment asynchronously.
+  - Live resize replaces the attachment asynchronously. The
+    [window transition plan](macos-window-transition-plan.md) owns
+    continuity during that change and the lifetime of the display link.
   - Backing-scale changes reach the render core as scale changes.
   - Frame pacing comes from the render run loop's Metal display link.
 - **Roles.**
@@ -345,7 +353,9 @@ SwiftPM refuses to resolve a manifest whose binary artifact is missing.
 
 ## Phase 7 — Text input, pasteboard, accessibility, and menus
 
-Status: next.
+Status: follows window transition qualification and the desktop keymap.
+Use the same committed geometry for input, accessibility and candidate
+window placement. Exercise these conversions after resize and a screen change.
 
 - **Text input.** The content view implements `NSTextInputClient` over the
   platform-neutral editor, with the same semantic mapping as the text-input-v3

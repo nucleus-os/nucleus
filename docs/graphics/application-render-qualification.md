@@ -279,7 +279,8 @@ replaced a pending target across 1,000 offers and delivered failed,
 duplicate and out-of-order completions across revocation. Only the first
 failure of a row asked for another frame. The viewport
 suite checked producer pixels and release ordering through the inbox. Inspect real
-window movement and live resize separately on a physical display.
+window movement and live resize separately on a physical display using
+the [Mac transition checks](#mac-window-transitions).
 
 Run the [Android guest lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
 The [scheduler tests](../../platforms/android/gradle/nucleus/src/test/kotlin/dev/nucleus/android/AndroidFrameLoopTest.kt)
@@ -298,6 +299,75 @@ deadline, one callback registration per armed clock, and window retention
 across detach and replacement. Deliver an old callback after reattach.
 Check [Android lifecycle and input](../platforms/android/android-render-stack-plan.md#phase-3--close-lifecycle-and-input)
 on device. Package verification alone cannot establish device behavior.
+
+## Mac window transitions
+
+**Open.** The [window transition plan](../platforms/macos/macos-window-transition-plan.md)
+owns implementation. The existing fullscreen assertions check settled
+bounds. They do not establish continuity. Keep transition evidence here
+and compare with the [steady-state reference](../frameworks/ui/native-layout-qualification.md#direct-and-composited-presentation).
+
+### Capture the transition
+
+Coordinate physical display use. From Linux select the Studio or Air
+with `NUCLEUS_PEER_HOST`. Run the Mac host and presentation tests above
+first. Use `nucleus-peer collider test mac-display.macos-arm64 --interrupt-desktop`
+with a focused filter for each visible case. Record the fixture, revision,
+run ID, macOS and Metal builds, display and GPU, logical and backing
+sizes, scale, refresh, power policy, desktop load and animation settings.
+Keep raw captures under `.nucleus/`.
+
+1. Use a dim, nonflashing scene with a continuous background, distinct
+   corner marks, text, a hit target and a small changing revision mark.
+   Show a stable windowed frame before requesting fullscreen. Compare
+   the same geometry and visual markers in a plain AppKit Metal window
+   and a Swift Nucleus window. Keep the clear-only idle control separate.
+2. Follow the actual animated window across the transition. Measure
+   uncovered area **inside** the intended content bounds, excluding
+   system chrome, camera housing and the backdrop outside the window.
+   Record blank intervals, repeated or reversed revisions, motion of the
+   corner marks and time to the first sharp destination frame. A frame
+   of the window alone can miss a Spaces animation. Use an attended
+   observation and, where available, a recording of the displayed
+   transition. State capture cadence and blind spots. Leave an interval
+   unverified when the recording misses it.
+3. Correlate AppKit will, did and failure notifications, content bounds,
+   backing size, visibility, layer changes, generation, link identity,
+   scene revision, drawable size, admission and retirement. Use Metal
+   System Trace to match requests and swaps before surface reuse. An
+   untimed drawable alone proves neither a blank frame nor a discard.
+4. Compare the same final geometry with a fresh render at the same scale
+   and color configuration. Verify corner coverage, glyph sharpness,
+   hit testing and pointer coordinates. Check the last edit survives
+   after the stream stops. Count link replacements, rejected offers,
+   layer writes, redraws and peak outstanding work per window.
+
+### Physical matrix and acceptance
+
+| Exercise | Required observation |
+| --- | --- |
+| Never enter fullscreen, enter, settle, exit and repeat | Start from the same window size. Keep content visible through both directions and restore the correct windowed layout. |
+| Interrupted or failed transition | Reconcile to actual AppKit state. Check close, hide and activation during transition. Exercise failure deterministically in host tests if unavailable on hardware. |
+| Slow and fast edge and corner drags, then reverse | Layout follows the drag, input continues, no exposed strips, final pixels match the latest scene. Check static and animating content. |
+| Move across screens, change scale, rate or range | Verify mapping, color, target identity and old-work rejection. Exercise a second independent window. Two separate Macs cannot establish a live cross-screen move. |
+| Hide, restore and leave still | No continuous work while hidden or idle. Restore the latest revision without an extra input event. |
+
+Match before and after runs on the Studio at 120 and 60 Hz and the Air
+at 60 Hz. Restore the original display mode. Repeat entry and exit in
+one process and across fresh launches. Compare with Reduce Motion off
+and on where available. Preserve the camera-safe content bounds on the
+Air. Classify unsupported or unavailable combinations explicitly.
+
+Check the Metal HUD separately for Direct or Composited mode. Time the
+ordinary opaque path without overlays, capture or diagnostic waits.
+Repeat `ApplicationSceneTests/scrollAfterIdle` and `metalResume` unchanged.
+For the windowed and returned-window comparisons, use the same scroll
+work and idle interval with the appropriate bounds assertion. Compare
+matched modes and sizes. Report median and p99 edit latency, submission
+time, missed intervals, target offset and longest late run per launch.
+Separate a changed display path from a resize regression. Investigate
+repeatable regressions beyond baseline variation before closing the
+work. Never turn physical latency into a headless test assertion.
 
 ## Evidence
 
