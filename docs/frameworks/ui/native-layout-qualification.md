@@ -3454,6 +3454,135 @@ These samples neither isolate that work nor establish a platform
 difference. Compare identical prepared edits before attributing a cost
 to an architectural boundary.
 
+### Cost of supplying table edits
+
+December 31, 2026 UTC. Use the [large table](#large-table-updates)
+and [frame samples](../../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+at `039c6b251`. Run `aTableChanges` twice per case on each physical display.
+Use `mac-display.macos-arm64` on the M2 Ultra Studio (5120 × 2880 backing,
+120 Hz) and M5 Air (built-in 2560 × 1664, 60 Hz), and
+`session-seat.linux-x86_64` on the i9-13900KF with the RTX 4090 rendering
+and driving HDMI-A-2 at 3840 × 2160, 120 Hz. Use automatic clocks and
+ordinary desktop load without profilers or competing builds on the
+measuring host.
+
+Keep 97 warmup steps, the moving marker and the same 250 measured
+steps. The update periods divide 16 and the last digit repeats every
+ten steps. Both the changed set and its contents repeat every 80 steps.
+Use separate launches with these temporary changes.
+
+1. **Ordinary** scans all 1,920 cells and formats changed numbers in
+   [the application](../../../integration-tests/rendering/Sources/MutationScenes/LabelTable.swift).
+2. **Inputs** prepares the ordered cell indices and strings for steps
+   98–177 at step 1. Keep normal warmup. From step 98, apply the matching
+   list through the same label setters.
+3. **Replay** retains the 80 arrays of layer paint replacements from
+   steps 18–97 in the live publisher. From step 98, skip label setters.
+   Add the matching array to the marker transaction immediately before
+   [commit](../../../frameworks/ui/Sources/NucleusUI/ViewLayerPublisher.swift).
+   Require an empty replacement list and an existing marker mutation.
+   Keep lowering, validation, application, snapshot capture, repair and
+   presentation. Count actual replayed replacements separately from
+   label cache hits. The handles belong to this publication source.
+   Discard the fixture after the run.
+
+Replay knows the future cycle and leaves the UI labels at step 97.
+It omits invalidation, recording, traversal and publisher accounting for
+the labels together. It cannot implement arbitrary edits, preserve
+application reads or update accessibility. Use the difference from
+Inputs to estimate the opportunity above commit for this workload.
+
+**Callback to submission.** Values are ms in launch order within each
+pair. The three edit counts give medians over 93, 126 and 31
+updates respectively. The p99 covers all 250. Studio and Linux ran
+Ordinary, Inputs, Replay. Air ran Inputs, Replay, Ordinary.
+
+| Host | Case | 120 | 240 | 360 | p99 | Runs |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Studio | Ordinary | 2.14 / 2.17 | 3.61 / 3.66 | 4.71 / 4.76 | 4.86 / 5.02 | `20261231T213618.355Z-2418008085`, `20261231T213726.501Z-2797230249` |
+| Studio | Inputs | 2.10 / 2.20 | 3.61 / 3.64 | 4.71 / 4.73 | 4.86 / 5.03 | `20261231T213819.136Z-1541828632`, `20261231T213843.738Z-2249638347` |
+| Studio | Replay | 2.16 / 2.12 | 3.38 / 3.33 | 4.08 / 4.01 | 4.89 / 4.34 | `20261231T214145.199Z-733942093`, `20261231T214307.174Z-3270980711` |
+| Air | Ordinary | 4.45 / 4.63 | 6.49 / 6.45 | 7.82 / 7.88 | 8.25 / 8.10 | `20261231T214643.106Z-4039662116`, `20261231T214813.406Z-3294015157` |
+| Air | Inputs | 4.60 / 4.47 | 6.39 / 6.37 | 7.80 / 7.85 | 8.22 / 8.15 | `20261231T213945.439Z-3357836066`, `20261231T214016.470Z-621269809` |
+| Air | Replay | 3.99 / 3.34 | 5.17 / 4.63 | 6.31 / 5.86 | 7.82 / 7.65 | `20261231T214146.752Z-295807781`, `20261231T214245.470Z-2187488802` |
+| Linux | Ordinary | 2.13 / 2.01 | 3.19 / 3.08 | 4.05 / 3.92 | 4.43 / 4.50 | `20261231T213614.185Z-3375765689`, `20261231T213722.294Z-3273134312` |
+| Linux | Inputs | 2.09 / 2.10 | 3.13 / 3.12 | 4.01 / 3.98 | 4.75 / 4.20 | `20261231T213814.579Z-4251858985`, `20261231T213839.976Z-2379235773` |
+| Linux | Replay | 1.68 / 1.67 | 2.35 / 2.25 | 2.89 / 2.75 | 3.82 / 3.98 | `20261231T214140.366Z-2381620358`, `20261231T214302.363Z-3913644721` |
+
+Every launch joined and retired all 250 steps. Callback to submission
+fit one display period on each host. No table frame rebuilt the plan,
+authored a full view snapshot, registered new content, repainted a
+label or missed the atlas.
+The Macs reported drawable times and Linux supplied estimates. Refresh
+gaps remain unknown. Two launches per case diagnose opportunities but
+cannot establish stable tail gains.
+
+**Where the saving went.** Average all 250 samples per launch, then
+weight both launches equally. Partition callback to submit in ms.
+Other is time before enqueue outside UI and scene publication. After
+enqueue includes the handoff. Only the Macs supplied instructions,
+in millions per step for the whole process.
+
+| Host | Case | Other | UI | Scene | After enqueue | Total | Instructions |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio | Inputs | 0.135 | 0.674 | 0.738 | 1.653 | 3.200 | 19.35 |
+| Studio | Replay | 0.033 | 0.119 | 0.907 | 1.954 | 3.012 | 15.65 |
+| Air | Inputs | 0.440 | 1.778 | 1.479 | 2.141 | 5.837 | 18.97 |
+| Air | Replay | 0.080 | 0.240 | 1.635 | 2.467 | 4.423 | 15.30 |
+| Linux | Inputs | 0.358 | 0.615 | 0.514 | 1.408 | 2.894 | — |
+| Linux | Replay | 0.236 | 0.076 | 0.501 | 1.377 | 2.190 | — |
+
+On Studio, Replay saved 0.66 ms before enqueue outside scene publication.
+Scene publication and the time after enqueue grew by 0.47 ms together,
+leaving only 0.19 ms overall. The corresponding intervals grew by 0.48 ms
+on Air and fell by 0.04 ms on Linux. Both Macs used about 19% fewer
+instructions. The measurements establish neither a change in downstream
+instruction count nor a cause for the elapsed time increase.
+
+**Preparation and lifetime.** Inputs builds 16,800 pairs. Replay keeps
+16,800 replacements by sharing the existing transaction arrays and their
+paint references. Time the additional array capture during normal warmup.
+Release each trace on the main actor after the final sample settles.
+Report the sum of array capacities times element strides, including the
+outer array. This excludes allocator overhead and the shared paint
+objects. Drop measures releasing the trace, independent of later resource
+retirement.
+
+| Host | Inputs build ms | Bytes | Drop µs | Replay capture µs | Bytes | Drop µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio | 9.03 / 9.88 | 535,456 | 164 / 160 | 26 / 33 | 989,696 | 135 / 121 |
+| Air | 11.02 / 6.94 | 535,456 | 126 / 165 | 57 / 63 | 989,696 | 272 / 270 |
+| Linux | 2.06 / 2.06 | 461,448 | 77 / 86 | 29 / 30 | 941,448 | 131 / 144 |
+
+**Verification.** The [pixel comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+checks every step against a new scene with isolated text at 1×, 1.5×
+and 2×. The ordinary build reused the [previous checks](#batching-interleaved-labels).
+Inputs and Replay passed with Metal API and GPU validation on Studio
+(`20261231T213858.684Z-603589557`, `20261231T214321.954Z-3595898324`)
+and on Vulkan (`20261231T213854.974Z-2237216555`,
+`20261231T214318.135Z-168345890`). Require 52,560 hits on Inputs
+and 52,560 replayed replacements with zero publisher cache hits on Replay.
+Both examined at most four extra repair candidates.
+
+The first Ordinary run on each host also exercised all 1,800 list edits
+and 720 scroll steps. All list edits had times. Two scroll frames on
+each Mac retired untimed. Linux reported no compositor deadline misses
+in these controls. Motion move, Large text and Rows wrap callback to
+submit p99 were 1.99 / 2.87 / 3.85 ms on Studio, 1.04 / 1.63 / 2.51 ms
+on Air and 0.87 / 1.39 / 1.70 ms on Linux. Keep the
+[headroom targets](#native-frame-headroom) open.
+
+**Decision.** Preparing the application inputs alone yielded no
+consistent improvement. On 360 replacements, the difference between
+Inputs and Replay exceeded the spread within either pair on each host.
+Averaging the two launch medians gives 0.68 ms on Studio, 1.74 ms on
+Air and 1.18 ms on Linux. Studio showed no clear gain at 120.
+Attribute the UI work and the remaining scene capture and rendering
+work separately before changing the representation. In particular,
+compare instructions and scheduled time in the same downstream stages
+when less UI work precedes them. Avoid inferring a clock policy or
+promising an earlier visible frame from these timings.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

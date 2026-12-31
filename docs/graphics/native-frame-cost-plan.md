@@ -1,6 +1,7 @@
 # Native frame cost plan
 
-Status: active. Phase 1 is next. This is the [native UI](../README.md#native-ui)
+Status: active. Phase 1 is complete. Phase 2 is next.
+This is the [native UI](../README.md#native-ui)
 review before NitroUI platform Phase 2. The [structural checks](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
 passed. The cost of delivering a Swift edit remains open.
 
@@ -48,12 +49,22 @@ Charge preparation time, retained bytes and teardown separately. Verify
 every step against fresh rendering before interpreting timings. Remove
 the bypass after measurement.
 
-**Decision.** Report results for 120, 240 and 360 replacements separately.
-Identify which interval could change the total beyond same-build variation.
-If the gap lies after acceptance, prioritize that interval in Phase 2.
-Do not credit the framework for precomputing application work.
+**Result.** [All three cases](../frameworks/ui/native-layout-qualification.md#cost-of-supplying-table-edits)
+matched fresh rendering. Preparing inputs alone gave no consistent gain.
+For 360 replacements, replay reduced callback to submission by 0.68 ms
+on Studio, 1.74 ms on Air and 1.18 ms on Linux compared with prepared
+inputs. These differences exceed the variation within the launch pairs.
+The temporary paths have been removed. No production change follows
+from replay alone.
 
 ## Phase 2 — Attribute the critical path
+
+Start with two questions. Which label operations above commit explain
+the saving on large edits? Why did scene publication and the interval
+after enqueue together take about 0.47 ms longer on Studio and 0.48 ms
+longer on Air on average during replay? Compare work counts, instructions
+and time running in each interval before attributing a change to CPU
+placement. Keep Linux and the 120-replacement case as controls.
 
 Join [frame samples](../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
 by edit, revision and submission. Follow each retry to its outcome.
