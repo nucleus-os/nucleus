@@ -37,6 +37,22 @@ struct ApplicationSceneTests {
         try await measure(["mutation-scroll"])
     }
 
+    @Test func windowTransitions() async throws {
+        for name in ["transition-control", "transition"] {
+            let app = try await SceneApplication(part: name)
+            defer { app.stop() }
+            let result = try await app.measurement("transition end")
+            for line in app.log.split(separator: "\n") where line.hasPrefix("summary ") {
+                print(line)
+            }
+            print(result)
+            #expect(result == "transition end ok=true")
+            #expect(app.frontmost)
+            app.stop()
+            try await app.awaitEnd()
+        }
+    }
+
     @Test func editAfterIdle() async throws {
         try await measure(["mutation-single"])
     }

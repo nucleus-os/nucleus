@@ -21,11 +21,10 @@ package import NucleusPresentation
 @MainActor
 package protocol MacWindowOutput: AnyObject {
     nonisolated var gate: MacTickGate { get }
-    var timingDisplay: (id: UInt64, refresh: WindowFrameProbe.Refresh)? { get set }
     var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
     func arm()
     func setVisible(_ visible: Bool)
-    func resize(width: Double, height: Double, scale: Double, maximumFPS: Int)
+    @discardableResult func resize(_ geometry: MacWindowGeometry) -> Bool
     func setHeadroom(_ headroom: Float)
     /// Returns when the first of the scene's layer animations ends, which is
     /// the next the renderer needs of the UI.

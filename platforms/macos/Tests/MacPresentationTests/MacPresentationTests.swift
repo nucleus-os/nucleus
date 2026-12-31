@@ -12,6 +12,16 @@ import Testing
 /// slowly until the system has cached them.
 let patience = Duration.seconds(180)
 
+extension MacWindowOutput {
+    func resize(width: Double, height: Double, scale: Double, maximumFPS: Int) {
+        resize(
+            MacWindowGeometry(
+                size: CGSize(width: width, height: height),
+                backing: CGSize(width: width * scale, height: height * scale),
+                scale: scale, maximumFPS: maximumFPS))
+    }
+}
+
 @Suite struct MacPresentationTests {
     @MainActor private final class Probe {
         weak var output: (any MacWindowOutput)?
@@ -21,6 +31,7 @@ let patience = Duration.seconds(180)
 
         nonisolated func hold(_ stage: MacTickGate.Stage) {
             precondition(!Thread.isMainThread)
+            if case .linkCreated = stage { return }
             if case .retirement(let serial, let revision, _) = stage {
                 markers.continuation.yield((serial, revision))
                 if serial != 1 { return }
@@ -34,6 +45,7 @@ let patience = Duration.seconds(180)
                 }
                 let usage = output.gate.usage
                 switch stage {
+                case .linkCreated: return
                 case .recording:
                     #expect(usage.submitted == 0)
                     #expect(!recording)

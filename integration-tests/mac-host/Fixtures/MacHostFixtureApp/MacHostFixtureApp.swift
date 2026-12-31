@@ -18,7 +18,10 @@ enum MacHostFixtureApp {
                 dup2(log.fileDescriptor, STDERR_FILENO) >= 0
             else { exit(3) }
         }
-        if CommandLine.arguments.contains("metal-resume") {
+        if CommandLine.arguments.contains("transition-control") {
+            WindowTransition.start()
+            DisplayControl.run([])
+        } else if CommandLine.arguments.contains("metal-resume") {
             DisplayControl.run([
                 .init(rest: 2, frames: 90, drawAfter: 0.0015),
                 .init(rest: 0.05, frames: 1), .init(rest: 0.5, frames: 1),
@@ -26,6 +29,7 @@ enum MacHostFixtureApp {
                 .init(rest: 2, frames: 12),
             ])
         } else {
+            if CommandLine.arguments.contains("transition") { WindowTransition.start() }
             SceneFixture.main()
         }
     }
@@ -39,7 +43,7 @@ private struct SceneFixture: App {
         guard let name = arguments.firstIndex(of: "--scene"),
             let value = arguments.dropFirst(name + 1).first,
             MovingScene.Part(rawValue: value) != nil
-                || MutationWindow.Variant(rawValue: value) != nil
+                || MutationWindow.Variant(rawValue: value) != nil || value == "transition"
         else {
             // Before anything shows.
             FileHandle.standardError.write(Data("usage: MacHostFixtureApp --scene <part>\n".utf8))
@@ -50,11 +54,52 @@ private struct SceneFixture: App {
 
     var body: some Scene {
         WindowGroup("Mac host fixture") {
-            if let variant = MutationWindow.Variant(rawValue: part) {
+            if part == "transition" {
+                TransitionView()
+            } else if let variant = MutationWindow.Variant(rawValue: part) {
                 MutationWindow(variant)
             } else {
                 MovingScene(part: MovingScene.Part(rawValue: part)!)
             }
         }
+    }
+}
+
+@MainActor
+final class TransitionView: View {
+    static weak var current: TransitionView?
+    private(set) var layouts = 0
+    private let corners = (0..<4).map { _ in View() }
+    private let label = Label()
+
+    override init() {
+        super.init()
+        Self.current = self
+        backgroundColor = Color(0.13, 0.17, 0.21, 1)
+        label.textColor = Color(0.66, 0.68, 0.70, 1)
+        addSubview(label)
+        for corner in corners {
+            corner.backgroundColor = Color(0.24, 0.39, 0.46, 1)
+            addSubview(corner)
+        }
+    }
+
+    override func layout() {
+        layouts += 1
+        let w = bounds.width, h = bounds.height
+        for (i, corner) in corners.enumerated() {
+            corner.frame = Rect(
+                x: i % 2 == 0 ? 0 : w - 64, y: i < 2 ? 0 : h - 64, width: 64, height: 64)
+        }
+        label.frame = Rect(x: w / 2 - 100, y: h / 2 - 16, width: 200, height: 32)
+        label.text = "Nucleus  \(Int(w)) × \(Int(h))  #\(layouts)"
+    }
+
+    func matches(width: Double, height: Double) -> Bool {
+        bounds.width == width && bounds.height == height
+            && corners.enumerated().allSatisfy { i, view in
+                hitTest(Point(x: i % 2 == 0 ? 32 : width - 32, y: i < 2 ? 32 : height - 32))
+                    === view
+            }
     }
 }

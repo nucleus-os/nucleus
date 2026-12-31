@@ -170,8 +170,13 @@ import Testing
         /// What the UI does once while the render thread records.
         var whileRecording: ((any MacWindowOutput) -> Void)?
         nonisolated let retirements = AsyncStream<MacTickGate.Stage>.makeStream()
+        nonisolated let links = Lock(0)
 
         nonisolated func observe(_ stage: MacTickGate.Stage) {
+            if case .linkCreated = stage {
+                links.withLock { $0 += 1 }
+                return
+            }
             if case .retirement = stage {
                 retirements.continuation.yield(stage)
                 return
@@ -450,6 +455,40 @@ import Testing
         }
         #expect(first.pixels.isNear(Color(0.2, 0.7, 0.4, 1), x: 160, y: 40))
         #expect(second.pixels.isNear(Color(0.8, 0.8, 0.3, 1), x: 160, y: 40))
+    }
+
+    @Test func duplicateGeometryPreservesRecording() async throws {
+        let script = Script()
+        let window = try TestWindow(script)
+        window.observer.whileRecording = {
+            $0.resize(width: 100, height: 80, scale: 2, maximumFPS: 60)
+        }
+        window.open()
+        _ = try await window.nextFrame()
+        await window.close()
+        #expect(window.observer.links.withLock { $0 } == 1)
+        #expect(script.outcomes == [.drawn(presentations: 1)])
+    }
+
+    @Test func resizeWaitsForThisWindowsLayout() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        let output = window.output
+        var offered = false
+        output.onTick = { _ in offered = true }
+        // Same pixels, different mapping. Hold the UI reply, then reverse.
+        output.resize(width: 200, height: 160, scale: 1, maximumFPS: 120)
+        try await window.wait { offered }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(window.usage.submitted == 1)
+        output.resize(width: 100, height: 80, scale: 2, maximumFPS: 60)
+        try window.change(to: 1)
+        let final = try await window.nextFrame()
+        await window.close()
+        #expect(window.observer.links.withLock { $0 } == 1)
+        #expect(window.usage == (2, 2, 0, 0))
+        #expect(try await final.pixels == whole(step: 1))
     }
 
     /// The resized window declines the frame that was recorded for its old

@@ -17,8 +17,7 @@ final class MacSceneView: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        layerContentsPlacement = .topLeft
-        metalLayer.contentsGravity = .topLeft
+        layerContentsPlacement = .scaleAxesIndependently
         metalLayer.needsDisplayOnBoundsChange = false
     }
 
@@ -61,6 +60,8 @@ final class MacSceneView: NSView {
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         controller?.viewGeometryDidChange()
+        // A failed last layout may have no further geometry event.
+        controller?.requestFrame()
     }
 
     override func updateTrackingAreas() {

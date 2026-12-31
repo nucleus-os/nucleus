@@ -4,15 +4,37 @@ package import QuartzCore
 import NucleusSynchronization
 package import NucleusPresentation
 
+/// AppKit resolves points, backing pixels and screen identity together.
+package struct MacWindowGeometry: Equatable, Sendable {
+    let size: CGSize
+    let pixels: CGSize
+    let scale: Double
+    let maximumFPS: Int
+    let displayID: UInt64?
+    let refresh: WindowFrameProbe.Refresh
+
+    package init(
+        size: CGSize, backing: CGSize, scale: Double, maximumFPS: Int,
+        displayID: UInt64? = nil, refresh: WindowFrameProbe.Refresh = .unknown
+    ) {
+        self.size = size
+        self.pixels = CGSize(
+            width: max(1, backing.width.rounded()), height: max(1, backing.height.rounded()))
+        self.scale = scale
+        self.maximumFPS = maximumFPS
+        self.displayID = displayID
+        self.refresh = refresh
+    }
+}
+
 /// The UI owns layer configuration. Only the render thread attaches the
 /// display link to this layer and consumes its update drawables.
 struct MacAttachment: @unchecked Sendable {
     let output: MacOutput
     let layer: CAMetalLayer
     let generation: UInt64
-    let width, height, scale: Double
-    let maximumFPS: Int
-    let display: (id: UInt64, refresh: WindowFrameProbe.Refresh)?
+    let geometry: MacWindowGeometry
+    let needsLayout: Bool
     let visible: Bool
     let extended: Bool
 }
@@ -23,6 +45,7 @@ package final class MacTickGate: Sendable {
     /// The render thread and Metal's completion queue hand each stage to the
     /// observer. Nothing draws into a drawable that is retired but still held.
     package enum Stage: @unchecked Sendable {
+        case linkCreated
         case recording
         case retirement(serial: UInt64, revision: UInt64, drawable: any CAMetalDrawable)
     }
@@ -106,9 +129,8 @@ final class MacOutput: MacWindowOutput {
     private var visible = false
     private var detached = false
     private var extended = false
-    private var width = 1.0, height = 1.0, scale = 1.0
-    private var maximumFPS = 0
-    var timingDisplay: (id: UInt64, refresh: WindowFrameProbe.Refresh)?
+    private var geometry: MacWindowGeometry?
+    private var needsLayout = false
     private var headroom: Float = 1
     private var awaitingPublication: FrameTarget?
     var onTick: (@MainActor (FrameTarget) -> Void)?
@@ -125,6 +147,7 @@ final class MacOutput: MacWindowOutput {
         layer.device = device
         layer.isOpaque = true
         layer.maximumDrawableCount = 3
+        applyRange()
     }
 
     func arm() {
@@ -147,39 +170,44 @@ final class MacOutput: MacWindowOutput {
         configure()
     }
 
-    func resize(width: Double, height: Double, scale: Double, maximumFPS: Int) {
-        self.width = width
-        self.height = height
-        self.scale = scale
-        self.maximumFPS = maximumFPS
+    func resize(_ geometry: MacWindowGeometry) -> Bool {
+        guard !detached, self.geometry != geometry else { return false }
+        // A display-only output can reuse its retained scene immediately.
+        // A window must first publish its new logical viewport, even if
+        // another configuration or a hide/show intervenes.
+        if self.geometry?.size != geometry.size { needsLayout = onTick != nil }
+        self.geometry = geometry
         configure()
+        return true
     }
 
     func changeRange(_ extended: Bool, generation: UInt64) {
-        guard gate.accepts(generation) else { return }
+        guard gate.accepts(generation), self.extended != extended else { return }
         self.extended = extended
-        configure()
+        configure(rangeChanged: true)
     }
 
-    private func configure() {
-        guard !detached else { return }
-        // AppKit can reenter during a scene callback. Its old frame must
-        // not publish geometry or input for the replacement attachment.
-        awaitingPublication = nil
-        let generation = gate.revoke()
-        layer.contentsScale = scale
-        layer.drawableSize = CGSize(
-            width: max(1, (width * scale).rounded()), height: max(1, (height * scale).rounded()))
+    private func applyRange() {
         layer.pixelFormat = extended ? .rgba16Float : .bgra8Unorm
         layer.colorspace = CGColorSpace(
             name: extended ? CGColorSpace.extendedSRGB : CGColorSpace.sRGB)
         layer.wantsExtendedDynamicRangeContent = extended
+    }
+
+    private func configure(rangeChanged: Bool = false) {
+        guard !detached, let geometry else { return }
+        // AppKit can reenter during a scene callback. Its old frame must
+        // not publish geometry or input for the replacement attachment.
+        awaitingPublication = nil
+        let generation = gate.revoke()
+        if layer.contentsScale != geometry.scale { layer.contentsScale = geometry.scale }
+        if layer.drawableSize != geometry.pixels { layer.drawableSize = geometry.pixels }
+        if rangeChanged { applyRange() }
         executor.send(
             .configure(
                 MacAttachment(
-                    output: self, layer: layer, generation: generation, width: width,
-                    height: height, scale: scale, maximumFPS: maximumFPS, display: timingDisplay,
-                    visible: visible, extended: extended)))
+                    output: self, layer: layer, generation: generation, geometry: geometry,
+                    needsLayout: needsLayout, visible: visible, extended: extended)))
     }
 
     func setHeadroom(_ headroom: Float) { self.headroom = headroom }
@@ -193,6 +221,8 @@ final class MacOutput: MacWindowOutput {
             id: id, target: target, context: contextID, root: root, input: input, headroom: headroom
         ) {
             arm()
+        } else {
+            needsLayout = false
         }
         return services.nextAnimationEnd
     }

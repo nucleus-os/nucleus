@@ -1967,9 +1967,19 @@ the next refresh takes the new scene. Close revokes the window immediately.
 The window thread keeps pumping until the renderer releases the surface
 and acknowledges retirement, then destroys the HWND.
 
-AppKit changes the backing layer on the main actor. Screen, scale,
-size, range and visibility changes revoke the previous attachment before
-the next configuration enters the render inbox. The delegate checks link
+AppKit owns the fullscreen animation and scales the layer's existing
+contents during resize. The main actor resolves logical bounds, backing
+pixels, scale and display timing together. Equal geometry does nothing.
+Effective changes to geometry, range or visibility revoke the previous
+attachment before the new configuration enters the render inbox.
+A visible layer on the same display keeps its link across resizes.
+Changing refresh preference resets the timing sample. Hiding, changing
+displays or replacing the layer invalidates the link.
+
+After a logical resize, the window waits for its own UI publication
+before drawing or sampling retained animations into the new viewport.
+Another window's publication cannot satisfy that request. The render
+thread stays free to serve other windows. The delegate checks link
 identity and texture dimensions and format. It consumes only the update's
 drawable. The frame reserves a serial on the current attachment immediately
 before the commands that present it are committed, so a window that was

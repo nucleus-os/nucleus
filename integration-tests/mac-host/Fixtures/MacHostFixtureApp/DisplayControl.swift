@@ -34,7 +34,9 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
     private let device = MTLCreateSystemDefaultDevice()!
     private lazy var queue = device.makeMTL4CommandQueue()!
     private lazy var link = CAMetalDisplayLink(metalLayer: layer)
+    /// Without a timing sequence, clear continuously through AppKit's transitions.
     private let cases: [Case]
+    private var continuous: Bool { cases.isEmpty }
     private var current = 0
     /// Frames of this case so far. It resumes at zero.
     private var step = -30
@@ -65,6 +67,15 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
         window.contentView?.wantsLayer = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        if continuous {
+            window.setContentSize(NSSize(width: 800, height: 600))
+            window.title = "AppKit control"
+            link.preferredFrameLatency = 1
+            updateSize()
+            link.delegate = self
+            link.add(to: .main, forMode: .common)
+            return
+        }
         // Let the previous fixture's fullscreen Space close before entering ours.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             self.window.toggleFullScreen(nil)
@@ -72,22 +83,31 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {
-        let view = window.contentView!
-        layer.contentsScale = window.backingScaleFactor
-        layer.drawableSize = view.convertToBacking(view.bounds).size
+        guard !continuous else { return }
+        updateSize()
         link.preferredFrameLatency = 1
         link.delegate = self
         link.add(to: .main, forMode: .common)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        if continuous { updateSize() }
+    }
+
+    private func updateSize() {
+        let view = window.contentView!
+        layer.contentsScale = window.backingScaleFactor
+        layer.drawableSize = view.convertToBacking(view.bounds).size
     }
 
     private static func red(_ part: Int) -> Double { 0.09 + 0.01 * Double(part) }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update)
     {
-        guard !link.isPaused, current < cases.count else { return }
+        guard !link.isPaused, continuous || current < cases.count else { return }
         let callback = CACurrentMediaTime()
         let drawable = update.drawable
-        let delay = callback + cases[current].drawAfter - CACurrentMediaTime()
+        let delay = continuous ? 0 : callback + cases[current].drawAfter - CACurrentMediaTime()
         if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         let allocator = device.makeCommandAllocator()!
         let command = device.makeCommandBuffer()!
@@ -121,6 +141,7 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
         queue.commit([command], options: options)
         queue.signalDrawable(drawable)
         drawable.present()
+        if continuous { return }
         if step >= 0 {
             frames.append(
                 Frame(

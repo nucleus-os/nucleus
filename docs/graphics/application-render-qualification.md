@@ -302,10 +302,10 @@ on device. Package verification alone cannot establish device behavior.
 
 ## Mac window transitions
 
-**Open.** The [window transition plan](../platforms/macos/macos-window-transition-plan.md)
-owns implementation. The existing fullscreen assertions check settled
-bounds. They do not establish continuity. Keep transition evidence here
-and compare with the [steady-state reference](../frameworks/ui/native-layout-qualification.md#direct-and-composited-presentation).
+The [Mac presenter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)
+waits for the resized window's own publication. Repeat the checks below
+against the [steady-state reference](../frameworks/ui/native-layout-qualification.md#direct-and-composited-presentation).
+Settled fullscreen bounds alone cannot establish continuity.
 
 ### Capture the transition
 
@@ -316,6 +316,17 @@ with a focused filter for each visible case. Record the fixture, revision,
 run ID, macOS and Metal builds, display and GPU, logical and backing
 sizes, scale, refresh, power policy, desktop load and animation settings.
 Keep raw captures under `.nucleus/`.
+
+Run `--filter ApplicationSceneTests/windowTransitions`. The
+[fixture](../../integration-tests/mac-host/Fixtures/MacHostFixtureApp/WindowTransition.swift)
+starts a continuously cleared AppKit Metal window, then a production
+Swift window. Each starts at 800 × 600 points, enters and exits twice,
+resizes in steps, reverses, hides and changes size while hidden. Only
+the Swift scene draws labels and corner marks. Check all four hit
+targets, both lower marks, backing extent, intermediate layout activity
+and confirmed fullscreen state. Invoke both failure callbacks in their
+surviving states. The original `metalResume` still starts drawing only
+after fullscreen entry.
 
 1. Use a dim, nonflashing scene with a continuous background, distinct
    corner marks, text, a hit target and a small changing revision mark.
@@ -368,6 +379,94 @@ time, missed intervals, target offset and longest late run per launch.
 Separate a changed display path from a resize regression. Investigate
 repeatable regressions beyond baseline variation before closing the
 work. Never turn physical latency into a headless test assertion.
+
+### Transition measurements
+
+**December 31, 2026 UTC.** Start at `020bcf674` with the diagnostic
+fixture. On the M5 Air the observer saw a black section and a jump
+only in Nucleus. The AppKit control had zero dark samples in 67 entry
+captures. Nucleus had 28 in 66 between 64 and 633 ms
+(`20261231T001016.594Z-3666346968`). The Studio control capture
+interrupted in `20261231T001010.362Z-3828489674`. Its Nucleus window
+had one dark entry sample in 60, insufficient to establish the same
+sustained loss. A capture spanning a change of aspect ratio can include
+padding. Exclude those samples in the repeat.
+
+Keeping the link and scaling contents alone still left 25 dark entry
+samples in 63 on the Air (`20261231T001355.720Z-2375845616`).
+In `20261231T001449.236Z-2788143017` the renderer started drawing
+the old viewport into a fullscreen drawable before the resized scene
+arrived. AppKit could then report occlusion for most of the animation.
+In `20261231T001609.750Z-764806931` the first new-size draw used the
+new publication. Neither entry reproduced the sustained loss.
+
+The [native window tests](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
+held a UI reply across a same-pixel scale and rate change and reversed
+it. One link, no intervening submission and two retired frames. The last
+edit matched a fresh render pixel for pixel. Duplicate geometry during
+recording admitted the original frame. A real resize refused it.
+The host and GPU suites passed on the Studio
+(`20261231T002653.906Z-3870777493`) and Air
+(`20261231T002657.916Z-153640328`).
+
+Use the M2 Ultra Studio on macOS 27.3 with the Dell S2725QC at
+2560 × 1440 points and the Air on 27.4 with 1710 × 1074 points
+below the camera. Both used 2× backing, Xcode 27C47, Metal
+32023.928, AC, low power mode off and ordinary desktop load.
+Use the original animation settings. Select 60 Hz on the Studio only
+for the test process and verify 120 Hz afterward.
+
+The final fixture samples nine interior points in its own window at
+roughly 40–50 captures per second, with no renderer logging. Count
+valid samples across two entries and two exits. Each run also checked
+the settled scene after changing size while hidden. The reported time
+to aligned layout and visible marks can include the Spaces animation.
+It cannot establish the first sharp frame on the panel.
+
+| Display | Run | Dark / valid, AppKit | Dark / valid, Nucleus | Nucleus missing | Layouts during resize |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Studio 120 Hz | `20261231T002906.431Z-3092682946` | 0 / 231 | 0 / 243 | 4 | 24 |
+| Studio 60 Hz | `20261231T002734.461Z-1440845596` | 0 / 231 | 0 / 241 | 4 | 21 |
+| Air 60 Hz | `20261231T002747.335Z-61839143` | 0 / 259 | 0 / 253 | 4 | 28 |
+
+The separate HUD runs still showed Direct on the Studio at 120 Hz
+(`20261231T002323.984Z-1013925889`) and the Air
+(`20261231T002318.690Z-3485067129`). The three runs above timed
+720 edits after two seconds idle without HUD or capture. Compare the
+previous fullscreen medians of 15.70, 32.16 and 32.80 ms respectively.
+For the windowed comparison, temporarily skip the fullscreen toggle or
+toggle at frames 30 and 120, wait past frame 210 and require windowed
+bounds in both cases. Studio `20261231T002411.437Z-2534183640` and
+Air `20261231T002406.551Z-2154848246` each launched one of each.
+
+Time the move edit to drawable presentation and callback to submission
+in ms, median / p99. Offset is median drawable time minus target in µs.
+Late counts offsets beyond half a period, followed by longest run.
+All seven launches reported zero gaps in 719 pairs. Missed physical
+intervals remain unknown because some drawables returned no timestamp.
+
+| Display and path | Edit | Submit | Offset | Late / run | Untimed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Studio 120 fullscreen | 15.75 / 15.88 | 2.32 / 3.53 | 23 | 1 / 1 | 2 |
+| Studio 60 fullscreen | 32.27 / 32.70 | 2.89 / 3.82 | 2 | 0 / 0 | 2 |
+| Air fullscreen | 32.84 / 32.95 | 1.63 / 2.11 | 67 | 0 / 0 | 2 |
+| Studio 120 windowed | 24.84 / 24.91 | 2.40 / 3.35 | 40 | 1 / 1 | 5 |
+| Studio 120 returned | 24.85 / 24.90 | 2.42 / 3.28 | 40 | 0 / 0 | 4 |
+| Air windowed | 49.94 / 50.01 | 1.81 / 2.50 | 68 | 0 / 0 | 3 |
+| Air returned | 49.94 / 50.01 | 1.75 / 2.26 | 69 | 0 / 0 | 3 |
+
+Each fullscreen clear control met all 88 timed targets out of 90,
+with median callback to presentation of 15.80, 32.35 and 32.89 ms.
+These launches showed no sustained extra refresh after the round trip.
+The [intermittent backlog](../frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
+remains a separate observation.
+
+**Limits.** A second screen on one Mac, moving across color ranges,
+alternate Reduce Motion settings, physical pointer drags, actual
+Spaces failure or interruption, and attended post-fix verification
+remain unmeasured. Stepped resizing exercises changing geometry but
+cannot reproduce AppKit's tracking loop. Window captures cannot rule
+out a flash or a jump in the system animation or between samples.
 
 ## Evidence
 

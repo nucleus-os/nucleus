@@ -146,7 +146,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         let scale = Double(nsWindow.backingScaleFactor)
         let width = max(1, Double(size.width))
         let height = max(1, Double(size.height))
-        presenter.timingDisplay = nsWindow.screen.flatMap { screen in
+        let display: (UInt64, WindowFrameProbe.Refresh)? = nsWindow.screen.flatMap { screen in
             guard
                 let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
                     as? NSNumber
@@ -157,9 +157,14 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 shortest == 0 ? .unknown : (shortest == longest ? .fixed(shortest) : .variable)
             return (number.uint64Value, rate)
         }
-        presenter.resize(
-            width: width, height: height, scale: scale,
-            maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0)
+        guard
+            presenter.resize(
+                MacWindowGeometry(
+                    size: CGSize(width: width, height: height),
+                    backing: view.convertToBacking(view.bounds).size,
+                    scale: scale, maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0,
+                    displayID: display?.0, refresh: display?.1 ?? .unknown))
+        else { return }
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         window.setSurfaceAssociation(
             WindowSurfaceAssociation(
@@ -215,12 +220,15 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     // MARK: NSWindowDelegate
 
-    func windowDidEnterFullScreen(_ notification: Notification) {
-        window.confirmFullScreen(true)
-    }
+    func windowDidEnterFullScreen(_ notification: Notification) { reconcileFullScreen() }
+    func windowDidExitFullScreen(_ notification: Notification) { reconcileFullScreen() }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { reconcileFullScreen() }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { reconcileFullScreen() }
 
-    func windowDidExitFullScreen(_ notification: Notification) {
-        window.confirmFullScreen(false)
+    private func reconcileFullScreen() {
+        guard !isClosed else { return }
+        viewGeometryDidChange()
+        window.confirmFullScreen(nsWindow.styleMask.contains(.fullScreen))
     }
 
     func windowDidChangeScreen(_ notification: Notification) {

@@ -10,8 +10,8 @@ import Renderer
 import RendererMetal
 import QuartzCore
 
-/// One render-loop delegate per output. Link identity separates successive
-/// attachments. Submitted frames keep their own slot until GPU completion.
+/// A visible layer keeps its clock across resizes. The attachment generation
+/// fences recording, while submitted frames keep their slots until completion.
 final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLinkDelegate,
     MetalPresentation
 {
@@ -25,6 +25,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var demand = MacFrameDemand()
     private var sampling = false
     private var changingRange = false
+    private var needsLayout = false
     var publication: ScenePublication?
     /// At most one unused update, confined to this render loop. Its UI
     /// reply can draw until the deadline or the next update, whichever
@@ -59,25 +60,55 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func configure(_ value: MacAttachment, publication: ScenePublication?) {
-        invalidate()
         guard value.output.gate.accepts(value.generation) else { return }
+        let geometry = value.geometry
+        let old = attachment?.geometry
+        if !value.visible || attachment?.layer !== value.layer
+            || old?.displayID != geometry.displayID
+        {
+            invalidate()
+        }
+        if old?.refresh != geometry.refresh || old?.maximumFPS != geometry.maximumFPS {
+            previous = nil
+        }
+        offered = nil
+        changingRange = false
+        probe = nil
         attachment = value
+        needsLayout = value.needsLayout
         self.publication = publication
-        core.attachOutputGeometry(
-            outputID: outputID, logicalX: 0, logicalY: 0,
-            logicalWidth: value.width, logicalHeight: value.height,
-            pixelWidth: UInt32(max(1, (value.width * value.scale).rounded())),
-            pixelHeight: UInt32(max(1, (value.height * value.scale).rounded())),
-            fractionalScale: value.scale)
+        if old?.pixels != geometry.pixels {
+            core.attachOutputGeometry(
+                outputID: outputID, logicalX: 0, logicalY: 0,
+                logicalWidth: geometry.size.width, logicalHeight: geometry.size.height,
+                pixelWidth: UInt32(geometry.pixels.width),
+                pixelHeight: UInt32(geometry.pixels.height),
+                fractionalScale: geometry.scale)
+        } else if value.visible {
+            // Keep the output history, but owe a whole image even when
+            // restoring a layer at its previous size.
+            core.updateOutputGeometry(
+                outputID: outputID, logicalX: 0, logicalY: 0,
+                logicalWidth: geometry.size.width, logicalHeight: geometry.size.height,
+                fractionalScale: geometry.scale)
+        }
         guard value.visible else { return }
-        let clock = CAMetalDisplayLink(metalLayer: value.layer)
-        clock.preferredFrameLatency = 1
-        clock.preferredFrameRateRange = CAFrameRateRange(upTo: value.maximumFPS)
-        clock.delegate = self
-        link = clock
         demand.requested = true
         demand.drawing = .redraw
+        if let link {
+            if old?.maximumFPS != geometry.maximumFPS {
+                link.preferredFrameRateRange = CAFrameRateRange(upTo: geometry.maximumFPS)
+            }
+            link.isPaused = false
+            return
+        }
+        let clock = CAMetalDisplayLink(metalLayer: value.layer)
+        clock.preferredFrameLatency = 1
+        clock.preferredFrameRateRange = CAFrameRateRange(upTo: geometry.maximumFPS)
+        clock.delegate = self
+        link = clock
         clock.add(to: .current, forMode: .default)
+        value.output.gate.observe?(.linkCreated)
     }
 
     func arm() {
@@ -135,8 +166,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         target.callbackNanoseconds = start
         previous = target.presentationNanoseconds
         let output = attachment.output
-        if publication == nil { demand.drawing = .none }
-        sampling = publication?.scene.isAnimating == true
+        // AppKit may keep the next submitted image for an entire Space
+        // transition. Never draw the old logical viewport at the new size.
+        if publication == nil || needsLayout { demand.drawing = .none }
+        sampling = !needsLayout && publication?.scene.isAnimating == true
         let wantsUI = demand.takeRequest(animating: sampling)
         if output.gate.offer(target, generation: attachment.generation, requested: wantsUI) {
             Task { @MainActor in output.deliver() }
@@ -151,8 +184,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             return
         }
         let texture = update.drawable.texture
-        guard texture.width == Int(max(1, (attachment.width * attachment.scale).rounded())),
-            texture.height == Int(max(1, (attachment.height * attachment.scale).rounded())),
+        guard texture.width == Int(attachment.geometry.pixels.width),
+            texture.height == Int(attachment.geometry.pixels.height),
             texture.pixelFormat == (attachment.extended ? .rgba16Float : .bgra8Unorm)
         else { return }
         offered = (target, update.drawable)
@@ -162,6 +195,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     func renderReply(to target: FrameTarget) {
+        // Only this window's reply can satisfy its layout request. Another
+        // window may have published the shared scene in the meantime.
+        if needsLayout {
+            needsLayout = false
+            demand.drawing = .redraw
+        }
         if demand.requiresPresentation { demand.drawing = .reply }
         guard let attachment, let current = offered?.target,
             attachment.output.gate.accepts(attachment.generation),
@@ -304,14 +343,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             drawable.addPresentedHandler {
                 [
                     output = attachment.output, generation = attachment.generation,
-                    display = attachment.display
+                    geometry = attachment.geometry
                 ] drawable in
                 if let (probe, id) = observation {
                     probe.observe(
                         id,
                         Self.feedback(
-                            drawable.presentedTime, display: display?.id,
-                            refresh: display?.refresh ?? .unknown))
+                            drawable.presentedTime, display: geometry.displayID,
+                            refresh: geometry.refresh))
                 }
                 guard let check, output.gate.accepts(generation) else { return }
                 if drawable.presentedTime > 0 {
