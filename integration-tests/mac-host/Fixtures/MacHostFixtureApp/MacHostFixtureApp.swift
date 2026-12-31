@@ -72,6 +72,8 @@ private struct SceneFixture: App {
 final class TransitionView: View {
     static weak var current: TransitionView?
     private(set) var layouts = 0
+    var observeLayout: ((Double, Double) -> Void)?
+    let marker = View()
     private let corners = (0..<4).map { _ in View() }
     private let label = Label()
 
@@ -81,6 +83,8 @@ final class TransitionView: View {
         backgroundColor = Color(0.13, 0.17, 0.21, 1)
         label.textColor = Color(0.66, 0.68, 0.70, 1)
         addSubview(label)
+        marker.backgroundColor = Color(0.32, 0.43, 0.5, 1)
+        addSubview(marker)
         for corner in corners {
             corner.backgroundColor = Color(0.24, 0.39, 0.46, 1)
             addSubview(corner)
@@ -90,6 +94,7 @@ final class TransitionView: View {
     override func layout() {
         layouts += 1
         let w = bounds.width, h = bounds.height
+        observeLayout?(w, h)
         for (i, corner) in corners.enumerated() {
             corner.frame = Rect(
                 x: i % 2 == 0 ? 0 : w - 64, y: i < 2 ? 0 : h - 64, width: 64, height: 64)

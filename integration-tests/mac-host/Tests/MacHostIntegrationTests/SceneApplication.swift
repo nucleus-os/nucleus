@@ -194,6 +194,16 @@ final class SceneApplication {
     /// Have the scene go on from where it rests.
     func resume() { if !app.isTerminated { kill(processID, SIGUSR1) } }
 
+    func reopen() async throws {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let reopened = try await NSWorkspace.shared.openApplication(
+            at: root.appendingPathComponent("MacHostFixtureApp.app"), configuration: configuration)
+        guard reopened.processIdentifier == processID else {
+            throw Failure(description: "Reopening replaced the fixture process")
+        }
+    }
+
     func stop() {
         if !app.isTerminated { app.terminate() }
     }

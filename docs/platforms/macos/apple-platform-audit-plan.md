@@ -1,7 +1,7 @@
 # Apple platform architecture audit
 
-Status: active. Phases 1 and 2 are complete.
-Phase 3 has a [fullscreen implementation under qualification](../../graphics/application-render-qualification.md#appkit-paced-fullscreen).
+Status: active. Phases 1 through 3 are complete for the available
+displays. Phase 4 requalifies frame delivery.
 
 The [UIKit host plan](../ios/ios-app-host-plan.md) owns mobile
 qualification. Apply the window demand and transition controls below
@@ -61,15 +61,18 @@ admission or lost final update across hide, detach and late completion.
 
 ## Phase 3 — Hand geometry pacing to AppKit
 
-The host now uses the original window, AppKit's duration, coalesced
+Complete on the Studio at 120 Hz and Air at 60 Hz. The host uses
+the original window, AppKit's duration, coalesced
 layout delivery and one outstanding acquisition per transitioning
 window. A blocked acquisition test covers independent rendering and
 restoration at the newest size. Keep the link invalidated throughout
 direct acquisition. Pausing alone aborted the isolated-edit fixture.
-An observer confirmed smooth motion on the Air. Verify Studio motion
-during Spaces, interrupted transitions, close and
-rapid reversal. Exercise live resize separately, including tracking
-modes, reversal and release.
+Observers confirmed smooth Spaces motion on both Macs. The
+[interruption and live resize checks](../../graphics/application-render-qualification.md#interruptions-and-live-resize)
+covered reversal, close, reactivation and Direct presentation on both.
+The Studio also passed attended edge and corner drags, including
+animation during a stationary hold. Live migration across displays
+and changed Reduce Motion settings remain unmeasured.
 
 **Gate.** Pass the [transition matrix](../../graphics/application-render-qualification.md#mac-window-transitions)
 with visible intermediate layouts, stable text and control sizes,

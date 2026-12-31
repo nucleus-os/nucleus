@@ -7,7 +7,9 @@ import QuartzCore
 /// report what the Spaces animation does outside that window.
 @MainActor
 enum WindowTransition {
-    static let scenes = ["transition", "immersive", "immersive-close"]
+    static let scenes = [
+        "transition", "immersive", "immersive-close", "reverse", "close-entering", "live-resize",
+    ]
 
     static func start() {
         Task { @MainActor in
@@ -27,6 +29,26 @@ enum WindowTransition {
             let metal = view.layer as? CAMetalLayer
         else { print("missing key Metal window", NSApp.keyWindow as Any); return false }
         let original = view.bounds.size
+        if CommandLine.arguments.contains("live-resize") {
+            return try await resize(window, view, metal)
+        }
+        if CommandLine.arguments.contains("reverse") {
+            return try await reverse(window, view, metal)
+        }
+        if CommandLine.arguments.contains("close-entering") {
+            guard let scene = TransitionView.current?.window else { return false }
+            let other = NSWindow(
+                contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
+            other.isReleasedWhenClosed = false
+            other.orderBack(nil)
+            defer { other.close() }
+            guard scene.requestPresentation(.fullScreen) else { return false }
+            try await Task.sleep(for: .milliseconds(180))
+            print("summary close entering layouts=\(TransitionView.current?.layouts ?? 0)")
+            window.close()
+            try await Task.sleep(for: .seconds(1))
+            return !window.isVisible && !scene.isFullScreen && !scene.supportsImmersivePresentation
+        }
         if CommandLine.arguments.contains("immersive-close") {
             guard let sceneWindow = TransitionView.current?.window else { return false }
             let options = NSApp.presentationOptions
@@ -135,6 +157,121 @@ enum WindowTransition {
                 && window.styleMask.contains(.fullScreen) == (phase == "enter")
         }
         return ok && view.bounds.size == original
+    }
+
+    private static func reverse(_ native: NSWindow, _ view: NSView, _ metal: CAMetalLayer)
+        async throws -> Bool
+    {
+        guard let root = TransitionView.current, let scene = root.window else { return false }
+        let size = view.bounds.size
+        let options = NSApp.presentationOptions
+        var changes = [WindowPresentationMode]()
+        scene.onPresentationModeChange = { changes.append($0) }
+        for mode in [WindowPresentationMode.fullScreen, .immersive] {
+            changes.removeAll()
+            guard scene.requestPresentation(mode) else { return false }
+            try await Task.sleep(for: .milliseconds(160))
+            guard scene.requestPresentation(.windowed) else { return false }
+            if mode == .immersive {
+                try await Task.sleep(for: .milliseconds(60))
+                guard scene.requestPresentation(mode) else { return false }
+                try await Task.sleep(for: .seconds(1))
+                guard scene.presentationMode == mode, scene.requestPresentation(.windowed) else {
+                    return false
+                }
+            }
+            try await Task.sleep(for: .seconds(2))
+            print("summary reverse \(mode) changes=\(changes) size=\(view.bounds.size)")
+            guard scene.presentationMode == .windowed, view.bounds.size == size,
+                !native.styleMask.contains(.fullScreen), NSApp.presentationOptions == options,
+                root.matches(width: size.width, height: size.height),
+                metal.drawableSize == view.convertToBacking(view.bounds).size,
+                changes.suffix(2) == [mode, .windowed]
+            else { return false }
+        }
+        // Losing activation mid-entry must cancel the animator as well
+        // as the pending confirmation and restore application chrome.
+        guard scene.requestPresentation(.immersive) else { return false }
+        try await Task.sleep(for: .milliseconds(60))
+        NSApp.hide(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        guard !NSApp.isActive, scene.presentationMode == .windowed,
+            NSApp.presentationOptions == options
+        else { return false }
+        print("transition hidden")
+        unsafe fflush(stdout)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !NSApp.isActive && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard NSApp.isActive else { return false }
+        native.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .seconds(1))
+        print(
+            "summary reactivated \(view.bounds.size) mode=\(scene.presentationMode)",
+            "active=\(NSApp.isActive) key=\(native.isKeyWindow) root=\(root.bounds)",
+            "drawable=\(metal.drawableSize) options=\(NSApp.presentationOptions == options)",
+            "aligned=\(root.matches(width: size.width, height: size.height))")
+
+        return native.isKeyWindow && scene.presentationMode == .windowed && view.bounds.size == size
+            && root.matches(width: size.width, height: size.height)
+            && metal.drawableSize == view.convertToBacking(view.bounds).size
+            && NSApp.presentationOptions == options
+    }
+
+    private static func resize(_ native: NSWindow, _ view: NSView, _ metal: CAMetalLayer)
+        async throws -> Bool
+    {
+        guard let root = TransitionView.current else { return false }
+        for moving in [false, true] {
+            native.title =
+                moving ? "Animated · drag corner and reverse" : "Static · drag edge and reverse"
+            var tracking = 0
+            var growth = 0
+            var shrink = 0
+            var previous = view.bounds.width
+            root.observeLayout = { width, _ in
+                guard view.inLiveResize else { return }
+                tracking += 1
+                if width > previous { growth += 1 }
+                if width < previous { shrink += 1 }
+                previous = width
+            }
+            defer { root.observeLayout = nil }
+            let marker = root.marker
+            var still = 0
+            var longestHold = 0
+            var lastSize = view.bounds.size
+            let motion =
+                moving
+                ? root.requestFrames { _ in
+                    still = view.inLiveResize && lastSize == view.bounds.size ? still + 1 : 0
+                    lastSize = view.bounds.size
+                    longestHold = max(longestHold, still)
+                    let x = 100 + 40 * sin(CACurrentMediaTime() * 2)
+                    marker.frame = Rect(x: x, y: 100, width: 12, height: 12)
+                } : nil
+            try await Task.sleep(for: .seconds(8))
+            native.title = "Release to check the final layout"
+            motion?.cancel()
+            marker.frame = .zero
+            var size: CGSize
+            var pixels: (covered: Bool, corners: Bool, transparent: Bool)?
+            repeat {
+                while view.inLiveResize { try await Task.sleep(for: .milliseconds(50)) }
+                size = view.bounds.size
+                try await Task.sleep(for: .milliseconds(400))
+                pixels = try await sample(native)
+            } while view.inLiveResize || size != view.bounds.size
+            print(
+                "summary resize animated=\(moving) tracking=\(tracking) growth=\(growth) shrink=\(shrink) heldFrames=\(longestHold) size=\(size) drawable=\(metal.drawableSize) corners=\(pixels?.corners == true) aligned=\(root.matches(width: size.width, height: size.height))"
+            )
+            guard metal.drawableSize == view.convertToBacking(view.bounds).size,
+                root.matches(width: size.width, height: size.height),
+                pixels?.covered == true, pixels?.corners == true
+            else { return false }
+        }
+        return true
     }
 
     private static func immersive(_ native: NSWindow, _ view: NSView, _ metal: CAMetalLayer)

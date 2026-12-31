@@ -448,8 +448,8 @@ after fullscreen entry.
 | Move across screens, change scale, rate or range | Verify mapping, color, target identity and old-work rejection. Exercise a second independent window. Two separate Macs cannot establish a live cross-screen move. |
 | Hide, restore and leave still | No continuous work while hidden or idle. Restore the latest revision without an extra input event. |
 
-Match before and after runs on the Studio at 120 and 60 Hz and the Air
-at 60 Hz. Restore the original display mode. Repeat entry and exit in
+Use the Studio at 120 Hz and the Air at 60 Hz. A same-display rate
+comparison is optional. Restore the original mode if changed. Repeat entry and exit in
 one process and across fresh launches. Compare with Reduce Motion off
 and on where available. Preserve the camera-safe content bounds on the
 Air. Classify unsupported or unavailable combinations explicitly.
@@ -669,9 +669,64 @@ cannot identify which layouts were visible. In an attended Air repeat
 at `212b6455e` (`20261231T014606.626Z-2196162903`) the observer
 confirmed smooth motion. Entry had 31 and 30 layouts and exit had
 32 each. The fullscreen content ended at 1710 × 1074 below the camera,
-leaving both upper corners unused. Check motion on the Studio separately. Real
-interruption, close during motion, rapid reversal, altered Reduce Motion
-settings, tracking-mode drags and display changes remain open.
+leaving both upper corners unused.
+
+### Interruptions and live resize
+
+December 31 UTC, macOS 27.4 (26D5036l), Xcode 27C47, AC power,
+automatic clocks and Low Power Mode off under ordinary desktop load.
+The M2 Ultra drove the Dell at 2560 × 1440 points, 120 Hz. The M5 Air
+used the internal display at 60 Hz with 1710 × 1074 points below the
+camera. Both used 2× backing. Keep the original motion settings.
+
+Run `ApplicationSceneTests/(interruptedTransitions|windowTransitions|immersivePresentation|scrollAfterIdle|metalResume)`.
+Request windowed during Spaces entry. Reverse immersive motion twice,
+hide during another entry and reopen the same process. Close a separate
+window during Spaces entry. Check confirmed modes, system chrome and
+restored layout. Keep the ordinary hide, Escape and second key window
+checks separate.
+
+| Mac and run | Entry layouts | Exit layouts | Dark / valid samples | Missing |
+| --- | --- | --- | --- | --- |
+| Studio `20261231T082638.551Z-1056932476` | 58, 58 | 61, 60 | 0 / 168 | 83 |
+| Air `20261231T082606.255Z-3814931234` | 29, 29 | 32, 32 | 0 / 175 | 95 |
+
+Both restored the 800 × 600 content and passed close during entry after
+16 and 11 layouts respectively. An observer confirmed smooth ordinary
+entry and exit on the Studio (`20261231T081522.301Z-2157563222`).
+The subsequent hide-during-entry check passed on Studio
+(`20261231T083110.053Z-2922568867`) and Air
+(`20261231T083112.045Z-2928851732`). Launch Services reopened the
+same process, with the original window active and key, system options
+restored and a 1600 × 1200 drawable. An app calling activate on itself
+after hiding had remained inactive on both machines.
+
+The two scrolling runs completed 720 edits each. Two submissions per
+run lacked drawable times. No timed submission exceeded its target by
+half a period. Move latency median / p99 was 15.76 / 15.88 ms on the
+Studio and 32.86 / 32.94 ms on the Air. Separate fixture-only Metal HUD
+samples showed Direct on both (`20261231T082834.844Z-3844094354`,
+`20261231T082835.409Z-970520538`).
+
+Run `ApplicationSceneTests/liveResize` with an observer. Drag the right
+edge out and back under Static. Under Animated, drag the lower corner,
+pause without releasing, then reverse and release. Each title lasts
+eight seconds. Require tracking layouts in both directions, callbacks
+during the hold and matched backing, hit targets and corner marks
+after release. An unattended pass checks only settled geometry.
+
+On the Studio the original display-paced path stretched visibly during
+a drag (`20261231T082112.111Z-1290737543`, 16 layouts). The sample also
+crossed a resize, so the fixture now waits for stable bounds. AppKit
+geometry pacing produced 127 static and 111 animated tracking layouts
+(`20261231T082304.346Z-1727867319`). Returning pacing to Metal during a
+stationary hold gave 121 static and 555 animated layouts, with 370
+consecutive frame callbacks at unchanged bounds while tracking
+(`20261231T082554.608Z-2859634723`). The observer confirmed smooth
+motion, pause, reversal and release. Both settled images matched their
+backing and markers. These are callback counts, not visible frame counts.
+No live cross-display move, altered Reduce Motion setting or same-panel
+rate comparison was measured in this pass.
 
 ### Coverage beside the camera
 

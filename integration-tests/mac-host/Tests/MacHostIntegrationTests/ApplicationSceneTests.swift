@@ -50,6 +50,28 @@ struct ApplicationSceneTests {
         }
     }
 
+    @Test func liveResize() async throws {
+        try await transition("live-resize")
+    }
+
+    @Test func interruptedTransitions() async throws {
+        try await transition("reverse")
+        try await transition("close-entering")
+    }
+
+    private func transition(_ name: String) async throws {
+        let app = try await SceneApplication(part: name)
+        defer { app.stop() }
+        if name == "reverse", try await app.measurement("transition ") == "transition hidden" {
+            try await app.reopen()
+        }
+        let result = try await app.measurement("transition end")
+        print(app.log)
+        #expect(result == "transition end ok=true")
+        app.stop()
+        try await app.awaitEnd()
+    }
+
     @Test func windowTransitions() async throws {
         for name in ["transition-control", "transition"] {
             let app = try await SceneApplication(part: name)

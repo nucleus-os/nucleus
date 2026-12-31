@@ -56,6 +56,32 @@ import class Layers.InMemoryCommitSink
         #expect(changes == [.immersive, .windowed])
     }
 
+    @Test func reversingPresentationKeepsOnlyTheLastDestination() {
+        let window = Window(title: "Display")
+        var changes: [WindowPresentationMode] = []
+        window.onPresentationModeChange = { changes.append($0) }
+        window.fullScreenDestination = true
+        #expect(window.requestPresentation(.windowed))
+        #expect(window.fullScreenDestination == false)
+        #expect(!window.requestPresentation(.immersive))
+        window.toggleFullScreen()
+        #expect(window.fullScreenDestination == true)
+        window.fullScreenDestination = nil
+
+        var requests: [Bool] = []
+        window.requestImmersive = {
+            requests.append($0)
+            return true
+        }
+        #expect(window.requestPresentation(.immersive))
+        window.toggleFullScreen()
+        window.toggleFullScreen()
+        #expect(requests == [true, false, true])
+        #expect(changes.isEmpty)
+        window.confirmPresentation(.immersive)
+        #expect(changes == [.immersive])
+    }
+
     @Test func fullscreenFollowsHostConfirmation() {
         let window = Window(title: "Display")
         var requests: [Bool] = []

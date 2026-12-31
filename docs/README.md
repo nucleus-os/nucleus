@@ -458,7 +458,7 @@ consumed no repaint deadlines. This completes the structural checks in
 
 **Next on macOS.** Follow the
 [Apple platform audit](platforms/macos/apple-platform-audit-plan.md)
-through continuous geometry and interrupted transitions, then recheck
+through frame delivery qualification and recheck
 [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
 Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
 independent of [window transitions](graphics/application-render-qualification.md#mac-window-transitions).

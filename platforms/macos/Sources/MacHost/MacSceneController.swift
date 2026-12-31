@@ -31,6 +31,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private var transition: UUID?
     private var immersive: MacImmersivePresentation?
     private var transitioning: Bool { transition != nil }
+    private var resizeClock: CADisplayLink?
+    private var movedSinceRefresh = false
+    private var resizing: Bool { resizeClock != nil }
 
     init?(
         host: NucleusMacHost,
@@ -124,6 +127,31 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     // MARK: Geometry
 
+    /// AppKit drives moving geometry. If the user holds the edge still
+    /// across a refresh, return pacing to Metal so animations keep going.
+    /// This view clock never supplies or acquires a drawable.
+    private func trackResize() {
+        movedSinceRefresh = true
+        guard !resizing else { return }
+        let clock = view.displayLink(target: self, selector: #selector(checkResize(_:)))
+        resizeClock = clock
+        clock.add(to: .main, forMode: .common)
+        presenter.setTransitioning(true)
+    }
+
+    @objc private func checkResize(_ clock: CADisplayLink) {
+        guard clock === resizeClock else { return }
+        if !movedSinceRefresh { endLiveResize() }
+        movedSinceRefresh = false
+    }
+
+    func endLiveResize() {
+        guard let resizeClock else { return }
+        resizeClock.invalidate()
+        self.resizeClock = nil
+        if !isClosed { presenter.setTransitioning(transitioning) }
+    }
+
     /// The view's size or backing scale changed: resize the drawables, tell the
     /// window and the render core, and request an asynchronous frame.
     func viewGeometryDidChange() {
@@ -152,6 +180,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                     scale: scale, maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0,
                     displayID: display?.0, refresh: display?.1 ?? .unknown))
         else { return }
+        if view.inLiveResize && !transitioning { trackResize() }
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         window.setSurfaceAssociation(
             WindowSurfaceAssociation(
@@ -219,6 +248,11 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             }
             return true
         }
+        if let immersive, immersive.exiting {
+            immersive.exiting = false
+            animateImmersive(immersive, entering: true)
+            return true
+        }
         guard host.immersiveOwner == nil, !transitioning, restoredFrame == nil,
             NSApp.isActive, let native = nsWindow as? MacApplicationWindow,
             native.isKeyWindow, native.isVisible, !native.styleMask.contains(.fullScreen),
@@ -227,7 +261,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         let session = MacImmersivePresentation(native, screen: screen)
         immersive = session
         host.immersiveOwner = self
-        session.enter { [weak self] in _ = self?.setImmersive(false) }
+        session.enter { [weak self] in self?.window.requestPresentation(.windowed) }
         guard immersive === session else { return false }
         animateImmersive(session, entering: true)
         return true
@@ -246,7 +280,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 return
             }
             self.viewGeometryDidChange()
-            self.presenter.setTransitioning(false)
+            self.presenter.setTransitioning(self.resizing)
             self.presenter.setVisible(
                 self.attached && self.nsWindow.occlusionState.contains(.visible))
             self.window.confirmPresentation(.immersive)
@@ -274,7 +308,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene.insets = SceneInsets()
         if !isClosed {
             viewGeometryDidChange()
-            presenter.setTransitioning(false)
+            presenter.setTransitioning(resizing)
             presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
         }
         window.confirmPresentation(.windowed)
@@ -341,21 +375,50 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         }
     }
 
-    func windowDidEnterFullScreen(_ notification: Notification) { reconcileFullScreen() }
-    func windowDidExitFullScreen(_ notification: Notification) { reconcileFullScreen() }
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        window.fullScreenDestination = true
+    }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        window.fullScreenDestination = false
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        reconcileFullScreen(success: true)
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        reconcileFullScreen(success: true)
+    }
     func windowDidFailToEnterFullScreen(_ window: NSWindow) { reconcileFullScreen() }
     func windowDidFailToExitFullScreen(_ window: NSWindow) { reconcileFullScreen() }
 
-    private func reconcileFullScreen() {
+    private func reconcileFullScreen(success: Bool = false) {
         guard !isClosed, immersive == nil else { return }
         if transitioning {
             transition = nil
-            presenter.setTransitioning(false)
+            presenter.setTransitioning(resizing)
             presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
         }
         if !nsWindow.styleMask.contains(.fullScreen) { restoredFrame = nil }
         viewGeometryDidChange()
-        window.confirmFullScreen(nsWindow.styleMask.contains(.fullScreen))
+        let active = nsWindow.styleMask.contains(.fullScreen)
+        if !success { window.fullScreenDestination = nil }
+        window.confirmFullScreen(active)
+        // AppKit ignores another toggle inside its completion notification.
+        // Include requests made by confirmation observers in the reversal.
+        guard let destination = window.fullScreenDestination else { return }
+        if destination == active {
+            window.fullScreenDestination = nil
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self, !self.isClosed, let latest = self.window.fullScreenDestination
+            else { return }
+            self.window.fullScreenDestination = nil
+            if latest != active {
+                self.window.requestPresentation(latest ? .fullScreen : .windowed)
+            }
+        }
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -392,8 +455,10 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func close() {
         guard !isClosed else { return }
         isClosed = true
+        endLiveResize()
         window.requestImmersive = nil
         window.requestFullScreen = nil
+        window.fullScreenDestination = nil
         restoreImmersive()
         window.confirmFullScreen(false)
         presenter.detach()

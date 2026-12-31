@@ -60,6 +60,7 @@ final class MacSceneView: NSView {
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         controller?.viewGeometryDidChange()
+        controller?.endLiveResize()
         // A failed last layout may have no further geometry event.
         controller?.requestFrame()
     }

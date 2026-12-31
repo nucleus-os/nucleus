@@ -2023,6 +2023,18 @@ installing the link again. An outstanding wait never occupies the
 render thread. Ordinary occlusion suspension resumes after the animation.
 Panels and Reduce Motion use the system transition.
 
+During a live resize, each changed size uses the same geometry handoff.
+A view display link watches for a refresh without motion in the tracking
+loop. It never supplies drawables. A stationary hold or release gives
+pacing back to Metal, so animation continues while the edge stays put.
+Resuming the drag hands the next size to AppKit again.
+
+During a Spaces transition, keep the latest requested destination
+separate from the confirmed mode. After AppKit confirms, dispatch a
+pending reversal on the next main actor turn. Failure and close clear
+the pending request. Immersive motion can reverse directly, and only
+the current animation may confirm its destination.
+
 Ordinary fullscreen uses a Space managed by AppKit. An explicit immersive
 request instead borrows application presentation options for the key
 window in its current Space. The same geometry handoff drives the
