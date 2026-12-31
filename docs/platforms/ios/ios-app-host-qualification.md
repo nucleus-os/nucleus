@@ -154,6 +154,43 @@ physical load, peak resident bytes, OS termination and restoration, and
 background GPU submission on a phone remain unmeasured. The cache ceiling
 is provisional pending those measurements.
 
+## Interaction and accessibility
+
+December 31, 2026 UTC, Phase 5 changes based on `6a0f6cf50`. Use the
+[five Simulator tasks](#scene-and-resource-lifetimes) with the same
+toolchain. Each task launches a fresh process with `--interaction` after
+the background round trip. Its [fixture](../../../integration-tests/ios/Fixtures/MobileProbe/InteractionCheck.swift)
+injects samples and commands at the UIKit adapter boundary, becomes the
+native first responder and calls the actual UITextInput and accessibility
+objects. The Simulator still uses recorded frames.
+
+Studio run `20261231T034522.311Z-2539277536` passed all five layouts,
+including the background round trip on each and the multiwindow checks
+on each tablet. The unsigned device build and the shared Mac Metal
+presentation suite passed in the same run. Follow-up
+`20261231T034847.310Z-1713822039` exercised replacement during editing
+on the mini. The new responder rejected both old focus ranges, accepted
+new input and left the detached accessibility action inert.
+
+| Area | Automated check | Still required |
+| --- | --- | --- |
+| Contacts | Concurrent finger and stylus, distinct sequences, ordered pressure samples, independent cancellation, stale lift, mouse and button activation | Physical Pencil, pointer hover, wheel direction and trackpad momentum. Only confirmed Pencil samples enter the scene. Predictions are unused. |
+| Editing | Tap focus, Japanese marked text across a bounds swap, commit and cancellation, emoji selection, replacement, Command-Z, multiline return, delete, secure context refusal and stale range rejection | Type with a real IME and hardware keyboard. Check candidate geometry, bidirectional selection, correction suggestions and dictation. UIKit supplies committed text and replacements. |
+| Environment | Override the text category and compare motion preference with UIKit. Intersect synthetic docked and floating keyboard rectangles with the scene. | Change Reduce Motion during a transition. Move a real floating keyboard over the caret and rotate. Leave the inset contract unchanged until observed. |
+| Accessibility | Activate a button, focus a password field, check stable element identity, suppress the secure value and reject actions from a replaced surface | Check VoiceOver reading order, spoken feedback, focus after removal and editing rotor behavior. |
+| Back | Preview, swap bounds, cancel without losing text, ignore a late end and commit once on the next attempt | Exercise a real edge swipe and system interruption. Use the focused stack once [navigation](../../frameworks/application-navigation-plan.md) supplies it. |
+
+On a signed device, wait for the first presentation report and press
+Open. Edit Title, Password and Notes. Use disposable text. Dismiss the
+keyboard first, then cancel and repeat the leading-edge gesture. Check
+that cancellation preserves the field contents. On tablets repeat with
+two active scenes and external input. Neither a phone nor a tablet has
+physical interaction evidence yet.
+
+Linux UI run `20261231T034243.423Z-3545400845` covered cancellation
+with queued input and reused the Android host lifecycle result. Studio
+Mac host run `20261231T034249.997Z-3037542095` passed.
+
 ## Simulator decision
 
 Use deterministic scene recording for now. The raster readback proves

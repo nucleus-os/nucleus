@@ -33,6 +33,7 @@ func manifest(d macroot.Mobile) string {
 <key>MinimumOSVersion</key><string>%[4]s</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 <key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
 <key>UIApplicationSceneManifest</key><dict>
 <key>UIApplicationSupportsMultipleScenes</key><true/>
 <key>UISceneConfigurations</key><dict/>

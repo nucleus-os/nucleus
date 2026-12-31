@@ -1,9 +1,9 @@
 # iOS and iPadOS application host plan
 
-Status: active. Phase 4 has [lifecycle coverage](ios-app-host-qualification.md#scene-and-resource-lifetimes)
-in Simulator and the shared Apple presenter. Phase 5 is next for
-Simulator development. Physical Metal 4 validation, scene recovery and
-memory measurements remain open for Phases 2–4.
+Status: active. Phase 5 has [interaction coverage](ios-app-host-qualification.md#interaction-and-accessibility)
+in Simulator. Native input and assistive technology checks remain open
+alongside the physical gates for Phases 2–4. Phase 6 is next for
+Simulator development.
 
 ## Invariant
 
@@ -106,6 +106,11 @@ Show bounded growth over repeated cycles, eventual release, zero
 background submissions and continued progress in the other scene.
 
 ## Phase 5 — Integrate interaction and accessibility
+
+The UIKit adapter drives the existing gesture arena, text editors and
+semantic tree. The fixture owns the back preview until the portable
+navigation stack supplies an eligible operation. Keep that integration
+in the [navigation plan](../../frameworks/application-navigation-plan.md#phase-4--integrate-native-back-and-dismissal).
 
 Route stable touch identities, cancellation, coalesced samples, gesture
 arbitration, pointer and keyboard input through existing NucleusUI

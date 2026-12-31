@@ -321,7 +321,8 @@ The [UIKit host plan](platforms/ios/ios-app-host-plan.md) targets iOS 27
 and iPadOS 27. Collider builds distinct device and Simulator probes.
 The [mobile qualification matrix](platforms/ios/ios-app-host-qualification.md)
 records two phone and three tablet Simulator configurations, multiwindow
-recovery and the pending Metal 4 phone check. UIKit
+recovery, UIKit editing and accessibility checks, and the pending Metal 4
+phone check. UIKit
 and AppKit share Apple presentation. Run the Mac controls at each
 shared change. Tablet development proceeds in Simulator while physical
 tablet qualification stays open. This track is independent of Windows,

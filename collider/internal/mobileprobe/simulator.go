@@ -122,9 +122,9 @@ func simulator(app, suffix, model string) task.Task {
 			if !strings.Contains(result, "MobileProbe passed recorded=2 resumed=1 presentation=unmeasured") {
 				return nil, fmt.Errorf("missing successful scene resume")
 			}
-			phases := []string{"sessions", "restore"}
-			if strings.HasPrefix(model, "iPhone") {
-				phases = nil
+			phases := []string{"interaction"}
+			if !strings.HasPrefix(model, "iPhone") {
+				phases = append(phases, "sessions", "restore")
 			}
 			for _, phase := range phases {
 				output, err := run(ctx, "launch", "--console", id, identifier, "--"+phase)
@@ -132,7 +132,7 @@ func simulator(app, suffix, model string) task.Task {
 					return nil, err
 				}
 				fmt.Fprintln(env.Log, output)
-				if !strings.Contains(output, "MobileProbe passed "+phase+" ") {
+				if !strings.Contains(output, "MobileProbe passed "+phase) {
 					return nil, fmt.Errorf("missing successful %s check: %s", phase, output)
 				}
 				result += "\n" + output

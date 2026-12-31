@@ -109,8 +109,9 @@ Keep window close, application quit and history navigation distinct.
 - macOS, Linux and Windows use the window's command and responder path for
   keyboard, mouse and supported trackpad actions. Preserve editor shortcuts
   and native window management.
-- A future iOS host maps interactive back gestures, scene activation and
-  system presentation to the same contract. Qualify it with that host.
+- Connect the [UIKit edge gesture](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+  to the focused stack. Replace the fixture's preview owner and qualify
+  system presentation, scene interruption and interactive dismissal.
   Its availability does not gate Android or desktop work.
 
 **Gate.** On the emulator and an authorized physical Android device, verify

@@ -248,6 +248,16 @@ import Testing
 
     // MARK: - Input
 
+    @Test func cancelledInputCannotReachTheNextAttachment() throws {
+        let harness = makeHarness()
+        _ = try harness.scene.runFrame(frame(1))
+        harness.view.setNeedsLayout()
+        harness.scene.receiveInput(motion(12, at: 1_000))
+        harness.scene.cancelInputSequences()
+        _ = try harness.scene.runFrame(frame(2))
+        #expect(harness.view.received.isEmpty)
+    }
+
     @Test func motionBetweenFramesArrivesAsOneEventWithItsHistory() throws {
         let harness = makeHarness()
         _ = try harness.scene.runFrame(frame(1))

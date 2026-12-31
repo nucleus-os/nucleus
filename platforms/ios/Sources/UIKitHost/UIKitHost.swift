@@ -140,31 +140,11 @@ final class SceneWindow: UIWindow {
 }
 
 @MainActor
-final class SceneSurface: UIView {
-    #if !targetEnvironment(simulator)
-    override class var layerClass: AnyClass { CAMetalLayer.self }
-    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
-    #endif
-    weak var connection: UIKitConnection?
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        connection?.layout()
-    }
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        connection?.layout()
-    }
-    override func safeAreaInsetsDidChange() {
-        super.safeAreaInsetsDidChange()
-        connection?.layout()
-    }
-}
-
-@MainActor
 package final class UIKitConnection {
     private weak var host: UIKitHost?
     private let native: SceneWindow
-    fileprivate private(set) var surface = SceneSurface()
+    package private(set) var surface = SceneSurface()
+    var nextContact: UInt64 = 1
     package var windowScene: UIWindowScene? { native.windowScene }
     package let scene: WindowScene
     package let window: Window
@@ -199,10 +179,11 @@ package final class UIKitConnection {
 
     private func bindSurface() {
         surface.connection = self
+        surface.bind()
         native.connection = self
         surface.registerForTraitChanges([
             UITraitDisplayScale.self, UITraitUserInterfaceStyle.self,
-            UITraitAccessibilityContrast.self,
+            UITraitAccessibilityContrast.self, UITraitPreferredContentSizeCategory.self,
         ]) {
             (view: SceneSurface, _: UITraitCollection) in view.connection?.layout()
         }
@@ -210,7 +191,7 @@ package final class UIKitConnection {
 
     package func replaceSurface() {
         guard host != nil, let controller = native.rootViewController else { return }
-        surface.connection = nil
+        surface.detach()
         let replacement = SceneSurface(frame: surface.frame)
         #if !targetEnvironment(simulator)
         output?.setVisible(false)
@@ -229,7 +210,7 @@ package final class UIKitConnection {
         #endif
     }
 
-    fileprivate func layout() {
+    func layout() {
         let size = surface.bounds.size
         let traits = surface.traitCollection
         let scale = traits.displayScale
@@ -244,14 +225,16 @@ package final class UIKitConnection {
         let safe = surface.safeAreaInsets
         scene.insets = SceneInsets(
             systemBars: .init(
-                top: safe.top, left: safe.left, bottom: safe.bottom, right: safe.right))
+                top: safe.top, left: safe.left, bottom: safe.bottom, right: safe.right),
+            keyboard: .init(bottom: surface.keyboardInset))
         // Read UIKit's process accessibility flags only on the main actor.
         unsafe scene.uiContext.updateEnvironment(
             UIEnvironment(
                 reducesMotion: UIAccessibility.isReduceMotionEnabled,
                 reducesTransparency: UIAccessibility.isReduceTransparencyEnabled,
                 increasesContrast: traits.accessibilityContrast == .high,
-                appearance: traits.userInterfaceStyle == .dark ? .dark : .light))
+                appearance: traits.userInterfaceStyle == .dark ? .dark : .light,
+                textScale: UIFontMetrics.default.scaledValue(for: 17, compatibleWith: traits) / 17))
         let rect = Rect(width: size.width, height: size.height)
         if window.frame != rect { window.setFrame(rect) }
         window.setSurfaceAssociation(
@@ -277,6 +260,7 @@ package final class UIKitConnection {
         guard host != nil else { return }
         if state == .disconnected { disconnect(); return }
         let wasVisible = foreground
+        if state != .active { surface.cancelInput() }
         foreground = state != .background
         if !foreground {
             #if !targetEnvironment(simulator)
@@ -287,6 +271,7 @@ package final class UIKitConnection {
         scene.transition(to: state)
         guard foreground, host != nil else { return }
         if state == .active { scene.makeKey(window) }
+        surface.syncFocus()
         layout()
         request()
         if state == .active { host?.onActive?(self) }
@@ -297,6 +282,7 @@ package final class UIKitConnection {
         guard foreground, let output else { return }
         do {
             try output.runFrame(target, scene: scene, window: window)
+            surface.refreshAccessibility()
         } catch {
             NucleusLogger(subsystem: "uikit").error("frame failed: \(error)")
         }
@@ -306,7 +292,7 @@ package final class UIKitConnection {
     package func disconnect() {
         guard let host else { return }
         self.host = nil
-        surface.connection = nil
+        surface.detach()
         native.connection = nil
         host.remove(native)
         #if !targetEnvironment(simulator)

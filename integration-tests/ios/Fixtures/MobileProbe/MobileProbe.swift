@@ -9,10 +9,14 @@ import SkiaGraphiteBridge
 import NucleusPresentation
 #endif
 
+private final class ProbeRoot: View {
+    var page: InteractionPage?
+}
+
 private struct ProbeApp: App {
     var body: some Scene {
         WindowGroup("Mobile") {
-            let root = View()
+            let root = ProbeRoot()
             root.backgroundColor = Color(0.12, 0.14, 0.18, 1)
             let mark = View()
             mark.backgroundColor = Color(0.2, 0.6, 0.8, 1)
@@ -36,6 +40,18 @@ final class MobileProbe: UIResponder, UIKitApplication {
             try NucleusAppRuntime.register(ProbeApp.self, on: host)
             self.host = host
             #if targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--interaction") {
+                host.onActive = { [weak self] connection in
+                    self?.host?.onActive = nil
+                    Task { @MainActor in
+                        do {
+                            try await checkInteraction(connection)
+                            self?.report("passed interaction")
+                        } catch { self?.report("failed interaction \(error)") }
+                    }
+                }
+                return true
+            }
             if CommandLine.arguments.contains("--sessions")
                 || CommandLine.arguments.contains("--restore")
             {
@@ -58,7 +74,13 @@ final class MobileProbe: UIResponder, UIKitApplication {
                     Task { @MainActor in self?.receive(id, event) }
                 }
             }
-            host.onActive = { [weak self] _ in
+            host.onActive = { [weak self] connection in
+                if let root = connection.window.contentView as? ProbeRoot, root.page == nil {
+                    let page = connection.scene.uiContext.construct { InteractionPage(root: root) }
+                    page.bind(connection.surface)
+                    root.page = page
+                }
+                guard self?.finished == false else { return }
                 Task { @MainActor in
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
                     guard let self, !self.finished else { return }
@@ -183,7 +205,6 @@ final class MobileProbe: UIResponder, UIKitApplication {
 
     private func finish(_ result: String) {
         finished = true
-        host?.onActive = nil
         WindowFrameProbe.capture = nil
         report(result)
     }

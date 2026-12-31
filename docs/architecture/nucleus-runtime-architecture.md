@@ -377,6 +377,15 @@ memory warnings to each UI context and the shared renderer.
 AppKit alone can switch to transition acquisition. Simulator builds
 exercise the same scene declarations with in-memory publication.
 
+The [UIKit surface](../../platforms/ios/Sources/UIKitHost/SceneSurface.swift)
+assigns one identity per contact. It sends confirmed samples through
+the scene's existing input queue. Cancellation drops held motion as
+well as capture. The [text responder](../../platforms/ios/Sources/UIKitHost/EditorInput.swift)
+converts UIKit positions into UTF-16 offsets scoped to one focus session.
+The retained editor owns selection, preedit and undo. Only a keyboard
+that spans the bottom edge contributes a scene inset. Accessibility
+elements follow semantic IDs and reject actions after detachment.
+
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
 A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `RenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.

@@ -381,9 +381,13 @@ open class TextField:
     /// The caret's rectangle in this view's coordinates. Also what the input
     /// method uses to place candidate UI.
     public var caretRect: Rect {
+        caretRect(atUTF16: model.selection.head)
+    }
+
+    package func caretRect(atUTF16 offset: Int) -> Rect {
         let layout = textLayout()
         if let caret = layout.caretGeometry(
-            atUTF16Offset: model.selection.head,
+            atUTF16Offset: offset,
             affinity: model.affinity,
             in: uiContext.services.textSystem
         ) {
@@ -398,7 +402,7 @@ open class TextField:
             layout.intrinsicSize.height > 0
             ? layout.intrinsicSize.height : Double(font.pointSize)
         return Rect(
-            x: textRect.origin.x + xPosition(forUTF16: model.selection.head) - scrollOffset,
+            x: textRect.origin.x + xPosition(forUTF16: offset) - scrollOffset,
             y: textRect.origin.y,
             width: 1,
             height: height)
@@ -772,6 +776,7 @@ open class TextField:
     }
 
     public var textInputCaretRect: Rect { caretRect }
+    package var textInputLength: Int { model.utf16Count }
 
     /// A secure field reports `.password` regardless of what was configured, so
     /// no adapter can be told to treat it as ordinary text.

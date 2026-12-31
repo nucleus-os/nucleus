@@ -890,9 +890,21 @@ open class TextView:
     }
 
     private var caretDocumentRect: Rect {
+        documentCaret(at: model.selection.head)
+    }
+
+    package func caretRect(atUTF16 offset: Int) -> Rect {
+        textContentView.convert(documentCaret(at: offset), to: self)
+    }
+
+    package func offset(at point: Point) -> Int {
+        documentOffset(at: textContentView.convert(point, from: self))
+    }
+
+    private func documentCaret(at offset: Int) -> Rect {
         updateDocumentLayout()
         let rect = documentLayout.caretRect(
-            atUTF16Offset: model.selection.head,
+            atUTF16Offset: offset,
             affinity: model.affinity,
             textSystem: uiContext.services.textSystem)
         syncDocumentFrame()
@@ -1077,6 +1089,7 @@ open class TextView:
     public var textInputCaretRect: Rect {
         caretRect
     }
+    package var textInputLength: Int { model.utf16Count }
 
     public var textInputContentType: TextInputContentType {
         contentType

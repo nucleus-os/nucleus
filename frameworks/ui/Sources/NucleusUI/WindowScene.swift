@@ -599,11 +599,13 @@ public final class WindowScene: ~Sendable {
     /// Cancel every captured input sequence. Hosts call this on surface leave
     /// and teardown; cancellation clears control state before references drop.
     public func cancelInputSequences() {
+        heldInput.removeAll(keepingCapacity: true)
         gestures.cancelAll()
         cancelInputSequences(where: { _ in true })
     }
 
     public func cancelInputSequences(for deviceID: InputDeviceID) {
+        heldInput.removeAll { $0.deviceID == deviceID }
         gestures.interrupt { $0.deviceID == deviceID }
         cancelInputSequences { $0.key.deviceID == deviceID }
     }

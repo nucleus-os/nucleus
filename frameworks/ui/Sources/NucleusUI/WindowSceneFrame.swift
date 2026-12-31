@@ -35,8 +35,9 @@ extension WindowScene {
     /// it, so the order the user made is the order views see. Continuous
     /// input arriving while no frame is requested dispatches at once: a scene
     /// with nothing to draw never holds input back waiting for a frame.
-    package func receiveInput(_ event: Event) {
-        guard activationState != .disconnected else { return }
+    @discardableResult
+    package func receiveInput(_ event: Event) -> EventHandling {
+        guard activationState != .disconnected else { return .notHandled }
         if event.isContinuous, uiContext.frameRequestPending,
             uiContext.frameRequestHandler != nil
         {
@@ -45,11 +46,12 @@ extension WindowScene {
             } else {
                 heldInput.append(event)
             }
-            return
+            return .handled
         }
         dispatchHeldInput()
-        dispatchRecordingTimestamp(event)
+        let result = dispatchRecordingTimestamp(event)
         handOverGestures()
+        return result
     }
 
     /// Run one frame at `time`, in the order every host follows: the input
@@ -97,13 +99,14 @@ extension WindowScene {
         }
     }
 
-    private func dispatchRecordingTimestamp(_ event: Event) {
+    @discardableResult
+    private func dispatchRecordingTimestamp(_ event: Event) -> EventHandling {
         let occurred =
             event.coalescedEvents.first?.timestampNanoseconds
             ?? event.timestampNanoseconds
         if occurred != 0, frameInputTimestamps.count < Self.frameInputTimestampLimit {
             frameInputTimestamps.append(occurred)
         }
-        _ = dispatchEvent(event)
+        return dispatchEvent(event)
     }
 }
