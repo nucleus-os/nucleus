@@ -192,13 +192,11 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     @MainActor
     fileprivate func capture(
         in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links,
-        record: (Record, inout SnapshotStorage.Links) -> Void
+        leaf: (UInt64, [Record], inout SnapshotStorage.Links) -> Void
     ) {
         func visit(_ page: Page, _ keys: inout SnapshotStorage.Links) {
             if page.shift == 0 {
-                storage.buffer(page.records, page: true, into: &keys) { children in
-                    for item in page.records { record(item, &children) }
-                }
+                leaf(page.prefix & ~15, page.records, &keys)
             } else {
                 storage.buffer(page.branches, page: true, into: &keys) { children in
                     for branch in page.branches { visit(branch, &children) }
@@ -231,7 +229,7 @@ package struct ContentBindings: Sendable {
 
     @MainActor
     fileprivate func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
-        index.capture(in: storage, into: &keys, record: storage.capture)
+        index.capture(in: storage, into: &keys, leaf: storage.bindings)
     }
 }
 
@@ -266,7 +264,7 @@ package struct LayerTable: Sendable {
         return result
     }
 
-    func contains(_ id: UInt64) -> Bool { index.contains(id) }
+    package func contains(_ id: UInt64) -> Bool { index.contains(id) }
     func index(forKey id: UInt64) -> UInt64? { index.contains(id) ? id : nil }
 
     package func detachedIDs(from old: Self) -> Set<UInt64> {
@@ -282,11 +280,16 @@ package struct LayerTable: Sendable {
 
     @MainActor
     func capture(in storage: SnapshotStorage, into keys: inout SnapshotStorage.Links) {
-        index.capture(in: storage, into: &keys) { layer, children in
-            layer.children.capture(in: storage, into: &children)
-            storage.buffer(layer.animations, into: &children)
-            storage.buffer(layer.presentation.linked.entries, into: &children)
-            storage.buffer(layer.presentation.backgroundEffectRegions.rects, into: &children)
+        index.capture(in: storage, into: &keys) { _, layers, links in
+            storage.buffer(layers, page: true, into: &links) { children in
+                for layer in layers {
+                    layer.children.capture(in: storage, into: &children)
+                    storage.buffer(layer.animations, into: &children)
+                    storage.buffer(layer.presentation.linked.entries, into: &children)
+                    storage.buffer(
+                        layer.presentation.backgroundEffectRegions.rects, into: &children)
+                }
+            }
         }
         bindings.capture(in: storage, into: &keys)
     }
@@ -310,7 +313,7 @@ package struct LayerTable: Sendable {
                 bindings[id] = layer.content == .none ? nil : layer.content
             }
             layer.content = .none
-            layer.damage.bindingOnly = false
+            layer.damage.replacedPaint = .none
             pending[id] = layer.damage.flags.any() ? layer.damage : nil
             layer.damage = DamageState()
             if index.insert(layer, id: id) {
@@ -339,7 +342,7 @@ package struct LayerTable: Sendable {
             guard case .paint(let old) = bindings[id] else { preconditionFailure() }
             if old != edit.paint { bindings[id] = .paint(edit.paint) }
             var initial = DamageState()
-            initial.bindingOnly = changed.insert(id).inserted
+            if changed.insert(id).inserted { initial.replacedPaint = old }
             pending[id, default: initial].markContent(
                 edit.damage, from: edit.damage == nil ? [] : [old])
         }

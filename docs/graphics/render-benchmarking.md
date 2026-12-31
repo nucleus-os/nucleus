@@ -2072,6 +2072,24 @@ and created three and four entries per edit respectively. These are
 CPU storage observations. See [physical publication](../frameworks/ui/native-layout-qualification.md#publication-with-plain-handles)
 for the measured frame cost.
 
+**December 31, 2026 UTC.** Repeat on the same CPU under ordinary load
+with automatic clocks. Each row gives median batch time divided by 250
+in µs. Extra bytes are the median peak charge above the held baseline.
+
+| Held paint variant | Ingest | Publish | Replace | Reclaim | Extra bytes | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Original | 14.4 | 132.9 | 0.86 | 68.1 | 88,112 | `20261231T222042.691Z-1860694654` |
+| Reuse matching pin destinations | 14.5 | 88.6 | 0.92 | 70.8 | 88,128 | `20261231T222252.268Z-4074894788` |
+| Also batch release | 14.3 | 88.3 | 0.82 | 44.1 | 88,160 | `20261231T222710.021Z-2152994038` |
+| Also freeze changes and charge the leaf index | 14.7 | 81.2 | 0.87 | 44.2 | 95,440 | `20261231T222953.131Z-2258228230` |
+
+All runs passed the structural limits with 32,250 new entries. The final
+1,000 / 10,000 layer opacity controls took 2.07 / 2.91 µs to publish
+and 1.43 / 1.81 µs to reclaim. The leaf index charge includes one slot
+per retained binding leaf even if an earlier revision lost its slot.
+The work still includes copying detached leaves and accounting for all
+their edges. No previous page must survive solely to supply a pin.
+
 Run [snapshot lifetime tests](../../frameworks/rendering/Tests/RenderModelTests/SnapshotStorageTests.swift)
 with `collider test RenderModelTests.linux-x86_64`. Hold the sole available
 revision through 256 edits and a removal, then release it. Require the last

@@ -117,6 +117,54 @@ import Testing
         #expect(paints.count == 0 && store.snapshotUsage.bytes == 0)
     }
 
+    @Test func shiftedSlotsAndOutOfOrderReturnsKeepOnlyTheRequiredPins() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost(), limits: .init(batch: 1))
+        let host = store.resourceHost
+        let paints = host.paintContents
+        let a = paints.register([PaintCommand(kind: .rect, w: 1, h: 1)], width: 1, height: 1)
+        let b = paints.register([PaintCommand(kind: .rect, w: 2, h: 1)], width: 2, height: 1)
+        let c = paints.register([PaintCommand(kind: .rect, w: 3, h: 1)], width: 3, height: 1)
+        let texture = host.snapshots.reserve()
+        let retired = RetiredTextures()
+        host.snapshots.fill(
+            texture, with: .init(raw: 87), size: .init(w: 1, h: 1), retiringInto: retired)
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [
+            .init(nodeId: 1, kind: .container, initialContent: .paint(a)),
+            .init(nodeId: 2, kind: .container, initialContent: .snapshot(texture)),
+            .init(nodeId: 3, kind: .container, initialContent: .paint(b)),
+            .init(nodeId: 4, kind: .container, initialContent: .paint(a)),
+        ]
+        try store.ingest(setup).get()
+        var first = store.publish()
+        var shift = Transaction(contextId: compositorContextId)
+        shift.removed = [.init(nodeId: 1)]
+        shift.paintReplacements = [.init(nodeId: 4, paint: c)]
+        try store.ingest(shift).get()
+        var middle = store.publish()
+        var last = Transaction(contextId: compositorContextId)
+        last.removed = [.init(nodeId: 2)]
+        last.paintReplacements = [.init(nodeId: 4, paint: b)]
+        try store.ingest(last).get()
+        var newest = store.publish()
+        for handle in [a, b, c] { paints.release(handle) }
+        host.snapshots.release(texture)
+        #expect(newest?.tree.get(4)?.content == .paint(b))
+        newest = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(paints.count == 3 && retired.take().isEmpty)
+        #expect(middle?.tree.get(4)?.content == .paint(c))
+        middle = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(paints.content(c) == nil && paints.count == 2)
+        #expect(first?.tree.get(4)?.content == .paint(a))
+        #expect(retired.take().isEmpty)
+        first = nil
+        while store.reclaimSnapshots() > 0 {}
+        #expect(retired.take() == [TextureHandle(raw: 87)])
+        #expect(paints.count == 0 && store.snapshotUsage.bytes == 0)
+    }
+
     @Test func anotherActorReturnsTheLastLeaseWithoutReleasingPaint() async throws {
         actor Reader {
             var frame: RenderSnapshot?

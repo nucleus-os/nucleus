@@ -160,6 +160,42 @@ import Testing
         #expect(scene.view.records[4] != nil && scene.view.clips[3] != held.clips[3])
     }
 
+    @Test func repeatedPaintWritesCompileFromTheReadersOwnBase() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        let paints = store.resourceHost.paintContents
+        let handles = (1...3).map {
+            paints.register([.init(kind: .image, imageHandle: UInt64($0))], width: 1, height: 1)
+        }
+        var setup = Transaction(contextId: compositorContextId)
+        setup.created = [.init(nodeId: 1, kind: .container, initialContent: .paint(handles[0]))]
+        try store.ingest(setup).get()
+        let initial = try #require(store.publish())
+        let fast = CompiledScene()
+        let slow = CompiledScene()
+        for compiler in [fast, slow] { compiler.update(initial, paints: paints) }
+        func write(_ indices: [Int]) throws {
+            var edit = Transaction(contextId: compositorContextId)
+            edit.paintReplacements = indices.map { .init(nodeId: 1, paint: handles[$0]) }
+            try store.ingest(edit).get()
+        }
+        try write([1, 0])
+        try write([2])
+        let middle = try #require(store.publish())
+        fast.update(middle, paints: paints)
+        #expect(fast.paintLookups == 0)
+        #expect(fast.affected(by: [.evict(handle: 3)]) == [1])
+        try write([0, 1])
+        let latest = try #require(store.publish())
+        for compiler in [fast, slow] {
+            compiler.update(latest, paints: paints)
+            #expect(compiler.affected(by: [.evict(handle: 2)]) == [1])
+            #expect(compiler.affected(by: [.evict(handle: 1), .evict(handle: 3)]).isEmpty)
+        }
+        #expect(fast.paintLookups == 0)
+        slow.update(initial, paints: paints)
+        #expect(slow.affected(by: [.evict(handle: 1)]) == [1])
+    }
+
     @Test func sharedPaintAndReplacement() throws {
         let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
         let paints = store.resourceHost.paintContents

@@ -458,12 +458,10 @@ consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
 **Next on Linux and macOS.** Follow
-[native frame cost Phase 3](graphics/native-frame-cost-plan.md#phase-3--test-one-representation-for-accepted-changes).
-The [table measurements](frameworks/ui/native-layout-qualification.md#where-table-frames-spend-time)
-show repeated ownership work for unchanged paints. Test bounded reuse
-through snapshot capture and retirement. Compare removal tracking with
-a direct membership check. In Phase 4 address the full rebuild caused
-by one offscreen draw.
+[native frame cost Phase 4](graphics/native-frame-cost-plan.md#phase-4--test-reuse-through-repair-and-drawing).
+After [reducing publication work](frameworks/ui/native-layout-qualification.md#publishing-accepted-changes),
+address the full rebuild caused by one offscreen draw and remeasure
+repair and paint resolution.
 Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
 to interpret [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
 Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)

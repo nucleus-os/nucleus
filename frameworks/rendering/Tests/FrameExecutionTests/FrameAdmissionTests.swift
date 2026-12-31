@@ -260,6 +260,26 @@ import Testing
         #expect(bench.admission.release(outputID: 2).isEmpty)
     }
 
+    @Test func removalSurvivesSkippedDrawingAndIndependentClaims() throws {
+        let bench = try FrameBench(outputs: [1, 2])
+        for output in UInt64(1)...2 { try bench.show(output) }
+        _ = try bench.prepare(1)
+        try bench.move(to: 8)
+        #expect(bench.dropped.isEmpty)
+        _ = try bench.prepare(2)
+        try bench.publish { change in
+            change.removed = [LayerRemoved(nodeId: 3)]
+        }
+        #expect(bench.dropped == [3])
+        #expect(bench.admission.release(outputID: 2) == [3])
+        try bench.publish { change in
+            change.removed = [LayerRemoved(nodeId: 2)]
+        }
+        #expect(bench.dropped == [2])
+        #expect(bench.admission.release(outputID: 1) == [2, 3])
+        #expect(bench.admission.release(outputID: 2).isEmpty)
+    }
+
     // MARK: - Outputs
 
     /// A host can know a display's colors before it attaches the output.

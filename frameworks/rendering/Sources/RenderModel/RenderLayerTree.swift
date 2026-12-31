@@ -50,7 +50,8 @@ package struct InvalidationFlags: Equatable, Sendable {
 package struct DamageState: Equatable, Sendable {
     /// Proven by the publishing table only when no stable state changed
     /// since the preceding publication. Valid for that one edge only.
-    package internal(set) var bindingOnly = false
+    var replacedPaint = PaintContentHandle.none
+    package var bindingOnly: Bool { !replacedPaint.isNone }
     package var flags = InvalidationFlags()
     /// Layer-local logical rectangles that cover what the content changed since
     /// the last presented frame. `nil` while `flags.content` is true means

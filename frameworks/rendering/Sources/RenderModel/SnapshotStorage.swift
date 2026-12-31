@@ -40,11 +40,19 @@ package final class SnapshotLease: Sendable {
     private let retire: @Sendable () -> Void
     package let images: [UInt64: ImageSource]
     private let registry: ObjectIdentifier
-    private let changes: [PaintContentHandle: PaintContentStore.Registration]
+    /// A contiguous pass over the drained journal. Only an isolated paint
+    /// replacement supplies the preceding handle. A general write clears it.
+    package struct Change: Sendable {
+        package let id: UInt64
+        package let previous: PaintContentHandle
+        package let paint: PaintContentHandle
+        package let registration: PaintContentStore.Registration?
+    }
+    private let changes: [Change]
 
     fileprivate init(
         images: [UInt64: ImageSource], registry: PaintContentStore,
-        changes: [PaintContentHandle: PaintContentStore.Registration],
+        changes: [Change],
         retire: @escaping @Sendable () -> Void
     ) {
         self.images = images
@@ -53,12 +61,8 @@ package final class SnapshotLease: Sendable {
         self.retire = retire
     }
 
-    /// The compiler may be starting cold or resuming after skipped
-    /// publications. This delta covers only the names this revision touched.
-    package func registration(
-        _ handle: PaintContentHandle, in store: PaintContentStore
-    ) -> PaintContentStore.Registration? {
-        registry == ObjectIdentifier(store) ? changes[handle] : nil
+    package func edits(in store: PaintContentStore) -> [Change]? {
+        registry == ObjectIdentifier(store) ? changes : nil
     }
 
     deinit { retire() }
@@ -70,6 +74,7 @@ package final class SnapshotLease: Sendable {
 final class SnapshotStorage {
     enum Key: Hashable, Sendable {
         case buffer(UInt)
+        case bindings(UInt64, UInt)
         case paint(PaintContentHandle)
         case texture(SnapshotHandle)
         case effect(UInt64)
@@ -82,7 +87,7 @@ final class SnapshotStorage {
         var links: Links = []
         // Return the delta with the root. The final reader can hand off
         // even a cold scene without dropping every registration itself.
-        var changes: [PaintContentHandle: PaintContentStore.Registration] = [:]
+        var changes: [SnapshotLease.Change] = []
         var bytes: UInt64 = 0
     }
 
@@ -110,6 +115,9 @@ final class SnapshotStorage {
     private let limits: SnapshotLimits
     private let host: SwiftResourceHost
     private var entries: [Key: Entry] = [:]
+    // One live supplier per occupied leaf prefix. This index grants no
+    // references. Dropping its page removes the hint, in any reader order.
+    private var leaves: [UInt64: Entry] = [:]
     // Enqueue whole lists in constant time, even for image catalogs with
     // many members. Each step visits just one incoming edge.
     private var pending: [Links] = []
@@ -172,32 +180,43 @@ final class SnapshotStorage {
             enqueue(root.links)
         }
         var steps = 0
-        while steps < most, !pending.isEmpty {
-            let entry = pending[pending.count - 1].removeLast()
-            if pending.last?.isEmpty == true { pending.removeLast() }
-            usage.pending -= 1
-            steps += 1
-            precondition(entry.references > 0, "Unbalanced snapshot page")
-            entry.references -= 1
-            guard entry.references == 0 else { continue }
-            enqueue(entry.children)
-            entry.children = []
-            usage.bytes -= entry.bytes
-            if entry.page { usage.pages -= 1 }
-            if entry.restoration { usage.restorationBytes -= entry.bytes }
-            entries[entry.key] = nil
-            // The reader returning its root can still hold the link.
-            // Drop every payload here on the publishing owner.
-            entry.value = nil
+        while steps < most, var links = pending.popLast() {
+            let count = min(most - steps, links.count)
+            for entry in links.suffix(count) { release(entry) }
+            if count < links.count {
+                links.removeLast(count)
+                pending.append(links)
+            }
+            usage.pending -= count
+            steps += count
         }
         return steps
+    }
+
+    private func release(_ entry: Entry) {
+        precondition(entry.references > 0, "Unbalanced snapshot page")
+        entry.references -= 1
+        guard entry.references == 0 else { return }
+        enqueue(entry.children)
+        entry.children = []
+        usage.bytes -= entry.bytes
+        if entry.page { usage.pages -= 1 }
+        if entry.restoration { usage.restorationBytes -= entry.bytes }
+        entries[entry.key] = nil
+        if case .bindings(let base, _) = entry.key, leaves[base] === entry {
+            leaves[base] = nil
+        }
+        // The reader returning its root can still hold the link.
+        // Drop every payload here on the publishing owner.
+        entry.value = nil
     }
 
     /// Source changes can keep both the layer revision and image handle.
     /// Reuse the immutable catalog across pure geometry and material edits.
     func trackImages(
         _ changes: Set<UInt64>, in tree: LayerTree,
-        pinned: (PaintContentHandle, PaintContentStore.Registration) -> Void = { _, _ in }
+        visit: (UInt64, PaintContentHandle, PaintContentStore.Registration?) -> Void = { _, _, _ in
+        }
     ) {
         for id in changes {
             var next: [UInt64] = []
@@ -205,11 +224,14 @@ final class SnapshotStorage {
                 // Publication already pinned the painting. A producer can
                 // also drain changes without publishing a snapshot.
                 if let pin = entries[.paint(paint)]?.value as? PaintContentStore.Pin {
-                    pinned(paint, pin.registration)
+                    visit(id, paint, pin.registration)
                     next = pin.content.imageDependencies
                 } else {
+                    visit(id, paint, nil)
                     next = host.paintContents.content(paint)?.imageDependencies ?? []
                 }
+            } else {
+                visit(id, .none, nil)
             }
             let old = imagesByLayer[id] ?? []
             guard old != next else { continue }
@@ -291,12 +313,18 @@ final class SnapshotStorage {
                     + UInt64(contexts.count) * UInt64(MemoryLayout<ContextID>.stride)
             }
         }
-        trackImages(snapshot.changed, in: snapshot.tree) { handle, registration in
-            root.changes[handle] = registration
+        let hasBindings = snapshot.tree.layers.bindings.count > 0
+        if hasBindings { root.changes.reserveCapacity(snapshot.changed.count) }
+        trackImages(snapshot.changed, in: snapshot.tree) { id, paint, registration in
+            guard hasBindings else { return }
+            root.changes.append(
+                .init(
+                    id: id, previous: snapshot.damage[id]?.replacedPaint ?? .none,
+                    paint: paint, registration: registration))
         }
         root.bytes +=
             UInt64(root.changes.capacity)
-            * UInt64(MemoryLayout<(PaintContentHandle, PaintContentStore.Registration)>.stride)
+            * UInt64(MemoryLayout<SnapshotLease.Change>.stride)
         let images = captureImages(into: &root.links)
         usage.revisions += 1
         usage.bytes += root.bytes
@@ -358,7 +386,36 @@ final class SnapshotStorage {
         deinit { service.release(handle) }
     }
 
-    func capture(_ content: LayerContent, into keys: inout Links) {
+    /// Only live pages supply links. Validate the handle itself because a
+    /// deletion can shift slots and a different revision can retire first.
+    func bindings(_ base: UInt64, _ values: [LayerContent], into keys: inout Links) {
+        guard !values.isEmpty else { return }
+        let identity = values.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
+        let key = Key.bindings(base, identity)
+        if let existing = entries[key] {
+            link(existing, into: &keys)
+            return
+        }
+        let previous = leaves[base]?.children ?? []
+        let bytes = UInt64(
+            values.capacity * MemoryLayout<LayerContent>.stride
+                + MemoryLayout<(UInt64, Entry)>.stride)
+        retain(key, value: values, bytes: bytes, page: true, into: &keys) { children in
+            children.reserveCapacity(values.count)
+            for (slot, value) in values.enumerated() {
+                if slot < previous.count, case .paint(let handle) = value,
+                    previous[slot].key == .paint(handle)
+                {
+                    link(previous[slot], into: &children)
+                } else {
+                    capture(value, into: &children)
+                }
+            }
+        }
+        leaves[base] = entries[key]
+    }
+
+    private func capture(_ content: LayerContent, into keys: inout Links) {
         switch content {
         case .none: break
         case .paint(let handle):

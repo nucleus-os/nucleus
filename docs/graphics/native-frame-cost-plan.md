@@ -1,6 +1,6 @@
 # Native frame cost plan
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is next.
+Status: active. Phases 1–3 are complete. Phase 4 is next.
 This is the [native UI](../README.md#native-ui)
 review before NitroUI platform Phase 2. The [structural checks](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
 passed. The cost of delivering a Swift edit remains open.
@@ -140,6 +140,16 @@ and correct recovery after refusal or skipped revisions. Verify shared
 paints, texture dependencies and readers advancing at different rates.
 Keep a change only if it removes measured work after charging construction
 and retirement. Remove superseded bookkeeping or discard the experiment.
+
+**Result.** Keep the layer index membership test, matching live paint
+links, batched retirement and the [published sequence](../frameworks/ui/native-layout-qualification.md#publishing-accepted-changes).
+The [held-reader control](render-benchmarking.md#held-revision-publication)
+reduced publication plus release by 38% for 7,328 additional charged
+bytes. Model, planning and execution suites passed on Linux
+(`20261231T222903.765Z-1822296850`) and Studio
+(`20261231T222907.952Z-1526074931`), including repeated writes,
+independent claims and readers, refusal, image and texture lifetimes
+and out-of-order release. No separate removal list or UI change.
 
 ## Phase 4 — Test reuse through repair and drawing
 

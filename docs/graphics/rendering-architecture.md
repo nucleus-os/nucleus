@@ -220,10 +220,22 @@ ordinary damage history.
 
 Each [registration](../../frameworks/rendering/Sources/RenderModel/RenderPaintContent.swift)
 owns one immutable description, including image and effect dependencies
-and the identity of a plain text layout. While tracking changed images,
-the publisher shares the descriptions its [snapshot](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
-already pins. Charge the delta to that revision and return it with its
-root. A description alone cannot keep a registry entry live.
+and the identity of a plain text layout. A [snapshot](../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+owns a counted edge for every dependency. A detached leaf may reuse a
+live edge's destination after matching the exact paint handle. It owns
+its own edge and never retains the old page. Release returned lists
+in batches within the owner's edge budget.
+
+While tracking image dependencies, freeze one contiguous sequence of
+changes per publication with bindings. Each changed ID appears once.
+Paint replacements carry the previous handle from the first isolated
+write, the final binding and its pinned registration. A general write
+cancels the proof. The tree remains authoritative. Only the exact base
+can use a previous handle, with matching source and registry and no
+animation sample edits on either side. A complete initial publication
+can supply registrations without a predecessor. Charge the sequence to
+its revision and return it with the root. A description alone cannot
+keep a registry entry live.
 The [compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
 counts active uses. It consults the registry for names missing from the
 matching delta, as after a skipped publication. Only images can change

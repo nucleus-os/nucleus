@@ -3847,6 +3847,31 @@ These intervals have different controls and cannot be added as expected
 frame savings. No experiment establishes a latency improvement in
 ordinary applications.
 
+### Publishing accepted changes
+
+December 31, 2026 UTC. Repeat the ordinary 250-step physical table under
+the [same conditions](#cost-of-supplying-table-edits). Compare one launch
+per host while developing the [bounded snapshot changes](../../graphics/render-benchmarking.md#held-revision-publication).
+Use direct membership for removals, reuse matching live paint pins and
+batch retirement. Compare the registration dictionary to one frozen
+record per changed ID. The final ledger also charges the leaf index.
+
+| Host | Records | Snapshot µs | Enqueue to core µs | Compile µs | Callback to submit ms | M instructions | Run |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Studio | Dictionary | 643 | 74 | 231 | 3.11 | 18.12 | `20261231T222715.154Z-2153851859` |
+| Studio | Sequence | 629 | 75 | 202 | 3.07 | 17.85 | `20261231T222451.781Z-2732398988` |
+| Air | Dictionary | 1,351 | 107 | 287 | 5.59 | 17.71 | `20261231T222715.478Z-780907474` |
+| Air | Sequence | 1,368 | 108 | 231 | 5.81 | 17.50 | `20261231T222451.969Z-3233715701` |
+| Linux | Sequence | 462 | 85 | 112 | 2.69 | — | `20261231T222447.426Z-524744290` |
+
+Means over all steps. Both Macs ran the sequence first. Every launch
+had zero plan rebuilds and zero compiler registry reads. The sequence
+removed work on both Macs while the Air took longer overall. Keep it
+for the lower compilation work and the measured capture and release
+cost including construction. Recheck total latency in qualification.
+Leave UI staging unchanged because reading a live recording after
+traversal can pair it with the wrong captured revision.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

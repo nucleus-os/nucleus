@@ -232,7 +232,7 @@ package final class FrameAdmission {
         lockComposition = scene.lockComposition
         lockGeneration = scene.lockGeneration
         ledger.publish(scene)
-        let dropped = Set(scene.changed.filter { scene.tree.get($0) == nil })
+        let dropped = scene.changed.filter { !scene.tree.layers.contains($0) }
         for id in outputs.keys { outputs[id]?.claim?.dropped.formUnion(dropped) }
         return dropped
     }

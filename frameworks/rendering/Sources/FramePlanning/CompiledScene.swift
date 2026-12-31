@@ -92,16 +92,17 @@ package final class CompiledScene {
         view.lease = scene.lease
         var ids: Set<UInt64>
         view.coalesced = nil
-        let adjacent =
-            source === scene.source && revision == scene.baseRevision
-            && view.paintStore == ObjectIdentifier(paints)
-        if source !== scene.source || view.paintStore != ObjectIdentifier(paints) {
+        let cold = source !== scene.source || view.paintStore != ObjectIdentifier(paints)
+        let adjacent = !cold && revision == scene.baseRevision
+        let initial =
+            cold && scene.baseRevision == nil && scene.changed.count == scene.tree.layers.count
+        if cold {
             view = CompiledView(lease: scene.lease)
             view.paintStore = ObjectIdentifier(paints)
             uses = [:]
             imageUsers = [:]
             source = scene.source
-            ids = Set(scene.tree.layers.keys)
+            ids = initial ? scene.changed : Set(scene.tree.layers.keys)
         } else if revision == scene.revision || revision == scene.baseRevision {
             // Two displays can sample the same revision at different times.
             // Restore anything only the old sample changed, too.
@@ -117,18 +118,7 @@ package final class CompiledScene {
             ids = scene.tree.layers.detachedIDs(from: view.tree.layers)
         }
         pending = nil
-        for id in ids {
-            if adjacent, scene.damage[id]?.bindingOnly == true,
-                !view.tree.layers.changed.contains(id), !scene.tree.layers.changed.contains(id),
-                case .paint(let old) = view.tree.layers.bindings[id],
-                case .paint(let next) = scene.tree.layers.bindings[id]
-            {
-                if old != next {
-                    remove(id, from: old)
-                    insert(id, into: next, paints: paints)
-                }
-                continue
-            }
+        func compile(_ id: UInt64, registration: PaintContentStore.Registration? = nil) {
             let layer = scene.tree.get(id)
             let previous = view.tree.get(id)
             updateClip(id, from: previous, to: layer)
@@ -136,9 +126,32 @@ package final class CompiledScene {
             let next = layer?.content
             if old != next {
                 if case .paint(let handle) = old { remove(id, from: handle) }
-                if case .paint(let handle) = next { insert(id, into: handle, paints: paints) }
+                if case .paint(let handle) = next {
+                    insert(id, into: handle, paints: paints, registration: registration)
+                }
             }
             view.records[id] = layer.map(CompiledLayer.init)
+        }
+        // The lease describes one edge. Samples on either side or a gap
+        // require the actual old and new trees, even at equal edit counts.
+        if adjacent || initial,
+            scene.tree.layers.changed.isEmpty, view.tree.layers.changed.isEmpty,
+            let edits = scene.lease?.edits(in: paints), edits.count == ids.count
+        {
+            for edit in edits {
+                if adjacent, !edit.previous.isNone {
+                    if edit.previous != edit.paint {
+                        remove(edit.id, from: edit.previous)
+                        insert(
+                            edit.id, into: edit.paint, paints: paints,
+                            registration: edit.registration)
+                    }
+                } else {
+                    compile(edit.id, registration: edit.registration)
+                }
+            }
+        } else {
+            for id in ids { compile(id) }
         }
         view.hasAllPaints = view.paints.count == uses.count
         view.tree = scene.tree
@@ -157,10 +170,12 @@ package final class CompiledScene {
         }
     }
 
-    private func insert(_ id: UInt64, into handle: PaintContentHandle, paints: PaintContentStore) {
+    private func insert(
+        _ id: UInt64, into handle: PaintContentHandle, paints: PaintContentStore,
+        registration: PaintContentStore.Registration?
+    ) {
         view.paintedLayers += 1
         if uses[handle] == nil {
-            let registration = view.lease?.registration(handle, in: paints)
             if registration == nil { paintLookups += 1 }
             view.paints.bind(handle, to: registration ?? paints.registration(handle))
         }
