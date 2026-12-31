@@ -395,3 +395,11 @@ a secure origin. Check cold and warm loading, wrong asset versions, update
 and rollback, browser matrix, support documentation and native SDK reuse.
 Update the SDK skill and examples when the target becomes supported.
 Native publication proceeds on its own qualified evidence.
+
+## Optional site integration after Phase 6
+
+For public application URLs, follow the
+[search and discovery plan](web-search-discovery-plan.md). A site can
+describe an application before the loader runs. Keep the application,
+its accessible controls and the site's public description independent
+of crawler behavior. The SDK itself needs no publishing service.

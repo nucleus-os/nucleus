@@ -1044,3 +1044,20 @@ GPU and human assistive-technology checks. Test the published artifact
 on a clean origin with no checkout or private dependency, including
 missing or cached assets, restrictive policy, startup cancellation and
 unavailable WebGPU. Publish only the combinations that passed.
+
+## Public application documents
+
+Proposed checks for [Web search and discovery](web-search-discovery-plan.md).
+First-frame evidence above does not qualify document delivery.
+
+| Exercise | Required observation |
+| --- | --- |
+| Request a nested mixer URL without JS, then with a preview client | HTTP 200, identical public title, useful description, canonical link and ordinary links. An invented URL and missing Wasm return 404. |
+| Load with JS, then disable WebGPU or corrupt an asset | A verified build opens the mixer directly. Failure preserves readable HTML, reports the problem and never activates unverified code. |
+| Change a color, inspect About, return, resize and navigate history | Preserve the live choice across panel use. Check keyboard and screen reader order, IME input and one announcement per control. Test history against the selected example. |
+| Switch builds with an old tab open, then roll back | Verify nested asset URLs, CSP, digests, compression and old asset availability. Neither release mixes artifacts. |
+
+Record initial and rendered HTML, accessible names, browser and build,
+transfer sizes and any failures. Compare startup through first accepted
+edit against the standalone build on a physical display. Use headless
+checks for correctness only.

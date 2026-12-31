@@ -634,6 +634,14 @@ and the following work independent of each other.
 
 ## Deferred infrastructure plans
 
+- The [platform identity migration](distribution/platform-identity-migration-plan.md)
+  starts with an approved public naming map. It covers installed state,
+  source and binary contracts, distribution and consumer verification.
+  Current names remain authoritative until the migration.
+- The [search and discovery plan](platforms/web/web-search-discovery-plan.md)
+  follows Web Phase 6 for sites that embed a published application.
+  Qualify the public HTML and the running canvas together. SDK delivery
+  remains independent of search engines.
 - Resume [platform reach](platforms/nucleus-platform-reach-plan.md) after
   the Windows host and downstream editor export qualify. Follow Windows
   capabilities with Android engine integration and arm64 desktop roles.

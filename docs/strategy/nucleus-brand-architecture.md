@@ -35,3 +35,7 @@ a separate technical decision under the [product identity contract](../architect
 Account for session selection, packages, services, paths, persisted state,
 tooling and existing installations together. No executable alias joins two
 names.
+
+Use the [platform identity migration](../distribution/platform-identity-migration-plan.md)
+to carry an approved change across consumers. This table describes the
+current names until their corresponding contracts change.
