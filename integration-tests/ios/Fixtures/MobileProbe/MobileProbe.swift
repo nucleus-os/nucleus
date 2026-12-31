@@ -36,6 +36,16 @@ final class MobileProbe: UIResponder, UIKitApplication {
             try NucleusAppRuntime.register(ProbeApp.self, on: host)
             self.host = host
             #if targetEnvironment(simulator)
+            if CommandLine.arguments.contains("--sessions")
+                || CommandLine.arguments.contains("--restore")
+            {
+                let check = SessionCheck(restoring: CommandLine.arguments.contains("--restore"))
+                host.onActive = { [weak self] connection in
+                    guard let self else { return }
+                    check.active(connection, host: self)
+                }
+                return true
+            }
             host.onActive = { [weak self] connection in
                 guard let self else { return }
                 do {
@@ -112,6 +122,9 @@ final class MobileProbe: UIResponder, UIKitApplication {
             let sink = scene.visualContext.commitSink as? InMemoryCommitSink
         else { throw Failure("scene attachment") }
         let step = firstScene == nil ? 1 : 2
+        if step == 1 {
+            signal("bounds=\(connection.window.frame.width)x\(connection.window.frame.height)")
+        }
         if step == 2 {
             guard firstScene === scene, backgrounded, mark.frame.x == 60 else {
                 throw Failure("resume identity")

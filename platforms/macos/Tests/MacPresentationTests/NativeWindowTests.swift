@@ -539,6 +539,44 @@ import Testing
         await active.close()
     }
 
+    @Test func hiddenSurfaceReplacementPreservesCurrentPixelsAndRetirement() async throws {
+        let shared = try #require(AppleApplicationServices())
+        let active = try TestWindow(shared: shared)
+        let quiet = try TestWindow(shared: shared, id: 2)
+        active.open()
+        _ = try await active.nextFrame()
+        quiet.open()
+        _ = try await quiet.nextFrame()
+        for step in 1...8 {
+            quiet.output.setVisible(false)
+            let replacement = CAMetalLayer()
+            replacement.framebufferOnly = false
+            quiet.output.replaceLayer(replacement)
+            shared.relieveMemory()
+            try quiet.edit(to: step)
+            // Unattached layers never return their three drawables. Give
+            // the publisher a fresh layer too, with its new UI turn armed.
+            active.output.setVisible(false)
+            let publisher = CAMetalLayer()
+            publisher.framebufferOnly = false
+            active.output.replaceLayer(publisher)
+            try active.change(to: step)
+            active.output.setVisible(true)
+            let edited = try await active.nextFrame()
+            print(
+                "replacement \(step) published \(edited.revision) hidden submissions \(quiet.usage.submitted)"
+            )
+            #expect(quiet.usage.submitted == UInt64(step))
+            quiet.output.setVisible(true)
+            let current = try await quiet.nextFrame()
+            #expect(current.pixels == edited.pixels)
+            #expect(current.revision == edited.revision)
+        }
+        quiet.detach()
+        await active.close()
+        #expect(quiet.usage == (9, 9, 0, 0))
+    }
+
     @Test func animationLeavesAnIndependentWindowIdle() async throws {
         let shared = try #require(AppleApplicationServices())
         let active = try TestWindow(shared: shared)
@@ -680,15 +718,23 @@ import Testing
 
     /// Two frames wait on the GPU while their window moves on. They keep both
     /// of its places until they complete, and only then is there a third.
-    @Test func framesOfEarlierSizesCompleteLate() async throws {
+    @Test(arguments: [false, true])
+    func framesOfEarlierSizesCompleteLate(replaceUnderPressure: Bool) async throws {
         let gate = try Gate()
         defer { gate.open() }
         let script = Script(beforeDrawing: { if $0 == 1 { gate.hold($1) } })
-        let window = try TestWindow(script)
+        let services = try #require(AppleApplicationServices(makeComposer: script.makeComposer))
+        let window = try TestWindow(shared: services)
         window.open()
         try await window.wait { window.usage.outstanding == 1 }
         window.output.resize(width: 90, height: 70, scale: 1, maximumFPS: 60)
         try await window.wait { window.usage.outstanding == 2 }
+        if replaceUnderPressure {
+            let layer = CAMetalLayer()
+            layer.framebufferOnly = false
+            window.output.replaceLayer(layer)
+            services.relieveMemory()
+        }
         window.output.resize(width: 60, height: 64, scale: 2, maximumFPS: 60)
         try await Task.sleep(for: .milliseconds(100))
         #expect(window.usage == (2, 0, 0, 2))

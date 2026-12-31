@@ -1,9 +1,9 @@
 # iOS and iPadOS application host plan
 
-Status: active. Phase 3 is in progress. Phase 2 established both arm64
-builds and the [Simulator checks](ios-app-host-qualification.md#mobile-probe).
-Its physical Metal 4 validation now runs through the shared host and
-remains pending alongside the Phase 3 phone checks.
+Status: active. Phase 4 has [lifecycle coverage](ios-app-host-qualification.md#scene-and-resource-lifetimes)
+in Simulator and the shared Apple presenter. Phase 5 is next for
+Simulator development. Physical Metal 4 validation, scene recovery and
+memory measurements remain open for Phases 2–4.
 
 ## Invariant
 

@@ -24,6 +24,7 @@ package protocol AppleWindowOutput: AnyObject {
     var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
     func arm()
     func setVisible(_ visible: Bool)
+    func replaceLayer(_ layer: CAMetalLayer)
     #if os(macOS)
     func setTransitioning(_ active: Bool)
     #endif

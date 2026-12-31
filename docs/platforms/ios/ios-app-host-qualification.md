@@ -89,6 +89,71 @@ background, then exercise background entry, foreground recovery and
 disconnect with validation enabled. The Simulator evidence covers
 neither GPU scheduling in the background nor physical pixels.
 
+## Scene and resource lifetimes
+
+December 31, 2026 UTC, Phase 4 changes based on `64ecfe9dd`. Same SDK
+configuration as the [mobile probe](#mobile-probe). Run on the Mac role
+with iOS 27.0 (24A434). Each task creates and deletes its own Simulator.
+
+```sh
+collider build app.MobileProbe.ios-arm64 test.ios-simulator.macos-arm64 \
+  test.ios-simulator.compact.macos-arm64 test.ios-simulator.large.macos-arm64 \
+  test.ios-simulator.ipad11.macos-arm64 test.ios-simulator.ipad13.macos-arm64
+```
+
+| Simulator | Initial bounds in points |
+| --- | --- |
+| iPhone SE (3rd generation) | 375 × 667 |
+| iPhone 14 Pro Max | 430 × 932 |
+| iPad mini (A17 Pro) | 744 × 1133 |
+| iPad Pro 11-inch (M5) | 834 × 1210 |
+| iPad Pro 13-inch (M5) | 1032 × 1376 |
+
+Studio run `20261231T032530.505Z-1941140959` passed the unsigned device
+build and all five background, resume and disconnect checks. All three
+tablets also passed the two-session and process relaunch checks below.
+
+The tablet [session check](../../../integration-tests/ios/Fixtures/MobileProbe/SessionCheck.swift)
+asks UIKit to activate a second window scene. It replaces the second
+surface 16 times, alternating view bounds between 420 × 620 and 620 × 420
+points. Each deterministic frame produces one animation callback and
+passes hit testing. The first window keeps its geometry and marker.
+Eight explicit delegate disconnect and reconnect cycles on that scene
+check increasing IDs, release of each replacement root and connection
+and return to one live window. UIKit then discards the second session.
+The first window still publishes. A fresh process loads the saved marker
+coordinate from a document into a new root.
+
+UIKit divides up to 1/32 of reported physical memory, capped at 96 MiB,
+across live windows for image caches. Each share reserves one third for
+sources and the remainder for decoded images. A synthetic memory warning
+evicts both windows' resolved images and both can resolve again. Pending
+readers keep their resources. Pre-warning completions cannot refill a
+flushed cache. Reloading an image replaces its cache charge even while a
+reader holds the old resource. GPU resources have separate renderer accounting.
+The Linux UI suite passed the held-reader, trim and reload cases in
+`20261231T033012.091Z-2876148768`. Renderer and frame execution checks passed or reused passing
+results in `20261231T031846.029Z-2937257481` and `20261231T032621.163Z-2559147825`.
+
+The [shared Metal tests](../../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
+exposed a stale first frame on the Air in `20261231T032042.386Z-1438493304`.
+The restored publisher submitted revision 2 before publishing revision 4.
+A UI output now waits for its own fresh reply on return to visibility.
+Eight rounds compare first-frame pixels and revisions with the active
+publisher, require zero additional hidden submissions and retire all nine
+frames. Another test holds two GPU submissions through layer replacement
+and cache pressure. Both slots remain charged until completion and the
+third frame matches a fresh render at the new size.
+
+Air presentation run `20261231T032754.046Z-516289194` passed both cases.
+The Air also passed ordinary and immersive transitions, scroll after idle
+and Metal resume in `20261231T032545.683Z-1956586563`.
+
+These checks measure logical lifetimes. System rotation, memory under
+physical load, peak resident bytes, OS termination and restoration, and
+background GPU submission on a phone remain unmeasured. The cache ceiling
+is provisional pending those measurements.
+
 ## Simulator decision
 
 Use deterministic scene recording for now. The raster readback proves

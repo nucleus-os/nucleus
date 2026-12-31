@@ -17,12 +17,23 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Simulator uses a disposable tablet. Never select a user's booted simulator.
-func Simulator(app string) task.Task {
-	return task.Task{Name: "test.ios-simulator.macos-arm64", Role: role.MacOS, Target: macroot.Simulator.Name, Recipe: recipe, Tools: []string{"xcode"}, Needs: []string{app}, Outputs: []string{"report"}, Hardware: "iOS Simulator", Holds: "ios-simulator", Measures: true,
+// Simulators share one binary and use only disposable sessions. Keep the
+// mini as the focused control. Tablets also exercise multiwindow launch.
+func Simulators(app string) []task.Task {
+	return []task.Task{
+		simulator(app, "", "iPad-mini-A17-Pro"),
+		simulator(app, ".ipad11", "iPad-Pro-11-inch-M5-12GB"),
+		simulator(app, ".ipad13", "iPad-Pro-13-inch-M5-12GB"),
+		simulator(app, ".compact", "iPhone-SE-3rd-generation"),
+		simulator(app, ".large", "iPhone-14-Pro-Max"),
+	}
+}
+
+func simulator(app, suffix, model string) task.Task {
+	return task.Task{Name: "test.ios-simulator" + suffix + ".macos-arm64", Role: role.MacOS, Target: macroot.Simulator.Name, Recipe: recipe, Tools: []string{"xcode"}, Needs: []string{app}, Outputs: []string{"report"}, Hardware: "iOS Simulator", Holds: "ios-simulator", Measures: true,
 		Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(app, "tree")
-			return identity.Inputs{Consumed: map[string]string{app + ".tree": digest}}, err
+			return identity.Inputs{Arguments: []string{model}, Consumed: map[string]string{app + ".tree": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (outputs map[string]string, err error) {
 			tree, err := env.Tree(ctx, app)
@@ -56,7 +67,7 @@ func Simulator(app string) task.Task {
 			}
 			ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 			defer cancel()
-			id, err := run(ctx, "create", "Nucleus MobileProbe", "com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro", "com.apple.CoreSimulator.SimRuntime.iOS-27-0")
+			id, err := run(ctx, "create", "Nucleus MobileProbe", "com.apple.CoreSimulator.SimDeviceType."+model, "com.apple.CoreSimulator.SimRuntime.iOS-27-0")
 			if err != nil {
 				return nil, err
 			}
@@ -110,6 +121,21 @@ func Simulator(app string) task.Task {
 			result := report.String()
 			if !strings.Contains(result, "MobileProbe passed recorded=2 resumed=1 presentation=unmeasured") {
 				return nil, fmt.Errorf("missing successful scene resume")
+			}
+			phases := []string{"sessions", "restore"}
+			if strings.HasPrefix(model, "iPhone") {
+				phases = nil
+			}
+			for _, phase := range phases {
+				output, err := run(ctx, "launch", "--console", id, identifier, "--"+phase)
+				if err != nil {
+					return nil, err
+				}
+				fmt.Fprintln(env.Log, output)
+				if !strings.Contains(output, "MobileProbe passed "+phase+" ") {
+					return nil, fmt.Errorf("missing successful %s check: %s", phase, output)
+				}
+				result += "\n" + output
 			}
 			file := filepath.Join(dir, "report")
 			return map[string]string{"report": file}, os.WriteFile(file, []byte(result), 0644)

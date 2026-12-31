@@ -16,6 +16,7 @@ package final class UIKitHost: PlatformAppHost {
     private var connections: [ObjectIdentifier: UIKitConnection] = [:]
     private var connecting: SceneWindow?
     package var onActive: (@MainActor (UIKitConnection) -> Void)?
+    package var connectionCount: Int { connections.count }
     #if !targetEnvironment(simulator)
     private let services: AppleApplicationServices
     #endif
@@ -27,6 +28,29 @@ package final class UIKitHost: PlatformAppHost {
         }
         self.services = services
         #endif
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(memoryWarning),
+            name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    }
+
+    @objc private func memoryWarning() {
+        for connection in connections.values {
+            connection.scene.uiContext.handleMemoryPressure()
+        }
+        #if !targetEnvironment(simulator)
+        services.relieveMemory()
+        #endif
+    }
+
+    private func shareImageBudget() {
+        guard !connections.isEmpty else { return }
+        // The default 64 MiB decoded and 32 MiB source ceilings are for
+        // the whole host. Use at most 1/32 of physical memory for both.
+        let bytes = min(96 << 20, Int(ProcessInfo.processInfo.physicalMemory / 32))
+        let share = bytes / connections.count
+        for connection in connections.values {
+            connection.scene.uiContext.imageRequests.setCacheBudget(bytes: share)
+        }
     }
 
     func connect(_ window: SceneWindow, group: Int = 0) throws -> UIKitConnection {
@@ -80,11 +104,13 @@ package final class UIKitHost: PlatformAppHost {
         output.onTick = { [weak connection] target in connection?.tick(target) }
         #endif
         connections[ObjectIdentifier(native)] = connection
+        shareImageBudget()
         connection.install()
     }
 
     fileprivate func remove(_ native: UIWindow) {
         connections[ObjectIdentifier(native)] = nil
+        shareImageBudget()
     }
 
     fileprivate func settleIfHidden() {
@@ -97,6 +123,7 @@ package final class UIKitHost: PlatformAppHost {
 
     package func run() {}
     package func tearDownScenes() {
+        NotificationCenter.default.removeObserver(self)
         for connection in connections.values { connection.disconnect() }
         #if !targetEnvironment(simulator)
         services.invalidate()
@@ -137,7 +164,8 @@ final class SceneSurface: UIView {
 package final class UIKitConnection {
     private weak var host: UIKitHost?
     private let native: SceneWindow
-    fileprivate let surface = SceneSurface()
+    fileprivate private(set) var surface = SceneSurface()
+    package var windowScene: UIWindowScene? { native.windowScene }
     package let scene: WindowScene
     package let window: Window
     package let id: UInt64
@@ -159,6 +187,17 @@ package final class UIKitConnection {
     }
 
     fileprivate func install() {
+        let controller = UIViewController()
+        bindSurface()
+        controller.view = surface
+        native.rootViewController = controller
+        scene.setFrameRequestHandler { [weak self] in self?.request() }
+        window.orderFront()
+        native.makeKeyAndVisible()
+        layout()
+    }
+
+    private func bindSurface() {
         surface.connection = self
         native.connection = self
         surface.registerForTraitChanges([
@@ -167,13 +206,21 @@ package final class UIKitConnection {
         ]) {
             (view: SceneSurface, _: UITraitCollection) in view.connection?.layout()
         }
-        let controller = UIViewController()
+    }
+
+    package func replaceSurface() {
+        guard host != nil, let controller = native.rootViewController else { return }
+        surface.connection = nil
+        let replacement = SceneSurface(frame: surface.frame)
+        #if !targetEnvironment(simulator)
+        output?.setVisible(false)
+        output?.replaceLayer(replacement.metalLayer)
+        #endif
+        surface = replacement
+        bindSurface()
         controller.view = surface
-        native.rootViewController = controller
-        scene.setFrameRequestHandler { [weak self] in self?.request() }
-        window.orderFront()
-        native.makeKeyAndVisible()
         layout()
+        request()
     }
 
     private func request() {

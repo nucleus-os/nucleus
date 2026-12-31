@@ -369,6 +369,11 @@ own UIKit environment. Inactive foreground windows can still display
 content. Backgrounding revokes that window's generation and disables
 its link. When the last foreground window leaves, the render owner
 settles painting and composition before returning control to UIKit.
+Replacing a layer preserves the output and its outstanding submissions.
+On return to visibility, a UI publisher must answer a new tick before
+its output can display content, even if its bounds stayed the same.
+UIKit divides one image cache budget among live windows and forwards
+memory warnings to each UI context and the shared renderer.
 AppKit alone can switch to transition acquisition. Simulator builds
 exercise the same scene declarations with in-memory publication.
 

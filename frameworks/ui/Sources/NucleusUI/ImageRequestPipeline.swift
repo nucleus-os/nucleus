@@ -366,7 +366,8 @@ public final class ImageRequestPipeline {
     private let resourceHostHandle: UInt64
     private let runtimeHost: LayerRuntimeHost
     private let resolver: ImageSourceResolver
-    private let limits: ImageRequestCacheLimits
+    private var limits: ImageRequestCacheLimits
+    private var cacheEpoch: UInt64 = 0
     private let diagnostic: Diagnostic
     private let clock: UIClock
 
@@ -432,6 +433,10 @@ public final class ImageRequestPipeline {
             let result = await pending.value
             return isShutdown ? .failure(.shutdown) : result
         }
+        guard resolving.count < limits.maximumInFlightRequests else {
+            return .failure(.capacityExceeded)
+        }
+        let epoch = cacheEpoch
         let loader = remoteImageLoader
         let work = Task.detached(priority: .userInitiated) {
             await Self.read(identity, loader: loader)
@@ -440,7 +445,7 @@ public final class ImageRequestPipeline {
         let result = await work.value
         resolving[identity] = nil
         guard !isShutdown else { return .failure(.shutdown) }
-        if case .success(let value) = result {
+        if epoch == cacheEpoch, case .success(let value) = result {
             insertResolved(value, for: identity)
         }
         return result
@@ -548,10 +553,11 @@ public final class ImageRequestPipeline {
             work: work,
             completionTask: nil,
             subscribers: [subscriptionID: subscriber])
+        let epoch = cacheEpoch
         let completionTask = Task { @MainActor [weak self] in
             let resolution = await work.value
             guard !Task.isCancelled else { return }
-            self?.finish(key: key, resolution: resolution)
+            self?.finish(key: key, resolution: resolution, epoch: epoch)
         }
         inFlight[key]?.completionTask = completionTask
         return ImageRequestToken(
@@ -559,7 +565,17 @@ public final class ImageRequestPipeline {
             subscriptionID: subscriptionID)
     }
 
+    /// Repartition the host budget without invalidating resources held by views.
+    package func setCacheBudget(bytes: Int) {
+        precondition(bytes >= 0)
+        limits.maximumResolvedBytes = bytes / 3
+        limits.maximumDecodedBytes = bytes - limits.maximumResolvedBytes
+        while cachedCost > limits.maximumDecodedBytes && evictLeastRecentlyUsed() {}
+        trimResolved(reserving: 0, entries: 0)
+    }
+
     public func handleMemoryPressure() {
+        cacheEpoch += 1
         cache.removeAll(keepingCapacity: true)
         negativeCache.removeAll(keepingCapacity: true)
         cachedCost = 0
@@ -612,7 +628,7 @@ public final class ImageRequestPipeline {
 
     private func finish(
         key: CacheKey,
-        resolution: Resolution
+        resolution: Resolution, epoch: UInt64
     ) {
         guard let pending = inFlight.removeValue(forKey: key) else {
             return
@@ -642,7 +658,7 @@ public final class ImageRequestPipeline {
         }
         switch outcome {
         case .success(let resource):
-            insert(resource, for: key)
+            if epoch == cacheEpoch { insert(resource, for: key) }
             for subscriber in pending.subscribers.values {
                 complete(
                     subscriber.request,
@@ -650,8 +666,10 @@ public final class ImageRequestPipeline {
                     with: subscriber.completion)
             }
         case .failure(let failure):
-            // A cache-only miss says nothing about whether the image exists.
-            if representative?.source.cachePolicy != .cacheOnly {
+            // Neither a busy resolver nor a cache-only miss establishes a bad source.
+            if epoch == cacheEpoch, failure != .capacityExceeded,
+                representative?.source.cachePolicy != .cacheOnly
+            {
                 insertNegative(failure, for: key)
             }
             if let representative {
@@ -753,16 +771,23 @@ public final class ImageRequestPipeline {
 
     private func insertResolved(_ source: ResolvedImageSource, for key: ImageRequestSource) {
         let cost = source.byteCost
+        if let previous = resolved.removeValue(forKey: key) {
+            resolvedCost -= previous.source.byteCost
+        }
         guard cost <= limits.maximumResolvedBytes else { return }
-        if let previous = resolved[key] { resolvedCost -= previous.source.byteCost }
-        while resolvedCost > limits.maximumResolvedBytes - cost,
+        trimResolved(reserving: cost, entries: 1)
+        resolved[key] = ResolvedEntry(source: source, access: takeAccess())
+        resolvedCost += cost
+    }
+
+    private func trimResolved(reserving cost: Int, entries: Int) {
+        while resolvedCost > limits.maximumResolvedBytes - cost
+            || resolved.count > limits.maximumEntries - entries,
             let oldest = resolved.min(by: { $0.value.access < $1.value.access })
         {
             resolvedCost -= oldest.value.source.byteCost
             resolved[oldest.key] = nil
         }
-        resolved[key] = ResolvedEntry(source: source, access: takeAccess())
-        resolvedCost += cost
     }
 
     private func cacheKey(for request: ImageRequest) -> CacheKey {
@@ -787,6 +812,10 @@ public final class ImageRequestPipeline {
     }
 
     private func insert(_ resource: ImageResource, for key: CacheKey) {
+        if let previous = cache.removeValue(forKey: key) {
+            cachedCost -= previous.cost
+        }
+        negativeCache[key] = nil
         let cost = decodedCost(
             width: key.pixelWidth,
             height: key.pixelHeight)

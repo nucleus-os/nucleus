@@ -127,7 +127,7 @@ final class AppleOutput: AppleWindowOutput {
     nonisolated let id: UInt64
     nonisolated let gate: AppleTickGate
     let services: AppleApplicationServices
-    private let layer: CAMetalLayer
+    private var layer: CAMetalLayer
     private let executor: AppleRenderExecutor
     private var visible = false
     private var transitioning = false
@@ -149,6 +149,10 @@ final class AppleOutput: AppleWindowOutput {
         self.layer = layer
         self.services = services
         self.executor = executor
+        install(device)
+    }
+
+    private func install(_ device: any MTLDevice) {
         layer.device = device
         layer.isOpaque = true
         layer.maximumDrawableCount = 3
@@ -157,6 +161,16 @@ final class AppleOutput: AppleWindowOutput {
 
     func arm() {
         if visible && !detached { executor.send(.arm(id)) }
+    }
+
+    /// Keep the output's outstanding slots charged until their original
+    /// completions arrive, even if the replacement has identical geometry.
+    func replaceLayer(_ replacement: CAMetalLayer) {
+        guard !detached, layer !== replacement, let device = layer.device else { return }
+        layer = replacement
+        install(device)
+        needsLayout = onTick != nil
+        configure()
     }
 
     #if os(macOS)
@@ -182,6 +196,9 @@ final class AppleOutput: AppleWindowOutput {
     func setVisible(_ visible: Bool) {
         guard self.visible != visible else { return }
         self.visible = visible
+        // A hidden UI may have changed without publishing. Even at the
+        // same size, wait for its own reply before displaying a revision.
+        if visible && onTick != nil { needsLayout = true }
         configure()
     }
 

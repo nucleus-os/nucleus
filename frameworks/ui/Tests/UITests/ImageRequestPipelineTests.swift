@@ -520,6 +520,36 @@ struct ImageRequestPipelineTests {
                     height: 20))
     }
 
+    @Test func pressureDuringResolutionPreservesReadersWithoutRefillingCache() async {
+        let registrar = installRegistrar()
+        let gate = ResolverGate()
+        let pipeline = ImageRequestPipeline(
+            resourceHostHandle: 7, runtimeHost: registrar.runtimeHost,
+            resolver: ImageSourceResolver { await gate.resolve($0) })
+        let source = ImageRequestSource.icon(name: "terminal", theme: "Adwaita")
+        var held: ImageResource?
+        let token = pipeline.request(request(id: 1, source: source)) {
+            if case .success(let resource) = $0.outcome { held = resource }
+        }
+        defer { token.cancel() }
+        await wait { await gate.callCount == 1 }
+        pipeline.handleMemoryPressure()
+        await gate.resumeNext("/icons/terminal.svg")
+        await wait { held != nil }
+        #expect(pipeline.cachedEntryCount == 0)
+        #expect(registrar.lifecycle.releaseCount == 0)
+        held = nil
+        await wait { registrar.lifecycle.releaseCount == 1 }
+        var completed = false
+        let next = pipeline.request(request(id: 2)) { _ in completed = true }
+        defer { next.cancel() }
+        await wait { completed }
+        #expect(pipeline.cachedEntryCount == 1)
+        pipeline.setCacheBudget(bytes: 1)
+        #expect(pipeline.cachedDecodedByteCost == 0)
+        #expect(pipeline.cachedEntryCount == 0)
+    }
+
     @Test func memoryPressureAndShutdownHaveExplicitTerminalState() async {
         let registrar = installRegistrar()
         let pipeline = ImageRequestPipeline(
@@ -680,6 +710,19 @@ struct ImageRequestPipelineTests {
             return
         }
         #expect(fetches.value == 1)
+        let before = pipeline.cachedDecodedByteCost
+        let reload = ImageRequestSource.remote(
+            RemoteImageRequest(url: "http://images.test/photo.png", cachePolicy: .reload))
+        let replacement = pipeline.request(
+            request(id: 3, source: reload, size: Size(width: 16, height: 16))
+        ) {
+            if case .success(let resource) = $0.outcome { resources.append(resource) }
+        }
+        defer { replacement.cancel() }
+        await wait { resources.count == 3 }
+        #expect(fetches.value == 2)
+        #expect(pipeline.cachedEntryCount == 2)
+        #expect(pipeline.cachedDecodedByteCost == before)
         _ = tokens
     }
 

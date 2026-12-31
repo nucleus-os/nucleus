@@ -122,7 +122,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		steps := append([]task.Task{prebuilt}, build.Tasks([]string{"MobileProbe"})...)
 		steps = append(steps, bundle)
 		if destination == macroot.Simulator {
-			steps = append(steps, mobileprobe.Simulator(bundle.Name))
+			steps = append(steps, mobileprobe.Simulators(bundle.Name)...)
 		}
 		for _, step := range steps {
 			step.Target = destination.Name
