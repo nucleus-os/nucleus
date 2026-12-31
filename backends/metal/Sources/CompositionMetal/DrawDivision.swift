@@ -127,8 +127,11 @@ struct DrawDivision {
         quad.features.isEmpty ? .fill : isCopy(quad) ? .copy : .lone
     }
 
+    // Building this OptionSet across the module boundary allocates per quad.
+    private static let copyFeatures: FrameDraws.Features = [.image, .exact]
+
     private static func isCopy(_ quad: FrameDraws.Quad) -> Bool {
-        guard quad.features == [.image, .exact], quad.color == SIMD4(repeating: 1),
+        guard quad.features == copyFeatures, quad.color == SIMD4(repeating: 1),
             quad.column.lowHalf == SIMD2(1, 0), quad.row.lowHalf == SIMD2(0, 1)
         else { return false }
         // The other shaders stay within these texels.

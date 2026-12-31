@@ -3129,6 +3129,102 @@ All 250 warmed updates matched fresh rendering at both scales on Vulkan
 (`20261231T180836.934Z-625639683`). Each scale reused 52,560 paintings
 without creating text layouts or registering new paintings.
 
+### From shaped text to a Metal submission
+
+December 31, 2026. Use the Studio's M2 Ultra for rendering and display at
+5120 × 2880, 120 Hz, automatic clocks and ordinary desktop load. No other
+build ran during measurement. Air was unavailable and Linux display runs
+are pending. These measurements describe the Mac application renderer.
+
+**Method.** In temporary probes read thread instructions and monotonic
+time at the boundaries of publication, render entry, composition setup,
+paint resolution, draw construction, submission and reporting. Count
+glyph quads after clipping and before joining batches. A solid can share
+a glyph batch. Count calls at the two Metal draw sites, excluding compute
+dispatches. Read the slot write offset after encoding, including extra
+quad parts, clears, constants and padding. This measures record storage,
+not external memory bandwidth. Use retirement timestamps for the GPU
+composition interval. Columns are independent lower medians.
+
+| Studio workload | Frames | Glyph instances | Glyph batches | All instances | Batches | Draw calls | Slot bytes | GPU µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Table, 120 labels | 93 | 600 | 1 | 605 | 4 | 5 | 77,472 | 124 |
+| Table, 240 labels | 126 | 1,200 | 1 | 1,207 | 4 | 7 | 154,528 | 124 |
+| Table, 360 labels | 31 | 1,800 | 1 | 1,809 | 4 | 9 | 231,584 | 125 |
+| Small text | 120 | 15 | 1 | 27 | 12 | 6 | 3,632 | 191 |
+| Scroll move | 696 | 89 | 1 | 105 | 12 | 10 | 13,488 | 191 |
+| Mixed move | 360 | 74 | 12 | 161 | 40 | 40 | 20,640 | 116 |
+
+Run `20261231T195635.408Z-2966832968` used the ordinary table, Small and
+Scroll. For Mixed, add a moving panel to Motion with twelve nonoverlapping
+116 × 30 rounded backgrounds in three columns, each followed in paint
+order by a label and a close button. Translate the group two points back
+and forth. Count instances before Metal divides large quads. Some batches
+use compute, others take several draws. The 360-label updates resolved
+1,480 glyphs in shared runs but emitted 1,800 instances.
+
+| Stage on the 360-label edits | Million thread instructions | Allocation events |
+| --- | ---: | ---: |
+| UI scheduling including display | 1.75 | 1 |
+| Collect changed views | 2.05 | 381 |
+| Stage, commit and accept | 2.60 | 1,232 |
+| Render entry through planning, damage and target acquisition | 7.95 | 317 |
+| Begin composition | 0.04 | 2 |
+| Resolve paintings | 3.88 | 48 |
+| Construct draws | 2.50 | 40 |
+| Submit including Metal draw division | 6.95 | 9,107 |
+
+Allocation events come from a separate run with a thread-local libmalloc
+observer (`20261231T195306.634Z-482956785`). It adds substantial work.
+Private allocators can bypass it. The intervals exclude application edits,
+handoff and work after submission. Do not sum medians or compare the largest
+edits with the process average across all 250 steps.
+
+**Isolate submission.** In `20261231T195449.206Z-536653745` with the
+observer, [draw division](../../../backends/metal/Sources/CompositionMetal/DrawDivision.swift)
+alone took 9.45 million instructions, 9,050 allocations and 739 µs on the
+largest edits. Reserving and copying records took 47 thousand instructions,
+zero allocations and 10 µs. Constructing the same two-option set in the
+copy check for each eligible quad was expensive. Moving that literal to
+one static constant reduced division to 0.31 million instructions,
+35 allocations and 28 µs (`20261231T195547.867Z-1142965907`). The upload
+still took 10 µs. Keep the exact feature equality and all texel checks.
+
+**Ordinary runs.** Remove all probes and the extra panel. Compare the
+original check (`20261231T195746.743Z-872753329`) with the shared constant
+(`20261231T195807.437Z-1320485258`). The latter also passed the 1,800
+mutation and 720 scroll edits.
+
+| Table metric | Original | Shared constant |
+| --- | ---: | ---: |
+| Million process instructions per step | 23.68 | 20.51 |
+| Mean submission stage, µs | 407 | 89 |
+| Renderer p99, ms | 1.50 | 1.06 |
+| Callback to submit median / p99, ms | 3.58 / 5.22 | 3.60 / 5.04 |
+| Callback to submit median for 360 labels, ms | 4.87 | 4.85 |
+
+Both runs timed all 250 steps without rebuilding plans, repainting or
+missing glyphs. Other intervals varied. Mean callback to enqueue rose
+from 1.41 to 1.54 ms and damage from 398 to 480 µs. The local CPU
+savings are clear. A stable end-to-end latency gain remains unproven.
+The Metal composition suite passed (`20261231T200106.865Z-1641546129`).
+All 250 steps matched fresh rendering at 1× and 2× with Metal API and GPU
+validation enabled (`20261231T195915.918Z-3347595962`).
+
+**Next decision.** Keep streaming records. Even for 360 labels, the
+measured copy cost leaves little room for persistent GPU allocation to
+help this workload. Separate scene adoption, planning and damage before
+redesigning the instance format. Evaluate a compact glyph record against
+the cost of constructing and resolving runs. Test overlap-aware batching
+on Mixed, where interleaving splits text into twelve batches. The table
+already has one glyph batch.
+
+The comparison is architectural. At `17109f07`, GPUI retains
+[subtree records](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui/src/window/frame_records.rs#L1003),
+replays them into [ordered primitive arrays](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui/src/scene.rs#L324)
+and [streams those arrays on Metal](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui_renderer_metal/src/metal_renderer.rs#L1451).
+No matched GPUI application was timed.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
