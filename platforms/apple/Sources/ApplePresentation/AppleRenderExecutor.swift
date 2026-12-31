@@ -146,6 +146,11 @@ final class AppleRenderExecutor: AsyncRenderWakeSink {
 
     private func run(_ core: RenderCore<MetalRenderGPU>) {
         precondition(!Thread.isMainThread)
+        #if os(iOS)
+        // This thread finishes UIKit's frame before the display-link deadline.
+        // Set its priority after device and composer initialization.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        #endif
         let port = Port()
         RunLoop.current.add(port, forMode: .default)
         defer { port.invalidate() }

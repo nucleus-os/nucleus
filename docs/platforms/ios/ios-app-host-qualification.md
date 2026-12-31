@@ -589,6 +589,56 @@ counts cannot be joined to the three misses in the untraced run.
 Profiler overhead and background load also differ. Treat scheduling
 delay as a demonstrated risk, not a per-frame attribution.
 
+### Render thread priority
+
+December 31, 2026 UTC, A16 as above, instrumented `6fe0e9fff` build
+`20261231T054645.212Z-4244614010`. Without validation or Instruments,
+temporarily change only the Metal thread's requested QoS from the
+fixture's synchronous submission observer. After warmup set the next
+block's priority every 360 edits, two scroll cycles. Repeat Default,
+User Interactive, User Interactive, Default five times in one launch.
+Check the requested class on each submission. All 7,200 plans were
+reused. No history overflow. Thermal state was nominal at both ends.
+
+| Metric | Default | User Interactive |
+| --- | ---: | ---: |
+| Timed edits | 3,590 / 3,600 | 3,600 / 3,600 |
+| Past submit deadline | 13 | 0 |
+| Timed over 1 ms past target | 28 | 0 |
+| Render elapsed minus thread CPU over 1 ms | 138 | 0 |
+| Thread CPU median / p99, ms | 2.84 / 3.59 | 2.93 / 3.62 |
+| Callback to submit median / p99, ms | 3.45 / 6.50 | 3.50 / 4.37 |
+| Timed edit to drawable median / p99, ms | 16.39 / 16.62 | 16.40 / 16.61 |
+
+Every Default block had at least eight render intervals with over
+1 ms off CPU. No interactive block had one. The gain was in submission
+consistency. Median CPU cost increased slightly and typical presentation
+latency stayed similar. Nine of the ten untimed edits submitted late.
+The comparison cannot establish an energy saving or eliminate every
+cause of missing timestamps.
+
+**Fixed policy.** Setting `Thread.current.qualityOfService` once at
+render loop startup in `20261231T054823.607Z-382215355` still gave 13
+misses in 7,200 edits and 6.23 ms p99 callback to submit. That build
+did not check the resulting class. Use the comparison's pthread API
+once on the dedicated iOS thread after GPU initialization. Leave
+[Mac priority](../../frameworks/ui/native-layout-qualification.md#mac-launch-context)
+unchanged. No frame-by-frame switching or pacing changes.
+
+Build `20261231T054956.941Z-189158310` sampled User Interactive (33)
+inside submissions at steps 97 and 7,200. In 60.04 s all 7,200
+measured edits timed. None missed submission or exceeded target by
+1 ms. Callback to submit was 3.50 / 4.40 ms median / p99, with 4.82 ms
+maximum. Estimated render time off CPU peaked at 0.40 ms. Edit to
+drawable was 16.38 / 16.60 ms. Recovery passed separately under Metal
+API and GPU validation.
+
+After removing the class logging, `20261231T055134.852Z-3011027308`
+timed all 250 small and 250 table edits with no late submissions or
+drawable times over 1 ms late. The isolated edit after idle submitted
+on time and retired without a timestamp (fixture exit 2). Energy impact
+and the A19 Pro response to this policy remain unmeasured.
+
 ## Shared regression checks
 
 Repeat [Mac demand and transition tests](../../graphics/application-render-qualification.md#mac-application-window-demand)
