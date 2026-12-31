@@ -35,6 +35,7 @@ struct MacAttachment: @unchecked Sendable {
     let generation: UInt64
     let geometry: MacWindowGeometry
     let needsLayout: Bool
+    let transitioning: Bool
     let visible: Bool
     let extended: Bool
 }
@@ -46,6 +47,7 @@ package final class MacTickGate: Sendable {
     /// observer. Nothing draws into a drawable that is retired but still held.
     package enum Stage: @unchecked Sendable {
         case linkCreated
+        case acquiring
         case checked(UInt64)
         case independent(UInt64)
         case recording
@@ -129,6 +131,8 @@ final class MacOutput: MacWindowOutput {
     private let layer: CAMetalLayer
     private let executor: MacRenderExecutor
     private var visible = false
+    private var transitioning = false
+    private var generation: UInt64 = 0
     private var detached = false
     private var extended = false
     private var geometry: MacWindowGeometry?
@@ -166,6 +170,12 @@ final class MacOutput: MacWindowOutput {
         onTick?(target)
     }
 
+    func setTransitioning(_ active: Bool) {
+        guard transitioning != active else { return }
+        transitioning = active
+        configure()
+    }
+
     func setVisible(_ visible: Bool) {
         guard self.visible != visible else { return }
         self.visible = visible
@@ -201,7 +211,7 @@ final class MacOutput: MacWindowOutput {
         // AppKit can reenter during a scene callback. Its old frame must
         // not publish geometry or input for the replacement attachment.
         awaitingPublication = nil
-        let generation = gate.revoke()
+        generation = gate.revoke()
         if layer.contentsScale != geometry.scale { layer.contentsScale = geometry.scale }
         if layer.drawableSize != geometry.pixels { layer.drawableSize = geometry.pixels }
         if rangeChanged { applyRange() }
@@ -209,7 +219,8 @@ final class MacOutput: MacWindowOutput {
             .configure(
                 MacAttachment(
                     output: self, layer: layer, generation: generation, geometry: geometry,
-                    needsLayout: needsLayout, visible: visible, extended: extended)))
+                    needsLayout: needsLayout, transitioning: transitioning, visible: visible,
+                    extended: extended)))
     }
 
     func setHeadroom(_ headroom: Float) { self.headroom = headroom }
@@ -220,7 +231,8 @@ final class MacOutput: MacWindowOutput {
         guard !detached, awaitingPublication == target else { return nil }
         awaitingPublication = nil
         if services.publish(
-            id: id, target: target, context: contextID, root: root, input: input, headroom: headroom
+            id: id, generation: generation, target: target, context: contextID, root: root,
+            input: input, headroom: headroom
         ) {
             needsLayout = false
         }

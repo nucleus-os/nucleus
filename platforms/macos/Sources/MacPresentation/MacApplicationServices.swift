@@ -24,6 +24,7 @@ package protocol MacWindowOutput: AnyObject {
     var onTick: (@MainActor (FrameTarget) -> Void)? { get set }
     func arm()
     func setVisible(_ visible: Bool)
+    func setTransitioning(_ active: Bool)
     @discardableResult func resize(_ geometry: MacWindowGeometry) -> Bool
     func setHeadroom(_ headroom: Float)
     /// Returns when the first of the scene's layer animations ends, which is
@@ -134,7 +135,8 @@ package final class MacApplicationServices {
 
     /// A blocked window gets a new turn when the store returns credit.
     func publish(
-        id: UInt64, target: FrameTarget, context: UInt32, root: UInt64?, input: [UInt64],
+        id: UInt64, generation: UInt64, target: FrameTarget, context: UInt32, root: UInt64?,
+        input: [UInt64],
         headroom: Float
     ) -> Bool {
         contexts[id] = context == 0 ? [] : [RenderModel.ContextID(raw: context)]
@@ -151,7 +153,7 @@ package final class MacApplicationServices {
         var probe = WindowFrameProbe.capture?(id, input)
         probe?.sceneNs = UInt64(duration / .nanoseconds(1))
         probe?.queued = FrameTarget.nanoseconds(CACurrentMediaTime())
-        executor.send(.publish(id, scene, probe, headroom, target))
+        executor.send(.publish(id, generation, scene, probe, headroom, target))
         return true
     }
 

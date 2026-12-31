@@ -47,7 +47,7 @@ extension MacWindowOutput {
                 }
                 let usage = output.gate.usage
                 switch stage {
-                case .linkCreated, .checked, .independent: return
+                case .linkCreated, .checked, .independent, .acquiring: return
                 case .recording:
                     #expect(usage.submitted == 0)
                     #expect(!recording)

@@ -10,7 +10,13 @@ import Renderer
 import RendererMetal
 import QuartzCore
 
-/// A visible layer keeps its clock across resizes. The attachment generation
+/// A single transfer from the acquisition worker to the render thread.
+struct MacTransitionDrawable: @unchecked Sendable {
+    let attachment: MacAttachment
+    let drawable: (any CAMetalDrawable)?
+}
+
+/// A visible layer keeps its clock across ordinary resizes. The attachment generation
 /// fences recording, while submitted frames keep their slots until completion.
 final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLinkDelegate,
     MetalPresentation
@@ -21,7 +27,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private let owner = Thread.current
     private var attachment: MacAttachment?
     private var link: CAMetalDisplayLink?
-    var isVisible: Bool { link != nil }
+    var isVisible: Bool { attachment?.visible == true }
+    private var acquiring = false
+    private var pendingTransition: FrameTarget?
     private var previous: UInt64?
     private var demand = MacFrameDemand()
     private var sampling = false
@@ -62,6 +70,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func configure(_ value: MacAttachment, publication: ScenePublication?) {
         guard value.output.gate.accepts(value.generation) else { return }
+        pendingTransition = nil
         let geometry = value.geometry
         let old = attachment?.geometry
         if !value.visible || attachment?.layer !== value.layer
@@ -96,13 +105,30 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         guard value.visible else { return }
         demand.requested = true
         demand.drawing = .redraw
+        if value.transitioning {
+            link?.invalidate()
+            link = nil
+            previous = nil
+            sampling = false
+            let output = value.output
+            let target = FrameTarget.immediate(FrameTarget.nanoseconds(CACurrentMediaTime()))
+            if output.gate.offer(target, generation: value.generation, requested: true) {
+                Task { @MainActor in output.deliver() }
+            }
+            return
+        }
         if let link {
             if old?.maximumFPS != geometry.maximumFPS {
                 link.preferredFrameRateRange = CAFrameRateRange(upTo: geometry.maximumFPS)
             }
             link.isPaused = false
-            return
+        } else if !acquiring {
+            installDisplayLink(value)
         }
+    }
+
+    private func installDisplayLink(_ value: MacAttachment) {
+        let geometry = value.geometry
         let clock = CAMetalDisplayLink(metalLayer: value.layer)
         clock.preferredFrameLatency = 1
         clock.preferredFrameRateRange = CAFrameRateRange(upTo: geometry.maximumFPS)
@@ -212,7 +238,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if demand.needsDraw || sampling { render(attachment, target: target) }
     }
 
-    func renderReply(to target: FrameTarget) {
+    func renderReply(to target: FrameTarget, generation: UInt64) {
+        guard let attachment, attachment.generation == generation,
+            attachment.output.gate.accepts(generation)
+        else { return }
         // Only this window's reply can satisfy its layout request. Another
         // window may have published the shared scene in the meantime.
         if needsLayout {
@@ -220,10 +249,55 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             demand.drawing = .redraw
         }
         if demand.requiresPresentation { demand.drawing = .reply }
-        guard let attachment, let current = offered?.target,
-            attachment.output.gate.accepts(attachment.generation),
+        if attachment.transitioning {
+            pendingTransition = target
+            requestDrawable(attachment)
+            return
+        }
+        guard let current = offered?.target,
             current.accepts(reply: target, at: FrameTarget.nanoseconds(CACurrentMediaTime()))
         else { return }
+        render(attachment, target: target)
+    }
+
+    // A busy layer must never block the render loop serving other windows.
+    // Keep one acquisition in flight and only the newest layout behind it.
+    private func requestDrawable(_ value: MacAttachment) {
+        guard !acquiring, pendingTransition != nil else { return }
+        acquiring = true
+        DispatchQueue.global(qos: .userInteractive).async { [executor] in
+            autoreleasepool {
+                value.output.gate.observe?(.acquiring)
+                let drawable =
+                    value.output.gate.accepts(value.generation) ? value.layer.nextDrawable() : nil
+                executor.send(
+                    .drawable(MacTransitionDrawable(attachment: value, drawable: drawable)))
+            }
+        }
+    }
+
+    func receive(_ result: MacTransitionDrawable) {
+        guard let attachment, attachment.output === result.attachment.output else { return }
+        acquiring = false
+        guard attachment.visible, attachment.output.gate.accepts(attachment.generation) else {
+            return
+        }
+        guard attachment.transitioning else {
+            installDisplayLink(attachment)
+            return
+        }
+        guard attachment.generation == result.attachment.generation else {
+            requestDrawable(attachment)
+            return
+        }
+        guard let target = pendingTransition, let drawable = result.drawable,
+            drawable.texture.width == Int(attachment.geometry.pixels.width),
+            drawable.texture.height == Int(attachment.geometry.pixels.height),
+            drawable.texture.pixelFormat == (attachment.extended ? .rgba16Float : .bgra8Unorm),
+            attachment.output.gate.usage.outstanding < 2
+        else { return }
+        pendingTransition = nil
+        offered = (target, drawable)
         render(attachment, target: target)
     }
 

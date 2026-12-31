@@ -167,10 +167,15 @@ import Testing
         var whileRecording: ((any MacWindowOutput) -> Void)?
         nonisolated let retirements = AsyncStream<MacTickGate.Stage>.makeStream()
         nonisolated let links = Lock(0)
+        nonisolated let acquisition = Lock<(@Sendable () -> Void)?>(nil)
         nonisolated let checked = Lock<UInt64>(0)
         nonisolated let independent = Lock<UInt64>(0)
 
         nonisolated func observe(_ stage: MacTickGate.Stage) {
+            if case .acquiring = stage {
+                acquisition.withLock { $0 }?()
+                return
+            }
             if case .independent(let revision) = stage {
                 independent.withLock { $0 = revision }
                 checked.withLock { $0 = revision }
@@ -549,6 +554,57 @@ import Testing
         #expect(quiet.usage.submitted == 1)
         quiet.detach()
         await active.close()
+    }
+
+    @Test func aBlockedTransitionDoesNotHoldAnotherWindow() async throws {
+        let shared = try #require(MacApplicationServices())
+        let moving = try TestWindow(shared: shared)
+        let peer = try TestWindow(shared: shared, id: 2)
+        moving.open()
+        _ = try await moving.nextFrame()
+        peer.open()
+        _ = try await peer.nextFrame()
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let started = Lock(false)
+        moving.observer.acquisition.withLock {
+            $0 = {
+                started.withLock { $0 = true }
+                #expect(release.wait(timeout: .now() + 10) == .success)
+            }
+        }
+        moving.output.setTransitioning(true)
+        moving.open(width: 115)
+        try await moving.wait { started.withLock { $0 } }
+        try peer.change(to: 1)
+        _ = try await peer.nextFrame()
+        moving.output.setTransitioning(false)
+        moving.open(width: 130)
+        release.signal()
+        let restored = try await moving.nextFrame()
+        #expect(restored.pixels.width == 260)
+        #expect(moving.observer.links.withLock { $0 } == 2)
+        #expect(moving.usage.submitted == 2)
+        peer.detach()
+        await moving.close()
+    }
+
+    @Test func geometryHandsTheLayerBackToTheDisplayLink() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        let during = try await window.nextFrame()
+        #expect(during.pixels.width == 240)
+        #expect(window.observer.links.withLock { $0 } == 1)
+        window.output.setTransitioning(false)
+        window.open()
+        let restored = try await window.nextFrame()
+        await window.close()
+        #expect(window.observer.links.withLock { $0 } == 2)
+        #expect(window.usage == (3, 3, 0, 0))
+        #expect(restored.pixels.width == 200)
     }
 
     @Test func duplicateGeometryPreservesRecording() async throws {

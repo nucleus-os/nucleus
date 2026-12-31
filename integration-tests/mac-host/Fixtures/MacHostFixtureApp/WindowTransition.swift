@@ -45,10 +45,12 @@ enum WindowTransition {
             var samples = 0
             var dark = 0
             var missing = 0
+            var transparent = 0
             var corners = false
             var firstMatch: Double?
             repeat {
-                if let sample = try? await sample(window) {
+                let capture = try? await sample(window)
+                if let sample = capture, !sample.transparent {
                     samples += 1
                     corners = control || sample.corners
                     let size = view.bounds.size
@@ -64,6 +66,7 @@ enum WindowTransition {
                     if !sample.covered { dark += 1 }
                 } else {
                     missing += 1
+                    if capture?.transparent == true { transparent += 1 }
                 }
                 let elapsed = CACurrentMediaTime() - start
                 if phase == "resize", elapsed < 0.7 {
@@ -78,6 +81,11 @@ enum WindowTransition {
             let backing = view.convertToBacking(view.bounds).size
             let size = view.bounds.size
             let layouts = (TransitionView.current?.layouts ?? 0) - before
+            if !control, phase == "enter" || phase == "exit",
+                !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            {
+                ok = ok && layouts > 2
+            }
             let aligned =
                 control
                 || TransitionView.current?.matches(width: size.width, height: size.height) == true
@@ -96,7 +104,7 @@ enum WindowTransition {
                 ok = ok && TransitionView.current?.window?.isFullScreen == (phase == "enter")
             }
             print(
-                "summary \(phase) \(window.title) samples=\(samples) dark=\(dark) missing=\(missing) layouts=\(layouts) aligned=\(aligned) corners=\(corners) first=\(firstMatch ?? -1) bounds=\(size) backing=\(backing) drawable=\(metal.drawableSize)"
+                "summary \(phase) \(window.title) samples=\(samples) dark=\(dark) missing=\(missing) transparent=\(transparent) layouts=\(layouts) aligned=\(aligned) corners=\(corners) first=\(firstMatch ?? -1) bounds=\(size) backing=\(backing) drawable=\(metal.drawableSize)"
             )
             ok =
                 ok && samples >= 5 && samples > missing && dark == 0
@@ -108,7 +116,9 @@ enum WindowTransition {
         return ok && view.bounds.size == original
     }
 
-    private static func sample(_ window: NSWindow) async throws -> (covered: Bool, corners: Bool)? {
+    private static func sample(_ window: NSWindow) async throws -> (
+        covered: Bool, corners: Bool, transparent: Bool
+    )? {
         let content = try await SCShareableContent.currentProcess
         guard let own = content.windows.first(where: { Int($0.windowID) == window.windowNumber })
         else { return nil }
@@ -126,8 +136,11 @@ enum WindowTransition {
         var samples: [Double] = []
         for x in [5, 64, 122] {
             for y in [image.height / 4, image.height / 2, image.height * 7 / 8] {
-                if let blue = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.blueComponent {
-                    samples.append(Double(blue))
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    // ScreenCaptureKit can include transparent padding while
+                    // Spaces moves the window. Count this sample as missing.
+                    guard color.alphaComponent > 0 else { return (false, false, true) }
+                    samples.append(Double(color.blueComponent))
                 }
             }
         }
@@ -141,6 +154,6 @@ enum WindowTransition {
             else { return false }
             return color.blueComponent > lowest + 0.1
         }
-        return (lowest >= 0.025, corners)
+        return (lowest >= 0.025, corners, false)
     }
 }

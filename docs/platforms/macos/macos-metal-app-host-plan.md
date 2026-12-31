@@ -205,13 +205,16 @@ test on the Skia text stack.
   - Each scene becomes an `NSWindow` whose content view is backed by a
     `CAMetalLayer`.
   - AppKit scales the previous image until the window publishes the
-    new layout. Resize revokes old offers while preserving a visible
+    new layout. Ordinary resize revokes old offers while preserving a visible
     layer's display link on the same screen. Fullscreen success and
     failure both reconcile to AppKit's state. Repeat the
     [transition checks](../../graphics/application-render-qualification.md#mac-window-transitions)
     after changing geometry or presentation.
   - Backing-scale changes reach the render core as scale changes.
-  - Frame pacing comes from the render run loop's Metal display link.
+  - The render run loop's Metal display link paces ordinary work.
+    During custom fullscreen animation AppKit drives intermediate
+    geometry on the original window. The [handoff](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+    keeps acquisition exclusive. Attended motion qualification remains open.
 - **Roles.**
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.

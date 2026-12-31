@@ -2,6 +2,7 @@
 
 Status: active. Phase 1 is complete. Phase 2 routes demand per window.
 The isolated event comparison is complete. Wake counts under load remain open.
+Phase 3 has a [fullscreen implementation under qualification](../../graphics/application-render-qualification.md#appkit-paced-fullscreen).
 
 Nucleus owns application meaning, layout, retained content, effects,
 input state and submission correctness. Give the host control over
@@ -65,13 +66,14 @@ admission or lost final update across hide, detach and late completion.
 
 ## Phase 3 — Hand geometry pacing to AppKit
 
-Repeat the fullscreen probe with real animation timing and safe layout
-publication. Give AppKit's original window the transition. Release link
-ownership before direct acquisition and restore it on every exit path.
-Invalidate the link first. Calling `nextDrawable()` with the link
-paused but still attached aborted the isolated-edit fixture on the Studio.
-Bound work so a busy layer cannot stall other windows. Exercise live
-resize separately, including tracking modes, reversal and release.
+The host now uses the original window, AppKit's duration, coalesced
+layout delivery and one outstanding acquisition per transitioning
+window. A blocked acquisition test covers independent rendering and
+restoration at the newest size. Keep the link invalidated throughout
+direct acquisition. Pausing alone aborted the isolated-edit fixture.
+Next verify motion during Spaces, interrupted transitions, close and
+rapid reversal. Exercise live resize separately, including tracking
+modes, reversal and release.
 
 **Gate.** Pass the [transition matrix](../../graphics/application-render-qualification.md#mac-window-transitions)
 with visible intermediate layouts, stable text and control sizes,

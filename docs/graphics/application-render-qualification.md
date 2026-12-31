@@ -550,7 +550,7 @@ experiments changed only the test build. Each ran two round trips.
 | Let AppKit pace publication and acquire directly on the render thread with the link invalidated | Air admitted 121 of 122 configurations. Available intermediate samples measured about 61–70 points. One exit had no valid sample during motion (`20261231T005019.793Z-1703715877`). |
 | Same prototype, Studio at 120 Hz | 201 admissions for 206 configurations. 42 layouts per entry and 61 per exit versus two per direction in the normal host. Both passed settled checks (`20261231T005410.134Z-600693657`). |
 
-**Next experiment.** Make the transition a bounded handoff between
+**Prototype limits.** The transition needs a bounded handoff between
 AppKit and the existing display link. Only one may acquire drawables.
 Calling `nextDrawable()` with the link still attached terminated the
 fixture (`20261231T004951.045Z-2897992273`). The probe used synthetic
@@ -561,6 +561,62 @@ link on success, cancellation or failure. Keep generation checks and
 retirement. Verify visible motion, text, camera bounds, Reduce Motion,
 close, rapid reversal, idle and Direct presentation before adoption.
 Admission counts do not establish physical frame delivery.
+
+### AppKit-paced fullscreen
+
+**December 31, 2026 UTC, on top of `b515b081d`.** Use the same Studio
+at 120 Hz and Air at 60 Hz as in the transition measurements. The
+[controller](../../platforms/macos/Sources/MacHost/MacSceneController.swift)
+animates the original window for AppKit's duration. On exit it shrinks
+to the saved content rectangle before restoring window chrome. Removing
+the fullscreen style at the start had immediately shortened the window
+by 97 points on the Studio and 79 on the Air
+(`20261231T013327.727Z-3554714034`, `20261231T013337.524Z-3436248188`).
+Use the ordinary window delegate entry callback. The initial screen
+variant left only two layouts on entry (`20261231T013222.109Z-4015616414`).
+
+The [Metal tests](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
+exercise link replacement and resize during blocked acquisition. A
+second window edited and rendered while the first waited. After the
+handoff the first showed the newest size with no stale submission.
+Host and presentation suites passed on the Studio
+(`20261231T014146.625Z-2695482406`) and Air
+(`20261231T013805.582Z-710156363`).
+
+Run the foreground filter
+`ApplicationSceneTests/(windowTransitions|scrollAfterIdle|metalResume)`.
+The fixture requires more than two layouts per custom transition at
+ordinary motion settings. Count zero-alpha samples as missing and
+report them separately. In a 512-pixel diagnostic capture
+(`20261231T013446.975Z-321422291`), eight dark probes had zero alpha
+at 801 × 601 points. That run failed the mark check. Use the standard
+128-pixel probe for the table. It checks coverage, not mark width.
+
+| Machine and run | Entry layouts | Exit layouts | Dark / valid | Missing (transparent subset) |
+| --- | --- | --- | --- | --- |
+| Studio `20261231T013800.225Z-3615157470` | 44, 37 | 62, 61 | 0 / 158 | 69 (0) |
+| Air `20261231T013823.158Z-2540476676` | 31, 30 | 32, 32 | 0 / 186 | 102 (2) |
+
+Both returned to 800 × 600 with matching hit targets, backing and
+drawable extents. The Air entered at 1710 × 1074 below the camera.
+Both retired all 720 scroll edits. Among timed moves the median / p99
+edit and callback-to-submit times in ms were 15.73 / 15.87 and
+2.26 / 3.55 on the Studio, 32.87 / 33.01 and 1.66 / 2.19 on the Air.
+Median target offsets were 4 and 67 µs. No timed frame was more than
+half a period late. Three and two submissions respectively lacked
+timestamps. Separate fixture-only HUD captures showed Direct during
+fullscreen scrolling (`20261231T014059.579Z-2388984120`,
+`20261231T014045.628Z-1530775430`).
+
+**Motion remains unverified.** In Studio Metal System Trace
+`20261231T013925.608Z-985602240`, the two entry bursts had 33 and
+40 present requests and the exits had 58 and 56. Only five requests
+matched a display swap of the same surface within 100 ms before reuse.
+Spaces may composite the window into another surface. These counts
+cannot identify which layouts were visible. Check the actual animation
+on screen for stretching, sharpness, flashes and terminal jumps. Real
+interruption, close during motion, rapid reversal, altered Reduce Motion
+settings, tracking-mode drags and display changes remain open.
 
 ## Evidence
 

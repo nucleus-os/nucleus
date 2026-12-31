@@ -27,6 +27,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private var cursor: Cursor = .arrow
     private var isClosed = false
     private var attached = false
+    private var restoredFrame: (window: NSRect, content: NSRect)?
+    private var transition: UUID?
+    private var transitioning: Bool { transition != nil }
 
     init?(
         host: NucleusMacHost,
@@ -177,7 +180,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     func viewAttachmentChanged(_ attached: Bool) {
         self.attached = attached
-        presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
+        presenter.setVisible(
+            attached && (transitioning || nsWindow.occlusionState.contains(.visible)))
         requestFrame()
     }
 
@@ -220,6 +224,59 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     // MARK: NSWindowDelegate
 
+    func customWindowsToEnterFullScreen(for window: NSWindow) -> [NSWindow]? {
+        guard !isClosed, !(window is NSPanel),
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            window.screen != nil
+        else { return nil }
+        restoredFrame = (window.frame, window.contentRect(forFrameRect: window.frame))
+        return [window]
+    }
+
+    func customWindowsToExitFullScreen(for window: NSWindow) -> [NSWindow]? {
+        guard !isClosed, restoredFrame != nil,
+            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        else { return nil }
+        return [window]
+    }
+
+    func window(
+        _ window: NSWindow, startCustomAnimationToEnterFullScreenWithDuration duration: TimeInterval
+    ) {
+        guard let screen = window.screen else { return }
+        var frame = screen.frame
+        frame.size.height = (frame.height - screen.safeAreaInsets.top).rounded(.down)
+        animate(to: frame, entering: true, duration: duration)
+    }
+
+    func window(
+        _ window: NSWindow, startCustomAnimationToExitFullScreenWithDuration duration: TimeInterval
+    ) {
+        guard let restoredFrame else { return }
+        animate(to: restoredFrame.content, entering: false, duration: duration)
+    }
+
+    private func animate(to frame: NSRect, entering: Bool, duration: TimeInterval) {
+        guard !isClosed else { return }
+        let token = UUID()
+        transition = token
+        presenter.setTransitioning(true)
+        presenter.setVisible(attached)
+        if entering { nsWindow.styleMask.insert(.fullScreen) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            nsWindow.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self] in
+            // Removing fullscreen chrome before shrinking the content lets
+            // AppKit constrain the starting frame to the desktop work area.
+            guard let self, !self.isClosed, !entering, self.transition == token,
+                let restored = self.restoredFrame
+            else { return }
+            self.nsWindow.styleMask.remove(.fullScreen)
+            self.nsWindow.setFrame(restored.window, display: true)
+        }
+    }
+
     func windowDidEnterFullScreen(_ notification: Notification) { reconcileFullScreen() }
     func windowDidExitFullScreen(_ notification: Notification) { reconcileFullScreen() }
     func windowDidFailToEnterFullScreen(_ window: NSWindow) { reconcileFullScreen() }
@@ -227,6 +284,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     private func reconcileFullScreen() {
         guard !isClosed else { return }
+        if transitioning {
+            transition = nil
+            presenter.setTransitioning(false)
+            presenter.setVisible(attached && nsWindow.occlusionState.contains(.visible))
+        }
+        if !nsWindow.styleMask.contains(.fullScreen) { restoredFrame = nil }
         viewGeometryDidChange()
         window.confirmFullScreen(nsWindow.styleMask.contains(.fullScreen))
     }
@@ -247,7 +310,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
-        if attached && nsWindow.occlusionState.contains(.visible) {
+        if attached && (transitioning || nsWindow.occlusionState.contains(.visible)) {
             presenter.setVisible(true)
             requestFrame()
         } else {

@@ -17,7 +17,8 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
         /// The GPU failed a frame of the attachment with this generation.
         case redraw(UInt64, UInt64)
         case detach(UInt64)
-        case publish(UInt64, ScenePublication, WindowFrameProbe?, Float, FrameTarget)
+        case publish(UInt64, UInt64, ScenePublication, WindowFrameProbe?, Float, FrameTarget)
+        case drawable(MacTransitionDrawable)
         case dropBaseline
         case resources
         case image(UInt64, MetalClientImage)
@@ -218,7 +219,10 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
                     outputs.removeValue(forKey: id)?.invalidate()
                     core.detachOutputGeometry(outputID: id)
                     _ = inbox.withLock { $0.windows.remove(id) }
-                case .publish(let id, let scene, let probe, let headroom, let target):
+                case .drawable(let result):
+                    outputs[result.attachment.output.id]?.receive(result)
+                case .publish(
+                    let id, let generation, let scene, let probe, let headroom, let target):
                     var probe = probe
                     probe?.received = FrameTarget.nanoseconds(CACurrentMediaTime())
                     core.setOutputHeadroom(outputID: id, headroom: headroom)
@@ -227,7 +231,7 @@ final class MacRenderExecutor: AsyncRenderWakeSink {
                     for output in outputs.values {
                         output.adopt(scene, publisher: id, probe: probe)
                     }
-                    outputs[id]?.renderReply(to: target)
+                    outputs[id]?.renderReply(to: target, generation: generation)
                 case .dropBaseline:
                     publication = nil
                     for output in outputs.values { output.publication = nil }

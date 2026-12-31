@@ -1967,14 +1967,24 @@ the next refresh takes the new scene. Close revokes the window immediately.
 The window thread keeps pumping until the renderer releases the surface
 and acknowledges retirement, then destroys the HWND.
 
-AppKit owns the fullscreen animation and scales the layer's existing
-contents during resize. The main actor resolves logical bounds, backing
+AppKit animates the original window over the fullscreen transition.
+The main actor resolves logical bounds, backing
 pixels, scale and display timing together. Equal geometry does nothing.
 Effective changes to geometry, range or visibility revoke the previous
 attachment before the new configuration enters the render inbox.
-A visible layer on the same display keeps its link across resizes.
+A visible layer on the same display keeps its link across ordinary resizes.
 Changing refresh preference resets the timing sample. Hiding, changing
 displays or replacing the layer invalidates the link.
+
+During a custom fullscreen animation, AppKit's geometry changes supply
+immediate targets through the same replaceable UI gate. The render
+thread invalidates the link first. Each window may have one worker
+waiting for a drawable and one latest layout awaiting acquisition.
+Only a reply and drawable for the current generation may render it.
+On success or failure, wait for any acquisition to return before
+installing the link again. An outstanding wait never occupies the
+render thread. Ordinary occlusion suspension resumes after the animation.
+Panels and Reduce Motion use the system transition.
 
 After a logical resize, the window waits for its own UI publication
 before drawing or sampling retained animations into the new viewport.
