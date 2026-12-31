@@ -16,7 +16,7 @@ import (
 // Products are the libraries Nucleus ships, the roots every platform builds
 // beside its tests and executables.
 var Products = []Import{
-	{Name: "Nucleus"}, {Name: "NucleusGPU"}, {Name: "NucleusFoundation"},
+	Only("Nucleus", Linux, MacOS, Android, Windows), Only("NucleusGPU", Linux, MacOS, Android, Windows), Only("NucleusFoundation", Linux, MacOS, Android, Windows),
 	Only("NucleusGPUView", Linux, MacOS, Android, Windows), Only("NucleusDesktop", Linux), Only("NucleusSessionProtocol", Linux),
 }
 

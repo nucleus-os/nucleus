@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/compile"
@@ -30,10 +31,25 @@ var Xcode = macroot.Xcode{
 	SDK:       Developer + "/Platforms/MacOSX.platform/Developer/SDKs/MacOSX" + SDKVersion + ".sdk",
 }
 
-// Places are the paths of xcode's places.
-func Places(xcode macroot.Xcode) map[string]string {
+// Resolve only the SDK versions referenced by this compile. A Mac build
+// must also work with Xcode installations without the mobile SDKs.
+func placesFor(xcode macroot.Xcode, plan compile.Plan) (map[string]string, error) {
 	version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(xcode.SDK), "MacOSX"), ".sdk")
-	return map[string]string{"xcode": xcode.Developer, "macos-sdk-version": version}
+	places := map[string]string{"xcode": xcode.Developer, "macos-sdk-version": version}
+	for _, destination := range []macroot.Mobile{macroot.Device, macroot.Simulator} {
+		key := strings.ToLower(destination.SDK) + "-sdk-version"
+		if !slices.ContainsFunc(plan.Commands, func(c compile.Command) bool {
+			return slices.Contains(c.Args, "@{"+key+"}")
+		}) {
+			continue
+		}
+		sdkVersion, err := macroot.SDKVersion(destination.Sysroot(xcode))
+		if err != nil {
+			return nil, err
+		}
+		places[key] = sdkVersion
+	}
+	return places, nil
 }
 
 // Run executes plan in directory.
@@ -47,8 +63,12 @@ func Run(ctx context.Context, env *task.Env, directory string, plan compile.Plan
 		return nil, err
 	}
 	root.Read(env.Workspace)
+	places, err := placesFor(xcode, plan)
+	if err != nil {
+		return nil, err
+	}
 	return compile.Run(ctx, env, directory, plan, compile.Host{
-		Places: Places(xcode), Root: root, Variables: variables,
+		Places: places, Root: root, Variables: variables,
 		Compiler: func(ctx context.Context) ([]byte, error) {
 			swiftc := filepath.Join(xcode.Toolchain(), "bin", "swiftc")
 			command := exec.CommandContext(ctx, swiftc, "--version")

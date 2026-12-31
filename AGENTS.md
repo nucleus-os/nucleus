@@ -109,8 +109,8 @@ implementation and qualification records.
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
-- The Nucleus SDK supports one Swift version, 6.4.4. On macOS, use the macOS 27
-  SDK or later and set the minimum deployment target to macOS 27. Keep
+- The Nucleus SDK supports one Swift version, 6.4.4. Use Apple SDKs 27
+  or later with deployment targets of macOS 27, iOS 27 and iPadOS 27. Keep
   framework builds and SwiftPM manifests aligned with these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
   application frameworks, then account for Linux constraints.

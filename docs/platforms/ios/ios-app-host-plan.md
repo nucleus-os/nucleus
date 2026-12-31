@@ -1,12 +1,13 @@
 # iOS and iPadOS application host plan
 
-Status: active. Phase 1 completed the source and SDK audit.
-Start Phase 2 with two arm64 builds and a device capability probe.
-No mobile target has qualified.
+Status: active. Phase 2 is in progress. Both arm64 probes build and the iPad
+Simulator runs the [recording checks](ios-app-host-qualification.md#mobile-probe).
+The physical Metal 4 validation run remains open. No mobile target
+has qualified for distribution.
 
 ## Invariant
 
-One Swift application and one UIKit host serve iOS 26 and iPadOS 26
+One Swift application and one UIKit host serve iOS 27 and iPadOS 27
 or later. Each connected session owns its window, input, presentation
 and cancellation. NucleusUI owns the view tree and interaction semantics.
 Share Metal execution with macOS. UIKit and AppKit each own their
@@ -33,7 +34,7 @@ These findings set the build and lifecycle work below.
    arm64 iOS and arm64 iOS Simulator. Use one mobile OS family with
    distinct destination identities throughout Swift, Clang, the C++
    bridges, Skia, shaders, linking, SDK interfaces and packaging. Pass
-   the 26.0 deployment floor through every step. Build host tools once.
+   the 27.0 deployment floor through every step. Build host tools once.
 2. Produce a minimal UIKit fixture for each destination. Check launch,
    logging, test termination and result collection. Keep provisioning,
    device selection and installation outside reusable compile actions.

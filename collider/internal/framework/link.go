@@ -232,7 +232,7 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 // the objects from the directory every link runs in. An ELF
 // link records neither.
 func debugMap(platform Platform, directory string) []string {
-	if platform != MacOS {
+	if platform != MacOS && !platform.mobileApple() {
 		return nil
 	}
 	return []string{"-Xlinker", "-reproducible", "-Xlinker", "-oso_prefix", "-Xlinker", directory + string(filepath.Separator)}
@@ -287,6 +287,11 @@ func linkFlags(ctx context.Context, env *task.Env, chain toolchain, v variant, u
 	}
 	var flags []string
 	switch chain.platform {
+	case IOS, IOSSimulator:
+		if len(units) > 0 {
+			return nil, fmt.Errorf("mobile programs require static frameworks, got %v", units)
+		}
+		flags = []string{"-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks", "-lc++"}
 	case Windows:
 		// Windows has no run paths: a program loads its DLLs from its own
 		// directory, and links its frameworks statically.

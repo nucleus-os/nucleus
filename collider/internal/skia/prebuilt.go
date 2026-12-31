@@ -137,21 +137,43 @@ var MacOS = Platform{
 		"third_party/externals/libwebp", "third_party/externals/piex",
 		"third_party/externals/wuffs", "third_party/externals/zlib",
 	},
-	Archives: commonArchives,
-	GN:       MacOSGN,
-	Ninja:    &MacOSNinja,
-	Tools:    []string{"xcode"},
-	Arguments: func(directories Directories) []string {
+	Archives:  commonArchives,
+	GN:        MacOSGN,
+	Ninja:     &MacOSNinja,
+	Tools:     []string{"xcode"},
+	Arguments: appleArguments(nil),
+}
+
+// Mobile uses the same pinned host tools and dependencies for both iOS ABIs.
+func Mobile(destination macroot.Mobile) Platform {
+	p := MacOS
+	p.Name = destination.Name
+	p.Arguments = appleArguments(&destination)
+	return p
+}
+
+func appleArguments(destination *macroot.Mobile) func(Directories) []string {
+	return func(directories Directories) []string {
 		// Skia asks xcrun for the SDK unless it is told, and names the
 		// SDK's headers in what it compiles.
 		xcode := directories.Xcode
 		bin := filepath.Join(xcode.Toolchain(), "bin")
 		mapping := prefixMap(directories) + fmt.Sprintf(`,"-ffile-prefix-map=%s"`, xcode.Map())
-		arguments := []string{
-			`target_os="mac"`, `target_cpu="arm64"`,
-			fmt.Sprintf(`cc="%s"`, filepath.Join(bin, "clang")), fmt.Sprintf(`cxx="%s"`, filepath.Join(bin, "clang++")),
-			fmt.Sprintf(`xcode_sysroot="%s"`, xcode.SDK),
+		arguments := []string{`target_os="mac"`}
+		if destination != nil {
+			xcode.SDK = destination.Sysroot(xcode)
+			arguments = []string{`target_os="ios"`, `ios_min_target="` + macroot.MobileMinimum + `"`,
+				fmt.Sprintf("ios_use_simulator=%t", *destination == macroot.Simulator)}
+		} else {
+			// Do not inherit the build machine's newer deployment version.
+			target := `"--target=` + macroot.Target + `"`
+			mapping += "," + target
+			arguments = append(arguments, "extra_asmflags=["+target+"]")
 		}
+		arguments = append(arguments,
+			`target_cpu="arm64"`,
+			fmt.Sprintf(`cc="%s"`, filepath.Join(bin, "clang")), fmt.Sprintf(`cxx="%s"`, filepath.Join(bin, "clang++")),
+			fmt.Sprintf(`xcode_sysroot="%s"`, xcode.SDK))
 		arguments = append(arguments,
 			"skia_use_partition_alloc=false", "skia_use_fontconfig=false",
 			"skia_use_metal=true", "skia_use_gl=false",
@@ -159,7 +181,7 @@ var MacOS = Platform{
 			"skia_use_vulkan=false", "skia_use_freetype=false",
 		)
 		return append(arguments, sharedGNArguments...)
-	},
+	}
 }
 
 // Android renders through Vulkan and rasterizes glyphs with FreeType. The

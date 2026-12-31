@@ -3,6 +3,9 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var integrationModules = []Module{
+	{Name: "MobileProbe", Domain: "validation", Kind: Executable, Path: "integration-tests/ios/Fixtures/MobileProbe", Platforms: []Platform{IOS, IOSSimulator}, Cxx: true,
+		Imports: append(Imports("Layers", "NucleusUI", "NucleusGeometry", "NucleusGraphics", "SkiaGraphiteBridge"), Only("CompositionMetal", IOS), Only("RendererMetal", IOS), Only("FrameExecution", IOS), Only("FramePlanning", IOS), Only("RenderModel", IOS)),
+		Link:    []Setting{All("-framework", "UIKit", "-framework", "QuartzCore")}},
 	{Name: "ListPresentationFixture", Domain: "validation", Kind: Executable, Client: true, Path: "integration-tests/list-presentation", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux}},
 	{Name: "GPUViewScenes", Domain: "validation", Kind: Library, Path: "integration-tests/gpu-view/Sources/GPUViewScenes", Imports: Imports("NucleusGPUView"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},
 	{Name: "GPUViewTestSupport", Domain: "validation", Kind: Library, Path: "integration-tests/gpu-view/Support/GPUViewTestSupport", Imports: Imports("AppHostBundle", "FramePlanning", "GPUViewScenes", "Layers", "MutationScenes", "NucleusGPUView", "NucleusGraphics", "NucleusUI", "RenderHost", "RenderModel", "TextBackend"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},

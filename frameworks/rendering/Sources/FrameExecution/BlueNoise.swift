@@ -2,7 +2,7 @@
 import Android
 #elseif os(Linux)
 import Glibc
-#elseif os(macOS)
+#elseif canImport(Darwin)
 import Darwin
 #elseif os(Windows)
 import CRT

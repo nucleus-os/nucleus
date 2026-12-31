@@ -317,10 +317,10 @@ of the CLI, sample migration and NitroUI.
 
 ### iOS and iPadOS applications
 
-The [UIKit host plan](platforms/ios/ios-app-host-plan.md) is the next
-Apple implementation track. Start with distinct device and Simulator
-builds. Use the [mobile qualification matrix](platforms/ios/ios-app-host-qualification.md)
-to decide Simulator coverage and verify Metal 4 on a phone. Share
+The [UIKit host plan](platforms/ios/ios-app-host-plan.md) targets iOS 27
+and iPadOS 27. Collider builds distinct device and Simulator probes.
+The [mobile qualification matrix](platforms/ios/ios-app-host-qualification.md)
+records Simulator coverage and the pending Metal 4 phone check. Share
 presentation as the second host comes up. Run the Mac controls at each
 shared change. Tablet development proceeds in Simulator while physical
 tablet qualification stays open. This track is independent of Windows,

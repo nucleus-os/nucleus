@@ -1,0 +1,105 @@
+package catalog
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+func TestMobileDestinations(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []macroot.Mobile{macroot.Device, macroot.Simulator} {
+		t.Run(d.Name, func(t *testing.T) {
+			name := "app.MobileProbe." + d.Name
+			tasks := localClosure(Local(framework.Release, []string{name}), name)
+			if len(tasks) == 0 {
+				t.Fatal("missing probe")
+			}
+			keys, err := plan.Keys(t.Context(), root, tasks, plan.EveryOutputFollowsItsKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasMetal, hasUI, hasSkia := false, false, false
+			for i, p := range tasks {
+				if p.Role != role.MacOS || p.Target != d.Name {
+					t.Fatalf("wrong execution role or destination: %s %s %s", p.Name, p.Role, p.Target)
+				}
+				if strings.HasPrefix(p.Name, "framework.Mac") || strings.HasPrefix(p.Name, "framework.GPUMetal.") {
+					t.Fatalf("host-specific import %s", p.Name)
+				}
+				if strings.HasPrefix(p.Name, "framework.CompositionMetal.") {
+					hasMetal = true
+				}
+				if strings.HasPrefix(p.Name, "framework.NucleusUI.sdk.") {
+					hasUI = true
+				}
+				if strings.HasPrefix(p.Name, "skia.prebuilt.") {
+					hasSkia = true
+					if p.Name != "skia.prebuilt."+d.Name {
+						t.Fatal(p.Name)
+					}
+				}
+				checkEdit := func(source string) []string {
+					t.Helper()
+					edited := slices.Clone(tasks)
+					edited[i].Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+						inputs, err := p.Inputs(ctx, env)
+						if source == "" {
+							inputs.Arguments = append(slices.Clone(inputs.Arguments), "changed-build-option")
+						}
+						inputs.Sources = slices.Clone(inputs.Sources)
+						for j, src := range inputs.Sources {
+							if filepath.Base(src.Path) == source {
+								inputs.Sources[j].Object = strings.Repeat("a", len(src.Object))
+							}
+						}
+						return inputs, err
+					}
+					next, err := plan.Keys(t.Context(), root, edited, plan.EveryOutputFollowsItsKey)
+					if err != nil {
+						t.Fatal(err)
+					}
+					names := changed(keys, next)
+					if !slices.Contains(names, name) {
+						t.Fatalf("edit to %s did not reach %s", p.Name, name)
+					}
+					return names
+				}
+				switch {
+				case strings.HasPrefix(p.Name, "framework.MobileProbe.objects."):
+					// A fixture edit reaches only the fixture, its link and the bundle.
+					if names := checkEdit("MobileProbe.swift"); len(names) != 3 {
+						t.Fatalf("fixture edit changed %v", names)
+					}
+				case strings.HasPrefix(p.Name, "framework.CompositionMetal.sdk."):
+					if names := checkEdit("CompositionShaders.swift"); slices.Contains(names, "skia.prebuilt."+d.Name) {
+						t.Fatalf("composer shader edit invalidated Skia: %v", names)
+					}
+				case strings.HasPrefix(p.Name, "skia.prebuilt."):
+					checkEdit("")
+				}
+			}
+			if !hasUI || !hasSkia || hasMetal != (d == macroot.Device) {
+				t.Fatalf("UI %t Skia %t Metal 4 %t", hasUI, hasSkia, hasMetal)
+			}
+			args := skia.Mobile(d).KeyArguments()
+			if !slices.Contains(args, `ios_min_target="27.0"`) || !slices.Contains(args, "ios_use_simulator="+strconv.FormatBool(d == macroot.Simulator)) {
+				t.Fatal(args)
+			}
+		})
+	}
+}

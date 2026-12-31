@@ -9,14 +9,18 @@ import (
 type Platform string
 
 const (
-	MacOS   Platform = "macos"
-	Linux   Platform = "linux"
-	Android Platform = "android"
-	Windows Platform = "windows"
+	MacOS        Platform = "macos"
+	IOS          Platform = "ios"
+	IOSSimulator Platform = "ios-simulator"
+	Linux        Platform = "linux"
+	Android      Platform = "android"
+	Windows      Platform = "windows"
 )
 
 // Platforms are every platform a module builds for.
-var Platforms = []Platform{Linux, MacOS, Android, Windows}
+var Platforms = []Platform{Linux, MacOS, Android, Windows, IOS, IOSSimulator}
+
+func (p Platform) mobileApple() bool { return p == IOS || p == IOSSimulator }
 
 // Kind is what a module builds into.
 type Kind int

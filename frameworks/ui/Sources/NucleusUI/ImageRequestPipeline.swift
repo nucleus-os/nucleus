@@ -2,7 +2,7 @@
 import Android
 #elseif os(Linux)
 import Glibc
-#elseif os(macOS) || os(Windows)
+#elseif canImport(Darwin) || os(Windows)
 internal import Foundation
 #endif
 package import Layers

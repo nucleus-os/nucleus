@@ -1031,7 +1031,7 @@ package struct FramePlan: Sendable {
         recordAppearances()
     }
 
-    mutating func appendTextureQuad(_ quad: TextureQuad) {
+    package mutating func appendTextureQuad(_ quad: TextureQuad) {
         append(.textureQuad(quad))
         counters.textureQuads += 1
     }

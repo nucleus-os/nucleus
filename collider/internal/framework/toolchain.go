@@ -69,7 +69,7 @@ type toolchain struct {
 // the run writes, is not.
 func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...string) (toolchain, error) {
 	if v.Role == role.MacOS {
-		return macToolchain(env, writable...)
+		return macToolchain(env, v.Target, writable...)
 	}
 	if v.Role == role.Windows {
 		return nativeWindowsToolchain(env, writable...)
@@ -91,7 +91,7 @@ func newToolchain(ctx context.Context, env *task.Env, v variant, writable ...str
 func (v variant) planned(baseline role.Baseline) toolchain {
 	switch {
 	case v.Role == role.MacOS:
-		return confined(macos.Xcode).portable()
+		return appleChain(macos.Xcode, v.Target).portable()
 	case v.Role == role.Windows:
 		return installedToolchain(windows.Installation(baseline)).portable()
 	case v.Target == Windows:
@@ -276,7 +276,7 @@ func windowsStatic(sdk string) ([]string, error) {
 // writable: every command runs the role's Xcode by path under a profile
 // that shows Xcode, the system volume and the checkout to read and each of
 // writable to write, with the fixed environment of a macOS action.
-func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
+func macToolchain(env *task.Env, target Platform, writable ...string) (toolchain, error) {
 	if len(writable) == 0 {
 		return toolchain{}, fmt.Errorf("a macOS task names the directory it owns")
 	}
@@ -284,7 +284,7 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	if err != nil {
 		return toolchain{}, err
 	}
-	chain := confined(xcode)
+	chain := appleChain(xcode, target)
 	if chain.root, chain.variables, err = xcode.Action(writable[0]); err != nil {
 		return toolchain{}, err
 	}
@@ -292,39 +292,51 @@ func macToolchain(env *task.Env, writable ...string) (toolchain, error) {
 	return chain, nil
 }
 
-// confined is the toolchain of xcode as an action under the profile uses it.
-func confined(xcode macroot.Xcode) toolchain {
-	chain := xcodeToolchain(xcode)
+func appleChain(x macroot.Xcode, target Platform) toolchain {
+	if target == "" {
+		target = MacOS
+	}
+	chain := xcodeToolchain(x, target)
 	chain.isolated = true
 	// A macro's plugin runs inside the action's profile, where the compiler
 	// can apply no second one.
 	chain.swiftTarget = append(chain.swiftTarget, "-disable-sandbox")
-	chain.swiftMap = []string{"-debug-prefix-map", xcode.Map()}
+	chain.swiftMap = []string{"-debug-prefix-map", x.Map()}
 	// LLVM's early if-conversion chooses between a branch and a select by a
 	// trace estimate that differs between runs of one compiler on one input.
 	// Without it the compiler writes the same bytes every time.
 	chain.swiftCodegen = []string{"-Xllvm", "-aarch64-enable-early-ifcvt=false"}
-	chain.clangMap = []string{"-ffile-prefix-map=" + xcode.Map()}
+	chain.clangMap = []string{"-ffile-prefix-map=" + x.Map()}
 	return chain
 }
 
 // xcodeToolchain is the compilers, the SDK and Swift Testing of xcode by
 // path, as an action under the profile and a program the host starts both
 // name them.
-func xcodeToolchain(xcode macroot.Xcode) toolchain {
+func xcodeToolchain(xcode macroot.Xcode, target Platform) toolchain {
+	triple := macroot.Target
+	if target.mobileApple() {
+		destination := macroot.Device
+		if target == IOSSimulator {
+			destination = macroot.Simulator
+		}
+		xcode.Platform = destination.Platform(xcode)
+		xcode.SDK = destination.Sysroot(xcode)
+		triple = destination.Triple
+	}
 	compilers := filepath.Join(xcode.Toolchain(), "bin")
 	swiftc := filepath.Join(compilers, "swiftc")
 	frameworks := filepath.Join(xcode.Platform, "Developer", "Library", "Frameworks")
 	libraries := filepath.Join(xcode.Platform, "Developer", "usr", "lib")
 	return toolchain{
 		swiftc: swiftc, clang: filepath.Join(compilers, "clang"),
-		swiftTarget:      []string{"-target", macroot.Target, "-sdk", xcode.SDK},
-		clangTarget:      []string{"-target", macroot.Target, "-isysroot", xcode.SDK},
+		swiftTarget:      []string{"-target", triple, "-sdk", xcode.SDK},
+		clangTarget:      []string{"-target", triple, "-isysroot", xcode.SDK},
 		include:          filepath.Join(xcode.Toolchain(), "include"),
 		testing:          []string{"-F", frameworks, "-plugin-path", plugins(swiftc)},
 		testingLink:      []string{"-F", frameworks},
 		runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
-		platform:         MacOS,
+		platform:         target,
 	}
 }
 
@@ -355,7 +367,7 @@ func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 		if err != nil {
 			return toolchain{}, err
 		}
-		chain := xcodeToolchain(xcode)
+		chain := xcodeToolchain(xcode, MacOS)
 		// A program the host starts keeps the caller's home and reaches
 		// the role's Xcode through the launchers of /usr/bin.
 		chain.variables = append(hostVariables(), "DEVELOPER_DIR="+xcode.Developer, "PATH=/usr/bin:/bin")
@@ -550,7 +562,7 @@ func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable 
 	if build.Role == role.MacOS {
 		// A Mac's root shows the same Xcode a compile reads: the program
 		// loads Swift Testing from its platform.
-		chain, err := macToolchain(env, writable...)
+		chain, err := macToolchain(env, MacOS, writable...)
 		if err != nil {
 			return RunEnvironment{}, err
 		}

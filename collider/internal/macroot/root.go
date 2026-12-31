@@ -140,19 +140,31 @@ func At(developer string) (Xcode, error) {
 	// Xcode's own builds name the SDK through the link that carries its
 	// version, and a compile records the name it was given: a debugger
 	// finds the SDK of a product by it.
+	sdkVersion, err := SDKVersion(xcode.SDK)
+	if err != nil {
+		return Xcode{}, err
+	}
+	xcode.SDK = filepath.Join(sdks, "MacOSX"+sdkVersion+".sdk")
+	if info, err := os.Stat(xcode.SDK); err != nil || !info.IsDir() {
+		return Xcode{}, fmt.Errorf("%s names no SDK for its version %s", sdks, sdkVersion)
+	}
+	return xcode, nil
+}
+
+// SDKVersion identifies the installed SDK independently of the deployment floor.
+func SDKVersion(path string) (string, error) {
 	var settings struct{ Version string }
-	data, err := os.ReadFile(filepath.Join(xcode.SDK, "SDKSettings.json"))
+	data, err := os.ReadFile(filepath.Join(path, "SDKSettings.json"))
 	if err == nil {
 		err = json.Unmarshal(data, &settings)
 	}
 	if err != nil {
-		return Xcode{}, fmt.Errorf("read the version of %s: %w", xcode.SDK, err)
+		return "", fmt.Errorf("read the version of %s: %w", path, err)
 	}
-	xcode.SDK = filepath.Join(sdks, "MacOSX"+settings.Version+".sdk")
-	if info, err := os.Stat(xcode.SDK); err != nil || !info.IsDir() {
-		return Xcode{}, fmt.Errorf("%s names no SDK for its version %s", sdks, settings.Version)
+	if settings.Version == "" {
+		return "", fmt.Errorf("missing SDK version in %s", path)
 	}
-	return xcode, nil
+	return settings.Version, nil
 }
 
 // version reads an Xcode's version and build from the application, in the

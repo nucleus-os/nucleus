@@ -10,7 +10,7 @@ provisioning data or personal content.
 
 December 31, 2026 UTC, source `2480501be`. Xcode 27.3 (27C47),
 iPhoneOS and iPhoneSimulator SDKs 27.3, installed Simulator runtime
-family 27.0. No mobile build, launch or physical measurement yet.
+family 27.0. This audit preceded the mobile builds below.
 
 | Area | Observation | Consequence |
 | --- | --- | --- |
@@ -30,7 +30,48 @@ Runtime checks alone cannot compile absent declarations. Recheck
 when the SDK changes, then compile and run the real path before
 changing the Simulator decision.
 
+## Mobile probe
+
+December 31, 2026 UTC. Phase 2 changes based on `925a2a0f1`, Xcode
+27.3 (27C47), SDKs 27.3, deployment 27.0. Run from the checkout on
+the Mac role. Both destinations build the same [UIKit fixture](../../../integration-tests/ios/Fixtures/MobileProbe/MobileProbe.swift)
+in the SDK configuration.
+
+```sh
+collider build test.ios-simulator.macos-arm64 app.MobileProbe.ios-arm64 \
+  framework.NucleusUI.public.sdk.ios.macos-arm64 \
+  framework.NucleusUI.public.sdk.ios-simulator.macos-arm64 \
+  framework.PaintingMetal.sdk.ios.macos-arm64
+```
+
+- Run `20261231T024941.554Z-1962960190` verified both arm64 executables
+  against the expected Mach-O platform and 27.0 minimum. The Simulator
+  task booted a disposable iPad mini (A17 Pro) on 27.0 (24A434), installed
+  and launched the app, collected the result and deleted the simulator.
+  Two deterministic targets moved a view. Both produced a publication,
+  a recorded transaction and a hit on the moved view. The scene disconnected
+  and a separate 2 × 2 raster clear read back the expected RGBA pixels.
+- The unsigned [device probe](../../../integration-tests/ios/Fixtures/MobileProbe/DeviceProbe.swift)
+  builds Graphite painting and Metal 4 composition. It requires commit
+  feedback and a positive drawable presentation time. Signing, installation,
+  launch and validation on the A16 are pending. Use an explicitly selected
+  phone and local provisioning. Record validation output and presentation
+  separately from build success.
+- Collider tests check Swift and Clang target selection, reject swapped
+  binaries and incorrect minimum versions, and compare build keys. A
+  fixture edit reaches its objects, link and bundle. A composer shader
+  edit reaches the device bundle without rebuilding Skia. Skia settings
+  affect each dependent bundle. Published SDK packaging and external
+  client checks remain in Phase 8.
+
 ## Simulator decision
+
+Use deterministic scene recording for now. The raster readback proves
+the bridge can paint pixels. It cannot feed the production frame composer
+on Simulator, whose SDK lacks the Metal 4 queue. A UIKit image of that
+surface would bypass scene composition, glass and presentation. Keep
+visual parity and timing unmeasured until a compatible path is available.
+Revisit the following checks when the SDK or renderer changes.
 
 [Simulator uses the Mac GPU](https://developer.apple.com/documentation/metal/developing-metal-apps-that-run-in-simulator).
 Naming an iPad model establishes a UI configuration. It supplies no
@@ -66,7 +107,7 @@ evidence about that tablet's GPU, refresh timing or memory limits.
   Test archive selection with both arm64 variants in the same package.
 - Compile the external sample with the staged package and no checkout
   paths. Compare descriptors with the [SDK baseline](../../architecture/system-architecture-qualification.md#baseline-review).
-  Exercise an iOS 26 runtime and the current runtime separately. A
+  Exercise iOS 27.0 and the current runtime when they differ. A
   deployment setting or newer runtime alone cannot qualify the older OS.
 
 ## Scene and input checks

@@ -861,10 +861,13 @@ loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
 that needs a render node gets that GPU's.
 Collider renders the SDK manifest from the same declarations (`internal/sdk`).
-Use Swift tools 6.4 for first-party packages. Target macOS 27 in
-framework builds, the SDK
-and their SwiftPM consumers. The deployment target controls access to
-the Swift runtime even with the same compiler.
+Use Swift tools 6.4 for first-party packages. Target version 27 on
+macOS, iOS and iPadOS in framework builds, the SDK and their SwiftPM
+consumers. The deployment target controls access to the Swift runtime
+even with the same compiler. The [UIKit probes](../platforms/ios/ios-app-host-qualification.md#mobile-probe)
+run on the Mac role. Their arm64 device and Simulator targets use separate
+SDKs, triples, Skia archives, module interfaces and application bundles.
+These local targets do not extend the published SDK.
 The catalog declares one `sdk` configuration for both native roles. Each
 builds its objects and links no library. Its
 `PrivateNames` compiles each module outside the public frameworks under an

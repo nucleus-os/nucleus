@@ -282,9 +282,13 @@ func (in invocation) common(driver string, verification bool) []string {
 			}
 		case modulePlace:
 			if in.apple() {
-				// Collider names the SDK by its version, MacOSX27.3.sdk.
-				version := strings.TrimSuffix(strings.TrimPrefix(path.Base(in.given["-sdk"]), "MacOSX"), ".sdk")
-				args = append(args, "-disable-clang-spi", "-target-sdk-version", version, "-target-sdk-name", "macosx"+version)
+				sdk := strings.TrimSuffix(path.Base(in.given["-sdk"]), ".sdk")
+				name, version := "macosx", strings.TrimPrefix(sdk, "MacOSX")
+				if sdk == "iPhoneOS" || sdk == "iPhoneSimulator" {
+					name = strings.ToLower(sdk)
+					version = "@{" + name + "-sdk-version}"
+				}
+				args = append(args, "-disable-clang-spi", "-target-sdk-version", version, "-target-sdk-name", name+version)
 			}
 		case cachePlace:
 			args = append(args, "-no-color-diagnostics", "-Xcc", "-fno-color-diagnostics")

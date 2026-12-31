@@ -22,6 +22,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/layoutbench"
 	"github.com/nucleus-os/nucleus/collider/internal/layoutreport"
 	"github.com/nucleus-os/nucleus/collider/internal/linuxsdk"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/mobileprobe"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -109,6 +111,29 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		tasks = append(tasks, Assembly(Platforms, nil)...)
 	}
 	local := []task.Task{windispatch.Task(), swifttesting.Task()}
+	for _, destination := range []macroot.Mobile{macroot.Device, macroot.Simulator} {
+		prebuilt := skia.Prebuilt(skia.Mobile(destination))
+		target := framework.IOS
+		if destination == macroot.Simulator {
+			target = framework.IOSSimulator
+		}
+		build := framework.Build{Graph: graph, Configuration: sdkConfiguration, Role: role.MacOS, Target: target, Skia: prebuilt.Name}
+		bundle := mobileprobe.Bundle(destination, build.ProductTask("MobileProbe"))
+		roots := []string{"MobileProbe"}
+		if target == framework.IOS {
+			roots = append(roots, "PaintingMetal")
+		}
+		steps := append([]task.Task{prebuilt}, build.Tasks(roots)...)
+		steps = append(steps, bundle)
+		if destination == macroot.Simulator {
+			steps = append(steps, mobileprobe.Simulator(bundle.Name))
+		}
+		for _, step := range steps {
+			step.Target = destination.Name
+			step.Scope = task.Scope{Targets: []string{destination.Name}}
+			local = append(local, step)
+		}
+	}
 	// The cross-build makes Windows programs; Windows test suites build on
 	// the role's own runner, where Swift Testing is.
 	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {

@@ -57,7 +57,7 @@ func skiaLink(platform Platform, lib string) []string {
 		}
 		return append(flags, SkiaSystemLink(platform)...)
 	}
-	if platform == MacOS {
+	if platform == MacOS || platform.mobileApple() {
 		flags := []string{"-Xlinker", "-force_load", "-Xlinker", filepath.Join(lib, "lib"+skiaWhole+".a"), "-L", lib}
 		return append(append(append(flags, libraries(others())...), libraries(skiaThirdParty)...), SkiaSystemLink(platform)...)
 	}
@@ -78,6 +78,9 @@ func SkiaSystemLink(platform Platform) []string {
 		// An application must start, and report the missing API itself, on a
 		// computer without a Vulkan driver.
 		return append(flags, "-Xlinker", "/defaultlib:delayimp.lib", "-Xlinker", "/delayload:vulkan-1.dll")
+	}
+	if platform.mobileApple() {
+		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ImageIO", "-framework", "UIKit"}
 	}
 	if platform == MacOS {
 		return []string{"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",
