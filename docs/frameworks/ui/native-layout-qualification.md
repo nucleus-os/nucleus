@@ -3428,6 +3428,32 @@ pixels and mutation comparisons. The record test puts a solid over
 one pixel column of the earliest merged label to verify that the
 entire batch stays ahead of that solid.
 
+### Time before render enqueue
+
+Use the table from the two bounded [batching runs](#batching-interleaved-labels).
+The [fixture](../../../integration-tests/rendering/Sources/RendererScenes/WindowTimingFixture.swift)
+reports means over the same ten slowest callback-to-submit frames in
+each launch in `slow10`. Times below are in ms. Both launches joined all
+250 steps and recorded zero plan rebuilds, full view snapshots, new
+registrations, label repaints and glyph misses.
+
+| Host | Callback to submit | Callback to enqueue | UI publication | Scene publication | Other time before enqueue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Studio | 4.650 | 2.256 | 1.148 | 0.863 | 0.246 |
+| Linux | 5.199 | 2.621 | 0.930 | 0.676 | 1.014 |
+
+Subtract UI and scene publication from callback to enqueue before
+rounding. Scheduling and display are inside UI publication. The
+[Apple](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift)
+and [Linux](../../../platforms/linux/window-client/Sources/WindowClientRender/NucleusWindowClientRenderEngine.swift)
+hosts both stamp enqueue after publishing the scene. The remainder can
+include delivery, application edits, other host work and time off CPU.
+The [fixture](../../../integration-tests/rendering/Sources/MutationScenes/LabelTable.swift)
+scans every cell and formats changed strings before publication.
+These samples neither isolate that work nor establish a platform
+difference. Compare identical prepared edits before attributing a cost
+to an architectural boundary.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
