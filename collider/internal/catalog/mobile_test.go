@@ -17,6 +17,52 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
+func TestMobileSDKPackage(t *testing.T) {
+	const name = "sdk.test-package.ios"
+	products := localClosure(Local(framework.Release, []string{name}), name)
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := plan.Keys(t.Context(), root, products, plan.EveryOutputFollowsItsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archives int
+	for i, p := range products {
+		if strings.HasPrefix(p.Name, "framework.MobileProbe.") || strings.HasPrefix(p.Name, "framework.MacHost.") || strings.HasPrefix(p.Name, "framework.NucleusGPU.") {
+			t.Fatalf("unexpected package dependency %s", p.Name)
+		}
+		if !strings.HasPrefix(p.Name, "sdk.archive.") {
+			continue
+		}
+		archives++
+		for _, module := range []string{"Nucleus", "NucleusFoundation", "UIKitHost"} {
+			if !slices.ContainsFunc(p.Needs, func(need string) bool {
+				return strings.HasPrefix(need, "framework."+module+".sdk.")
+			}) {
+				t.Fatalf("%s missing %s", p.Name, module)
+			}
+		}
+		edited := slices.Clone(products)
+		edited[i].Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			in, err := p.Inputs(ctx, env)
+			in.Arguments = append(in.Arguments, "change-archive")
+			return in, err
+		}
+		next, err := plan.Keys(t.Context(), root, edited, plan.EveryOutputFollowsItsKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changes := changed(keys, next); len(changes) != 2 || !slices.Contains(changes, name) {
+			t.Fatalf("%s changed %v", p.Name, changes)
+		}
+	}
+	if archives != 2 {
+		t.Fatalf("got %d mobile archives", archives)
+	}
+}
+
 func TestMobileDestinations(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	if err != nil {

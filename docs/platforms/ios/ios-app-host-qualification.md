@@ -639,6 +639,70 @@ drawable times over 1 ms late. The isolated edit after idle submitted
 on time and retired without a timestamp (fixture exit 2). Energy impact
 and the A19 Pro response to this policy remain unmeasured.
 
+### Isolated edits after idle
+
+December 31, 2026 UTC, A16 on iOS 27.4, Xcode 27.3 (27C47), SDK 27.3,
+deployment 27.0, changes on `9fb6e28f1`. The fixed-priority build
+`20261231T055134.852Z-3011027308` had one last client present request
+after two idle seconds. In Metal System Trace the next swap of that
+surface came 19.32 ms later, 4.73 ms after desired presentation.
+
+Run `MOBILE_WORKLOAD=pauses` (build `20261231T061520.570Z-1200316321`).
+After warmup, stop frame requests. Change one title after requested
+pauses of 50, 125, 250, 500, 1,000 and 2,000 ms, then reverse the
+sequence. Sleep can overshoot. Untraced with validation off, all
+twelve submitted before deadline and retired. The four after the
+shortest two pauses timed. All eight after longer pauses were untimed.
+This brackets a change in feedback on this device without establishing
+a universal timeout.
+
+In a separate Metal System Trace, take the last twelve
+`ca-client-present-request` events. Match each surface to its next
+`display-surface-swap` and join the queue by swap ID. All twelve had
+swaps. Request to swap took 13.05–30.03 ms, including 19.06 and 30.03 ms
+for the two longest pauses. These are independent runs. They cannot
+recover individual missing drawable times or establish input-to-photon
+latency. Keep the single submission, preserve untimed feedback and
+avoid speculative redraws after idle.
+
+## Independent Swift client
+
+December 31, 2026 UTC, changes on `9fb6e28f1`, Xcode 27.3 (27C47),
+SDKs 27.3, deployment 27.0. Stage an arm64 **test package** from the
+Mac checkout. The [archive tasks](../../../collider/internal/applesdk/mobile.go)
+select arm64 from Skia's universal libraries, resolve reachable objects,
+force-link each archive and place public Swift interfaces beside it.
+Xcode chooses between `ios-arm64` and `ios-arm64-simulator` in a single
+XCFramework. The package exposes Nucleus and NucleusFoundation. The
+Simulator has no visible renderer. Keep the package out of releases.
+
+```sh
+collider build sdk.test-package.ios
+collider mobile --check --sdk-client
+collider mobile --check --sdk-client --simulator
+```
+
+The [client](../../../integration-tests/ios/SDKClient.swift) uses
+`@main` and public products. A temporary project gets only its source,
+app metadata and the local SwiftPM package. Both builds check the
+executable's arm64 architecture, destination and minimum version.
+The original probe remains the default without `--sdk-client`.
+
+| Check | Observed |
+| --- | --- |
+| Unsigned Xcode archive | `20261231T062533.854Z-1860473389` staged the package. Xcode archived the device client and its executable passed inspection. |
+| Signed iPhone 14 Pro Max | `20261231T062313.115Z-513758773` staged the package. Development signing, verification and install succeeded. Launching with `--check-sdk` produced 430 × 932 layout and 30 frame callbacks including a color mutation. This supplies no drawable times. |
+| iPad mini Simulator 27.0 | `20261231T062356.906Z-472603303` staged the package. Xcode selected the Simulator entry and the disposable session confirmed layout at 744 × 1,133. |
+| macOS package | `20261231T062407.813Z-4079076961` rebuilt `sdk.slice.macos`. |
+| Existing host controls | `20261231T062601.602Z-2557717358` built the device probe and passed compact phone and iPad mini Simulator checks, including sixteen tablet session cycles, restoration and interaction. |
+
+For physical checks add `--sdk-client` to the [device installation](#physical-rendering)
+command. It replaces MobileProbe under the same local provisioning.
+Launch that app with `--check-sdk` for the automated session or without
+arguments for the interactive square. Keep the iPhone Air client,
+physical 27.0 runtime, privacy and resource audit, distribution signing
+and hosted results open. No published SDK or tablet support change.
+
 ## Shared regression checks
 
 Repeat [Mac demand and transition tests](../../graphics/application-render-qualification.md#mac-application-window-demand)

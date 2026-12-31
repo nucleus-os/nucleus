@@ -1,4 +1,4 @@
-// Package applesdk stages the prebuilt macOS SDK: one XCFramework that holds
+// Package applesdk stages the prebuilt Apple SDK: one XCFramework that holds
 // the public interfaces and one static archive of Nucleus, Skia and their
 // bridges.
 package applesdk
@@ -34,29 +34,41 @@ var (
 	library  = "lib" + sdk.MacOS.Target + ".a"
 )
 
-// info declares the library.
-var info = fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+// metadata lists the archives Xcode selects by destination.
+func metadata(entries ...string) string {
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>AvailableLibraries</key><array><dict>
+<key>AvailableLibraries</key><array>%s</array>
+<key>CFBundlePackageType</key><string>XFWK</string>
+<key>XCFrameworkFormatVersion</key><string>1.0</string>
+</dict></plist>
+`, strings.Join(entries, "\n"))
+}
+
+func libraryEntry(id, osName, archiveName string, simulator bool) string {
+	var variant string
+	if simulator {
+		variant = "<key>SupportedPlatformVariant</key><string>simulator</string>\n"
+	}
+	return fmt.Sprintf(`<dict>
 <key>BinaryPath</key><string>%[1]s</string>
 <key>LibraryIdentifier</key><string>%[2]s</string>
 <key>LibraryPath</key><string>%[1]s</string>
 <key>SupportedArchitectures</key><array><string>arm64</string></array>
-<key>SupportedPlatform</key><string>macos</string>
-</dict></array>
-<key>CFBundlePackageType</key><string>XFWK</string>
-<key>XCFrameworkFormatVersion</key><string>1.0</string>
-</dict></plist>
-`, library, platform)
+<key>SupportedPlatform</key><string>%[3]s</string>
+%[4]s</dict>`, archiveName, id, osName, variant)
+}
+
+var info = metadata(libraryEntry(platform, "macos", library, false))
 
 // systemLinks are the linker flags of the system libraries and frameworks
 // the modules of products and Skia call.
-func systemLinks(graph framework.Graph, products []string) ([]string, error) {
-	flags := append([]string{"-lc++"}, framework.SkiaSystemLink(framework.MacOS)...)
-	for _, name := range graph.Closure(products, framework.MacOS) {
+func systemLinks(graph framework.Graph, products []string, target framework.Platform) ([]string, error) {
+	flags := append([]string{"-lc++"}, framework.SkiaSystemLink(target)...)
+	for _, name := range graph.Closure(products, target) {
 		for _, setting := range graph.Module(name).Link {
-			if len(setting.Platforms) == 0 || slices.Contains(setting.Platforms, framework.MacOS) {
+			if len(setting.Platforms) == 0 || slices.Contains(setting.Platforms, target) {
 				flags = append(flags, setting.Values...)
 			}
 		}
@@ -78,10 +90,10 @@ func systemLinks(graph framework.Graph, products []string) ([]string, error) {
 }
 
 // section declares the package for its binary.
-func section(products, links []string, binary string) string {
+func section(products, links []string, target, binary string) string {
 	var declared, settings []string
 	for _, product := range products {
-		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, sdk.MacOS.Target, linkTarget))
+		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, target, linkTarget))
 	}
 	for _, link := range links {
 		if name, ok := strings.CutPrefix(link, "-framework "); ok {
@@ -117,7 +129,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			links, err := systemLinks(build.Graph, products)
+			links, err := systemLinks(build.Graph, products, build.Platform())
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -129,7 +141,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			}
 			return identity.Inputs{
 				Sources: append(source.Sources, terms...), Consumed: consumed,
-				Arguments: []string{section(products, links, sdk.MacOS.LocalBinary())},
+				Arguments: []string{section(products, links, sdk.MacOS.Target, sdk.MacOS.LocalBinary())},
 			}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -137,12 +149,12 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			links, err := systemLinks(build.Graph, products)
+			links, err := systemLinks(build.Graph, products, build.Platform())
 			if err != nil {
 				return nil, err
 			}
 			pkg, assets := filepath.Join(directory, "package"), filepath.Join(directory, "assets")
-			local := section(products, links, sdk.MacOS.LocalBinary())
+			local := section(products, links, sdk.MacOS.Target, sdk.MacOS.LocalBinary())
 			if err := source.Stage(pkg, []byte(sdk.Manifest([]sdk.Part{{OS: sdk.MacOS.OS, Section: local}}))); err != nil {
 				return nil, err
 			}
@@ -157,16 +169,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(info), 0644); err != nil {
 				return nil, err
 			}
-			for _, producer := range interfaces {
-				if err := sdkarchive.PlaceInterface(ctx, env, producer, filepath.Join(directory, "interfaces", producer), contents); err != nil {
-					return nil, err
-				}
-			}
-			held, err := sdkarchive.Collect(ctx, env, objects, prebuilt, directory, readObject)
-			if err != nil {
-				return nil, err
-			}
-			if err := link(ctx, env, name, held, links, directory, filepath.Join(contents, library)); err != nil {
+			if err := stage(ctx, env, name, directory, filepath.Join(contents, library), prebuilt, objects, interfaces, links, nil); err != nil {
 				return nil, err
 			}
 			if err := os.Mkdir(assets, 0755); err != nil {
@@ -181,7 +184,7 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 				return nil, err
 			}
 			remote := filepath.Join(directory, "section")
-			if err := os.WriteFile(remote, []byte(section(products, links, sdk.MacOS.RemoteBinary(checksum))), 0644); err != nil {
+			if err := os.WriteFile(remote, []byte(section(products, links, sdk.MacOS.Target, sdk.MacOS.RemoteBinary(checksum))), 0644); err != nil {
 				return nil, err
 			}
 			return sdk.PackageOutputs(pkg, assets, remote)
@@ -189,10 +192,72 @@ func Slice(build framework.Build, name, prebuilt string) task.Task {
 	}
 }
 
+func stage(ctx context.Context, env *task.Env, name, directory, output, prebuilt string, objects, interfaces, links []string, mobile *macroot.Mobile) error {
+	for _, producer := range interfaces {
+		if err := sdkarchive.PlaceInterface(ctx, env, producer, filepath.Join(directory, "interfaces", producer), filepath.Dir(output)); err != nil {
+			return err
+		}
+	}
+	held, err := sdkarchive.FrameworkObjects(ctx, env, objects, directory, readObject)
+	if err != nil {
+		return err
+	}
+	skia, err := env.Tree(ctx, prebuilt)
+	if err != nil {
+		return err
+	}
+	if mobile != nil {
+		skia, err = arm64Archives(ctx, env, name, directory, skia)
+		if err != nil {
+			return err
+		}
+	}
+	held, err = sdkarchive.WithSkia(held, skia, readObject)
+	if err != nil {
+		return err
+	}
+	return link(ctx, env, name, held, links, directory, output, mobile)
+}
+
+// Skia's iOS GN target produces universal arm64 + arm64e archives.
+// Select the requested ABI before reading members or resolving symbols.
+func arm64Archives(ctx context.Context, env *task.Env, name, dir, source string) (string, error) {
+	xcode, err := macroot.Role(env.Baseline.MacOS.Xcode)
+	if err != nil {
+		return "", err
+	}
+	lipo, err := xcode.Tool("lipo")
+	if err != nil {
+		return "", err
+	}
+	root, vars, err := xcode.Action(dir)
+	if err != nil {
+		return "", err
+	}
+	root.Read(source)
+	out := filepath.Join(dir, "skia")
+	if err := os.MkdirAll(filepath.Join(out, "lib"), 0755); err != nil {
+		return "", err
+	}
+	files, err := filepath.Glob(filepath.Join(source, "lib", "*.a"))
+	if err != nil {
+		return "", err
+	}
+	var actions []task.Action
+	for _, path := range files {
+		base := filepath.Base(path)
+		args := []string{path, "-thin", "arm64", "-output", filepath.Join(out, "lib", base)}
+		actions = append(actions, task.Action{Name: name + ".thin." + base, Command: process.Command{
+			Path: lipo, Args: args, Dir: dir, Env: vars, Isolated: true, Root: root,
+		}})
+	}
+	return out, env.Execute(ctx, actions)
+}
+
 // link writes the archive of objects under names an application's own code
 // cannot share, and links all of it once with no symbol left over, so any
 // part an application reaches resolves.
-func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.Object, links []string, directory, output string) error {
+func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.Object, links []string, directory, output string, mobile *macroot.Mobile) error {
 	staging := filepath.Join(directory, "members")
 	if err := os.Mkdir(staging, 0755); err != nil {
 		return err
@@ -220,6 +285,11 @@ func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.
 	if err != nil {
 		return err
 	}
+	target, swift := macroot.Target, "macosx"
+	if mobile != nil {
+		target, swift = mobile.Triple, strings.ToLower(mobile.SDK)
+		xcode.SDK = mobile.Sysroot(xcode)
+	}
 	root, variables, err := xcode.Action(directory)
 	if err != nil {
 		return err
@@ -235,8 +305,8 @@ func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.
 		return err
 	}
 	args := []string{
-		"-target", macroot.Target, "-isysroot", xcode.SDK, "-dynamiclib", "-o", filepath.Join(directory, "check.dylib"),
-		"-L" + filepath.Join(xcode.Toolchain(), "lib", "swift", "macosx"), "-L" + filepath.Join(xcode.SDK, "usr", "lib", "swift"),
+		"-target", target, "-isysroot", xcode.SDK, "-dynamiclib", "-o", filepath.Join(directory, "check.dylib"),
+		"-L" + filepath.Join(xcode.Toolchain(), "lib", "swift", swift), "-L" + filepath.Join(xcode.SDK, "usr", "lib", "swift"),
 		"-Wl,-force_load," + output,
 	}
 	for _, link := range links {

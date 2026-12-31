@@ -383,6 +383,8 @@ Flags:
 - `--check`: Verify unsigned Xcode staging without provisioning or installing
 - `--device` `<string>`: Register and install on one paired physical device matching this exact model or UDID
 - `--login-session`: Run only the MobileProbe Xcode step in this Mac user's logged-in desktop session
+- `--sdk-client`: Build MobileProbe from an independent Swift app using the test XCFramework
+- `--simulator`: Build and launch the SDK client on a disposable iPad Simulator
 
 ## `collider plan`
 

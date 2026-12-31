@@ -10,7 +10,9 @@ import UIKitHost
 /// of the measured interval and preserve incomplete attempts in the trace.
 final class DeviceRun: View {
     enum Workload: String {
-        case small, scroll, table, idle, sustained
+        case small, scroll, table, idle, sustained, pauses
+
+        static let gaps = [50, 125, 250, 500, 1000, 2000]
 
         var scrolls: Bool { self == .scroll || self == .sustained }
         var count: Int {
@@ -18,6 +20,7 @@ final class DeviceRun: View {
             case .sustained: 7200
             case .scroll: 720
             case .idle: 1
+            case .pauses: Self.gaps.count * 2
             default: 250
             }
         }
@@ -104,12 +107,15 @@ final class DeviceRun: View {
             }
             return
         }
-        if workload == .idle && step == LabelTable.warm {
+        if (workload == .idle || workload == .pauses) && step == LabelTable.warm {
             request?.cancel()
             request = nil
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                self.edit()
+                let gaps = workload == .idle ? [2000] : Workload.gaps + Workload.gaps.reversed()
+                for gap in gaps {
+                    try? await Task.sleep(for: .milliseconds(gap))
+                    self.edit()
+                }
                 try? await Task.sleep(for: .seconds(1))
                 self.finish()
             }
@@ -128,7 +134,10 @@ final class DeviceRun: View {
                 list.apply(index.isMultiple(of: 30) ? .text : .move)
             } else {
                 list.apply(
-                    [.text, .wrap, .move][step <= LabelTable.warm ? (step - 1) % 3 : index % 3])
+                    workload == .pauses && step > LabelTable.warm
+                        ? .text
+                        : [.text, .wrap, .move][
+                            step <= LabelTable.warm ? (step - 1) % 3 : index % 3])
             }
         } else if let table = content as? LabelTable {
             table.advance(to: step)

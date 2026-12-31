@@ -94,6 +94,22 @@ func PlaceInterface(ctx context.Context, env *task.Env, producer, staging, conte
 // Collect reads, with read, every object of the frameworks and what they
 // reach of Skia.
 func Collect(ctx context.Context, env *task.Env, producers []string, prebuilt, directory string, read Reader) ([]Object, error) {
+	frameworks, err := FrameworkObjects(ctx, env, producers, directory, read)
+	if err != nil {
+		return nil, err
+	}
+	tree, err := env.Fetch(ctx, prebuilt, "tree")
+	if err != nil {
+		return nil, err
+	}
+	staging := filepath.Join(directory, "skia")
+	if err := archive.Extract(tree, staging); err != nil {
+		return nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
+	}
+	return WithSkia(frameworks, staging, read)
+}
+
+func FrameworkObjects(ctx context.Context, env *task.Env, producers []string, directory string, read Reader) ([]Object, error) {
 	var frameworks []Object
 	for _, producer := range producers {
 		tree, err := env.Fetch(ctx, producer, "objects")
@@ -124,15 +140,7 @@ func Collect(ctx context.Context, env *task.Env, producers []string, prebuilt, d
 			frameworks = append(frameworks, o)
 		}
 	}
-	tree, err := env.Fetch(ctx, prebuilt, "tree")
-	if err != nil {
-		return nil, err
-	}
-	staging := filepath.Join(directory, "skia")
-	if err := archive.Extract(tree, staging); err != nil {
-		return nil, fmt.Errorf("unpack the Skia prebuilt: %w", err)
-	}
-	return WithSkia(frameworks, staging, read)
+	return frameworks, nil
 }
 
 // WithSkia appends only native objects reachable from the framework objects.

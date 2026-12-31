@@ -1,0 +1,148 @@
+package applesdk
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/notices"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// This local test package includes the non-rendering Simulator host. It
+// must not enter the release assembly or advertise the desktop GPU API.
+var MobileProducts = []string{"Nucleus", "NucleusFoundation"}
+
+const mobileLibrary = "libNucleusMobile.a"
+
+func MobileArchive(build framework.Build, d macroot.Mobile) task.Task {
+	name := "sdk.archive." + d.Name
+	objects, interfaces := sdkarchive.Producers(build, MobileProducts)
+	links, linkErr := systemLinks(build.Graph, MobileProducts, build.Platform())
+	return task.Task{
+		Name: name, Role: role.MacOS, Recipe: identity.Module + "/internal/applesdk", Tools: []string{"xcode"},
+		Needs: sdkarchive.Union(objects, interfaces, []string{build.Skia}), Outputs: []string{"tree"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			if linkErr != nil {
+				return identity.Inputs{}, linkErr
+			}
+			if err := notices.CheckSDK(env.Workspace, build.Graph, build.Platform(), MobileProducts); err != nil {
+				return identity.Inputs{}, err
+			}
+			consumed := map[string]string{}
+			for slot, producers := range map[string][]string{"objects": objects, "interface": interfaces, "tree": {build.Skia}} {
+				if err := framework.Consume(env, consumed, slot, producers...); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			return identity.Inputs{Consumed: consumed, Arguments: append([]string{d.SDK, d.Triple}, links...)}, nil
+		},
+		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			root := filepath.Join(dir, "slice")
+			if err := os.Mkdir(root, 0755); err != nil {
+				return nil, err
+			}
+			if err := stage(ctx, env, name, dir, filepath.Join(root, mobileLibrary), build.Skia, objects, interfaces, links, &d); err != nil {
+				return nil, err
+			}
+			path := root + ".tar"
+			return map[string]string{"tree": path}, archive.Write(root, path)
+		},
+	}
+}
+
+func MobilePackage(graph framework.Graph) task.Task {
+	platform := sdk.Platform{Target: "NucleusMobile", Bundle: "NucleusMobile.xcframework"}
+	destinations := []struct {
+		id     string
+		target macroot.Mobile
+	}{
+		{"ios-arm64", macroot.Device},
+		{"ios-arm64-simulator", macroot.Simulator},
+	}
+	var needs []string
+	for _, destination := range destinations {
+		needs = append(needs, "sdk.archive."+destination.target.Name)
+	}
+	manifest := func() (string, error) {
+		var links []string
+		for _, target := range []framework.Platform{framework.IOS, framework.IOSSimulator} {
+			flags, err := systemLinks(graph, MobileProducts, target)
+			if err != nil {
+				return "", err
+			}
+			for _, flag := range flags {
+				if !slices.Contains(links, flag) {
+					links = append(links, flag)
+				}
+			}
+		}
+		return "// swift-tools-version: 6.4.4\nimport PackageDescription\n" +
+			section(MobileProducts, links, platform.Target, platform.LocalBinary()) +
+			"let package = Package(name: \"NucleusSDK\", platforms: [.iOS(\"27\")], products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", nil
+	}
+	return task.Task{
+		Name: "sdk.test-package.ios", Role: role.MacOS, Recipe: identity.Module + "/internal/applesdk",
+		Needs: needs, Outputs: []string{"tree"},
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			text, err := manifest()
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			files, err := identity.GitSources(ctx, env.Workspace, append(notices.Inputs(notices.SDK), "sdk/package/Sources/NucleusLink"))
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			used := map[string]string{}
+			err = framework.Consume(env, used, "tree", needs...)
+			return identity.Inputs{Arguments: []string{text}, Sources: files, Consumed: used}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			root := filepath.Join(dir, "package")
+			bundle := filepath.Join(root, platform.Bundle)
+			text, err := manifest()
+			if err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(filepath.Join(root, "Sources/NucleusLink"), 0755); err != nil {
+				return nil, err
+			}
+			if err := sdk.CopyFile(filepath.Join(env.Workspace, "sdk/package/Sources/NucleusLink/Link.swift"), filepath.Join(root, "Sources/NucleusLink/Link.swift")); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(root, "Package.swift"), []byte(text), 0644); err != nil {
+				return nil, err
+			}
+			if err := notices.Install(env.Workspace, root, notices.SDK); err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(bundle, 0755); err != nil {
+				return nil, err
+			}
+			var entries []string
+			for i, destination := range destinations {
+				tree, err := env.Fetch(ctx, needs[i], "tree")
+				if err != nil {
+					return nil, err
+				}
+				if err := archive.Extract(tree, filepath.Join(bundle, destination.id)); err != nil {
+					return nil, err
+				}
+				entries = append(entries, libraryEntry(destination.id, "ios", mobileLibrary, destination.target == macroot.Simulator))
+			}
+			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(metadata(entries...)), 0644); err != nil {
+				return nil, err
+			}
+			path := root + ".tar"
+			return map[string]string{"tree": path}, archive.Write(root, path)
+		},
+	}
+}

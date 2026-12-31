@@ -17,13 +17,15 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/nucleus-os/nucleus/collider/internal/mobileprobe"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 )
 
 func mobileCommand() *cobra.Command {
 	var device string
-	var check, loginSession bool
+	var check, loginSession, client, simulator bool
 	cmd := &cobra.Command{
 		Use: "mobile", Short: "Stage MobileProbe on Mac and optionally provision, sign and install it",
 		Args: cobra.NoArgs,
@@ -31,10 +33,15 @@ func mobileCommand() *cobra.Command {
 			if runtime.GOOS != "darwin" || (!check && device == "") {
 				return fmt.Errorf("on macOS specify --check or --device MODEL")
 			}
-			return stageMobile(cmd, device, check, loginSession)
+			if simulator && (!client || !check || device != "") {
+				return fmt.Errorf("--simulator requires --sdk-client --check and no --device")
+			}
+			return stageMobile(cmd, device, check, loginSession, client, simulator)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "Verify unsigned Xcode staging without provisioning or installing")
+	cmd.Flags().BoolVar(&client, "sdk-client", false, "Build MobileProbe from an independent Swift app using the test XCFramework")
+	cmd.Flags().BoolVar(&simulator, "simulator", false, "Build and launch the SDK client on a disposable iPad Simulator")
 	cmd.Flags().BoolVar(&loginSession, "login-session", false, "Run only the MobileProbe Xcode step in this Mac user's logged-in desktop session")
 	cmd.Flags().StringVar(&device, "device", "", "Register and install on one paired physical device matching this exact model or UDID")
 	return cmd
@@ -93,7 +100,7 @@ func developmentTeam(data []byte) (string, error) {
 	return team, nil
 }
 
-func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) error {
+func stageMobile(cmd *cobra.Command, device string, check, loginSession, client, simulator bool) error {
 	ctx := cmd.Context()
 	root := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 	run := func(name string, args ...string) error {
@@ -144,7 +151,14 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) er
 	if err != nil {
 		return err
 	}
-	const task = "app.MobileProbe.ios-arm64"
+	task, projectName := "app.MobileProbe.ios-arm64", "Signing.xcodeproj"
+	target := macroot.Device
+	if client {
+		task, projectName = "sdk.test-package.ios", "SDKClient.xcodeproj"
+		if simulator {
+			destination, target = "generic/platform=iOS Simulator", macroot.Simulator
+		}
+	}
 	options := plan.Options{Workspace: root, Repository: repo, Verifier: verifier, Log: cmd.ErrOrStderr()}
 	selected := []string{task}
 	session, err := plan.Run(ctx, options, catalog.Local(configuration(false), selected), selected)
@@ -167,9 +181,22 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) er
 		return err
 	}
 	input := filepath.Join(dir, "input", "MobileProbe.app")
-	project := filepath.Join(dir, "Signing.xcodeproj")
+	if client {
+		input = dir
+		if err := os.WriteFile(filepath.Join(dir, "Info.plist"), []byte(mobileprobe.Manifest(target)), 0600); err != nil {
+			return err
+		}
+		source, err := os.ReadFile(filepath.Join(root, "integration-tests/ios/SDKClient.swift"))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "SDKClient.swift"), source, 0600); err != nil {
+			return err
+		}
+	}
+	project := filepath.Join(dir, projectName)
 	// Leave local schemes, workspace settings and user data out of signing.
-	projectData, err := os.ReadFile(filepath.Join(root, "integration-tests", "ios", "Signing.xcodeproj", "project.pbxproj"))
+	projectData, err := os.ReadFile(filepath.Join(root, "integration-tests", "ios", projectName, "project.pbxproj"))
 	if err != nil {
 		return err
 	}
@@ -187,11 +214,23 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) er
 	if err := run("plutil", "-replace", "CFBundleIdentifier", "-string", bundle, plist); err != nil {
 		return err
 	}
+	output := filepath.Join(dir, "out")
 	args := []string{
 		"-quiet", "-project", project, "-scheme", "MobileProbe", "-configuration", "Release",
 		"-destination", destination, "-derivedDataPath", filepath.Join(dir, "DerivedData"),
-		"CONFIGURATION_BUILD_DIR=" + filepath.Join(dir, "out"),
-		"PRODUCT_BUNDLE_IDENTIFIER=" + bundle, "PROBE_INPUT=" + input,
+		"PRODUCT_BUNDLE_IDENTIFIER=" + bundle,
+	}
+	if client {
+		args = append(args, "ARCHS=arm64")
+	} else {
+		args = append(args, "PROBE_INPUT="+input)
+	}
+	if client && check && !simulator {
+		path := filepath.Join(dir, "MobileProbe.xcarchive")
+		args = append(args, "archive", "-archivePath", path)
+		output = filepath.Join(path, "Products", "Applications")
+	} else {
+		args = append(args, "CONFIGURATION_BUILD_DIR="+output)
 	}
 	args = append(args, signing...)
 	if loginSession {
@@ -202,7 +241,19 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession bool) er
 	if err != nil {
 		return err
 	}
-	app := filepath.Join(dir, "out", "MobileProbe.app")
+	app := filepath.Join(output, "MobileProbe.app")
+	if client {
+		if err := mobileprobe.Verify(filepath.Join(app, "MobileProbe"), target); err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), "Verified public SDK client", target.Name)
+		if simulator {
+			return mobileprobe.CheckClient(ctx, filepath.Dir(app), dir, cmd.OutOrStdout())
+		}
+		if check {
+			return nil
+		}
+	}
 	if check {
 		before, err := os.ReadFile(filepath.Join(input, "MobileProbe"))
 		if err != nil {

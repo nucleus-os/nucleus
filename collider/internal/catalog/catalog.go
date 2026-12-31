@@ -119,7 +119,8 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 		}
 		build := framework.Build{Graph: graph, Configuration: sdkConfiguration, Role: role.MacOS, Target: target, Skia: prebuilt.Name}
 		bundle := mobileprobe.Bundle(destination, build.ProductTask("MobileProbe"))
-		steps := append([]task.Task{prebuilt}, build.Tasks([]string{"MobileProbe"})...)
+		steps := append([]task.Task{prebuilt}, build.Tasks(append([]string{"MobileProbe"}, applesdk.MobileProducts...))...)
+		steps = append(steps, applesdk.MobileArchive(build, destination))
 		steps = append(steps, bundle)
 		if destination == macroot.Simulator {
 			steps = append(steps, mobileprobe.Simulators(bundle.Name)...)
@@ -130,6 +131,7 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 			local = append(local, step)
 		}
 	}
+	local = append(local, applesdk.MobilePackage(graph))
 	// The cross-build makes Windows programs; Windows test suites build on
 	// the role's own runner, where Swift Testing is.
 	local = Merge(local, Windows(graph).Tasks(slices.DeleteFunc(graph.Roots(framework.Windows), func(root string) bool {

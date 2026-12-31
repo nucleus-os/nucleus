@@ -1,0 +1,40 @@
+name: iOS SDK qualification
+
+on:
+  schedule:
+    - cron: '41 7 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  client:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/select-xcode
+      - uses: ./.github/actions/go-cache
+      - name: Build the device probe and archive the independent app without signing
+        run: |
+          git submodule update --init -- third-party/tracy \
+            third-party/swift-java third-party/swift-java-jni-core
+          tools/collider build app.MobileProbe.ios-arm64 app.MobileProbe.ios-simulator-arm64
+          tools/collider mobile --sdk-client --check
+      - name: Check the Simulator runtime
+        id: runtime
+        run: |
+          if xcrun simctl list runtimes -j | jq -e 'any(.runtimes[]; .identifier == "com.apple.CoreSimulator.SimRuntime.iOS-27-0" and .isAvailable)'; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::iOS 27.0 Simulator unavailable. Host behavior remains unmeasured."
+          fi
+      - name: Exercise the packaged app and deterministic scene checks
+        if: steps.runtime.outputs.available == 'true'
+        run: |
+          tools/collider mobile --check --sdk-client --simulator
+          tools/collider build test.ios-simulator.macos-arm64 test.ios-simulator.compact.macos-arm64

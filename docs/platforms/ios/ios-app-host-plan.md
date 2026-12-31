@@ -4,8 +4,10 @@ Status: active. Phase 6 has [native service coverage](ios-app-host-qualification
 in Simulator and [initial data comparisons](ios-app-host-qualification.md#native-data-comparisons)
 on macOS. Phase 7 has [A16 and A19 Pro measurements](ios-app-host-qualification.md#system-font-device-series)
 and [A16 touch and recovery evidence](ios-app-host-qualification.md#a16-recovery-and-sustained-scroll).
-First presentation after idle still lacks drawable timestamps. Keep
-physical service, protected preview and OS-driven recovery checks open
+The [idle investigation](ios-app-host-qualification.md#isolated-edits-after-idle)
+matched edits to swaps even when timestamps were missing. Phase 8
+has a [local test package and independent Swift client](ios-app-host-qualification.md#independent-swift-client).
+Keep physical service, protected preview and OS-driven recovery checks open
 before expanding support claims.
 
 ## Invariant

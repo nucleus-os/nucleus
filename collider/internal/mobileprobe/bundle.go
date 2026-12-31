@@ -20,7 +20,8 @@ const recipe = identity.Module + "/internal/mobileprobe"
 const identifier = "org.nucleus.mobileprobe"
 const executable = "MobileProbe"
 
-func manifest(d macroot.Mobile) string {
+// Manifest describes both the internal fixture and its public SDK control.
+func Manifest(d macroot.Mobile) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>%[1]s</string>
@@ -50,7 +51,7 @@ func manifest(d macroot.Mobile) string {
 }
 
 // Both destinations are arm64. LC_BUILD_VERSION records their actual ABI.
-func verify(path string, d macroot.Mobile) error {
+func Verify(path string, d macroot.Mobile) error {
 	f, err := macho.Open(path)
 	if err != nil {
 		return err
@@ -81,7 +82,7 @@ func Bundle(d macroot.Mobile, program string) task.Task {
 	return task.Task{Name: "app.MobileProbe." + d.Name, Role: role.MacOS, Target: d.Name, Recipe: recipe, Needs: []string{program}, Outputs: []string{"tree"},
 		Inputs: func(_ context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(program, "tree")
-			return identity.Inputs{Arguments: []string{manifest(d)}, Consumed: map[string]string{program + ".tree": digest}}, err
+			return identity.Inputs{Arguments: []string{Manifest(d)}, Consumed: map[string]string{program + ".tree": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			tree, err := env.Tree(ctx, program)
@@ -89,7 +90,7 @@ func Bundle(d macroot.Mobile, program string) task.Task {
 				return nil, err
 			}
 			binary := filepath.Join(tree, "bin", executable)
-			if err := verify(binary, d); err != nil {
+			if err := Verify(binary, d); err != nil {
 				return nil, err
 			}
 			root := filepath.Join(dir, "app")
@@ -97,7 +98,7 @@ func Bundle(d macroot.Mobile, program string) task.Task {
 			if err := os.MkdirAll(bundle, 0755); err != nil {
 				return nil, err
 			}
-			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(manifest(d)), 0644); err != nil {
+			if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(Manifest(d)), 0644); err != nil {
 				return nil, err
 			}
 			data, err := os.ReadFile(binary)

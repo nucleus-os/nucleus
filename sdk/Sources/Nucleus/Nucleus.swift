@@ -8,6 +8,8 @@
 #if os(macOS)
 @_exported import NucleusMetal
 internal import MacHost
+#elseif os(iOS)
+internal import UIKitHost
 #endif
 
 #if os(Linux)
@@ -22,7 +24,7 @@ internal import WindowsHost
 // The application entry point lives here rather than in `NucleusApp` because
 // choosing a platform host is the umbrella's job: `NucleusApp` owns the `App`
 // vocabulary and the launch sequence and depends on no platform host, while this
-// module links the host its platform runs on: the AppKit host on macOS, the
+// module links the host its platform runs on: UIKit on iOS, AppKit on macOS, the
 // Wayland host on Linux and the Win32 host on Windows, so `@main struct MyApp: App` launches with no
 // host-installation code. Elsewhere the host whose loop owns the process
 // installs itself through `NucleusAppRuntime.installHost` before the app's
@@ -37,6 +39,8 @@ extension App {
     public static func main() {
         #if os(macOS)
         NucleusAppRuntime.launch(Self.self) { MacApplicationAssembly.makeHost() }
+        #elseif os(iOS)
+        UIKitApplicationDelegate.launch(Self.self)
         #elseif os(Linux)
         NucleusAppRuntime.launch(Self.self) {
             LinuxApplicationAssembly.run(Self.self)

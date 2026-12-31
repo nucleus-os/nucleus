@@ -1,0 +1,81 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 60;
+	objects = {
+		100000000000000000000001 = {
+			isa = PBXProject;
+			buildConfigurationList = 100000000000000000000002;
+			compatibilityVersion = "Xcode 15.0";
+			mainGroup = 100000000000000000000003;
+			packageReferences = (100000000000000000000010,);
+			targets = (100000000000000000000004,);
+		};
+		100000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000005,);
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000003 = {
+			isa = PBXGroup;
+			children = (100000000000000000000006, 100000000000000000000011,);
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000007;
+			buildPhases = (100000000000000000000008, 100000000000000000000013,);
+			dependencies = ();
+			packageProductDependencies = (100000000000000000000014, 100000000000000000000015,);
+			name = MobileProbe;
+			productName = MobileProbe;
+			productReference = 100000000000000000000006;
+			productType = "com.apple.product-type.application";
+		};
+		100000000000000000000005 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+			};
+			name = Release;
+		};
+		100000000000000000000006 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = MobileProbe.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		100000000000000000000007 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (100000000000000000000009,);
+			defaultConfigurationName = Release;
+		};
+		100000000000000000000008 = {
+			isa = PBXSourcesBuildPhase;
+			files = (100000000000000000000012,);
+		};
+		100000000000000000000009 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = Info.plist;
+				PRODUCT_NAME = MobileProbe;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		100000000000000000000010 = {isa = XCLocalSwiftPackageReference; relativePath = input; };
+		100000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SDKClient.swift; sourceTree = "<group>"; };
+		100000000000000000000012 = {isa = PBXBuildFile; fileRef = 100000000000000000000011; };
+		100000000000000000000013 = {isa = PBXFrameworksBuildPhase; files = (100000000000000000000016, 100000000000000000000017,); };
+		100000000000000000000014 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = Nucleus; };
+		100000000000000000000015 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = NucleusFoundation; };
+		100000000000000000000016 = {isa = PBXBuildFile; productRef = 100000000000000000000014; };
+		100000000000000000000017 = {isa = PBXBuildFile; productRef = 100000000000000000000015; };
+	};
+	rootObject = 100000000000000000000001;
+}

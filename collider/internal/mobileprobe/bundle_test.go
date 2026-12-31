@@ -31,7 +31,7 @@ func TestExecutableDestination(t *testing.T) {
 			t.Fatal(err)
 		}
 		for d, want := range map[macroot.Mobile]bool{macroot.Device: tc.device, macroot.Simulator: tc.simulator} {
-			if err := verify(path, d); (err == nil) != want {
+			if err := Verify(path, d); (err == nil) != want {
 				t.Errorf("%s platform %d minimum %#x: %v", d.Name, tc.platform, tc.minimum, err)
 			}
 		}
