@@ -608,13 +608,16 @@ timestamps. Separate fixture-only HUD captures showed Direct during
 fullscreen scrolling (`20261231T014059.579Z-2388984120`,
 `20261231T014045.628Z-1530775430`).
 
-**Motion remains unverified.** In Studio Metal System Trace
+**Motion evidence.** In Studio Metal System Trace
 `20261231T013925.608Z-985602240`, the two entry bursts had 33 and
 40 present requests and the exits had 58 and 56. Only five requests
 matched a display swap of the same surface within 100 ms before reuse.
 Spaces may composite the window into another surface. These counts
-cannot identify which layouts were visible. Check the actual animation
-on screen for stretching, sharpness, flashes and terminal jumps. Real
+cannot identify which layouts were visible. In an attended Air repeat
+at `212b6455e` (`20261231T014606.626Z-2196162903`) the observer
+confirmed smooth motion. Entry had 31 and 30 layouts and exit had
+32 each. The fullscreen content ended at 1710 × 1074 below the camera,
+leaving both upper corners unused. Check motion on the Studio separately. Real
 interruption, close during motion, rapid reversal, altered Reduce Motion
 settings, tracking-mode drags and display changes remain open.
 

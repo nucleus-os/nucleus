@@ -214,7 +214,8 @@ test on the Skia text stack.
   - The render run loop's Metal display link paces ordinary work.
     During custom fullscreen animation AppKit drives intermediate
     geometry on the original window. The [handoff](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
-    keeps acquisition exclusive. Attended motion qualification remains open.
+    keeps acquisition exclusive. Attended motion passed on the Air
+    and remains open on the Studio.
 - **Roles.**
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.

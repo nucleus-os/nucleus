@@ -71,7 +71,8 @@ layout delivery and one outstanding acquisition per transitioning
 window. A blocked acquisition test covers independent rendering and
 restoration at the newest size. Keep the link invalidated throughout
 direct acquisition. Pausing alone aborted the isolated-edit fixture.
-Next verify motion during Spaces, interrupted transitions, close and
+An observer confirmed smooth motion on the Air. Verify Studio motion
+during Spaces, interrupted transitions, close and
 rapid reversal. Exercise live resize separately, including tracking
 modes, reversal and release.
 
@@ -79,6 +80,23 @@ modes, reversal and release.
 with visible intermediate layouts, stable text and control sizes,
 camera-safe bounds, aligned input and no final snap. Include attended
 motion checks and verify steady-state Direct presentation returns.
+
+### Custom fullscreen coverage
+
+Ordinary fullscreen windows keep their camera-safe rectangle. For
+custom edge-to-edge content, first probe whether the existing Spaces
+transition retains a full-display drawable after AppKit settles.
+Compare actual window, view and backing extents with the screen frame.
+AppKit can constrain the final content even when the animation targets
+the full frame. Preserve system menu access and normal exit behavior.
+
+Keep the unobscured main rectangle and the optional upper regions from
+[NSScreen](https://developer.apple.com/documentation/AppKit/NSScreen/auxiliaryTopLeftArea-uglc)
+separate. Convert each to window-local points. Test a continuous
+background, a distinct hit target in each upper region, the exclusion
+between them, menu reveal, scale and display changes, and a screen
+without a camera cutout. Confirm Direct presentation and smooth entry
+and exit before choosing a host API.
 
 ## Phase 4 — Requalify frame delivery
 
