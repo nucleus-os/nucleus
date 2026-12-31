@@ -147,6 +147,15 @@ use the set. Each output still accounts for its own outstanding damage.
 The same walk rebuilds the plan for an uncertain match, a change to
 occlusion or a filter, remote content, capture roots or session lock.
 
+Within one retained order, use the appearance's position for drawings,
+geometry edits and paint replacements. Sealing releases the full walk's
+drawing dictionary. A drawing page holds sixteen adjacent positions,
+including empty slots for clipped layers. A patch derives each drawing
+from its command range in the new walk and writes it at the retained
+position. A previous plan keeps its own pages. Compare positions only
+across an exact predecessor. Across unrelated plans match appearances
+by layer ID and occurrence.
+
 [Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
 group sixteen appearances per leaf. Retained texture commands name their
 layer. Each plan shares the publication's immutable binding index and

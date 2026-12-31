@@ -306,6 +306,43 @@ import Testing
         #expect(first.plan.resourceSummary.textureReferences[64].handle.raw == old.raw)
     }
 
+    @Test func paintAndMovementFollowPlacementAcrossPages() throws {
+        let store = try make(32, painted: true)
+        var reorder = Transaction(contextId: compositorContextId)
+        reorder.inserted = [LayerInserted(nodeId: 2, parentId: 0, index: .max)]
+        try store.ingest(reorder).get()
+        let compiler = CompiledScene()
+        let first = draft(
+            try #require(store.publish()), store: store, compiler: compiler, history: .init())
+        let before = first.plan.drawn
+        let last = LayerAppearance(layer: 2)
+        #expect(before[last]?.order == 32)
+        var history = CompositionHistory()
+        history.drawing = .init(first.plan)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+        for (moving, painted) in [(UInt64(17), UInt64(2)), (2, 17)] {
+            var batch = Transaction(contextId: compositorContextId)
+            var update = LayerPropertyUpdate(nodeId: moving)
+            update.position = .init(x: Float(moving), y: 40)
+            batch.propertyUpdates = [update]
+            batch.paintReplacements = [.init(nodeId: painted, paint: .init(raw: 1))]
+            try store.ingest(batch).get()
+            let snapshot = try #require(store.publish())
+            let next = draft(snapshot, store: store, compiler: compiler, history: history)
+            let fresh = PresentationWalk.buildFramePlan(
+                tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame
+            )
+            #expect(next.plan.reused && next.plan.work.rebound == 1)
+            #expect(next.plan.drawn == fresh.drawn)
+            #expect(next.plan.drawn[LayerAppearance(layer: painted)]?.content == .all)
+            let expected = fresh.damage(since: history.layers, preservesContents: true)
+            #expect(next.repair.damage.repair == expected.repair)
+            history.drawing = .init(next.plan)
+        }
+        #expect(first.plan.drawn == before)
+    }
+
     @Test(arguments: [12, 128, 4096])
     func scrollEditsMeasureEachTouchedPageOnce(_ count: Int) throws {
         let store = try make(count)

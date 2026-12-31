@@ -3226,6 +3226,59 @@ replays them into [ordered primitive arrays](https://github.com/zed-industries/g
 and [streams those arrays on Metal](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui_renderer_metal/src/metal_renderer.rs#L1451).
 No matched GPUI application was timed.
 
+### Drawings in traversal order
+
+December 31, 2026. Repeat the [module comparison](../../collider/collider-build-qualification.md#rendering-module-experiments)
+on the same displays with automatic clocks and ordinary desktop load.
+No other build ran on the measuring host. Keep the modules separate.
+Use the existing layer-to-position map to address paged drawings. Derive
+each replacement directly from the patch's command range. Compare and
+select paints by position until the retained order changes.
+
+| Mac build | Table | Six scenes | Scroll | Scroll p99 ms | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Studio control repeat | 19.93 | 3.570 | 5.677 | 3.46 | `20261231T201355.208Z-2553918025` |
+| Drawing pages | 19.81 | 3.536 | 5.523 | 3.38 | `20261231T203211.528Z-2054520188` |
+| Also derive drawings in place | 19.79 | 3.482 | 5.469 | 3.44 | `20261231T203402.803Z-318652297` |
+| Also index paint replacements | 19.75 | 3.520 | 5.499 | 3.57 | `20261231T203546.510Z-1861986605` |
+| Air control | 19.51 | 3.388 | 5.333 | 2.16 | `20261231T201356.033Z-2616623674` |
+| Air final | 19.33 | 3.343 | 5.115 | 2.19 | `20261231T203715.146Z-3317889829` |
+
+The first three columns after the build give millions of process
+instructions per step. Six scenes weights the geometric mean equally.
+Scroll p99 measures callback to submission over 720 edits. The final
+build saved 3.1% on Studio and 4.1% on Air in scroll instructions.
+Scroll damage medians fell from 387 to 340 µs and 341 to 316 µs.
+Neither p99 improved. Each variant ran once. The paint-only step
+simplifies position tracking without a clear additional speedup.
+
+On the RTX 4090, compare `20261231T202152.718Z-3909407260` with
+`20261231T203707.976Z-2108294079`. Six-scene CPU time was 808 and
+816 µs per submission. Scroll edit to submission p99 was 1.29 and
+1.50 ms. Neither run reported compositor misses in those scenes.
+Table callback to submission median / p99 rose from 3.08 / 4.58 to
+3.16 / 7.42 ms. In the slowest ten frames the mean callback to enqueue
+interval rose from 2.21 to 4.23 ms and planning from 128 to 206 µs.
+A table-only repeat (`20261231T204102.484Z-4114118587`) gave 3.09 /
+4.92 ms with 2.10 ms to enqueue and 130 µs planning in the slowest ten.
+Keep both results. These runs establish no consistent latency gain.
+
+All measured tables kept their plan across 250 updates. Compare the
+table at 1× and 2× and the mutation fixture with fresh rendering.
+Metal with API and GPU validation (`20261231T203712.235Z-2654652772`)
+and Vulkan (`20261231T203932.770Z-1263148172`) passed. The
+[retained tests](../../../frameworks/rendering/Tests/FrameExecutionTests/IncrementalPlanningTests.swift)
+also swap paint and geometry edits between two positions after moving
+a layer to the end. Check the old plan, content damage and fresh repair.
+
+Keep one drawing per position within the existing admission budget.
+The first drawing edit copies the outer array of page references.
+Further edits detach only touched pages. Paint replacements alone leave
+both levels shared. Revisit the outer array if sparse geometry updates
+near the admission limit show significant copying. Keep the publication
+and compiled scene indexed by ID. Their readers can span different
+orders and revisions.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

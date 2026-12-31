@@ -125,7 +125,6 @@ package enum PresentationWalk {
         }
         guard plan.work.visited == plan.appearances.count + plan.ancestors else { return nil }
         plan.work.lowered = plan.ops.count
-        plan.recordAppearances()
         return plan
     }
 

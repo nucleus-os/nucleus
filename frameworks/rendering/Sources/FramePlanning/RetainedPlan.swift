@@ -46,11 +46,19 @@ struct RetainedPlan: Sendable {
     /// The stable traversal order includes layers clipped to nothing.
     var positions: [UInt64: Int] = [:]
     var lastOpaque = -1
-    // An explicit nil masks a base drawing that scrolled out of view.
-    var edits = LayerIndex<DrawnAppearance?>()
-    var changed: Set<LayerAppearance> = []
+    // A clipped appearance keeps its slot. Only pages containing changed
+    // drawings detach from the preceding plan.
+    private static let pageSize = 16
+    private var pages: [[DrawnAppearance?]] = []
+
+    subscript(owner: Int) -> DrawnAppearance? {
+        get { pages[owner / Self.pageSize][owner % Self.pageSize] }
+        set { pages[owner / Self.pageSize][owner % Self.pageSize] = newValue }
+    }
+
+    var changed: Set<Int> = []
     /// Full paint changes with the same content footprint and order.
-    var rebound: Set<UInt64> = []
+    var rebound: Set<Int> = []
     /// The first operation whose appearance changed from the predecessor.
     /// A visibility change can shift the operation indices that follow.
     var firstChange = Int.max
@@ -111,6 +119,10 @@ struct RetainedPlan: Sendable {
             positions[id.layer] = owner
         }
         guard cursor == plan.ops.count else { return nil }
+        for start in stride(from: 0, to: plan.appearances.count, by: Self.pageSize) {
+            let end = min(start + Self.pageSize, plan.appearances.count)
+            pages.append(plan.appearances[start..<end].map { plan.drawing($0.id) })
+        }
     }
 }
 
@@ -137,23 +149,21 @@ extension CompiledView {
             // Only the publisher can prove a content-only transition.
             // A skipped revision, a sample on either side or a local
             // damage mapping still needs ordinary lowering.
-            var rebound = Set<UInt64>()
+            var rebound = Set<Int>()
             if index.revision == snapshot.baseRevision, let damage {
-                var outside = Set<UInt64>()
                 for id in changes where snapshot.damage[id]?.bindingOnly == true {
                     guard let change = damage[id], change.flags.content,
                         change.localContentRects == nil, !index.localPaint.contains(id),
                         !index.sampled.contains(id), !snapshot.tree.layers.changed.contains(id)
                     else { continue }
-                    if index.positions[id] != nil {
-                        rebound.insert(id)
-                    } else if index.entries != nil {
-                        // A name alone cannot enter an unchanged set of roots.
-                        outside.insert(id)
+                    if let owner = index.positions[id] {
+                        rebound.insert(owner)
+                    } else if index.entries == nil {
+                        continue
                     }
+                    // A name alone cannot enter an unchanged set of roots.
+                    changes.remove(id)
                 }
-                changes.subtract(outside)
-                changes.subtract(rebound)
             }
             if changes.allSatisfy({ index.positions[$0] != nil }),
                 let patch = PresentationWalk.lowerChanges(
@@ -228,7 +238,7 @@ extension FramePlan {
     /// clipped painting may appear or disappear without hiding other layers.
     fileprivate func replacing(
         _ patch: Self, snapshot: RenderSnapshot, index: RetainedPlan,
-        rebound: Set<UInt64>, paintedLayers: UInt64
+        rebound: Set<Int>, paintedLayers: UInt64
     )
         -> Self?
     {
@@ -256,10 +266,10 @@ extension FramePlan {
             let id = appearance.id
             // A changed ancestor lowers its entire subtree, including
             // descendants whose own edits only replaced their paint.
-            if !next.rebound.isEmpty { next.rebound.remove(id.layer) }
             guard id.index == 0, let placement = index.positions[id.layer],
                 appearances[placement].window == appearance.window
             else { return nil }
+            if !next.rebound.isEmpty { next.rebound.remove(placement) }
             let range = ops.range(of: placement)
             let start = cursor
             while cursor < patch.ops.count && patch.owners[cursor] == owner { cursor += 1 }
@@ -277,18 +287,20 @@ extension FramePlan {
                 else { return nil }
                 result.work.coverageChecks += 1
                 if removing {
-                    guard drawing(id) != nil else { return nil }
+                    guard index[placement] != nil else { return nil }
                     result.counters.textureQuads -= 1
-                    next.edits[id.layer] = .some(nil)
+                    next[placement] = nil
                 } else {
-                    guard var value = patch.base[id] else { return nil }
+                    guard
+                        let value = patch.drawing(
+                            of: owner, commands: source, order: placement, behind: [])
+                    else { return nil }
                     result.counters.textureQuads += 1
                     if quad.localPaintDamage != nil { next.localPaint.insert(id.layer) }
-                    value.order = placement
-                    next.edits[id.layer] = value
+                    next[placement] = value
                 }
                 next.visibilityChanged = true
-                next.changed.insert(id)
+                next.changed.insert(placement)
                 continue
             }
             for (position, replacement) in zip(range, source) {
@@ -310,17 +322,19 @@ extension FramePlan {
                 default: return nil
                 }
             }
-            guard let old = drawing(id), var value = patch.base[id], old.window == value.window
+            guard let old = drawing(at: placement),
+                let value = patch.drawing(
+                    of: owner, commands: source, order: placement, behind: []),
+                old.window == value.window
             else { return nil }
-            value.order = old.order
             if value != old || value.content != .none {
                 next.firstChange = min(next.firstChange, range.lowerBound)
             }
-            next.edits[id.layer] = value
-            next.changed.insert(id)
+            next[placement] = value
+            next.changed.insert(placement)
         }
         guard cursor == patch.ops.count else { return nil }
-        if let first = next.rebound.lazy.compactMap({ index.positions[$0] }).min() {
+        if let first = next.rebound.min() {
             next.firstChange = min(next.firstChange, ops.range(of: first).lowerBound)
         }
         result.work.rebound = next.rebound.count
@@ -329,16 +343,15 @@ extension FramePlan {
         if next.membership != nil {
             // A placement can leave the clip, enter it, or change paint
             // alongside geometry. Inspect only its old and new commands.
-            func update(_ layer: UInt64) {
-                guard let owner = index.positions[layer] else { return }
+            func update(_ owner: Int) {
                 let before = ops.paintOfOwner(owner)
                 let after = result.ops.paintOfOwner(owner)
                 guard before != after else { return }
                 if let before { next.membership?.remove(before.raw) }
                 if let after { next.membership?.add(after.raw) }
             }
-            for id in next.changed { update(id.layer) }
-            for layer in next.rebound { update(layer) }
+            for owner in next.changed { update(owner) }
+            for owner in next.rebound { update(owner) }
         } else if result.counters.textureQuads != paintedLayers {
             next.selectPaints(in: result.ops)
         }
@@ -367,15 +380,14 @@ extension FramePlan {
         }
         var changes = FrameDamage.Changes(bounds: bounds)
         guard !frame.fullDamage && preservesContents else { return changes.whole }
-        for layer in retained.rebound {
-            let id = LayerAppearance(layer: layer)
-            guard let value = retained.edits[layer] ?? base[id] else { continue }
+        for owner in retained.rebound {
+            guard let value = retained[owner] else { continue }
             changes.add(
                 value.contentArea ?? value.coverage, order: value.order,
                 isContent: value.contentArea != nil)
         }
-        for id in retained.changed {
-            switch (previous.drawing(id), drawing(id)) {
+        for owner in retained.changed {
+            switch (previous.drawing(at: owner), drawing(at: owner)) {
             case (.some(let before), .some(let after)):
                 changes.compare(before, after)
                 changes.compared += 2

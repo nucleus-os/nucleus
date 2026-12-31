@@ -708,26 +708,32 @@ package struct FramePlan: Sendable {
     private var appearanceCounts: [UInt64: Int] = [:]
     /// The root of the window that appearances begun next are part of.
     private(set) var window: LayerAppearance?
-    /// What each layer the frame shows drew. One that draws nothing, or is
-    /// hidden, has no entry.
-    var base: [LayerAppearance: DrawnAppearance] = [:]
+    /// A full walk may visit a layer more than once. Sealing transfers
+    /// its visible drawings into traversal order and releases this map.
+    private var base: [LayerAppearance: DrawnAppearance] = [:]
     var retained: RetainedPlan?
     /// Flatten only for an independent comparison or a cold reconstruction.
     package var drawn: [LayerAppearance: DrawnAppearance] {
-        guard reused else { return base }
+        guard retained != nil else { return base }
         var all: [LayerAppearance: DrawnAppearance] = [:]
-        for item in appearances { all[item.id] = drawing(item.id) }
+        for owner in appearances.indices { all[appearances[owner].id] = drawing(at: owner) }
         return all
     }
     func drawing(_ id: LayerAppearance) -> DrawnAppearance? {
-        guard let retained, retained.predecessor != nil else { return base[id] }
-        guard var value = retained.edits[id.layer] ?? base[id] else { return nil }
+        guard let retained else { return base[id] }
+        guard id.index == 0, let owner = retained.positions[id.layer] else { return nil }
+        return drawing(at: owner)
+    }
+    func drawing(at owner: Int) -> DrawnAppearance? {
+        guard let retained, var value = retained[owner] else { return nil }
+        guard retained.predecessor != nil else { return value }
+        let id = appearances[owner].id
         if value.contentArea != nil {
             value.drawing = value.composition ^ DrawingHasher.paintKey(ops.paint(id.layer).raw)
         }
         // The previous frame's content damage was consumed on acceptance.
-        if !retained.changed.contains(id) {
-            value.content = retained.rebound.contains(id.layer) ? .all : .none
+        if !retained.changed.contains(owner) {
+            value.content = retained.rebound.contains(owner) ? .all : .none
         }
         return value
     }
@@ -809,6 +815,7 @@ package struct FramePlan: Sendable {
 
     /// The order is now fixed. Release walk-only state before retaining it.
     mutating func seal(bindings: ContentBindings) {
+        base = [:]
         appearanceCounts = [:]
         work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
         ops.bindings = bindings
@@ -896,7 +903,7 @@ package struct FramePlan: Sendable {
     }
 
     /// Record what each appearance drew, from the operations kept.
-    mutating func recordAppearances() {
+    private mutating func recordAppearances() {
         base.removeAll(keepingCapacity: true)
         /// The materials that sample what lies behind their window.
         let behind = Set(
@@ -908,26 +915,32 @@ package struct FramePlan: Sendable {
             while end < ops.count, owners[end] == owner { end += 1 }
             defer { start = end }
             guard let owner else { continue }
-            var coverage: RegionRect?
-            var contentArea: RegionRect?
-            var composition = DrawingHasher()
-            for index in start..<end {
-                let op = ops[index]
-                if let footprint = op.footprint {
-                    coverage = coverage.map { $0.union(footprint) } ?? footprint
-                    if case .textureQuad = op {
-                        contentArea = contentArea.map { $0.union(footprint) } ?? footprint
-                    }
-                }
-                let samplesBehind = behind.contains(index)
-                composition.combine(op, samplesBehindWindow: samplesBehind)
-            }
-            guard let coverage else { continue }
-            base[appearances[owner].id] = DrawnAppearance(
-                coverage: coverage, drawing: composition.drawing, composition: composition.state,
-                order: owner, window: appearances[owner].window,
-                content: appearances[owner].content, contentArea: contentArea)
+            base[appearances[owner].id] = drawing(
+                of: owner, commands: start..<end, order: owner, behind: behind)
         }
+    }
+
+    func drawing(of owner: Int, commands: Range<Int>, order: Int, behind: Set<Int>)
+        -> DrawnAppearance?
+    {
+        var coverage: RegionRect?
+        var contentArea: RegionRect?
+        var composition = DrawingHasher()
+        for index in commands {
+            let op = ops[index]
+            if let footprint = op.footprint {
+                coverage = coverage.map { $0.union(footprint) } ?? footprint
+                if case .textureQuad = op {
+                    contentArea = contentArea.map { $0.union(footprint) } ?? footprint
+                }
+            }
+            composition.combine(op, samplesBehindWindow: behind.contains(index))
+        }
+        guard let coverage else { return nil }
+        return DrawnAppearance(
+            coverage: coverage, drawing: composition.drawing, composition: composition.state,
+            order: order, window: appearances[owner].window,
+            content: appearances[owner].content, contentArea: contentArea)
     }
 
     /// Remove draws that fall wholly outside the output or whose complete pixel
