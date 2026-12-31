@@ -546,6 +546,49 @@ per second across 61 distinct samples with CPU impact 0.1 and display
 impact 3. GPU impact was 1 in 60 samples. Relative impact cannot give
 joules. Idle wakeups and longer thermal behavior remain unmeasured.
 
+### Scroll submission stalls
+
+December 31, 2026 UTC, instrumented `b1aef3edd`, build
+`20261231T053721.168Z-2819507458`, same A16 settings. Run
+`MOBILE_WORKLOAD=sustained` without Instruments or validation. With
+a frame probe installed the Apple presenter samples the render thread's
+CPU clock around synchronous rendering. Subtract `renderThreadNs` from
+`submit - rendering` to estimate elapsed time off CPU. Exclude zero or
+missing CPU samples. This difference includes waits and preemption,
+plus the small difference between clock boundaries. It says nothing
+about work before render entry or CPU consumed by other threads.
+
+7,197 of 7,200 edits timed in 60.10 s. No history overflow. All reused
+the plan. Median / p99 render elapsed was 1.71 / 3.53 ms, thread CPU
+1.58 / 3.02 ms and the difference 0.10 / 1.52 ms. All three late
+submissions were untimed. Times below are milliseconds.
+
+| Step | Scroll phase | Callback to render | Render elapsed | Thread CPU | Difference | Longest elapsed stage |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1289 | 111 | 0.51 | 8.95 | 1.82 | 7.13 | Submit 7.59 |
+| 1650 | 112 | 4.19 | 4.00 | 1.95 | 2.05 | Damage 1.57 |
+| 1895 | 177 | 0.32 | 9.82 | 1.90 | 7.92 | Damage 6.35 |
+
+Compare `(step - 98) % 180` across 40 repetitions. All 40 samples at
+each of these phases matched on visits, lowering, comparisons, repair
+candidates, draws and damaged pixels. The phase medians were 1.68–1.77 ms
+elapsed. A viewport edge did not reliably trigger a stall. Submission
+misses varied between runs, so the lower count here cannot establish
+an improvement. The ten timed frames over 1 ms late formed five pairs
+around +4.19 and +8.36 ms. Three pairs followed the misses. All ten
+submitted at least 4.39 ms before deadline.
+
+In a separate Instruments System Trace of the same workload, select
+`Nucleus Metal` in the thread-state table from 4 to 60 seconds. Of
+11.92 s running, 11.90 s ran at Default (31). There were 133 individual
+preemptions over 1 ms at that priority, including 31 over 2 ms and a
+maximum of 7.53 ms. Another 103 runnable intervals exceeded 1 ms.
+Interrupts were under 0.05 ms. Blocked time includes normal sleeps
+between frames. The device trace supplied no fixture stdout, so these
+counts cannot be joined to the three misses in the untraced run.
+Profiler overhead and background load also differ. Treat scheduling
+delay as a demonstrated risk, not a per-frame attribution.
+
 ## Shared regression checks
 
 Repeat [Mac demand and transition tests](../../graphics/application-render-qualification.md#mac-application-window-demand)

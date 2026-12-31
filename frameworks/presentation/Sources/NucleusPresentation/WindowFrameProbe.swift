@@ -86,6 +86,9 @@ package struct WindowFrameProbe: Sendable {
         package var queued: UInt64?
         package var received: UInt64?
         package var rendering: UInt64?
+        /// CPU time on the calling render thread between rendering and
+        /// submission return. Excludes other threads and descheduled time.
+        package var renderThreadNs: UInt64?
         package var reported: UInt64?
         package var acquireNs: UInt64 = 0
         /// Includes the composer, excludes planning and damage.

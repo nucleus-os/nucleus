@@ -144,7 +144,7 @@ final class DeviceRun: View {
             "frames warm=\(LabelTable.warm) steps=\(step) lost=\(record.lostEvents) thermal=\(ProcessInfo.processInfo.thermalState.rawValue)"
         )
         print(
-            "step generation serial edit published callback target interval deadline queued received rendering acquireNs submit retired gpuStart gpuEnd feedback shown planNs damageNs paintingNs compositeNs submitNs finalizeNs"
+            "step generation serial edit published callback target interval deadline queued received rendering acquireNs submit retired gpuStart gpuEnd feedback shown planNs damageNs paintingNs compositeNs submitNs finalizeNs renderThreadNs reused visited lowered compared candidates drawn damagePixels"
         )
         for s in record.samples.values.sorted(by: { $0.id.serial < $1.id.serial }) {
             let feedback: String
@@ -173,6 +173,9 @@ final class DeviceRun: View {
             let costs = [
                 s.work?.planNs, s.work?.damageNs, s.work?.paintingNs,
                 s.work?.compositeNs, s.work?.submitNs, s.work?.finalizeNs,
+                s.work?.renderThreadNs, s.work.map { $0.reusedPlan ? 1 : 0 },
+                s.work?.visited, s.work?.lowered, s.work?.compared,
+                s.work?.candidates, s.work?.drawn, s.work?.damagePixels,
             ]
             print(
                 fields.map { String($0 ?? 0) }.joined(separator: " "), feedback, s.shown?.time ?? 0,

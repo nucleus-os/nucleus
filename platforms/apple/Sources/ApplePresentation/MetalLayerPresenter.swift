@@ -331,6 +331,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         observedSubmission = nil
         let before = core.compilation
         let rendering = probe.map { _ in FrameTarget.nanoseconds(CACurrentMediaTime()) }
+        let cpuStart = probe.map { _ in clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
         var measurement: (renderer: UInt64, work: WindowFrameProbe.Work)?
         core.renderReady(backend: self, adopted: scene, timesPaintings: probe != nil) {
             outcome = $0.outcome
@@ -345,6 +346,10 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             }
         }
         if let probe, let id = observedSubmission {
+            if let cpuStart, cpuStart > 0 {
+                let cpuEnd = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                if cpuEnd >= cpuStart { measurement?.work.renderThreadNs = cpuEnd - cpuStart }
+            }
             probe.observe(
                 id,
                 .submitted(
