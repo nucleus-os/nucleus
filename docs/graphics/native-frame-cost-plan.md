@@ -1,6 +1,6 @@
 # Native frame cost plan
 
-Status: active. Phase 1 is complete. Phase 2 is next.
+Status: active. Phases 1 and 2 are complete. Phase 3 is next.
 This is the [native UI](../README.md#native-ui)
 review before NitroUI platform Phase 2. The [structural checks](../frameworks/ui/native-layout-qualification.md#retained-frame-results)
 passed. The cost of delivering a Swift edit remains open.
@@ -100,7 +100,22 @@ If scheduling or presentation dominates, record that finding separately
 and leave the [host timing policy](application-render-qualification.md#mac-frame-delivery-after-idle)
 unchanged in this work.
 
+**Result.** [Attribution on all three hosts](../frameworks/ui/native-layout-qualification.md#where-table-frames-spend-time)
+found that display recording and traversal account for most of the
+large-edit UI opportunity. On both Macs the renderer ran at a lower
+effective clock during replay with almost identical instruction counts.
+The largest demonstrated saving below acceptance came from removing
+repeated paint links and their retirement, at the expense of unbounded
+retention. The diagnostic paths have been removed. Keep the delivery
+policy and validation checks.
+
 ## Phase 3 — Test one representation for accepted changes
+
+Start with a narrow control. [Frame admission](../../frameworks/rendering/Sources/FrameExecution/FrameAdmission.swift)
+loads a full layer to test existence. Compare the existing index membership
+test on actual deletions, including a skipped revision and outstanding
+output claims. Use this as the baseline for the cost of discovering
+removals. A separate removal list must improve on that baseline.
 
 Where Phase 2 finds repeated translation, test carrying a compact ordered
 set of validated replacements from acceptance into the published revision.
@@ -111,6 +126,14 @@ Keep one authoritative binding per layer in a revision. Readers must
 resolve an older revision without consulting live UI or a newer binding.
 Account for both retained storage and deferred release.
 
+Prioritize ownership. Even 120 scattered replacements caused snapshot
+capture to revisit 1,916 paint bindings. Test whether unchanged bindings
+can share their resource ownership across detached pages. Charge both
+pinning and reclamation, including shared handles and texture children.
+Reject keeping all encountered paints alive. Measure any smaller UI
+staging record separately and preserve the recorded value if the view
+changes again before acceptance.
+
 **Decision.** Require atomic rejection, correct repeated writes and
 removal, bounded [held revisions](render-benchmarking.md#held-revision-publication),
 and correct recovery after refusal or skipped revisions. Verify shared
@@ -120,6 +143,12 @@ and retirement. Remove superseded bookkeeping or discard the experiment.
 
 ## Phase 4 — Test reuse through repair and drawing
 
+First reproduce the [single offscreen draw](../frameworks/ui/native-layout-qualification.md#where-table-frames-spend-time)
+that invalidates retention for the entire table. Test retaining stable
+order when an operation falls outside the target. Distinguish clipping
+from occlusion. Prove correct entry, exit, ancestor motion, filter reads
+and output changes before relaxing any visibility requirement.
+
 Reprofile the accepted result. If downstream consumers still repeat
 selection or resolution, test deriving affected appearances once per
 output from the accepted revision. Compare damage, resource selection
@@ -127,6 +156,8 @@ and [draw construction](../../frameworks/rendering/Sources/FrameExecution/FrameD
 separately. A newly acquired image can require unchanged content. Include
 moving ancestors, old and new coverage, filters, occlusion and clipped
 glyphs. Preserve the ordinary walk whenever continuity cannot be proved.
+Prioritize selection and paint resolution. Prepared glyph records saved
+only 0.03–0.06 ms per update in Phase 2.
 
 **Decision.** Require exact repair and pixel equivalence, independent
 output demand and bounded memory. Retain only work shared by consumers

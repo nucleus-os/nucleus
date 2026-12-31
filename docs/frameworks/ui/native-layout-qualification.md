@@ -3583,6 +3583,270 @@ compare instructions and scheduled time in the same downstream stages
 when less UI work precedes them. Avoid inferring a clock policy or
 promising an earlier visible frame from these timings.
 
+### Where table frames spend time
+
+**Start with snapshot ownership.** Changing 120 labels makes capture
+revisit 1,916 paint bindings. Reusing pins for the run saved 0.35–1.00 ms
+in snapshot work at a substantial memory cost. A separate issue affects
+scenes with offscreen content. A single culled draw made the planner
+rebuild on every edit on both Macs.
+
+December 31, 2026 UTC, at `ca32a374f`. Repeat [Inputs and Replay](#cost-of-supplying-table-edits)
+on the same displays under ordinary desktop load and automatic clocks.
+Keep the same warmup, marker and edit sequence.
+These are diagnostic builds. Use Inputs, Replay, Replay, Inputs on each
+host. Join the edit number to the submitted frame, check the publication
+revision again at compilation and follow the submission through retirement.
+Each launch had 250 consecutive edits, revisions and submissions, one
+attempt each, zero full plans, no new registrations and no discards or
+missing times. The Macs supplied drawable times and Linux estimates.
+
+| Host | Run IDs in order |
+| --- | --- |
+| Studio | `20261231T215817.156Z-393798045`, `20261231T220047.060Z-21356438`, `20261231T220117.831Z-979998292`, `20261231T220141.885Z-68473947` |
+| Air | `20261231T215818.018Z-2732244925`, `20261231T220047.597Z-2929429477`, `20261231T220118.549Z-4286679603`, `20261231T220142.464Z-2504317164` |
+| Linux | `20261231T215812.880Z-3085840235`, `20261231T220043.423Z-4155673052`, `20261231T220113.826Z-1969051098`, `20261231T220137.915Z-1141892446` |
+
+**What changed downstream.** At each boundary sample monotonic time and
+thread CPU time. On the Macs also sample per-thread instructions and
+cycles by core type. Use the [core placement](#mac-core-placement)
+diagnostic only for profiling. On Linux use the thread CPU clock. Hardware
+counters were unavailable. Subtract on the same thread before averaging
+all 500 steps per case. Each cell gives elapsed ms, millions of
+instructions and cycles per ns of running time. The last value estimates
+effective GHz over the interval. Linux shows elapsed ms alone.
+
+| Host | Case | Edit through commit and UI bookkeeping | Snapshot including reclamation | Compilation through backend submit | Callback to submit ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Studio | Inputs | 0.791 / 4.43 / 1.73 | 0.738 / 4.34 / 1.72 | 1.392 / 8.17 / 1.75 | 3.200 |
+| Studio | Replay | 0.139 / 0.74 / 1.44 | 0.884 / 4.37 / 1.42 | 1.673 / 8.18 / 1.44 | 2.980 |
+| Air | Inputs | 2.243 / 4.45 / 1.15 | 1.471 / 4.38 / 1.38 | 1.724 / 7.70 / 1.97 | 5.858 |
+| Air | Replay | 0.267 / 0.75 / 1.38 | 1.461 / 4.37 / 1.40 | 2.017 / 7.76 / 1.60 | 4.192 |
+| Linux | Inputs | 0.738 | 0.523 | 1.153 | 2.888 |
+| Linux | Replay | 0.092 | 0.476 | 1.116 | 2.134 |
+
+Mean running time was within 0.003 ms of elapsed time in each measured
+interval. Downstream instruction counts changed by less than 1% on both
+Macs. Studio ran these intervals on E-cores in both cases. Air ran at
+least 97% of their instructions on P-cores. Studio spent 0.43 ms longer
+in snapshot and renderer combined at lower effective clocks. Air reproduced
+the renderer slowdown but the snapshot difference disappeared. Linux
+showed neither slowdown. The measurements explain why removing UI work
+can return less wall time than its own duration. They do not establish
+the system's clock policy. Recheck both work and latency for each change.
+
+**Where the UI time goes.** Means in µs for Inputs. Each pair compares
+the same 93 small and 31 largest edits per launch, 120 / 360 replacements.
+The all-step means above also include the 126 edits of 240. Each row
+is a separate interval. Minor gaps and host bookkeeping are omitted.
+
+| Interval | Studio | Air | Linux |
+| --- | ---: | ---: | ---: |
+| Callback to edit | 18 / 19 | 54 / 58 | 218 / 224 |
+| Setters and invalidation | 56 / 180 | 177 / 681 | 48 / 164 |
+| Scheduling including display recording | 110 / 357 | 348 / 1,085 | 126 / 368 |
+| Dirty traversal and staging updates | 108 / 378 | 264 / 841 | 89 / 272 |
+| Bind paint and stage transaction | 63 / 193 | 213 / 509 | 71 / 200 |
+| Lower transaction | 3 / 5 | 12 / 14 | 10 / 14 |
+| Validate | 8 / 13 | 26 / 42 | 6 / 9 |
+| Apply validated changes | 48 / 121 | 103 / 217 | 23 / 45 |
+| Update publisher caches after acceptance | 26 / 87 | 78 / 244 | 24 / 98 |
+| Admit snapshot and reclaim prior work | 280 / 241 | 694 / 462 | 237 / 218 |
+| Capture layer buffers and pin dependencies | 325 / 483 | 702 / 708 | 198 / 305 |
+| Capture roots, registrations and images | 43 / 121 | 73 / 123 | 25 / 61 |
+| Enqueue to receipt | 21 / 21 | 31 / 19 | 17 / 17 |
+| Receipt to render entry | 106 / 326 | 195 / 397 | 90 / 201 |
+| Compile | 124 / 378 | 206 / 419 | 112 / 303 |
+| Patch plan | 54 / 137 | 115 / 181 | 63 / 123 |
+| Select repair | 236 / 539 | 312 / 623 | 202 / 500 |
+| Resolve paint | 233 / 554 | 378 / 629 | 113 / 261 |
+| Build draws | 122 / 334 | 153 / 292 | 129 / 332 |
+| Encode and submit after draws | 69 / 72 | 154 / 147 | 69 / 75 |
+| Finish submission in host | 38 / 47 | 57 / 66 | 82 / 93 |
+| **Callback to submit** | **2,148 / 4,674** | **4,504 / 7,908** | **2,100 / 4,069** |
+
+Display recording itself took 355, 1,079 and 366 µs on the largest edits.
+Target acquisition averaged under 1 µs on each Mac and 6–8 µs on Linux
+over all edits in both cases. This measures acquisition inside the
+renderer. On the Macs the display link already supplied the drawable.
+The two biggest UI intervals omitted in Replay were recording and
+traversal. Together they cost about 3.8 million instructions on each Mac
+at 360. Application and validation stayed in Replay. Keep validation.
+Charge reclamation to the revision doing it. Its cost depends on what
+earlier readers have released.
+
+**Tails and presentation.** Select the ten longest callback-to-submit
+frames per launch once, then average those same frames in every column.
+Times in ms. The count is the number of 360-replacement edits out of 20.
+
+| Host | Case | Count | Edit through UI bookkeeping | Snapshot | Receipt to entry | Compile through backend submit | Callback to submit | Callback to shown |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio | Inputs | 20 | 1.41 | 0.88 | 0.34 | 2.18 | 4.90 | 15.81 |
+| Studio | Replay | 17 | 0.21 | 1.11 | 0.31 | 2.57 | 4.31 | 15.82 |
+| Air | Inputs | 20 | 3.92 | 1.44 | 0.46 | 2.47 | 8.46 | 32.82 |
+| Air | Replay | 15 | 0.41 | 2.09 | 0.60 | 3.75 | 7.06 | 32.83 |
+| Linux | Inputs | 17 | 1.26 | 0.64 | 0.22 | 1.86 | 4.41 | 9.43 estimated |
+| Linux | Replay | 13 | 0.14 | 0.62 | 0.21 | 1.91 | 3.32 | 9.52 estimated |
+
+Over all steps, mean GPU composition took 0.127 ms on Studio and
+0.68 ms on Air in both cases. Even the smallest submit margin was
+2.14 ms on Studio and 6.81 ms on Air. Drawable times fell within 0.14 ms
+of target. The Linux samples lack a GPU interval and a submit deadline.
+Refresh gaps remain unknown. The application got more headroom without
+a demonstrated earlier display. Keep host pacing unchanged.
+
+**Work per revision.** On Inputs with N changed labels the publisher
+staged N + 3 traversal updates, zero complete view snapshots, N cached
+paint bindings and 2N reference changes. Validation visited four nodes.
+Application reported N + 1 dictionary probes. Snapshot capture visited
+N + 1 changed IDs for registrations, then compilation updated N + 1
+records without fresh paint lookups. The planner lowered the marker
+and rebound N labels. On Studio, 120 / 360 replacements produced
+121 / 297 distinct registrations in the snapshot delta and 600 / 1,480
+glyphs. Shared handles explain why these counts differ.
+
+The scattered changes detached 120 or 121 binding leaves on **every**
+step, including those with only 120 edits. The newly captured arrays
+contained 1,916 or 1,922 slots, 30,656 or 30,752 bytes of populated
+16-byte records. Mean allocated capacity was about 34.5 KB on the Macs
+and 30.9 KB on Linux. At 360 edits the lowered replacement array itself
+had capacity for 10,200 bytes on Studio and 8,640 on Linux. These are
+payload and capacity counts, excluding allocator overhead. A 3-second
+Studio sample at 1 ms (`20261231T220026.040Z-2691714561`) found 54
+samples in Swift retain or release, 18 in page lookup, 10 in hashing
+and seven in exclusivity checks at the top of the stack. Sampling
+included startup. Use these counts as leads only.
+
+**Removal experiments.** Run each variant separately with prepared
+inputs. Compare against a control with the same counters. These are
+single-launch estimates of local opportunity. Keep the comparisons
+separate from the uninstrumented baseline.
+
+1. **Snapshot dependencies.** [Capture](../../../frameworks/rendering/Sources/RenderModel/SnapshotStorage.swift)
+   normally walks every paint on each newly detached leaf and later
+   retires its links. Pin each distinct changed handle for the run
+   instead. Still capture the same buffers, enumerate their contents
+   and supply registrations and images to the real compiler. Mean
+   references taken during layer capture fell from 2,249 to 148.
+   Reclamation and capture together account for most of the difference.
+   The temporary scheme defers release and cannot bound arbitrary edits.
+2. **Prepared glyphs.** Keep an 80-frame ring of clipped glyph spans.
+   Copy a span only for the same ordinal, layer, live handle, clip and
+   atlas page. Fall back on mismatch. Retain resolution, actual repair,
+   the marker, batching, acquisition and submission. In a separate launch
+   regenerate ordinary draws from the same graph and compare glyph origins
+   and texels, quads, styles, decoded images, batches and runs on every
+   frame that reused a span. Drawn counts, glyph counts and repair pixels
+   matched the control step by step. The timed launch reused 48,963 of
+   52,560 spans on Studio, 46,819 of 52,784 on Air and 50,043 of 52,560
+   on Linux. The first 80 nonempty draws alone produced 1.64–2.22 MB of
+   glyph payload across hosts, before indexing. This estimates only
+   the draw construction saved under this reuse policy.
+
+| Host | Snapshot ms control → held | Peak charged MB control → held | Draw ms control → prepared | Callback to submit ms control / held / prepared |
+| --- | ---: | ---: | ---: | ---: |
+| Studio | 0.751 → 0.302 | 2.56 → 6.63 | 0.215 → 0.184 | 3.23 / 3.07 / 3.19 |
+| Air | 1.537 → 0.541 | 2.56 → 8.14 | 0.211 → 0.174 | 6.02 / 4.70 / 5.84 |
+| Linux | 0.533 → 0.182 | 2.44 → 3.25 | 0.218 → 0.156 | 2.99 / 2.71 / 3.11 |
+
+Peak is the snapshot ledger maximum sampled after publication. It
+excludes the experimental set and ring. In the same runs a final
+unrelated offscreen subtree violated the zero-rebuild check on each host.
+The four preceding cases completed with zero rebuilds. The failing fifth
+case is examined below. Runs were Studio `20261231T220735.063Z-3453636583`,
+Air `20261231T220735.701Z-505081312` and Linux
+`20261231T220731.411Z-1876402989`.
+
+**Smaller UI payload.** In [traversal](../../../frameworks/ui/Sources/NucleusUI/ViewLayerTraversal.swift)
+omit the recording from the pending paint case and read it from the
+view at binding. At 360 replacements staged values fell from 73,120
+bytes on the Macs and 76,024 on Linux to 58,600 on all three. Traversal
+plus binding fell from about 3.11 to 2.62 million instructions on each
+Mac. Mean callback to submit on those edits moved from 4.69 to 4.62 ms
+on Studio and 7.77 to 7.64 on Air. Linux moved from 4.11 to 4.73 ms
+and repeated at 4.19 ms with extra admission probes. There is no reliable
+latency win. Preserve the association between the captured revision and
+its recording under reentrant writes before considering this simplification.
+Runs were Studio `20261231T220946.862Z-2518228980`, Air
+`20261231T220948.009Z-3791380844` and Linux
+`20261231T220941.672Z-7423756`. Controls are the first launches of
+the unrelated-size comparison below.
+
+With both smaller updates and prepared glyphs, [every measured step](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+matched an independent fresh scene byte for byte at 1×, 1.5× and 2×
+on Metal with API and GPU validation (`20261231T221115.220Z-985058730`)
+and Vulkan (`20261231T221110.495Z-2241716137`). Each scale reused the
+plan throughout, hit 52,560 publisher bindings and examined at most four
+extra repair candidates. No glyph missed the atlas.
+
+**Unrelated scene size.** Add a stationary subtree with 1,920 unpainted
+views. Compare every step against Inputs at the original size. Repair
+area, drawn count and glyphs were identical, with zero rebuilds.
+Mean callback to submit moved from 3.23 to 3.20 ms on Studio, 5.95 to
+5.84 on Air and 2.94 to 2.83 on Linux. The repeated work on binding
+leaves follows the distribution of edits. It did not double with the
+scene. Runs were Studio `20261231T220904.106Z-2110165030`, Air
+`20261231T220906.272Z-3845715561` and Linux
+`20261231T220859.771Z-1438484783`.
+
+**A single culled draw.** Adding 960 painted views outside the output
+caused 250 rebuilds on each host. [Culling](../../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
+removed their draws. [Plan retention](../../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+requires the surviving operation count to equal the number lowered.
+Isolate this on each Mac with the smaller UI payload. Place one static
+1 × 1 colored view at x = 1, then x = 50,000 in a separate launch.
+The same 250 edits went from zero to 250 rebuilds. Repair area, drawn
+count and glyph count matched step by step. Median plan time rose from
+0.086 to 3.048 ms on Studio and 0.128 to 3.126 ms on Air. At the median,
+1,922 candidates replaced 243 and 244 respectively. Mean callback to
+submission rose from 3.14 to 5.48 ms on Studio and barely moved on Air
+(5.69 to 5.71 ms), despite a rise from 7.76 to 50.71 million renderer
+instructions on Air. This is a separate visibility limitation outside
+the original fully visible table.
+
+**Where receipt time goes.** The [admission path](../../../frameworks/rendering/Sources/FrameExecution/FrameAdmission.swift)
+accumulates damage and tests every changed ID for removal. With 360
+changes and the marker, updating output state through ledger publication
+took 57 / 64 / 36 µs on Studio / Air / Linux. Reading 361 complete
+layers to find zero removals took another 265 / 327 / 151 µs. The thread
+was running for essentially all of both intervals. Repeat with the same
+smaller UI records and test membership in the existing layer index
+instead. Each launch found zero removals on all 250 steps. Time for the
+scan dropped to 9 / 16 / 36 µs. At 120 edits the scan fell from
+79 / 141 / 53 to 3 / 10 / 13 µs. Check actual removals separately
+before adopting it.
+
+| Host | Mean callback to submit over all steps, ms | Full lookup run | Membership run |
+| --- | ---: | --- | --- |
+| Studio | 3.15 → 3.19 | `20261231T221441.080Z-2595153936` | `20261231T221537.289Z-4104520219` |
+| Air | 5.79 → 5.87 | `20261231T221419.429Z-3660587766` | `20261231T221539.986Z-674570623` |
+| Linux | 3.04 → 3.03 | `20261231T221406.281Z-2539112450` | `20261231T221533.214Z-380199207` |
+
+The two Mac full lookup runs also contain the inside and outside
+launches after the control. All probes and bypasses have been removed.
+
+**Decision.** For the ordinary table, prioritize the following work.
+
+1. Test bounded ownership for changed paints through snapshot capture
+   and retirement. The long hold saved 0.35–1.00 ms locally per update.
+   Target repeated linking and unlinking of unchanged neighbors. Reuse
+   the existing index for removal tests before adding any new list of
+   deleted IDs. Compare a compact accepted change set against that
+   simpler baseline.
+2. Keep UI recording and traversal in scope as a separate opportunity.
+   They cost 0.64–1.93 ms together at 360 edits. Replay bypasses both,
+   but slimming traversal saved only about half a million instructions
+   on each Mac. Preserve recording identity through acceptance.
+3. For repair, first isolate the lost plan when a static draw leaves
+   the output. Then revisit selection and paint resolution, which cost
+   0.76–1.25 ms together on large edits even with a retained plan.
+   Skip the glyph ring. Saving 0.03–0.06 ms in draw construction cannot
+   justify the storage or the assumptions about future edits.
+
+These intervals have different controls and cannot be added as expected
+frame savings. No experiment establishes a latency improvement in
+ordinary applications.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

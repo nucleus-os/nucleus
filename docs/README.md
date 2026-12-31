@@ -457,10 +457,13 @@ Linux and macOS. The [quiet output](graphics/native-render-qualification.md#outp
 consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-**Next on Linux and macOS.** The [table replay](frameworks/ui/native-layout-qualification.md#cost-of-supplying-table-edits)
-found a substantial difference above commit for large edits. Follow
-[native frame cost Phase 2](graphics/native-frame-cost-plan.md#phase-2--attribute-the-critical-path)
-to separate UI work from changes in snapshot capture and rendering time.
+**Next on Linux and macOS.** Follow
+[native frame cost Phase 3](graphics/native-frame-cost-plan.md#phase-3--test-one-representation-for-accepted-changes).
+The [table measurements](frameworks/ui/native-layout-qualification.md#where-table-frames-spend-time)
+show repeated ownership work for unchanged paints. Test bounded reuse
+through snapshot capture and retirement. Compare removal tracking with
+a direct membership check. In Phase 4 address the full rebuild caused
+by one offscreen draw.
 Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
 to interpret [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
 Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
