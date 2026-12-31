@@ -350,6 +350,17 @@ also holds the display reservation through scanout retirement. A client
 release alone cannot retire GPU work. Drain work on the submitting owner
 before teardown. Final child destruction never waits for the device.
 
+### Apple application hosts
+
+AppKit and UIKit own lifecycle, gesture interpretation, geometry and
+system services. Shared UI owns command execution, selection, layout,
+retained content and effects. Both hosts depend on `ApplePresentation`.
+It imports neither host. Keep display demand, attachment generations,
+Metal submission and retirement there. A shared publication can affect
+multiple windows. Skip a window only when independence is proven.
+One source supplies drawables to each window at a time. Keep discrete
+edits and continuous work display paced outside AppKit geometry updates.
+
 [Mac assembly](../../platforms/macos/Sources/MacHost/MacApplicationAssembly.swift)
 creates [presentation services](../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift)
 that select the device, render core, text backend and external images.
@@ -1846,6 +1857,12 @@ No frame waits on a GPU pipeline compile:
   allocates nothing new most of the time.
   [Images that later frames reuse](../../frameworks/rendering/Sources/FrameExecution/KeptImages.swift)
   go once 60 frames in a row do without them, or when memory is short.
+  On unified memory, Metal releases the composition and blur pools
+  between frames before storage eviction. Pending slots retain resources
+  through completion. Their residency sets cover the records and textures
+  they reference, while the layer supplies drawable residency. Wait for
+  painting dependencies before sampling. Store pass outputs, load only
+  needed prior contents and discard or clear on full replacement.
 - **Coverage.** The composer has few pipelines, since geometry, opacity, radii
   and color conversions are draw data. A client's video adds some of its own
   when the first frame shows it. A common draw that paintings gain gets a

@@ -487,6 +487,8 @@ import SkiaGraphiteBridge
 
     package func relieveMemory() {
         conversions.removeAll()
+        scratch.removeAll()
+        steps.removeAll()
         rowMemories.removeAll()
         composer.trim()
     }
@@ -494,10 +496,7 @@ import SkiaGraphiteBridge
     package func shutdown() {
         painter.discard()
         painter.retire(through: .max)
-        conversions.removeAll()
-        scratch.removeAll()
-        rowMemories.removeAll()
         stores.removeAll()
-        composer.trim()
+        relieveMemory()
     }
 }

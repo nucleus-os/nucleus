@@ -53,19 +53,29 @@ struct AppleDataTests {
             let encoded = data as Data
             let input = ImageSource(
                 content: .encoded(bytes: Array(encoded)), maxWidth: 192, maxHeight: 192)
-            let options =
-                [
-                    kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 192,
-                ] as CFDictionary
-            func thumbnail() throws -> CGImage {
+            func thumbnail(transform: Bool = true) throws -> CGImage {
+                let options =
+                    [
+                        kCGImageSourceCreateThumbnailFromImageAlways: true,
+                        kCGImageSourceCreateThumbnailWithTransform: transform,
+                        kCGImageSourceShouldCacheImmediately: true,
+                        kCGImageSourceThumbnailMaxPixelSize: 192,
+                    ] as CFDictionary
                 let source = try #require(CGImageSourceCreateWithData(encoded as CFData, nil))
                 return try #require(CGImageSourceCreateThumbnailAtIndex(source, 0, options))
             }
+            let metadata = try ImageDecodeQueue.probeMetadata(input).get()
             let skia = try ImageDecodeQueue.decode(input).get()
+            let raw = try thumbnail(transform: false)
             let native = try thumbnail()
+            #expect(raw.width == 192 && raw.height == 128)
+            #expect(native.width == (orientation == 6 ? 128 : 192))
+            #expect(native.height == (orientation == 6 ? 192 : 128))
+            // Metadata and decoded pixels must agree on the axes used by layout.
+            #expect(metadata.width * skia.height == metadata.height * skia.width)
+            print(
+                "Apple orientation=\(orientation) metadata=\(metadata.width)x\(metadata.height)",
+                "untransformed=\(raw.width)x\(raw.height)")
             #expect(skia.isValid && skia.width <= 192 && skia.height <= 192)
             #expect(native.width <= 192 && native.height <= 192)
             let sharedTime = try sample { Int(try ImageDecodeQueue.decode(input).get().width) }

@@ -357,12 +357,27 @@ source generation, GPU upload, painting and presentation.
 | 300 repeated labels across five strings | 2.76 ms | 7.19 ms |
 | 300 changing labels | 7.83 ms | 7.82 ms |
 
-**Images.** Retain the existing decoder. Investigate PNG downsampling
-first. Both PNGs produced 192 × 128. The JPEG produced 192 × 128 from
-Skia and 128 × 192 from ImageIO with orientation applied. Reconcile
-encoded and displayed dimensions through metadata, layout and pixels
-before switching. Alpha and profile pixel equivalence, cancellation,
-resource churn and device frame cost remain open.
+**Images.** Retain the shared decoder. On December 31, 2026 UTC the
+Studio (`20261231T084121.357Z-2890269260`) and Air
+(`20261231T084128.059Z-3098387111`) both reported 3072 × 2048 intrinsic
+size and 192 × 128 decoded pixels for both inputs. In
+[the bridge](../../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
+metadata and scaling both use codec dimensions and the raster reads
+encoded rows. ImageIO without transformation matched both sizes at
+thumbnail scale. Applying orientation 6 alone changed JPEG to 128 × 192.
+Switching only the decoder would leave layout using the wrong aspect.
+Decide display orientation across platforms first. Test all rotations
+and mirrors, asymmetric size limits, intrinsic size, base pixels and
+paired gain maps together.
+
+PNG shared / ImageIO medians were 100.92 / 17.39 ms and 65.15 / 12.85 ms
+respectively. Both thumbnails retained a Display P3 tag. The tag and
+dimensions cannot establish equivalent premultiplied samples after
+resizing. Before adopting a thumbnail path, compare translucent edge
+pixels in a common color space, measure peak allocation through upload
+and presentation and run `ImageDecodeQueueTests` with the candidate.
+Preserve cancellation as a terminal result and reject stale generations.
+The Linux control covered the shared queue (`20261231T084022.433Z-861719974`).
 
 **Text.** Retain the shared text system. The Core Text candidate builds
 a typesetter and line per label. The shared path creates or reuses
@@ -372,7 +387,13 @@ Devanagari, Japanese and emoji. Three differed at the first grapheme
 caret and three in the first selection extent at a half-point tolerance.
 The probes compare observed layout behavior. They do not isolate fallback
 font choice or establish parity for bidirectional caret movement, glyph
-reuse or painting. Keep Metal allocation policy unchanged.
+reuse or painting. The same differences recurred on both Macs. Repeated
+labels took 2.55 / 7.04 ms on Studio and 1.98 / 4.94 ms on Air with
+shared / native layout. Changing labels took 7.34 / 7.39 and 5.10 / 4.84.
+Before revisiting shaping, compare resolved fallback runs and glyph IDs
+at the atlas boundary and measure reuse through presentation. Keep
+the [Metal resource checks](../../graphics/application-render-qualification.md#metal-resource-checks)
+separate from the data benchmarks.
 
 ## Simulator decision
 
@@ -908,6 +929,15 @@ extra sync before Nucleus swaps. This test supplies no touch timestamps
 and does not establish what determined the first sync time.
 
 ## Shared regression checks
+
+Check `collider graph MacHost ApplePresentation --platform macos` and
+`collider graph UIKitHost ApplePresentation --platform ios`. Both hosts
+import the presentation module directly. Keep AppKit and UIKit imports
+outside it. Run `collider test MacHostTests.macos-arm64 apple-gpu.MacPresentationTests.macos-arm64 apple-gpu.RendererMetalTests.macos-arm64`
+and the [device build and Simulator matrix](#scene-and-resource-lifetimes).
+Check [Metal resource release](../../graphics/application-render-qualification.md#metal-resource-checks)
+and [frame delivery](../../graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
+separately from deterministic Simulator recording.
 
 Repeat [Mac demand and transition tests](../../graphics/application-render-qualification.md#mac-application-window-demand)
 on the notched 60 Hz and external 120 Hz configurations. Include ordinary

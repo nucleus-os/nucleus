@@ -67,13 +67,10 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
         window.contentView?.wantsLayer = true
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        if continuous {
+        if continuous || CommandLine.arguments.contains("--windowed") {
             window.setContentSize(NSSize(width: 800, height: 600))
             window.title = "AppKit control"
-            link.preferredFrameLatency = 1
-            updateSize()
-            link.delegate = self
-            link.add(to: .main, forMode: .common)
+            startLink()
             return
         }
         // Let the previous fixture's fullscreen Space close before entering ours.
@@ -84,6 +81,10 @@ final class DisplayControl: NSObject, NSWindowDelegate, @preconcurrency CAMetalD
 
     func windowDidEnterFullScreen(_ notification: Notification) {
         guard !continuous else { return }
+        startLink()
+    }
+
+    private func startLink() {
         updateSize()
         link.preferredFrameLatency = 1
         link.delegate = self

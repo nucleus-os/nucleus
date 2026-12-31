@@ -332,8 +332,8 @@ engine work and language integration.
 
 ### macOS application host
 
-The [Apple platform audit](platforms/macos/apple-platform-audit-plan.md)
-owns scheduling, live geometry and native backend comparisons.
+The [Apple hosts](architecture/bitmeadow-runtime-architecture.md#apple-application-hosts)
+share presentation and retain [shared image and text paths](platforms/ios/ios-app-host-qualification.md#native-data-comparisons).
 The Swift host keeps the last image visible across logical resizes.
 See [Mac window transitions](graphics/application-render-qualification.md#mac-window-transitions)
 for measured coverage and remaining physical checks. The
@@ -456,9 +456,9 @@ Linux and macOS. The [quiet output](graphics/native-render-qualification.md#outp
 consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-**Next on macOS.** Follow the
-[Apple platform audit](platforms/macos/apple-platform-audit-plan.md)
-through frame delivery qualification and recheck
+**Next on macOS.** Use the
+[frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
+to recheck
 [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
 Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
 independent of [window transitions](graphics/application-render-qualification.md#mac-window-transitions).

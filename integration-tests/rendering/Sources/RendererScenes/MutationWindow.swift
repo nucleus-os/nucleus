@@ -44,6 +44,8 @@ package final class MutationWindow: View {
     private var movement: FrameRequest?
     private var frames = 0
     private var settled = 0
+    private var returnAfterEntry = CommandLine.arguments.contains("--returned")
+    private var originalSize: Size?
     private var size = Size.zero
     private var warmup = 18
     private var edits: [Edit] = []
@@ -137,10 +139,26 @@ package final class MutationWindow: View {
 
     private func advance() {
         frames += 1
-        if frames == 30 { window?.toggleFullScreen() }
+        if frames == 1 {
+            let first = "list first callback_ns=\(DispatchTime.now().uptimeNanoseconds)\n"
+            FileHandle.standardOutput.write(Data(first.utf8))
+        }
+        if frames == 30 {
+            let windowed = CommandLine.arguments.contains("--windowed")
+            if returnAfterEntry || windowed { originalSize = bounds.size }
+            if !windowed { window?.toggleFullScreen() }
+        }
         settled = bounds.size == size ? settled + 1 : 0
         size = bounds.size
         guard frames > 90, settled > 60, let scene = window?.windowScene else { return }
+        if returnAfterEntry {
+            guard window?.isFullScreen == true else { return }
+            returnAfterEntry = false
+            settled = 0
+            window?.toggleFullScreen()
+            return
+        }
+        if let originalSize, window?.isFullScreen != false || bounds.size != originalSize { return }
         if warmup > 0 {
             // Give every variant the same warmup, including material and text changes.
             list.apply(Self.mixed[(18 - warmup) % Self.mixed.count])

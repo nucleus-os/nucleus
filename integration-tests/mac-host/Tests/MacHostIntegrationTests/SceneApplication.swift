@@ -18,6 +18,8 @@ final class SceneApplication {
         var performanceCycles: UInt64
         var performanceInstructions: UInt64
         var energyNJ: UInt64
+        var interruptWakes: UInt64
+        var packageWakes: UInt64
         var qos: [UInt64]
         /// The part of `nanoseconds` that the thread which renders took.
         var rendererNanoseconds: UInt64
@@ -43,6 +45,8 @@ final class SceneApplication {
             performanceCycles = info.ri_pcycles
             performanceInstructions = info.ri_pinstructions
             energyNJ = info.ri_energy_nj
+            interruptWakes = info.ri_interrupt_wkups
+            packageWakes = info.ri_pkg_idle_wkups
             qos = [
                 info.ri_cpu_time_qos_user_interactive, info.ri_cpu_time_qos_user_initiated,
                 info.ri_cpu_time_qos_default, info.ri_cpu_time_qos_utility,
@@ -83,6 +87,8 @@ final class SceneApplication {
             spent.performanceCycles -= start.performanceCycles
             spent.performanceInstructions -= start.performanceInstructions
             spent.energyNJ -= start.energyNJ
+            spent.interruptWakes -= start.interruptWakes
+            spent.packageWakes -= start.packageWakes
             spent.qos = zip(end.qos, start.qos).map { $0 - $1 }
             spent.rendererNanoseconds -= start.rendererNanoseconds
             return spent
@@ -114,11 +120,15 @@ final class SceneApplication {
     var frontmost: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == processID }
     var log: String { state.withLock { $0.log } }
 
+    enum Presentation: String { case fullscreen, windowed, returned }
+
     /// Launch the fixture beside this test to show `part`.
-    init(part: String, timing: Bool = false) async throws {
+    init(part: String, timing: Bool = false, presentation: Presentation = .fullscreen) async throws
+    {
         let executable = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("MacHostFixtureApp")
-        let arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
+        var arguments = ["--scene", part] + (timing ? ["--frame-timing"] : [])
+        if presentation != .fullscreen { arguments.append("--" + presentation.rawValue) }
         let fm = FileManager.default
         root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(

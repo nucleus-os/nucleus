@@ -4,8 +4,8 @@ Status: active. Phases 1 through 5 supply the application host and
 external GPU composition. [Swift SDK distribution](../../distribution/swift-sdk-distribution.md)
 supersedes Phase 6. Phase 7 requires the keymap in Phase 1 of the
 [NucleusUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md).
-The [Apple platform audit](apple-platform-audit-plan.md) owns the
-Phase 4 scheduling and transition follow-up.
+Repeat the [frame delivery checks](../../graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
+when changing scheduling or transitions.
 Phase 8 follows Phase 7. The [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
 owns integration of NitroUI applications.
 
@@ -398,11 +398,24 @@ window placement. Exercise these conversions after resize and a screen change.
   including the standard application and Edit menus. Each item validates its
   command at the key window's responder chain and shows the keymap's binding.
 
+Today `MacSceneView` forwards keys, `MacHost` observes appearance and
+builds the basic application menu, and scene teardown shuts down the
+window pasteboard. Qualify the complete adapters on the Mac lane.
+
+| Operation | Executor and behavioral check |
+| --- | --- |
+| Editing and shortcuts | AppKit interprets once. The focused editor executes. Change focus during marked text, then verify commit or cancellation and candidate bounds after resize. |
+| Secure input | The key window balances secure event input across focus, resignation and close. Verify no secret in clipboard, drag payload or accessibility value. |
+| Paste and drag | The window adapter reads the pasteboard or provider. Complete asynchronously after focus changes and after close. Only the original live target may accept a result. Cancel a drag without inserting. |
+| Accessibility | The projection routes a VoiceOver action to the owning context once. Check changed bounds and removal after a screen change and close. |
+| Menus | AppKit validates and dispatches the key window's command. Switch between two windows with different undo state. Verify enabled state, shortcut label and one undo. |
+| Appearance | The host observes effective appearance and accessibility settings. Toggle contrast and light/dark with two windows and verify each follows its applicable override. |
+
 Gate: cover marked text, dead keys, user text bindings, unsupported
 selectors, shortcut overrides and a menu equivalent with no duplicate
 edit. The text-input, pasteboard, accessibility, and menu translators pass
-behavior tests on the `macos-arm64` lane. The user runs the UI sample
-in `nucleus-os/samples` to qualify VoiceOver and IME candidate placement.
+behavior tests on the `macos-arm64` lane. Use an attended SDK sample
+to qualify VoiceOver and IME candidate placement.
 
 ## Phase 8 — Assemble application bundles
 

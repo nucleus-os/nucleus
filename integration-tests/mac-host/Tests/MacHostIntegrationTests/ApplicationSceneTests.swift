@@ -37,6 +37,14 @@ struct ApplicationSceneTests {
         try await measure(["mutation-scroll"])
     }
 
+    @Test func scrollAfterFullscreenExit() async throws {
+        try await measure(["mutation-scroll"], presentation: .returned)
+    }
+
+    @Test func scrollWindowed() async throws {
+        try await measure(["mutation-scroll"], presentation: .windowed)
+    }
+
     @Test func immersivePresentation() async throws {
         for name in ["immersive-close", "immersive"] {
             let app = try await SceneApplication(part: name)
@@ -93,28 +101,53 @@ struct ApplicationSceneTests {
     }
 
     @Test func metalResume() async throws {
-        let app = try await SceneApplication(part: "metal-resume")
+        try await clearAfterIdle(.fullscreen)
+    }
+
+    @Test func metalWindowed() async throws {
+        try await clearAfterIdle(.windowed)
+    }
+
+    private func clearAfterIdle(_ presentation: SceneApplication.Presentation) async throws {
+        let app = try await SceneApplication(part: "metal-resume", presentation: presentation)
         defer { app.stop() }
         let end = try await app.measurement("control end")
         print(app.log)
         #expect(end == "control end complete=true kept=true")
-        #expect(app.frontmost && Self.fillsTheDisplay(app.processID))
+        #expect(app.frontmost)
+        #expect(Self.fillsTheDisplay(app.processID) == (presentation == .fullscreen))
         app.stop()
         try await app.awaitEnd()
     }
 
-    private func measure(_ variants: [String]) async throws {
+    private func measure(
+        _ variants: [String], presentation: SceneApplication.Presentation = .fullscreen
+    ) async throws {
         let awake = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Showing a list")
         defer { ProcessInfo.processInfo.endActivity(awake) }
         for variant in variants {
-            let app = try await SceneApplication(part: variant)
+            let launch = DispatchTime.now().uptimeNanoseconds
+            let app = try await SceneApplication(part: variant, presentation: presentation)
             defer { app.stop() }
             _ = try await app.measurement("list ready")
+            for line in app.log.split(separator: "\n") where line.contains("warm-up") {
+                print(line)
+            }
+            print("startup \(variant) launch_ns=\(launch)", try await app.measurement("list first"))
             let scrolling = variant == "mutation-scroll"
             let single = variant == "mutation-single"
-            if scrolling || single { try await Task.sleep(for: .seconds(2)) }
-            try #require(Self.fillsTheDisplay(app.processID))
+            if scrolling || single {
+                try await Task.sleep(for: .milliseconds(500))
+                let before = try #require(SceneApplication.Usage(of: app.processID))
+                try await Task.sleep(for: .milliseconds(1500))
+                let idle = try #require(SceneApplication.Usage(of: app.processID)) - before
+                print(
+                    "idle \(variant) mode=\(presentation) cpu_ns=\(idle.nanoseconds)",
+                    "render_ns=\(idle.rendererNanoseconds) energy_nj=\(idle.energyNJ)",
+                    "interrupt_wakes=\(idle.interruptWakes) package_wakes=\(idle.packageWakes)")
+            }
+            try #require(Self.fillsTheDisplay(app.processID) == (presentation == .fullscreen))
             try #require(app.frontmost)
             app.resume()
             let start = try await app.event("moves", after: -1)
@@ -139,7 +172,7 @@ struct ApplicationSceneTests {
             // The display keeps a frame that has no time, so one edit takes one.
             if single { #expect(result.contains(" submissions=1 ")) }
             #expect(app.frontmost)
-            #expect(Self.fillsTheDisplay(app.processID))
+            #expect(Self.fillsTheDisplay(app.processID) == (presentation == .fullscreen))
             app.stop()
             try await app.awaitEnd()
         }

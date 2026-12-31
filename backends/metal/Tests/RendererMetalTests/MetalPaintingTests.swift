@@ -413,6 +413,21 @@ private let side = 256
         #expect(back.groupReadPixels > 0 && back.groupWritePixels == 0)
         #expect(composer.painted == 0)
         #expect(differing(first, try stage.pixels()) == 0)
+
+        guard hasGlass, stage.core.gpu.sharesSystemMemory else { return }
+        let storage = composer.stores.storage
+        for cycle in 1...3 {
+            let scratch = storage.bytes(of: .scratch)
+            #expect(scratch > 0)
+            stage.core.relieveMemory()
+            print(
+                "Metal pressure cycle=\(cycle) peak=\(storage.peakBytes) scratch=\(scratch)",
+                "held=\(storage.bytes(of: .scratch)) retiring=\(storage.retiringBytes)")
+            #expect(storage.bytes(of: .scratch) == 0)
+            _ = try move(to: 40)
+            _ = try move(to: 20)
+            #expect(differing(first, try stage.pixels()) == 0)
+        }
     }
 
     @Test func aPictureCanBeSampledDirectlyAndInsideAPainting() throws {

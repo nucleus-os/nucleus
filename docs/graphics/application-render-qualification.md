@@ -385,6 +385,111 @@ extension. The Linux frame suites passed
 of shared and independent image handles. Concurrent completion routing,
 physical tick counts, latency and energy remain unmeasured.
 
+### Mac frame delivery after idle
+
+December 31, 2026 UTC. Starting at `8dd8a5650`, macOS 27.4, AC power,
+Studio M2 Ultra at 120 Hz and Air M5 at 60 Hz, both at 2×.
+Run these filters on the Mac display lane with the foreground available.
+
+```sh
+collider test mac-display.macos-arm64 --interrupt-desktop --filter 'ApplicationSceneTests/(mutationToPresentation|editAfterIdle|scrollAfterIdle|scrollAfterFullscreenExit)'
+collider test mac-display.macos-arm64 --interrupt-desktop --filter 'ApplicationSceneTests/(scrollWindowed|scrollAfterFullscreenExit|metalResume)'
+collider test mac-display.macos-arm64 --interrupt-desktop --filter 'ApplicationSceneTests/(metalWindowed|scrollWindowed|scrollAfterFullscreenExit|scrollAfterIdle|editAfterIdle)'
+```
+
+| Set | Studio | Air |
+| --- | --- | --- |
+| A | `20261231T083422.955Z-475728390` | `20261231T083424.552Z-2718486094` |
+| B | `20261231T083741.108Z-2167318226` | `20261231T083741.397Z-3100107791` |
+| C | `20261231T083951.166Z-213353371` | `20261231T083948.847Z-3563498952` |
+
+Each row is one launch of 720 scroll edits after two seconds at rest.
+Returned means the original 800 × 600 points after confirmed fullscreen
+entry and exit. Times are median / p99 ms for move edits from mutation
+to drawable time and from callback to submission. Offset is median µs
+relative to the presentation target. Late counts all timed edits over
+half a period late and the longest consecutive run. All launches reported
+zero gaps in 719 pairs. Untimed retirements leave missed intervals unknown.
+
+| Mac and set | Mode | Edit | Submit | Offset | Late / run | Untimed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Studio A | Fullscreen | 15.75 / 15.93 | 2.34 / 3.61 | 24 | 0 / 0 | 2 |
+| Studio A | Returned | 24.85 / 33.21 | 2.27 / 3.29 | 43 | 48 / 48 | 4 |
+| Studio B | Returned | 33.14 / 33.25 | 2.32 / 3.66 | 8373 | 464 / 464 | 5 |
+| Studio B | Windowed | 24.84 / 24.91 | 2.32 / 3.27 | 40 | 0 / 0 | 4 |
+| Studio C | Fullscreen | 15.75 / 15.89 | 2.20 / 3.65 | 39 | 0 / 0 | 2 |
+| Studio C | Returned | 33.15 / 33.23 | 2.18 / 3.00 | 8367 | 530 / 529 | 4 |
+| Studio C | Windowed | 33.17 / 33.24 | 2.34 / 3.36 | 8373 | 716 / 716 | 4 |
+| Air A | Fullscreen | 32.87 / 32.99 | 1.67 / 2.22 | 68 | 0 / 0 | 2 |
+| Air A | Returned | 66.60 / 66.68 | 1.80 / 2.40 | 16734 | 717 / 717 | 3 |
+| Air B | Returned | 66.60 / 66.68 | 1.80 / 2.51 | 16734 | 717 / 717 | 3 |
+| Air B | Windowed | 66.60 / 66.68 | 1.78 / 2.29 | 16734 | 717 / 717 | 3 |
+| Air C | Fullscreen | 32.86 / 32.96 | 1.73 / 2.49 | 67 | 0 / 0 | 2 |
+| Air C | Returned | 49.93 / 50.01 | 1.85 / 2.46 | 68 | 0 / 0 | 3 |
+| Air C | Windowed | 66.61 / 66.68 | 1.82 / 2.45 | 16734 | 717 / 717 | 3 |
+
+**Where the extra refresh appears.** Studio B returned had median
+submit to GPU start of 1.04 ms in both late and on-time groups.
+GPU work ended 4.63 and 4.72 ms before the respective deadlines.
+Both Air B windows finished about 13.8 ms early. This differs from the
+[GPU wait behind a backlog](../frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits).
+In the plain AppKit Metal 4 clear after two seconds, fullscreen B met
+88 of 88 timed targets on each Mac. Windowed C missed all 85 timed
+targets by 8.34–8.36 ms on the Studio and met all 87 on the Air.
+Each clear had 90 submissions. The single clears stayed visible.
+The delay can occur without a transition or scene. Its frequency and
+cause remain open. Before changing pacing, join swaps and compositor
+events in matched windowed traces on each Mac.
+
+**List and isolated controls.** Set A timed all 360 edits in each of
+small, large, rows, plain and motion. Late / longest runs in that order
+were 0/0, 0/0, 1/1, 0/0 and 3/2 on Studio and 0/0, 0/0, 2/2, 0/0 and
+0/0 on Air. Large text edit median / p99 was 15.69 / 15.89 ms on Studio
+and 32.87 / 33.03 on Air. Submission took 2.24 / 2.84 and 1.25 / 1.91.
+The single edit in A and C submitted once per launch in 3.03–3.26 ms.
+All four retired untimed. These are synthetic edits. Retain the
+[phase-matched swap comparison](../frameworks/ui/native-layout-qualification.md#event-driven-presentation-after-idle)
+for isolated latency. Neither test measures input to photons.
+
+**Idle cost.** After 500 ms settling, sample the single-window process
+for 1.5 seconds. Every scroll and single launch measured zero render
+thread CPU at rest. Studio recorded 2–4 interrupt wakes, zero package
+wakes and 4.8–126.5 µJ. Air recorded 2–5, 0–5 and 11–104 µJ.
+These are process counters including housekeeping. Use the
+[multiwindow checks](#mac-application-window-demand) for attribution.
+
+### Metal resource checks
+
+In A, median composition GPU time for small glass / plain was 189 / 121 µs
+at 5120 × 2880 on Studio and 741 / 612 µs at 3420 × 2148 on Air
+(11 / 2 passes). Scroll in C took 191 / 128 µs on Studio and 769 / 640 µs
+on Air for fullscreen / 1600 × 1200 returned. A single four-byte target
+write accounts for 59.0, 29.4 and 7.68 MB respectively. Pass sizes vary.
+These are logical bytes. Hardware [traffic counters](../frameworks/ui/native-layout-qualification.md#final-surface-traffic)
+remain unavailable. Submission and the subsequent wait for display
+outweighed composition at both sizes.
+
+Set C measured fresh process launch through the first list callback,
+before toggling fullscreen. Studio took 685 ms then 312–320 ms and Air
+553 ms then 219–249 ms. This includes workspace launch and scheduling,
+with OS caches intact. Painting warm-up compiled 88 pipelines in
+51–55 ms and 35–37 ms respectively. The zero additional composer warm-up
+count excludes eager pipeline creation. Profile that creation and the
+painting cache separately before adding archives.
+
+Run `collider test apple-gpu.RendererMetalTests.macos-arm64 apple-gpu.MacPresentationTests.macos-arm64`.
+In `MetalPaintingTests/movingBackReusesTheStationaryStack` the Studio
+kept all 524288 scratch bytes through each of three memory warnings
+(`20261231T083839.026Z-3233448475`). Releasing both scratch pools left
+zero after each warning with identical repaired pixels and a stable
+1703936-byte image storage peak on both Macs
+(`20261231T083907.263Z-561445529`, `20261231T083909.569Z-3986522465`).
+This measures tracked images in a 256-pixel square fixture. Repeat
+layer replacement under pressure with outstanding submissions in
+`NativeWindowTests`. Keep explicit lifetimes and shared glass. There
+is no measured allocation stall here to justify heap aliasing or an
+external surface handoff.
+
 ## Mac window transitions
 
 The [Mac presenter](../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
@@ -519,9 +624,8 @@ The separate HUD runs still showed Direct on the Studio at 120 Hz
 (`20261231T002318.690Z-3485067129`). The three runs above timed
 720 edits after two seconds idle without HUD or capture. Compare the
 previous fullscreen medians of 15.70, 32.16 and 32.80 ms respectively.
-For the windowed comparison, temporarily skip the fullscreen toggle or
-toggle at frames 30 and 120, wait past frame 210 and require windowed
-bounds in both cases. Studio `20261231T002411.437Z-2534183640` and
+For current windowed controls use [the dedicated fixtures](#mac-frame-delivery-after-idle).
+Studio `20261231T002411.437Z-2534183640` and
 Air `20261231T002406.551Z-2154848246` each launched one of each.
 
 Time the move edit to drawable presentation and callback to submission
@@ -789,7 +893,7 @@ The Studio scroll passed but the separate 128-pixel corner check in
 the same invocation failed. Both lower marks were present at point
 resolution. A 640-pixel probe excluding shadows passed on both Macs.
 No claim about animation or physical menu interaction follows from
-these tests. Keep [custom coverage](../platforms/macos/apple-platform-audit-plan.md#custom-fullscreen-coverage)
+these tests. Keep custom coverage
 separate from the normal fullscreen path.
 
 **Opt-in immersive mode.** The SDK fixture uses the same window,
@@ -823,6 +927,9 @@ now reverses the animation from its current size
 allowed the original animator to finish after restoration. Captures
 of the window alone cannot establish what was visible during a
 system transition. The reported flash still needs attended verification.
+Isolate ordinary exit, reversal, key change and hiding. Check real pointer
+delivery beside the camera, system controls after exit, switching apps
+and moving between displays with different scales.
 
 ## Evidence
 

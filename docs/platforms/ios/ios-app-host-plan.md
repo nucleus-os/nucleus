@@ -102,7 +102,7 @@ a surface, disconnect and reconnect a session, discard a session and
 restore after process termination. Distinguish document state from
 transient GPU state. Test asynchronous decode, publication pressure,
 a hidden consumer and failure during retirement. Reuse the
-[window demand checks](../macos/apple-platform-audit-plan.md#phase-2--route-demand-per-window).
+[window demand checks](../../graphics/application-render-qualification.md#mac-application-window-demand).
 
 Budget caches against measured device memory. On pressure, evict
 recoverable resources and rebuild on demand. Keep every outstanding
@@ -145,10 +145,17 @@ a document across scenes and reopens it in a new process. Keep file and
 restoration operations host-internal until an independent SDK consumer
 establishes their portable contract. Retain both shared data paths.
 
-Implement appearance, clipboard, drag and drop, file import and export,
-and scene restoration through native services. Keep security-scoped
-access bounded by the operation. Exercise privacy-sensitive snapshots.
-Use the [Apple comparisons](../macos/apple-platform-audit-plan.md#phase-6--compare-native-data-paths)
+Repeat the [native service checks](ios-app-host-qualification.md#native-services).
+Each scene applies its own trait changes and projects accessibility
+actions into its UI context. Verify independent appearance and one
+activation with two scenes. UIKit interprets editing and menu gestures.
+Only the focused editor commits. Switch fields during composition,
+tap outside and refocus, then verify one edit and no secure value in
+menus, accessibility or the switcher. Keep permission dialogs visible.
+The scene transfer adapter accepts paste, drop and picker completions
+only for a live destination. Revoke a provider and cancel a cross-window
+drop. Keep security-scoped access bounded by the operation.
+Use the [Apple comparisons](ios-app-host-qualification.md#native-data-comparisons)
 for image downsampling and text layout. Require multilingual parity and
 a measured benefit before replacing a shared implementation. Profile
 resource churn before adopting additional Metal allocation policies.
