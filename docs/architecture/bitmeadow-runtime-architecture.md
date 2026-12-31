@@ -2024,17 +2024,22 @@ and acknowledges retirement, then destroys the HWND.
 AppKit animates the original window over the fullscreen transition.
 The main actor resolves logical bounds, backing
 pixels, scale and display timing together. Equal geometry does nothing.
-Effective changes to geometry, range or visibility revoke the previous
+Outside AppKit-paced motion, geometry changes revoke the previous
 attachment before the new configuration enters the render inbox.
+Visibility, layer, range, scale, display and refresh changes always do so.
 A visible layer on the same display keeps its link across ordinary resizes.
 Changing refresh preference resets the timing sample. Hiding, changing
 displays or replacing the layer invalidates the link.
 
-During a custom fullscreen animation, AppKit's geometry changes supply
-immediate targets through the same replaceable UI gate. The render
-thread invalidates the link first. Each window may have one worker
-waiting for a drawable and one latest layout awaiting acquisition.
-Only a reply and drawable for the current generation may render it.
+During a custom fullscreen animation, successive sizes on the same
+display share one attachment generation. The main actor queues the
+configuration before offering an immediate target through the UI gate.
+The render thread invalidates the link before acquiring any drawable.
+From publication until the acquisition worker returns, keep the layer
+at the published size and remember only the latest requested geometry.
+Then let the UI lay out that size while the renderer records the previous
+layout into its matching drawable. Neither thread waits for the other.
+Ending the transition revokes this generation and applies the latest size.
 On success or failure, wait for any acquisition to return before
 installing the link again. An outstanding wait never occupies the
 render thread. Ordinary occlusion suspension resumes after the animation.
@@ -2069,8 +2074,8 @@ Another window's publication cannot satisfy that request. The render
 thread stays free to serve other windows. The delegate checks link
 identity and texture dimensions and format. It consumes only the update's
 drawable. The frame reserves a serial on the current attachment immediately
-before the commands that present it are committed, so a window that was
-resized, hidden or closed during recording refuses the frame. The
+before the commands that present it are committed, so a window whose
+attachment changed during recording refuses the frame. The
 composition queue presents it right after the frame's own commands.
 
 Each window allows two outstanding frames across attachment changes. A

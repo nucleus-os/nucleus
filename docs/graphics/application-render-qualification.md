@@ -826,6 +826,40 @@ confirmed smooth motion. Entry had 31 and 30 layouts and exit had
 32 each. The fullscreen content ended at 1710 × 1074 below the camera,
 leaving both upper corners unused.
 
+### Fullscreen with a large layout
+
+Run `ApplicationSceneTests/aTableChanges` alongside `windowTransitions`.
+Check the expansion **before** the 250 measured edits. Count distinct
+submitted widths strictly between the 800-point window and the final
+display width. Layout counts alone can hide a frozen image. Hold
+acquisition and recording separately in the Metal tests. Require the
+published size to finish, the newest size to follow and a change of scale
+to invalidate old work.
+
+On December 31 the 1,920-label table took roughly 28–30 ms per UI turn
+on the 120 Hz Studio and 17–18 ms on the 60 Hz Air. The next resize
+revoked every intermediate frame. Temporary traces around UI delivery,
+drawable acquisition and admission showed the following on entry.
+
+| Mac | Original UI turns / intermediate submissions | With overlapping layout and recording |
+| --- | --- | --- |
+| Studio | 16 / 0 (`20261231T233504.873Z-990974435`) | 16 / 14 (`20261231T233826.540Z-1245757368`) |
+| Air | 23 / 0 (`20261231T233506.505Z-3298731607`) | 25 / 23 (`20261231T233828.041Z-2757248148`) |
+
+Only one intermediate Air drawable reported a presentation time. Separate
+runs sampled a temporary 64-point mark at the left edge of the table
+through a 640-pixel-wide window capture. Seven intermediate Air
+samples measured 63–68 points (`20261231T233956.799Z-4090238100`).
+On the Studio the first measured 81 points at a width of 1,323, then
+four measured 63–66 points (`20261231T233956.794Z-1712128064`).
+The window image advanced on both. The capture missed intervals of up
+to 100 ms and cannot establish smoothness of the Spaces animation.
+
+With the probes removed, the Studio (`20261231T234204.501Z-2801785662`)
+and Air (`20261231T234139.402Z-3991781902`) each showed all 250 settled
+edits with no full plan rebuilds. Ordinary entry and exit, interrupted
+transitions, immersive mode and scrolling after exit passed on both.
+
 ### Interruptions and live resize
 
 December 31 UTC, macOS 27.4 (26D5036l), Xcode 27C47, AC power,

@@ -214,8 +214,9 @@ test on the Skia text stack.
   - The render run loop's Metal display link paces ordinary work.
     During custom fullscreen animation AppKit drives intermediate
     geometry on the original window. The [handoff](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
-    keeps acquisition exclusive. Attended motion passed on the Air
-    and remains open on the Studio.
+    keeps acquisition exclusive and overlaps layout with recording.
+    Check both [ordinary motion](../../graphics/application-render-qualification.md#interruptions-and-live-resize)
+    and [large layouts](../../graphics/application-render-qualification.md#fullscreen-with-a-large-layout).
 - **Roles.**
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.

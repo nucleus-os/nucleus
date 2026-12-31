@@ -763,6 +763,56 @@ import Testing
         await moving.close()
     }
 
+    @Test func transitionKeepsThePublishedSizeAndCoalescesNewerSizes() async throws {
+        let window = try TestWindow()
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let started = Lock(false)
+        window.observer.acquisition.withLock {
+            $0 = {
+                started.withLock { $0 = true }
+                #expect(release.wait(timeout: .now() + 10) == .success)
+            }
+        }
+        window.output.setTransitioning(true)
+        window.open(width: 110)
+        try await window.wait { started.withLock { $0 } }
+        window.observer.acquisition.withLock { $0 = nil }
+        window.open(width: 120)
+        window.open(width: 130)
+        release.signal()
+        let first = try await window.nextFrame()
+        let last = try await window.nextFrame()
+        await window.close()
+        #expect(window.deliveries == 2)
+        #expect(try await first.pixels == whole(width: 110))
+        #expect(try await last.pixels == whole(width: 130))
+    }
+
+    @Test func aMovingEdgeDoesNotCancelTheDrawableBeingRecorded() async throws {
+        let window = try TestWindow()
+        window.observer.whileRecording = { _ in window.open(width: 140) }
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        let first = try await window.nextFrame()
+        let last = try await window.nextFrame()
+        await window.close()
+        #expect(first.pixels.width == 240)
+        #expect(last.pixels.width == 280)
+    }
+
+    @Test func changingScaleDuringATransitionStillRevokesRecording() async throws {
+        let script = Script()
+        let window = try TestWindow(script)
+        window.observer.whileRecording = { _ in window.open(width: 140, scale: 1) }
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        let frame = try await window.nextFrame()
+        await window.close()
+        #expect(script.outcomes == [.refused(.outdated), .drawn(presentations: 1)])
+        #expect(frame.pixels.width == 140)
+    }
+
     @Test func geometryHandsTheLayerBackToTheDisplayLink() async throws {
         let window = try TestWindow()
         window.open()

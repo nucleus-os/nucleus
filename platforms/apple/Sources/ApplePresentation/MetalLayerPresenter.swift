@@ -122,11 +122,6 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             link = nil
             previous = nil
             sampling = false
-            let output = value.output
-            let target = FrameTarget.immediate(FrameTarget.nanoseconds(CACurrentMediaTime()))
-            if output.gate.offer(target, generation: value.generation, requested: true) {
-                Task { @MainActor in output.deliver() }
-            }
             return
         }
         #endif
@@ -355,6 +350,11 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             requestDrawable(attachment)
             return
         }
+        // Let AppKit lay out the latest size while this drawable records.
+        // A failed acquisition must release the pending resize too.
+        Task { @MainActor in
+            attachment.output.acquisitionEnded(attachment.generation)
+        }
         guard let target = pendingTransition, let drawable = result.drawable,
             drawable.texture.width == Int(attachment.geometry.pixels.width),
             drawable.texture.height == Int(attachment.geometry.pixels.height),
@@ -461,9 +461,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         return attachment.layer.residencySet
     }
 
-    /// The attachment admits the frame here and no sooner. A window resized,
-    /// hidden or closed while the frame was recorded refuses it, and the
-    /// drawable goes back to its layer.
+    /// A replacement attachment refuses work recorded for its predecessor.
+    /// Sizes within one AppKit transition share the attachment.
     func admit() -> Admission? {
         precondition(Thread.current === owner)
         guard let drawable = acquired, !isPresented, let attachment,

@@ -137,6 +137,11 @@ final class AppleOutput: AppleWindowOutput {
     private let executor: AppleRenderExecutor
     private var visible = false
     private var transitioning = false
+    #if os(macOS)
+    /// From publication until nextDrawable returns, the layer must keep
+    /// this size. AppKit can keep replacing the requested geometry meanwhile.
+    private var acquiringFor: AppleWindowGeometry?
+    #endif
     private var generation: UInt64 = 0
     private var detached = false
     private var extended = false
@@ -197,6 +202,12 @@ final class AppleOutput: AppleWindowOutput {
         transitioning = active
         configure()
     }
+
+    func acquisitionEnded(_ generation: UInt64) {
+        guard !detached, self.generation == generation, let acquiringFor else { return }
+        self.acquiringFor = nil
+        if acquiringFor != geometry { configure(continuingTransition: true) }
+    }
     #endif
 
     func setVisible(_ visible: Bool) {
@@ -213,8 +224,20 @@ final class AppleOutput: AppleWindowOutput {
         // A display-only output can reuse its retained scene immediately.
         // A window must first publish its new logical viewport, even if
         // another configuration or a hide/show intervenes.
-        if self.geometry?.size != geometry.size { needsLayout = onTick != nil }
+        let previous = self.geometry
+        if previous?.size != geometry.size { needsLayout = onTick != nil }
         self.geometry = geometry
+        #if os(macOS)
+        if transitioning, visible, let previous, previous.displayID == geometry.displayID,
+            previous.scale == geometry.scale, previous.maximumFPS == geometry.maximumFPS,
+            previous.refresh == geometry.refresh
+        {
+            // Once acquired, the drawable and layout belong together. A new
+            // size on this display must not revoke them during recording.
+            if acquiringFor == nil { configure(continuingTransition: true) }
+            return true
+        }
+        #endif
         configure()
         return true
     }
@@ -232,12 +255,17 @@ final class AppleOutput: AppleWindowOutput {
         layer.wantsExtendedDynamicRangeContent = extended
     }
 
-    private func configure(rangeChanged: Bool = false) {
+    private func configure(rangeChanged: Bool = false, continuingTransition: Bool = false) {
         guard !detached, let geometry else { return }
         // AppKit can reenter during a scene callback. Its old frame must
         // not publish geometry or input for the replacement attachment.
         awaitingPublication = nil
-        generation = gate.revoke()
+        if !continuingTransition {
+            generation = gate.revoke()
+            #if os(macOS)
+            acquiringFor = nil
+            #endif
+        }
         if layer.contentsScale != geometry.scale { layer.contentsScale = geometry.scale }
         if layer.drawableSize != geometry.pixels { layer.drawableSize = geometry.pixels }
         if rangeChanged { applyRange() }
@@ -247,6 +275,16 @@ final class AppleOutput: AppleWindowOutput {
                     output: self, layer: layer, generation: generation, geometry: geometry,
                     needsLayout: needsLayout, transitioning: transitioning, visible: visible,
                     extended: extended)))
+        #if os(macOS)
+        if transitioning && visible {
+            // Queue layout behind the geometry callback. The render inbox
+            // already orders configuration before the resulting publication.
+            let target = FrameTarget.immediate(FrameTarget.nanoseconds(CACurrentMediaTime()))
+            if gate.offer(target, generation: generation, requested: true) {
+                Task { @MainActor in deliver() }
+            }
+        }
+        #endif
     }
 
     func setHeadroom(_ headroom: Float) { self.headroom = headroom }
@@ -261,6 +299,9 @@ final class AppleOutput: AppleWindowOutput {
             input: input, headroom: headroom
         ) {
             needsLayout = false
+            #if os(macOS)
+            if transitioning { acquiringFor = geometry }
+            #endif
         }
         return services.nextAnimationEnd
     }
