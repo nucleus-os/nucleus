@@ -1015,6 +1015,88 @@ turn published the same revision a second time and cleared the edit's
 probe. A clean turn now checks renderer invalidations and leaves the
 original edit attached.
 
+#### Event-driven presentation after idle
+
+**December 31, 2026 UTC.** Temporary probe on `67168bef3`. The M2 Ultra
+rendered and displayed a fullscreen window on the Dell S2725QC at 120 Hz,
+5120 × 2880 backing, automatic clocks, Low Power Mode off. WindowServer
+and ordinary desktop services were running. No other Collider build
+was active. The monitor input selection was unverified. Measure from
+the main actor's restart of frame requests to the display swap. This
+excludes physical input delivery and panel response.
+
+Use `mac-display.macos-arm64 --interrupt-desktop` with
+`--filter ApplicationSceneTests/editAfterIdle --repeat 2`. In each launch
+change the single-edit fixture to apply twelve text edits under glass.
+Cancel frame requests after each edit and restart after about two
+seconds. Stamp each restart before requesting work. Require one
+submission per edit. Alternate the two paths in pairs, reversing their
+order each pair.
+
+- **Link.** Unpause the Metal display link and use its update for the UI
+  turn and drawable as usual.
+- **Event.** On a quiet attachment with no pending drawing, outstanding
+  frame or offered drawable, deliver an immediate target through the
+  same tick gate. Keep the link paused through publication. Invalidate
+  it before calling `nextDrawable()` on the render thread, submit
+  through the existing renderer and reinstall the link for subsequent
+  work. Pausing alone aborted the fixture in `CAMetalLayer.nextDrawable`
+  (`20261231T011726.839Z-836412356`).
+
+Record Metal System Trace. Match `ca-client-present-request` by process
+and submission order to the next `display-surface-swap` of that surface
+before reuse. Align host and trace clocks using the timed warmup draws.
+In the first two launches (`20261231T012108.974Z-650638586`) all 24 edits
+had a swap and no drawable time. Median wake to submit fell from 8.84 to
+3.11 ms, and wake to swap from 30.85 to 27.08 ms. The wake phase varied
+between paths, so these medians alone cannot establish a saved refresh.
+
+**Match the refresh phase.** In `20261231T012453.121Z-437176961` use a
+strict main-queue timer. Schedule restart number i, counting from zero,
+at the first restart plus i × 2 seconds plus floor(i / 2) × 1,388,889 ns.
+This moves each pair by about one sixth of a refresh. Start each launch
+with the event path. Within each pair the actual wake separation differed
+from two seconds by at most 0.15 ms. All 24 edits had exactly one
+submission, no drawable time and a matching swap. All 24 warmup clock
+offsets agreed within 0.05 µs. The matched present requests preceded
+the application submission stamps by 0.14–0.23 ms.
+
+| Median elapsed time in ms | Link | Event |
+| --- | ---: | ---: |
+| Wake to edit | 5.03 | 0.39 |
+| Wake to submission | 7.61 | 3.13 |
+| Submission to swap | 13.83 | 14.93 |
+| Wake to swap | 21.46 | 18.01 |
+
+Compare *within* pairs before taking the median. The event path
+submitted earlier in all twelve pairs, by a median 4.13 ms. The
+median paired swap gain was only 0.015 ms. It saved one refresh three
+times and two refreshes twice, tied five times and lost one refresh
+twice. Both two-refresh gains included a link frame that missed its
+target by a refresh. In both losses even GPU composition finished
+earlier on the event path. Earlier readiness alone cannot predict
+which swap the system chooses. The two experiments have different
+absolute swap times. Compare paths within each experiment only.
+
+**Sustained control.** Run `ApplicationSceneTests/scrollAfterIdle`
+without tracing. Use the link throughout (`20261231T012338.928Z-3214609828`)
+or the event path on the first edit only (`20261231T012413.306Z-794606069`).
+Both submitted and retired 720 frames with no duplicates. All 719
+subsequent turns in the second run had display callbacks. Median
+edit-to-presentation was 15.71 and 15.68 ms among 717 and 718 timed
+frames. Every consecutive timed interval rounded to 8.33 ms. These
+two runs check the return to display pacing. They cannot establish
+the incidence of a [sustained backlog](#mac-presentation-backlog-after-idle).
+
+**Decision.** Keep the display link for isolated edits and continuous
+animation. The measured gain does not reliably buy a refresh and a
+second acquisition path must manage link replacement, blocking, resize
+and late replies. Revisit if AppKit geometry work establishes a safe
+handoff with a repeatable advantage. The unmodified edit and scroll
+fixtures passed after removing the probe
+(`20261231T012717.429Z-1304545631`). Energy, other displays and the
+frequency of rare delays remain unmeasured.
+
 ### Scrolling through a clip
 
 **December 29, 2026 UTC.** Repeat the [list](#swift-list-under-glass)

@@ -1,7 +1,7 @@
 # Apple platform architecture audit
 
 Status: active. Phase 1 is complete. Phase 2 routes demand per window.
-Wake counts under load and the isolated event comparison remain open.
+The isolated event comparison is complete. Wake counts under load remain open.
 
 Nucleus owns application meaning, layout, retained content, effects,
 input state and submission correctness. Give the host control over
@@ -54,10 +54,10 @@ completion across several windows, including a hidden consumer.
    lock changes, retry, observation and release obligations. When the
    affected set is unknown keep the damage check. Verify a hidden output
    cannot block settlement for active windows or miss its restore.
-3. Compare a single edit after idle with sustained input. Test whether
-   publishing from an event shortens the path without extra frames or
-   stealing the next display offer. Keep continuous animation display
-   paced. Remove redundant state only after testing late UI replies.
+3. [Isolated edits and sustained scrolling](../../frameworks/ui/native-layout-qualification.md#event-driven-presentation-after-idle)
+   support keeping the display link. Immediate submission won five of
+   twelve phase-matched swap comparisons, tied five and lost two.
+   Median paired savings were 4.13 ms at submission and 0.015 ms at swap.
 
 **Gate.** Independent edits leave proven unaffected windows idle.
 Shared edits reach every dependent window. No starvation, duplicate
@@ -68,6 +68,8 @@ admission or lost final update across hide, detach and late completion.
 Repeat the fullscreen probe with real animation timing and safe layout
 publication. Give AppKit's original window the transition. Release link
 ownership before direct acquisition and restore it on every exit path.
+Invalidate the link first. Calling `nextDrawable()` with the link
+paused but still attached aborted the isolated-edit fixture on the Studio.
 Bound work so a busy layer cannot stall other windows. Exercise live
 resize separately, including tracking modes, reversal and release.
 
