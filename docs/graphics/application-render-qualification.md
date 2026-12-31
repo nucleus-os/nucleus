@@ -490,9 +490,24 @@ The target stayed 49.92 ms after callback in every burst.
 Equal submission times yielded both outcomes. The offset was already
 present on the first timed drawable and persisted through the burst.
 No CPU delay or fixed burst number predicts the extra period. Keep
-production pacing unchanged. To locate the first divergence, match
-surface IDs and swap events across the untimed frames of adjacent
-bursts in one trace.
+production pacing unchanged.
+
+**Trace boundary.** Repeat the six bursts under Metal System Trace on
+Air (`20261231T085521.469Z-2454284022`). The first five bursts were
+late throughout their timed portions. The sixth met all 87 timed
+targets. Bursts three and six had nearly identical median submit times
+(4.65 and 4.66 ms). The fixture and `ca-client-presented-handler`
+agreed on the 431 late and 87 on-time frames. The other 22 had no
+drawable time. The last five warmup handlers of bursts three and six
+also reported no full-period delay.
+
+All 720 `ca-client-present-request` records including warmup used four
+surface IDs. None occurred among the three IDs in 835
+`display-surface-swap` events. The fullscreen surface join cannot
+attribute a swap to a windowed clear here. A nearby display swap alone
+cannot tell which window image it contained. Resolving those first
+frames requires evidence linking the window to the composited output
+or an independent observation of displayed content.
 
 ### Metal resource checks
 
