@@ -47,6 +47,7 @@ package final class MacTickGate: Sendable {
     package enum Stage: @unchecked Sendable {
         case linkCreated
         case checked(UInt64)
+        case independent(UInt64)
         case recording
         case retirement(serial: UInt64, revision: UInt64, drawable: any CAMetalDrawable)
     }
@@ -221,8 +222,6 @@ final class MacOutput: MacWindowOutput {
         if services.publish(
             id: id, target: target, context: contextID, root: root, input: input, headroom: headroom
         ) {
-            arm()
-        } else {
             needsLayout = false
         }
         return services.nextAnimationEnd

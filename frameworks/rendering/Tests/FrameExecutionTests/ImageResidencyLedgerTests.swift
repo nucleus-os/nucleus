@@ -16,6 +16,10 @@ import Testing
         #expect(registered)
         ledger.consume(handle: 7, outputID: 10)
         ledger.consume(handle: 7, outputID: 30)
+        _ = ledger.registerNew(handle: 8, source: source("badge"))
+        ledger.consume(handle: 8, outputID: 20)
+        #expect(ledger.consumers(of: [7, 7, 9]) == [10, 30])
+        #expect(ledger.consumers(of: [7, 8]) == [10, 20, 30])
 
         let began = ledger.beginDecoding(handle: 7, generation: 1)
         #expect(began)

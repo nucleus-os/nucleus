@@ -194,6 +194,33 @@ extension CompiledView {
 }
 
 extension FramePlan {
+    /// The accepted plan indexes every layer visited under explicit roots,
+    /// including clipped appearances. With unchanged topology a layer outside
+    /// that index cannot enter the output. The caller checks delta continuity.
+    package func excludesMotion(in scene: RenderSnapshot, on target: RenderTarget, outputID: UInt64)
+        -> Bool
+    {
+        guard let index = retained, index.source === scene.source, index.target == target,
+            index.topology == scene.tree.topology, index.lock == scene.lockGeneration,
+            index.entries != nil, index.roots == scene.rootLayers[outputID],
+            index.contexts == scene.rootContexts[outputID],
+            scene.lockComposition == nil, !scene.tree.hasMovingLinks
+        else { return false }
+        return !scene.tree.layers.animated.contains { index.positions[$0] != nil }
+    }
+
+    package func excludesChanges(
+        in scene: RenderSnapshot, on target: RenderTarget, outputID: UInt64,
+        damaged: some Sequence<UInt64>
+    ) -> Bool {
+        guard let index = retained, excludesMotion(in: scene, on: target, outputID: outputID)
+        else { return false }
+        return !scene.changed.contains { index.positions[$0] != nil }
+            && !damaged.contains { index.positions[$0] != nil }
+            && !index.sampled.contains { index.positions[$0] != nil }
+            && !scene.tree.layers.changed.contains { index.positions[$0] != nil }
+    }
+
     package var reusable: Bool { retained != nil }
     package var reused: Bool { work.reused }
 

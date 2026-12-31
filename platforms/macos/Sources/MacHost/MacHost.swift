@@ -5,10 +5,8 @@ internal import MacPresentation
 import AppKit
 import Dispatch
 internal import NucleusApp
-import NucleusRendering
 internal import Layers
 internal import NucleusUI
-internal import NucleusSynchronization
 
 @MainActor
 final class NucleusMacHost: PlatformAppHost {
@@ -93,14 +91,6 @@ final class NucleusMacHost: PlatformAppHost {
     func run() {
         NSApplication.shared.run()
         detach()
-    }
-
-    // MARK: Frames
-
-    /// Asynchronous render work (a decoded image) arrived: every window may
-    /// need to present it.
-    func renderWorkArrived() {
-        for controller in controllers.values { controller.requestFrame() }
     }
 
     func sceneDidClose(_ controller: MacSceneController) {
@@ -251,34 +241,4 @@ final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Wakes the windows when render work finishes off the main thread.
-final class MacRenderWakeSink: AsyncRenderWakeSink {
-    private struct Target: Sendable {
-        weak var host: NucleusMacHost?
-        var scheduled = false
-    }
-
-    private let target = Lock(Target())
-
-    func attach(_ host: NucleusMacHost) {
-        target.withLock { $0.host = host }
-    }
-
-    nonisolated func signalRenderWork() {
-        guard
-            target.withLock({ state in
-                guard !state.scheduled, state.host != nil else { return false }
-                state.scheduled = true
-                return true
-            })
-        else { return }
-        Task { @MainActor [target] in
-            let host = target.withLock {
-                $0.scheduled = false
-                return $0.host
-            }
-            host?.renderWorkArrived()
-        }
-    }
-}
 #endif

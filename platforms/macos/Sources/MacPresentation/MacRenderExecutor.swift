@@ -9,7 +9,7 @@ import Renderer
 import RendererMetal
 import RenderModel
 
-final class MacRenderExecutor: Sendable {
+final class MacRenderExecutor: AsyncRenderWakeSink {
     enum Command: Sendable {
         case configure(MacAttachment)
         case arm(UInt64)
@@ -19,6 +19,7 @@ final class MacRenderExecutor: Sendable {
         case detach(UInt64)
         case publish(UInt64, ScenePublication, WindowFrameProbe?, Float, FrameTarget)
         case dropBaseline
+        case resources
         case image(UInt64, MetalClientImage)
         case release(UInt64)
         /// The system is short of memory.
@@ -48,6 +49,10 @@ final class MacRenderExecutor: Sendable {
         }
     }
 
+    func signalRenderWork() {
+        send(.resources)
+    }
+
     @discardableResult
     func send(_ command: Command) -> Bool {
         inbox.withLock { state in
@@ -56,6 +61,12 @@ final class MacRenderExecutor: Sendable {
             // render tick. Never drop their intervening damage or releases.
             let wake = state.commands.isEmpty
             switch command {
+            case .resources:
+                if state.commands.contains(where: {
+                    if case .resources = $0 { true } else { false }
+                }) {
+                    return true
+                }
             case .configure(let attachment):
                 state.commands.removeAll {
                     if case .configure(let prior) = $0 {
@@ -102,7 +113,7 @@ final class MacRenderExecutor: Sendable {
     }
 
     func start(
-        device: any MTLDevice, resources: SwiftResourceHost, wake: any AsyncRenderWakeSink,
+        device: any MTLDevice, resources: SwiftResourceHost,
         makeComposer:
             @escaping @Sendable (
                 MetalRenderGPU, FrameDriver
@@ -113,7 +124,7 @@ final class MacRenderExecutor: Sendable {
             autoreleasepool {
                 guard let gpu = MetalRenderGPU(device: device),
                     let core = RenderCore(
-                        gpu: gpu, resourceHost: resources, asyncRenderWakeSink: wake,
+                        gpu: gpu, resourceHost: resources, asyncRenderWakeSink: self,
                         makeComposer: makeComposer)
                 else { fatalError("Cannot initialize the Metal render device") }
                 run(core)
@@ -190,6 +201,16 @@ final class MacRenderExecutor: Sendable {
                     outputs[id] = output
                     output.configure(attachment, publication: publication)
                 case .arm(let id): outputs[id]?.arm()
+                case .resources:
+                    let consumers = core.resourceConsumers()
+                    var armed = false
+                    for (id, output) in outputs
+                    where output.isVisible && (consumers?.contains(id) ?? true) {
+                        output.arm()
+                        armed = true
+                    }
+                    // A hidden or detached consumer cannot drain the bounded decode queue.
+                    if !armed { outputs.values.first(where: { $0.isVisible })?.arm() }
                 case .retryLaunch(let id, let generation):
                     outputs[id]?.retryLaunch(generation)
                 case .redraw(let id, let generation): outputs[id]?.redraw(generation)

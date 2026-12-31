@@ -2002,11 +2002,20 @@ surfaces and 128 imported or queued frames through GPU release.
 
 A scene revision spans windows. Its publisher identifies the UI reply
 and owns its input observation. Every output still adopts the scene.
-With stable roots, source and lock generation and no retained animation,
-a peer checks damage before submitting. A check may settle the revision
-without drawing and can run alongside a pending UI request. A required
-redraw survives the check. Publisher identity alone cannot establish
-which windows changed.
+An idle peer can settle a continuous delta before waking its display
+link. Its accepted plan must still match the target, source, topology,
+explicit roots and lock generation. Changed, damaged, sampled and
+animating layers must all fall outside the indexed appearances. Pending
+copies, resource changes and outstanding work prevent this shortcut.
+The same index scopes animation demand. Moving links or missing evidence
+keep conservative behavior. A peer can still check damage alongside a
+pending UI request. A required redraw survives the check.
+
+Publication credit returns to the windows that failed to publish.
+Decode completions go to the render thread. It checks pending handles
+and output image generations, since another frame may have drained a
+completion already. With only hidden consumers one visible window can
+drain the queue. Unknown consumers or memory pressure allow a general wake.
 
 Each Linux client connection has one Swift actor running its reactor on a
 dedicated thread. That thread connects, polls the display alongside its

@@ -33,6 +33,7 @@ extension MacWindowOutput {
             precondition(!Thread.isMainThread)
             if case .linkCreated = stage { return }
             if case .checked = stage { return }
+            if case .independent = stage { return }
             if case .retirement(let serial, let revision, _) = stage {
                 markers.continuation.yield((serial, revision))
                 if serial != 1 { return }
@@ -46,7 +47,7 @@ extension MacWindowOutput {
                 }
                 let usage = output.gate.usage
                 switch stage {
-                case .linkCreated, .checked: return
+                case .linkCreated, .checked, .independent: return
                 case .recording:
                     #expect(usage.submitted == 0)
                     #expect(!recording)
@@ -62,12 +63,9 @@ extension MacWindowOutput {
             precondition(resume.wait(timeout: .now() + 10) == .success)
         }
     }
-    private struct Wake: AsyncRenderWakeSink {
-        func signalRenderWork() {}
-    }
 
     @Test @MainActor func unattachedLayerRunsAndStopsOnRenderOwner() async throws {
-        let services = try #require(MacApplicationServices(wakeSink: Wake()))
+        let services = try #require(MacApplicationServices())
         let context = try services.makeContext()
         var creation = Layers.LayerTransaction(context: context)
         let root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 48, height: 48)))

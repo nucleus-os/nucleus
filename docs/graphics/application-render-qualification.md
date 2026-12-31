@@ -320,6 +320,19 @@ tick and entered the renderer. These counts establish redundant work,
 without measuring its physical cost. Keep wakeup, damage check,
 submission and visible presentation counts separate.
 
+After the damage check at `2dbad2e78`, require the idle peer to
+settle the edit during adoption, before asking its display link for
+a tick. Start an opacity animation in the first window and require
+three completed frames there with only the initial submission in the
+second. Separately hide the second, edit both through one publication
+and restore it. Require the same revision and pixels on both outputs.
+The Studio passed these offscreen host and Metal checks
+(`20261231T011245.024Z-3056283180`). The Air was offline for this
+extension. The Linux frame suites passed
+(`20261231T011242.014Z-1325283370`), including the union of consumers
+of shared and independent image handles. Concurrent completion routing,
+physical tick counts, latency and energy remain unmeasured.
+
 ## Mac window transitions
 
 The [Mac presenter](../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift)

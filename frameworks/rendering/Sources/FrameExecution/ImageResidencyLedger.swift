@@ -45,6 +45,14 @@ package struct ImageResidencyLedger {
         return reason
     }
 
+    package func consumers(of handles: some Sequence<UInt64>) -> Set<UInt64> {
+        var result = Set<UInt64>()
+        for handle in handles {
+            if let entry = entries[handle] { result.formUnion(entry.outputConsumers) }
+        }
+        return result
+    }
+
     package func outputRevision(_ outputID: UInt64) -> UInt64 {
         outputRevisions[outputID] ?? 0
     }

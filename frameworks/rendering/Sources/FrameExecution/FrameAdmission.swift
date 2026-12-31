@@ -237,6 +237,47 @@ package final class FrameAdmission {
         return dropped
     }
 
+    package func needsAnimation(_ id: UInt64, scene: RenderSnapshot, content: some HeldContent)
+        -> Bool
+    {
+        guard outputs.count > 1, let target = outputs[id]?.target,
+            let plan = content.compositionHistory(outputID: id).previous
+        else { return true }
+        return !plan.excludesMotion(in: scene, on: target, outputID: id)
+    }
+
+    /// Another frame can drain a decode before its wake is delivered.
+    package func needsResources(_ id: UInt64, imageRevision: UInt64) -> Bool {
+        ledger.needsResourceGeneration(
+            ResourceGeneration(device: device, images: imageRevision), outputID: id)
+    }
+
+    /// A previously accepted window plan proves that this publication
+    /// cannot affect its pixels. Consume only an adjacent delta, under
+    /// the same binding and resource generations as the displayed frame.
+    package func settleIndependentWindow(
+        _ id: UInt64, scene: RenderSnapshot, content: some HeldContent
+    ) -> Bool {
+        guard let output = outputs[id], let target = output.target, !output.owesFrame,
+            output.claim == nil, output.offered == nil, scene.lockComposition == nil,
+            scene.revision == adoptedRevision, scene.lockGeneration == lockGeneration,
+            let entry = ledger.entries[id], let binding = entry.binding,
+            entry.offer == nil, !entry.fullRepair, entry.publishedRevision == scene.revision,
+            entry.treeRevision == scene.baseRevision || entry.treeRevision == scene.revision,
+            entry.lockGeneration == scene.lockGeneration,
+            entry.resourceGeneration
+                == ResourceGeneration(device: device, images: content.imageRevision(outputID: id)),
+            let plan = content.compositionHistory(outputID: id).previous,
+            plan.excludesChanges(in: scene, on: target, outputID: id, damaged: entry.damage.keys)
+        else { return false }
+        ledger.offer(
+            binding, treeRevision: scene.revision, lockGeneration: scene.lockGeneration,
+            resourceGeneration: entry.resourceGeneration)
+        ledger.settle(binding, accepted: true)
+        finishShownRevision()
+        return true
+    }
+
     /// Whether every output shows `revision`, the latest one adopted. No
     /// output at all shows nothing.
     package func everyOutputShows(_ revision: UInt64) -> Bool {

@@ -6,11 +6,8 @@ package import NucleusApp
 @MainActor
 package enum MacApplicationAssembly {
     package static func makeHost() -> (any PlatformAppHost)? {
-        let wakeSink = MacRenderWakeSink()
-        guard let services = MacApplicationServices(wakeSink: wakeSink) else { return nil }
-        let host = NucleusMacHost(services: services)
-        wakeSink.attach(host)
-        return host
+        guard let services = MacApplicationServices() else { return nil }
+        return NucleusMacHost(services: services)
     }
 }
 #endif

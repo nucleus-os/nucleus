@@ -133,6 +133,10 @@ package final class ImageDecodeQueue {
             }
         }
 
+        func completedHandles() -> [UInt64] {
+            synchronization.withLock { completed.map(\.handle) }
+        }
+
         func drain(maxCount: Int) -> [ImageDecodeCompletion] {
             synchronization.withLock {
                 guard maxCount > 0, !completed.isEmpty else { return [] }
@@ -402,6 +406,8 @@ package final class ImageDecodeQueue {
     deinit {
         shutdown()
     }
+
+    var completedHandles: [UInt64] { state?.completedHandles() ?? [] }
 
     package var hasWorkers: Bool { !workers.isEmpty }
 

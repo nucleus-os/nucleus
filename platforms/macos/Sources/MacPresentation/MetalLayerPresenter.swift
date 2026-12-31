@@ -21,6 +21,7 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private let owner = Thread.current
     private var attachment: MacAttachment?
     private var link: CAMetalDisplayLink?
+    var isVisible: Bool { link != nil }
     private var previous: UInt64?
     private var demand = MacFrameDemand()
     private var sampling = false
@@ -139,16 +140,27 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                     && old.lockGeneration == next.lockGeneration
                     && old.rootContexts[outputID] == next.rootContexts[outputID]
                     && old.rootLayers[outputID] == next.rootLayers[outputID]
-                    && !old.isAnimating && !next.isAnimating
             } ?? false
         let sameRevision = publication?.scene.revision == next.revision
+        let canRest =
+            publisher != outputID && stableRoots && !sampling && !needsLayout
+            && !demand.needsDraw && !demand.requested && !changingRange && offered == nil
+            && core.settleIndependentWindow(outputID, scene: next)
         publication = scene
         // A clean UI turn can come before the last edit is drawn. Keep that
         // edit's observation.
         if !stableRoots || !sameRevision || probe != nil { self.probe = probe }
+        if canRest {
+            link?.isPaused = true
+            previous = nil
+            attachment?.output.gate.observe?(.independent(next.revision))
+            return
+        }
         // A shared revision may include edits to several windows. Check
         // damage for peers without forcing presentation of identical pixels.
-        demand.adopt(checkDamage: stableRoots && (sameRevision || publisher != outputID))
+        demand.adopt(
+            checkDamage: stableRoots && !sampling && !core.needsAnimation(outputID, scene: next)
+                && (sameRevision || publisher != outputID))
         link?.isPaused = false
     }
 
@@ -173,7 +185,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         // AppKit may keep the next submitted image for an entire Space
         // transition. Never draw the old logical viewport at the new size.
         if publication == nil || needsLayout { demand.drawing = .none }
-        sampling = !needsLayout && publication?.scene.isAnimating == true
+        sampling =
+            !needsLayout
+            && publication.map { core.needsAnimation(outputID, scene: $0.scene) } == true
         let wantsUI = demand.takeRequest(animating: sampling)
         if output.gate.offer(target, generation: attachment.generation, requested: wantsUI) {
             Task { @MainActor in output.deliver() }

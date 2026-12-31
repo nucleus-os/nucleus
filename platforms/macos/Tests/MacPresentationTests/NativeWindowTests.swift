@@ -20,10 +20,6 @@ import Testing
 /// for good, so no window here presents more.
 @MainActor
 @Suite(.serialized) struct NativeWindowTests {
-    private struct Wake: AsyncRenderWakeSink {
-        func signalRenderWork() {}
-    }
-
     /// What the renderer did with the frames it was asked for, and what a test
     /// does on their way. Frames count from one, on the render thread.
     private final class Script: Sendable {
@@ -172,8 +168,14 @@ import Testing
         nonisolated let retirements = AsyncStream<MacTickGate.Stage>.makeStream()
         nonisolated let links = Lock(0)
         nonisolated let checked = Lock<UInt64>(0)
+        nonisolated let independent = Lock<UInt64>(0)
 
         nonisolated func observe(_ stage: MacTickGate.Stage) {
+            if case .independent(let revision) = stage {
+                independent.withLock { $0 = revision }
+                checked.withLock { $0 = revision }
+                return
+            }
             if case .checked(let revision) = stage {
                 checked.withLock { $0 = revision }
                 return
@@ -259,7 +261,7 @@ import Testing
         ) throws {
             services = try #require(
                 shared
-                    ?? MacApplicationServices(wakeSink: Wake(), makeComposer: script.makeComposer))
+                    ?? MacApplicationServices(makeComposer: script.makeComposer))
             context = try services.makeContext()
             var creation = Layers.LayerTransaction(context: context)
             root = creation.createLayer(.init(frame: .init(x: 0, y: 0, width: 256, height: 256)))
@@ -368,6 +370,18 @@ import Testing
             try transaction.commit()
         }
 
+        func animate() throws {
+            var transaction = Layers.LayerTransaction(context: context)
+            try transaction.setProperties(.init(opacity: 0), for: root)
+            try transaction.add(
+                .scalar(
+                    keyPath: .opacity, from: 1, to: 0, duration: 60, curve: .linear,
+                    id: 1, completionToken: 0), to: root)
+            try transaction.commit()
+            publish()
+            output.arm()
+        }
+
         func change(to step: Int) throws {
             try edit(to: step)
             publish()
@@ -473,7 +487,7 @@ import Testing
     }
 
     @Test func onlyChangedWindowsSubmitASharedRevision() async throws {
-        let shared = try #require(MacApplicationServices(wakeSink: Wake()))
+        let shared = try #require(MacApplicationServices())
         let active = try TestWindow(shared: shared)
         let quiet = try TestWindow(shared: shared, id: 2)
         active.open()
@@ -484,6 +498,7 @@ import Testing
         let edit = try await active.nextFrame()
         try await quiet.wait { quiet.observer.checked.withLock { $0 } == edit.revision }
         #expect(quiet.usage.submitted == 1)
+        #expect(quiet.observer.independent.withLock { $0 } == edit.revision)
 
         // A different publisher can carry this window's edit, too.
         try quiet.edit(to: 1)
@@ -496,6 +511,44 @@ import Testing
         quiet.detach()
         await active.close()
         #expect(quiet.usage == (2, 2, 0, 0))
+    }
+
+    @Test func aHiddenPeerRestoresEditsFromAnotherPublisher() async throws {
+        let shared = try #require(MacApplicationServices())
+        let active = try TestWindow(shared: shared)
+        let quiet = try TestWindow(shared: shared, id: 2)
+        active.open()
+        _ = try await active.nextFrame()
+        quiet.open()
+        _ = try await quiet.nextFrame()
+        quiet.output.setVisible(false)
+        try quiet.edit(to: 1)
+        try active.change(to: 1)
+        let edit = try await active.nextFrame()
+        #expect(quiet.usage.submitted == 1)
+        quiet.output.setVisible(true)
+        let restored = try await quiet.nextFrame()
+        #expect(restored.revision == edit.revision)
+        #expect(restored.pixels == edit.pixels)
+        quiet.detach()
+        await active.close()
+    }
+
+    @Test func animationLeavesAnIndependentWindowIdle() async throws {
+        let shared = try #require(MacApplicationServices())
+        let active = try TestWindow(shared: shared)
+        let quiet = try TestWindow(shared: shared, id: 2)
+        active.open()
+        _ = try await active.nextFrame()
+        quiet.open()
+        _ = try await quiet.nextFrame()
+        try active.animate()
+        let movement = try await active.nextFrame()
+        try await active.wait { active.usage.completed == 3 }
+        #expect(quiet.observer.independent.withLock { $0 } == movement.revision)
+        #expect(quiet.usage.submitted == 1)
+        quiet.detach()
+        await active.close()
     }
 
     @Test func duplicateGeometryPreservesRecording() async throws {

@@ -101,6 +101,14 @@ package enum RenderImageResidency: Sendable, Equatable {
         }
     }
 
+    /// Inspect ready work without taking any upload credit from the next frame.
+    func pendingConsumers() -> Set<UInt64> {
+        var handles = decodeQueue.completedHandles
+        handles.append(contentsOf: deferredCompletions.map(\.handle))
+        handles.append(contentsOf: waiting.prefix(Self.maximumCompletionDrainPerFrame))
+        return ledger.consumers(of: handles)
+    }
+
     func outputRevision(_ outputID: UInt64) -> UInt64 {
         ledger.outputRevision(outputID)
     }

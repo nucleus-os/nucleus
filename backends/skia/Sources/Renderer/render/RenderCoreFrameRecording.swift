@@ -690,6 +690,33 @@ extension RenderCore {
         }
     }
 
+    /// Nil when a shortage or an unknown dependency requires a general wake.
+    package func resourceConsumers() -> Set<UInt64>? {
+        guard let frameDriver, !lacksRoom, !resourceHost.images.hasPendingMutations else {
+            return nil
+        }
+        var consumers = frameDriver.imageResources.pendingConsumers()
+        for id in admission.outputIDs
+        where admission.needsResources(
+            id, imageRevision: frameDriver.imageRevision(outputID: id))
+        {
+            consumers.insert(id)
+        }
+        return consumers.isEmpty ? nil : consumers
+    }
+
+    package func needsAnimation(_ id: UInt64, scene: RenderSnapshot) -> Bool {
+        guard scene.isAnimating else { return false }
+        guard let frameDriver else { return true }
+        return admission.needsAnimation(id, scene: scene, content: frameDriver)
+    }
+
+    package func settleIndependentWindow(_ id: UInt64, scene: RenderSnapshot) -> Bool {
+        guard let frameDriver, !hasPendingFrameCopies(id), !resourceHost.images.hasPendingMutations
+        else { return false }
+        return admission.settleIndependentWindow(id, scene: scene, content: frameDriver)
+    }
+
     /// Whether every output shows `revision`, the latest one adopted. No
     /// output at all shows nothing.
     package func everyOutputShows(_ revision: UInt64) -> Bool {

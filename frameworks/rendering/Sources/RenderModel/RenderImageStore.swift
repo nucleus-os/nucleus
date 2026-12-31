@@ -212,6 +212,8 @@ package final class ImageStore: Sendable {
         }
     }
 
+    package var hasPendingMutations: Bool { state.withLock { !$0.mutations.isEmpty } }
+
     /// Take explicit lifecycle mutations since the prior render-owner drain.
     package func takeMutations() -> [ImageStoreMutation] {
         state.withLock {

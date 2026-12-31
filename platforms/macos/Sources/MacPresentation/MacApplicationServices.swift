@@ -13,7 +13,7 @@ package import RendererMetal
 import TextBackend
 package import NucleusUI
 package import QuartzCore
-package import NucleusRendering
+import NucleusRendering
 package import NucleusPresentation
 
 /// The controller supplies window geometry, published content and pacing.
@@ -45,14 +45,15 @@ package final class MacApplicationServices {
     private let textSystem: TextSystem
     private let externalImages: MacExternalImages
 
-    package convenience init?(wakeSink: any AsyncRenderWakeSink) {
-        self.init(wakeSink: wakeSink) { MetalFrameComposer($0, $1) }
+    private var awaitingCredit = Set<UInt64>()
+
+    package convenience init?() {
+        self.init { MetalFrameComposer($0, $1) }
     }
 
     /// The render thread calls `makeComposer` for each graphics context it brings
     /// up. What it returns draws the frames of the windows.
     package init?(
-        wakeSink: any AsyncRenderWakeSink,
         makeComposer:
             @escaping @Sendable (
                 MetalRenderGPU, FrameDriver
@@ -73,13 +74,19 @@ package final class MacApplicationServices {
         let resourceHost = SwiftResourceHost()
         self.resourceHost = resourceHost
         store = RetainedTreeStore(resourceHost: resourceHost)
-        store.publicationWake = { wakeSink.signalRenderWork() }
         executor = MacRenderExecutor()
         self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
         self.externalImages = MacExternalImages(device: device, executor: executor)
+        store.publicationWake = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                for id in awaitingCredit { executor.send(.arm(id)) }
+                awaitingCredit.removeAll(keepingCapacity: true)
+            }
+        }
         executor.start(
-            device: device, resources: resourceHost, wake: wakeSink, makeComposer: makeComposer)
+            device: device, resources: resourceHost, makeComposer: makeComposer)
     }
 
     package func makeContext() throws(PlatformAppHostError) -> Context {
@@ -119,12 +126,13 @@ package final class MacApplicationServices {
     }
 
     func remove(_ id: UInt64) {
+        awaitingCredit.remove(id)
         contexts[id] = nil
         roots[id] = nil
         executor.send(.detach(id))
     }
 
-    /// Returns whether the scene must be published again, for want of room.
+    /// A blocked window gets a new turn when the store returns credit.
     func publish(
         id: UInt64, target: FrameTarget, context: UInt32, root: UInt64?, input: [UInt64],
         headroom: Float
@@ -134,15 +142,17 @@ package final class MacApplicationServices {
         store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
         let start = ContinuousClock.now
         guard let scene = store.publishScene(rootContexts: contexts, rootLayers: roots) else {
+            awaitingCredit.insert(id)
             if store.snapshotUsage.pending == 0 { executor.send(.dropBaseline) }
-            return true
+            return false
         }
+        if !awaitingCredit.isEmpty { awaitingCredit.remove(id) }
         let duration = start.duration(to: .now)
         var probe = WindowFrameProbe.capture?(id, input)
         probe?.sceneNs = UInt64(duration / .nanoseconds(1))
         probe?.queued = FrameTarget.nanoseconds(CACurrentMediaTime())
         executor.send(.publish(id, scene, probe, headroom, target))
-        return false
+        return true
     }
 
     var nextAnimationEnd: UInt64? { store.nextAnimationEndNanoseconds }

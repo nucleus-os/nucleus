@@ -1,7 +1,7 @@
 # Apple platform architecture audit
 
-Status: active. Phase 1 is complete. Phase 2 removed redundant peer
-submissions for static scenes. Window-local wakeups remain open.
+Status: active. Phase 1 is complete. Phase 2 routes demand per window.
+Wake counts under load and the isolated event comparison remain open.
 
 Nucleus owns application meaning, layout, retained content, effects,
 input state and submission correctness. Give the host control over
@@ -24,8 +24,8 @@ Complete. Follow a discrete edit from input through retirement.
 | Events and geometry | [Scene controller](../../../platforms/macos/Sources/MacHost/MacSceneController.swift) | AppKit supplies bounds and visibility. The main actor updates input mapping and arms the presenter. Even an isolated edit normally waits for a display tick. |
 | UI delivery | [Output and tick gate](../../../platforms/macos/Sources/MacPresentation/MacOutput.swift) | One replaceable target crosses to the main actor. Geometry revocation protects admission but can repeatedly cancel delivery during animated resize. |
 | Publication | [Application services](../../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift) | Each window supplies roots to one shared scene. The publisher can carry another window's edits. |
-| Scheduling | [Executor](../../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift) and [presenter](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift) | The render thread adopts publications in order. Every output wakes. The publisher can reuse an unexpired offer. Retained animation is currently scene-wide. |
-| Asynchronous work | [Host wake sink](../../../platforms/macos/Sources/MacHost/MacHost.swift) | Completion signals coalesce into one main-actor task which requests every window. Decode readiness and publication credit have different consumers. |
+| Scheduling | [Executor](../../../platforms/macos/Sources/MacPresentation/MacRenderExecutor.swift) and [presenter](../../../platforms/macos/Sources/MacPresentation/MetalLayerPresenter.swift) | The render thread adopts publications in order. The publisher can reuse an unexpired offer. Accepted plans identify unrelated edits and animation. |
+| Asynchronous work | [Application services](../../../platforms/macos/Sources/MacPresentation/MacApplicationServices.swift) and render executor | The main actor retries blocked publishers. The render thread routes image readiness by consumer and resource generation. |
 | Admission and retirement | [Presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks) | Preserve the generation check at commit, two outstanding slots per window, independent retirement and the distinction between GPU completion and visible presentation. |
 
 The [two-window control](../../graphics/application-render-qualification.md#mac-application-window-demand)
@@ -39,8 +39,12 @@ to the shared responder chain. Implementation stays in the desktop plans.
 
 The host and Metal suites passed the damage check on the Studio
 (`20261231T010200.326Z-4052109844`) and Air
-(`20261231T010203.483Z-1597148632`). A peer can still wake to find
-nothing changed.
+(`20261231T010203.483Z-1597148632`). The subsequent
+[window tests](../../graphics/application-render-qualification.md#mac-application-window-demand)
+exercise settlement before waking the display link, local animation
+and restoration. Keep the general damage path when independence is
+uncertain. Still test publication pressure and concurrent decode
+completion across several windows, including a hidden consumer.
 
 1. Trace publication, credit, resource and animation wakeups separately.
    Count UI deliveries, link ticks, render checks and submissions per
