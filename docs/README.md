@@ -323,7 +323,8 @@ The [mobile qualification matrix](platforms/ios/ios-app-host-qualification.md)
 records two phone and three tablet Simulator configurations, multiwindow
 recovery, UIKit editing, accessibility, document transfer and Metal 4
 measurements on A16 and A19 Pro. The [local SDK client](platforms/ios/ios-app-host-qualification.md#independent-swift-client)
-checks the staged arm64 device and Simulator package. UIKit
+ran on both phones. The package checks cover embedded resources
+and deterministic Simulator layout. UIKit
 and AppKit share Apple presentation. Run the Mac controls at each
 shared change. Tablet development proceeds in Simulator while physical
 tablet qualification stays open. This track is independent of Windows,

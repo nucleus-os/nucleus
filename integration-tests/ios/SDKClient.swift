@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 import Nucleus
 import NucleusFoundation
 import os
@@ -112,7 +113,10 @@ final class ClientView: View {
         checked = true
         print("SDK client layout \(bounds.width)x\(bounds.height)")
         #if targetEnvironment(simulator)
-        print("SDK client passed layout")
+        let system = ProcessInfo.processInfo
+        let version = system.operatingSystemVersion
+        print(system.operatingSystemVersionString)
+        print("SDK client passed layout on \(version.majorVersion).\(version.minorVersion)")
         exit(0)
         #else
         var frames = 0

@@ -1,10 +1,13 @@
 package applesdk
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
@@ -22,6 +25,42 @@ import (
 var MobileProducts = []string{"Nucleus", "NucleusFoundation"}
 
 const mobileLibrary = "libNucleusMobile.a"
+const mobilePrivacy = "sdk/ios/PrivacyInfo.xcprivacy"
+
+var mobileResources = []string{"PrivacyInfo.xcprivacy", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
+
+// Verify the app that Xcode produced. A valid package can still lose its
+// resources if the client links only the static archive.
+func VerifyMobileResources(root, app string) (string, error) {
+	entries, err := os.ReadDir(app)
+	if err != nil {
+		return "", err
+	}
+	var bundles []string
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasSuffix(entry.Name(), "_"+linkTarget+".bundle") {
+			bundles = append(bundles, entry.Name())
+		}
+	}
+	if len(bundles) != 1 {
+		return "", fmt.Errorf("expected one SDK resource bundle, found %v", bundles)
+	}
+	bundle := filepath.Join(app, bundles[0])
+	for _, file := range mobileResources {
+		source, err := os.ReadFile(filepath.Join(root, "Sources", linkTarget, file))
+		if err != nil {
+			return "", err
+		}
+		data, err := os.ReadFile(filepath.Join(bundle, file))
+		if err != nil {
+			return "", err
+		}
+		if len(data) == 0 || !bytes.Equal(data, source) {
+			return "", fmt.Errorf("empty or altered SDK resource %s", file)
+		}
+	}
+	return filepath.Join(bundle, filepath.Base(mobilePrivacy)), nil
+}
 
 func MobileArchive(build framework.Build, d macroot.Mobile) task.Task {
 	name := "sdk.archive." + d.Name
@@ -86,7 +125,7 @@ func MobilePackage(graph framework.Graph) task.Task {
 			}
 		}
 		return "// swift-tools-version: 6.4.4\nimport PackageDescription\n" +
-			section(MobileProducts, links, platform.Target, platform.LocalBinary()) +
+			section(MobileProducts, links, platform.Target, platform.LocalBinary(), mobileResources...) +
 			"let package = Package(name: \"NucleusSDK\", platforms: [.iOS(\"27\")], products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", nil
 	}
 	return task.Task{
@@ -97,7 +136,7 @@ func MobilePackage(graph framework.Graph) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			files, err := identity.GitSources(ctx, env.Workspace, append(notices.Inputs(notices.SDK), "sdk/package/Sources/NucleusLink"))
+			files, err := identity.GitSources(ctx, env.Workspace, append(notices.Inputs(notices.SDK), "sdk/package/Sources/NucleusLink", mobilePrivacy))
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -123,6 +162,15 @@ func MobilePackage(graph framework.Graph) task.Task {
 			}
 			if err := notices.Install(env.Workspace, root, notices.SDK); err != nil {
 				return nil, err
+			}
+			for _, file := range mobileResources {
+				source := filepath.Join(root, file)
+				if file == filepath.Base(mobilePrivacy) {
+					source = filepath.Join(env.Workspace, mobilePrivacy)
+				}
+				if err := sdk.CopyFile(source, filepath.Join(root, "Sources", linkTarget, file)); err != nil {
+					return nil, err
+				}
 			}
 			if err := os.MkdirAll(bundle, 0755); err != nil {
 				return nil, err

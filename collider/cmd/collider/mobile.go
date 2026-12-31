@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nucleus-os/nucleus/collider/internal/applesdk"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/macroot"
@@ -246,7 +247,14 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession, client,
 		if err := mobileprobe.Verify(filepath.Join(app, "MobileProbe"), target); err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), "Verified public SDK client", target.Name)
+		privacy, err := applesdk.VerifyMobileResources(filepath.Join(dir, "input"), app)
+		if err != nil {
+			return err
+		}
+		if err := run("plutil", "-lint", privacy); err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), "Verified public SDK client and resources", target.Name)
 		if simulator {
 			return mobileprobe.CheckClient(ctx, filepath.Dir(app), dir, cmd.OutOrStdout())
 		}

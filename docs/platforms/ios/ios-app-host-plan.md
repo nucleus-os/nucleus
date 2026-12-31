@@ -6,7 +6,9 @@ on macOS. Phase 7 has [A16 and A19 Pro measurements](ios-app-host-qualification.
 and [A16 touch and recovery evidence](ios-app-host-qualification.md#a16-recovery-and-sustained-scroll).
 The [idle investigation](ios-app-host-qualification.md#isolated-edits-after-idle)
 matched edits to swaps even when timestamps were missing. Phase 8
-has a [local test package and independent Swift client](ios-app-host-qualification.md#independent-swift-client).
+has an [independent Swift client](ios-app-host-qualification.md#independent-swift-client)
+running on both phones and [package resource checks](ios-app-host-qualification.md#package-resources-and-privacy).
+Physical iOS 27.0 and distribution acceptance remain open.
 Keep physical service, protected preview and OS-driven recovery checks open
 before expanding support claims.
 

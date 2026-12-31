@@ -30,6 +30,26 @@ func TestMobileSDKPackage(t *testing.T) {
 	}
 	var archives int
 	for i, p := range products {
+		if p.Name == name {
+			edited := slices.Clone(products)
+			edited[i].Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+				in, err := p.Inputs(ctx, env)
+				in.Sources = slices.Clone(in.Sources)
+				for j, source := range in.Sources {
+					if source.Path == "sdk/ios/PrivacyInfo.xcprivacy" {
+						in.Sources[j].Object = strings.Repeat("a", len(source.Object))
+					}
+				}
+				return in, err
+			}
+			next, err := plan.Keys(t.Context(), root, edited, plan.EveryOutputFollowsItsKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if changes := changed(keys, next); !slices.Equal(changes, []string{name}) {
+				t.Fatalf("privacy manifest changed %v", changes)
+			}
+		}
 		if strings.HasPrefix(p.Name, "framework.MobileProbe.") || strings.HasPrefix(p.Name, "framework.MacHost.") || strings.HasPrefix(p.Name, "framework.NucleusGPU.") {
 			t.Fatalf("unexpected package dependency %s", p.Name)
 		}

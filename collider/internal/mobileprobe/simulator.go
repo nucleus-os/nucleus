@@ -3,6 +3,7 @@ package mobileprobe
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -45,7 +46,7 @@ func simulator(app, suffix, model string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			return runSimulator(ctx, x, model, tree, dir, env.Log, false)
+			return runSimulator(ctx, x, model, macroot.MobileMinimum, tree, dir, env.Log, false)
 		}}
 }
 
@@ -60,11 +61,51 @@ func CheckClient(ctx context.Context, tree, dir string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = runSimulator(ctx, x, "iPad-mini-A17-Pro", tree, dir, log, true)
-	return err
+	check := func(version string) error {
+		fmt.Fprintln(log, "Checking SDK client on iOS Simulator", version)
+		_, err := runSimulator(ctx, x, "iPad-mini-A17-Pro", version, tree, dir, log, true)
+		return err
+	}
+	if err := check(macroot.MobileMinimum); err != nil {
+		return err
+	}
+	current, err := macroot.SDKVersion(macroot.Simulator.Sysroot(x))
+	if err != nil || current == macroot.MobileMinimum {
+		return err
+	}
+	tool, err := x.Tool("simctl")
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, tool, "list", "runtimes", "-j")
+	cmd.Env = append(os.Environ(), "DEVELOPER_DIR="+x.Developer)
+	data, err := cmd.Output()
+	if err != nil {
+		return err
+	}
+	var list struct {
+		Runtimes []struct {
+			Identifier  string
+			IsAvailable bool
+		}
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return err
+	}
+	for _, runtime := range list.Runtimes {
+		if runtime.IsAvailable && runtime.Identifier == runtimeID(current) {
+			return check(current)
+		}
+	}
+	fmt.Fprintf(log, "iOS %s Simulator unavailable, SDK client unmeasured on that runtime\n", current)
+	return nil
 }
 
-func runSimulator(ctx context.Context, x macroot.Xcode, model, tree, dir string, log io.Writer, client bool) (outputs map[string]string, err error) {
+func runtimeID(version string) string {
+	return "com.apple.CoreSimulator.SimRuntime.iOS-" + strings.ReplaceAll(version, ".", "-")
+}
+
+func runSimulator(ctx context.Context, x macroot.Xcode, model, version, tree, dir string, log io.Writer, client bool) (outputs map[string]string, err error) {
 	tool, err := x.Tool("simctl")
 	if err != nil {
 		return nil, err
@@ -88,7 +129,7 @@ func runSimulator(ctx context.Context, x macroot.Xcode, model, tree, dir string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	id, err := run(ctx, "create", "Nucleus MobileProbe", "com.apple.CoreSimulator.SimDeviceType."+model, "com.apple.CoreSimulator.SimRuntime.iOS-27-0")
+	id, err := run(ctx, "create", "Nucleus MobileProbe", "com.apple.CoreSimulator.SimDeviceType."+model, runtimeID(version))
 	if err != nil {
 		return nil, err
 	}
@@ -111,8 +152,8 @@ func runSimulator(ctx context.Context, x macroot.Xcode, model, tree, dir string,
 			return nil, err
 		}
 		fmt.Fprintln(log, result)
-		if !strings.Contains(result, "SDK client passed layout") {
-			return nil, fmt.Errorf("missing SDK client layout")
+		if !strings.Contains("\n"+result+"\n", "\nSDK client passed layout on "+version+"\n") {
+			return nil, fmt.Errorf("missing SDK client layout on iOS %s", version)
 		}
 		return nil, nil
 	}

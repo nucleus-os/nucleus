@@ -692,16 +692,53 @@ The original probe remains the default without `--sdk-client`.
 | --- | --- |
 | Unsigned Xcode archive | `20261231T062533.854Z-1860473389` staged the package. Xcode archived the device client and its executable passed inspection. |
 | Signed iPhone 14 Pro Max | `20261231T062313.115Z-513758773` staged the package. Development signing, verification and install succeeded. Launching with `--check-sdk` produced 430 × 932 layout and 30 frame callbacks including a color mutation. This supplies no drawable times. |
+| iPhone Air, iOS 27.4 | `20261231T070135.759Z-2952626942` staged the package before resource bundling. Development signing, verification and install succeeded. The independent client laid out at 420 × 912 and exited successfully after 30 frame callbacks including a color change. |
 | iPad mini Simulator 27.0 | `20261231T062356.906Z-472603303` staged the package. Xcode selected the Simulator entry and the disposable session confirmed layout at 744 × 1,133. |
+| iPad mini Simulator 27.0 and 27.3 | `20261231T070607.258Z-1438192050` on the MacBook Air ran one packaged application on 24A5380i and 24C64. Both reported 744 × 1,133. The Studio independently passed 27.0 (24A434) in `20261231T070615.781Z-635691780` and reported 27.3 unavailable. |
 | macOS package | `20261231T062407.813Z-4079076961` rebuilt `sdk.slice.macos`. |
 | Existing host controls | `20261231T062601.602Z-2557717358` built the device probe and passed compact phone and iPad mini Simulator checks, including sixteen tablet session cycles, restoration and interaction. |
 
+Require the deployment-floor Simulator. Repeat on the SDK-matching
+runtime when installed. Verify the actual version reported by the app.
 For physical checks add `--sdk-client` to the [device installation](#physical-rendering)
 command. It replaces MobileProbe under the same local provisioning.
 Launch that app with `--check-sdk` for the automated session or without
-arguments for the interactive square. Keep the iPhone Air client,
-physical 27.0 runtime, privacy and resource audit, distribution signing
-and hosted results open. No published SDK or tablet support change.
+arguments for the interactive square. Both physical checks cover
+development signing on 27.4. Keep physical 27.0, distribution archive
+acceptance and hosted results separate. No published SDK or tablet
+support change.
+
+### Package resources and privacy
+
+The package delivers [its privacy manifest](../../../sdk/ios/PrivacyInfo.xcprivacy)
+through the SwiftPM source target shared by both products. Keep the
+static archive and this target together. Check the finished app for
+exactly one SDK resource bundle containing the manifest, license,
+notice and third-party notices. Compare each with its package input
+and lint the installed plist. Test the unsigned archive, Simulator app
+and development-signed app separately.
+
+Review both slices with `xcrun nm -u -o` and check the source uses when
+the renderer or Skia changes. An imported symbol alone establishes
+neither a runtime call nor its purpose. The device archive references
+`fstat` in the [image reader](../../../backends/skia/Sources/Renderer/render/ImageDecode.swift)
+and [bridge](../../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
+to bound encoded file sizes. Skia and ICU also import file metadata
+functions. Use app-container files for path-based decoding (C617.1).
+The document picker reads scoped content into bytes. Skia's DNG
+library imports `mach_absolute_time` for elapsed timing (35F9.1).
+The SDK declares no tracking or data collection. Review the consuming
+app's own uses separately against Apple's [reason definitions](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons)
+and [packaging guidance](https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk).
+
+December 31 UTC, Xcode 27.3. The unsigned archive
+(`20261231T070353.778Z-1421030690`), mini Simulator
+(`20261231T070421.384Z-564593927`) and signed 14 Pro Max client
+(`20261231T070516.211Z-3421336739`) passed the resource checks.
+The signed client completed 30 callbacks at 430 × 932. The macOS
+package rebuilt in `20261231T070503.039Z-3651851267`. Neither Mac
+reported a valid Apple Distribution identity. Review the exported
+archive privacy report before claiming distribution acceptance.
 
 ### Isolated color edits against UIKit
 

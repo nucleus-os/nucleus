@@ -90,7 +90,7 @@ func systemLinks(graph framework.Graph, products []string, target framework.Plat
 }
 
 // section declares the package for its binary.
-func section(products, links []string, target, binary string) string {
+func section(products, links []string, target, binary string, resources ...string) string {
 	var declared, settings []string
 	for _, product := range products {
 		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, target, linkTarget))
@@ -102,8 +102,16 @@ func section(products, links []string, target, binary string) string {
 			settings = append(settings, fmt.Sprintf(".linkedLibrary(%q)", strings.TrimPrefix(link, "-l")))
 		}
 	}
-	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: %q, linkerSettings: [%s])\n]\n",
-		strings.Join(declared, ", "), binary, linkTarget, strings.Join(settings, ", "))
+	var copies []string
+	for _, file := range resources {
+		copies = append(copies, fmt.Sprintf(".copy(%q)", file))
+	}
+	resourceSetting := ""
+	if len(copies) > 0 {
+		resourceSetting = "resources: [" + strings.Join(copies, ", ") + "], "
+	}
+	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: %q, %slinkerSettings: [%s])\n]\n",
+		strings.Join(declared, ", "), binary, linkTarget, resourceSetting, strings.Join(settings, ", "))
 }
 
 // Slice assembles the macOS SDK package from build's objects, the public

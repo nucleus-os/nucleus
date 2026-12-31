@@ -733,7 +733,9 @@ The [iOS SDK check](../../.github/workflows/ios-sdk.yml) runs weekly or
 by dispatch outside the release graph. It archives an unsigned client
 on the Xcode role. With the iOS 27.0 runtime installed it also launches
 the client and runs deterministic phone and tablet checks in disposable
-Simulators. This tests UIKit lifecycle and layout without Metal output.
+Simulators. The packaged client repeats layout on the SDK-matching
+runtime when available and reports a missing runtime explicitly.
+This tests UIKit lifecycle and layout without Metal output.
 
 No hosted task starts an emulator or a browser to judge GPU output. Both draw in
 software there, which judges no phone and no GPU. The WebAssembly
