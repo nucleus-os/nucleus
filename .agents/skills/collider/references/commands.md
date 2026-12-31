@@ -20,6 +20,7 @@ Subcommands:
 - `locks`: Show what commands hold or wait for on this machine
 - `logs`: Print a recorded task log
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
+- `mobile`: Stage MobileProbe on Mac and optionally provision, sign and install it
 - `plan`: Show what build would fetch, reuse, and execute, and why
 - `proton`: Build a Windows executable on this Linux host and run it under Proton on this display
 - `report`: Account for a run's time: its work by kind, its critical path, and what it left unknown
@@ -370,6 +371,17 @@ Usage: `collider logs RUN TASK`
 Replace this process with the SourceKit-LSP of the toolchain this host builds with: the declared Xcode's on macOS, and on Linux the pinned Swift toolchain tree, which the command assembles first when the account holds none. It serves the checkout through collider bsp. On macOS, workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so Xcode's SourceKit-LSP does not ask again; swift.org's has no workspace trust.
 
 Usage: `collider lsp`
+
+## `collider mobile`
+
+Stage MobileProbe on Mac and optionally provision, sign and install it
+
+Usage: `collider mobile [flags]`
+
+Flags:
+
+- `--check`: Verify unsigned Xcode staging without provisioning or installing
+- `--device` `<string>`: Register and install on one paired physical device matching this exact model or UDID
 
 ## `collider plan`
 

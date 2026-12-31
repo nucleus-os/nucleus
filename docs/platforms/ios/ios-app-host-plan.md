@@ -2,7 +2,8 @@
 
 Status: active. Phase 6 has [native service coverage](ios-app-host-qualification.md#native-services)
 in Simulator and [initial data comparisons](ios-app-host-qualification.md#native-data-comparisons)
-on macOS. Phase 7 starts on the A16. Physical gates for Phases 2–6,
+on macOS. Phase 7 is underway with [local staging and device workloads](ios-app-host-qualification.md#physical-rendering)
+for the A16. Physical gates for Phases 2–6,
 including input and system service checks, remain open.
 
 ## Invariant

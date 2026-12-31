@@ -16,6 +16,9 @@ private final class ProbeRoot: View {
 private struct ProbeApp: App {
     var body: some Scene {
         WindowGroup("Mobile") {
+            #if !targetEnvironment(simulator)
+            if let workload = DeviceRun.selected { return DeviceRun(workload) as View }
+            #endif
             let root = ProbeRoot()
             root.backgroundColor = Color(0.12, 0.14, 0.18, 1)
             let mark = View()
@@ -69,21 +72,40 @@ final class MobileProbe: UIResponder, UIKitApplication {
                 } catch { report("failed \(error)") }
             }
             #else
-            WindowFrameProbe.capture = { [weak self] _, _ in
-                WindowFrameProbe { [weak self] id, event in
-                    Task { @MainActor in self?.receive(id, event) }
+            if DeviceRun.selected != nil {
+                host.onActive = { connection in
+                    (connection.window.contentView as? DeviceRun)?.start(connection)
                 }
+                return true
             }
             host.onActive = { [weak self] connection in
+                guard let self else { return }
+                activation += 1
+                let cycle = activation
+                finished = false
+                retired.removeAll()
+                shown.removeAll()
+                let windowID = connection.id
+                WindowFrameProbe.capture = { [weak self] window, _ in
+                    guard window == windowID else { return nil }
+                    return WindowFrameProbe { [weak self] id, event in
+                        Task { @MainActor in
+                            guard let self, self.activation == cycle else { return }
+                            self.receive(id, event)
+                        }
+                    }
+                }
                 if let root = connection.window.contentView as? ProbeRoot, root.page == nil {
                     let page = connection.scene.uiContext.construct { InteractionPage(root: root) }
                     page.bind(connection)
                     root.page = page
                 }
-                guard self?.finished == false else { return }
-                Task { @MainActor in
+                connection.window.contentView?.backgroundColor =
+                    cycle.isMultiple(of: 2)
+                    ? Color(0.16, 0.14, 0.18, 1) : Color(0.12, 0.14, 0.20, 1)
+                Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
-                    guard let self, !self.finished else { return }
+                    guard let self, self.activation == cycle, !self.finished else { return }
                     self.finish("failed no confirmed drawable before timeout")
                 }
             }
@@ -189,6 +211,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
         report("passed recorded=2 resumed=1 presentation=unmeasured")
     }
     #else
+    private var activation = 0
     private var retired = Set<WindowFrameProbe.ID>()
     private var shown: [WindowFrameProbe.ID: UInt64] = [:]
     private var finished = false
@@ -211,7 +234,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
     private func finish(_ result: String) {
         finished = true
         WindowFrameProbe.capture = nil
-        report(result)
+        report("\(result) activation=\(activation)")
     }
     #endif
 }

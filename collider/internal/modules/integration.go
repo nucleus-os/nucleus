@@ -4,7 +4,7 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var integrationModules = []Module{
 	{Name: "MobileProbe", Domain: "validation", Kind: Executable, Path: "integration-tests/ios/Fixtures/MobileProbe", Platforms: []Platform{IOS, IOSSimulator}, Cxx: true,
-		Imports: append(Imports("NucleusApp", "NucleusUI", "UIKitHost"), Only("Layers", IOSSimulator), Only("SkiaGraphiteBridge", IOSSimulator), Only("NucleusPresentation", IOS)),
+		Imports: append(Imports("NucleusApp", "NucleusUI", "UIKitHost"), Only("Layers", IOSSimulator), Only("SkiaGraphiteBridge", IOSSimulator), Only("NucleusPresentation", IOS), Only("MutationScenes", IOS), Only("NucleusSynchronization", IOS)),
 		Link:    []Setting{All("-framework", "UIKit", "-framework", "QuartzCore")}},
 	{Name: "ListPresentationFixture", Domain: "validation", Kind: Executable, Client: true, Path: "integration-tests/list-presentation", Imports: Imports("Nucleus"), Cxx: true, Platforms: []Platform{Linux}},
 	{Name: "GPUViewScenes", Domain: "validation", Kind: Library, Path: "integration-tests/gpu-view/Sources/GPUViewScenes", Imports: Imports("NucleusGPUView"), Upcoming: []string{"InternalImportsByDefault"}, Cxx: true},

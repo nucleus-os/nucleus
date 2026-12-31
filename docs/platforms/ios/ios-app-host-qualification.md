@@ -323,8 +323,41 @@ resources and the last presented publication for each real output.
 
 December 31, 2026 UTC. Both Mac roles reached the A16 and A19 Pro
 phones on iOS 27.4 with Developer Mode and developer services available.
-Neither command-line session listed a valid code-signing identity.
-No device app was installed or measured.
+Both local login sessions report a valid development identity. Remote
+sessions cannot use the signing key. Keep account access in the local
+Mac session. No device presentation is qualified by an unsigned check.
+
+From a Mac checkout, run `collider mobile --check` to stage the device
+build in a temporary Xcode project and compare the unsigned executable
+byte for byte. Add `--device "iPhone 14 Pro Max"` to check that specific
+destination. Only after checking the intended model, run
+`collider mobile --device "iPhone 14 Pro Max"` in a local Terminal to
+let Xcode register the phone, provision the team-specific bundle and
+sign it. Collider verifies its signature and installs only that fixture.
+A model matching several devices requires a local UDID instead. Keep
+Xcode output private. The project and signed copy are discarded after
+the invocation. The reusable Collider product remains unsigned.
+
+Launch via `xcrun devicectl device process launch --device "$device"
+--terminate-existing --console "$bundle"` with the selected device and
+installed identifier. For validation, set `DEVICECTL_CHILD_MTL_DEBUG_LAYER=1`
+and `DEVICECTL_CHILD_MTL_SHADER_VALIDATION=1` on that invocation. Check
+the actual validation diagnostics. The interactive fixture requires a
+fresh successful retirement and drawable timestamp after each activation.
+Background and return to the same scene, checking the activation number.
+
+For timing use separate launches with `DEVICECTL_CHILD_MOBILE_WORKLOAD`
+set to `small`, `scroll`, `table` or `idle`. Each warms for 97 edits,
+then respectively measures 250 mixed edits, 720 scrolling edits, 250
+updates of a centered 1920 × 1200 point table scaled to fit, or one text
+edit after two seconds without frame requests. Record the actual scale
+and viewport when comparing with desktop. The trace uses host nanoseconds
+with zero for unavailable timestamps. Group attempts by edit and take the
+first confirmed drawable per measured edit. Keep missing edits and
+unsuccessful attempts in the denominator. The edit timestamp precedes
+synthetic mutation and cannot establish physical input latency. The
+interval column is the difference between adjacent link targets and
+can include skipped slots. A completed trace alone cannot pass a gate.
 
 | Target | Purpose | Evidence |
 | --- | --- | --- |
