@@ -463,10 +463,71 @@ remains a separate observation.
 
 **Limits.** A second screen on one Mac, moving across color ranges,
 alternate Reduce Motion settings, physical pointer drags, actual
-Spaces failure or interruption, and attended post-fix verification
-remain unmeasured. Stepped resizing exercises changing geometry but
+Spaces failure or interruption remain unmeasured. Stepped resizing exercises changing geometry but
 cannot reproduce AppKit's tracking loop. Window captures cannot rule
 out a flash or a jump in the system animation or between samples.
+
+### Fullscreen motion remains open
+
+**December 31, 2026 UTC, after `2df1ab49c`.** In the attended Air
+repeat (`20261231T004128.447Z-188559332`) the black region improved,
+but the window appeared to stretch and then snap to the new layout.
+The existing coverage check passed. A stretched 64-point mark can
+still cover its 32-point inset. The reported first match at 77 and
+87 ms on entry cannot establish when the new pixels became visible.
+
+Use temporary probes in the same fixture. Log content bounds, the
+layer's presentation bounds, occlusion, layout and admission. Capture
+the fixture window at 512 pixels wide, measure the lower left mark
+across a row 16 points from the bottom and convert its width to points.
+Reject samples that span a geometry change. Check the other mark
+relative to the opaque content edge. The Studio sometimes returned
+transparent padding even with shadows and global clipping disabled
+(`20261231T005242.086Z-1914120051`, `20261231T005330.857Z-388257586`).
+Keep backing and content extent checks separate. A capture of an
+occluded window cannot identify the image used by Spaces.
+
+On the Air, a native NSView drawing text and marks, the continuously
+cleared Metal 4 window with blitted marks and the Swift scene all went
+directly between 800 and 1710 points. AppKit reported occlusion for
+roughly half a second. The native marks measured 63–64 points in the
+first valid samples. Nucleus reached 63 points by 61 and 68 ms on
+entry. On both exits the old image shrank the marks to 29 points
+until roughly 600 ms, reaching 64 at 638 and 656 ms
+(`20261231T004607.383Z-720854385`). Exclude that run's Metal stamp
+widths because the clear and blit were inconsistently ordered.
+
+Keeping the renderer active through occlusion brought those exits
+to 92 and 65 ms (`20261231T004701.169Z-600570780`). That run also
+ordered the control blit after the queue's fragment work. Switching
+on `presentsWithTransaction` for the control still produced just the
+endpoint sizes (`20261231T005134.407Z-1793776438`). Neither change
+provides intermediate layouts. Keep ordinary occlusion suspension.
+
+Use AppKit's [custom fullscreen animation](https://developer.apple.com/documentation/appkit/nswindowdelegate/window%28_%3Astartcustomanimationtoenterfullscreenwithduration%3A%29)
+callbacks with the original window, animating its frame over the
+supplied duration. Restore its saved frame on exit. The following
+experiments changed only the test build. Each ran two round trips.
+
+| Experiment | Result |
+| --- | --- |
+| Animate the window alone, Air | About 30 sizes per direction, only three layouts. A mark still grew to 136 points. The next resize often revoked a tick before UI delivery (`20261231T004737.249Z-1574199499`, `20261231T004810.590Z-1419635703`). |
+| Preserve pending UI ticks | Only 6–11 layouts per direction (`20261231T004841.072Z-2179649446`). |
+| Publish during geometry change, keep display link acquisition | 33 layouts but only 9–10 render attempts per direction (`20261231T004915.262Z-3745923598`). |
+| Let AppKit pace publication and acquire directly on the render thread with the link invalidated | Air admitted 121 of 122 configurations. Available intermediate samples measured about 61–70 points. One exit had no valid sample during motion (`20261231T005019.793Z-1703715877`). |
+| Same prototype, Studio at 120 Hz | 201 admissions for 206 configurations. 42 layouts per entry and 61 per exit versus two per direction in the normal host. Both passed settled checks (`20261231T005410.134Z-600693657`). |
+
+**Next experiment.** Make the transition a bounded handoff between
+AppKit and the existing display link. Only one may acquire drawables.
+Calling `nextDrawable()` with the link still attached terminated the
+fixture (`20261231T004951.045Z-2897992273`). The probe used synthetic
+60 Hz targets and did not restore normal pacing. Replace those shortcuts
+with actual timing, coalesced publication safe from layout reentrancy,
+bounded acquisition that cannot stall other windows, and return to the
+link on success, cancellation or failure. Keep generation checks and
+retirement. Verify visible motion, text, camera bounds, Reduce Motion,
+close, rapid reversal, idle and Direct presentation before adoption.
+Admission counts do not establish physical frame delivery.
 
 ## Evidence
 
