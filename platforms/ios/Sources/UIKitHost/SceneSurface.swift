@@ -9,6 +9,13 @@ package final class SceneSurface: UIView {
     #endif
     weak var connection: UIKitConnection?
     let editor = EditorInput()
+    let transfer = SceneTransfer()
+    package func dragItem(at point: Point) -> NSItemProvider? { transfer.offer(at: point) }
+    package func endDrag(_ result: DragCompletionOutcome) { transfer.finishSource(result) }
+    package func receiveDrop(_ provider: NSItemProvider, at point: Point) async -> Bool {
+        guard transfer.accept(provider, at: point) else { return false }
+        return await transfer.perform(at: point)?.value == true
+    }
     var elements: [AccessibilityID: SceneElement] = [:]
     var orderedElements: [SceneElement]?
     var accessibilityRequested = false
@@ -41,6 +48,7 @@ package final class SceneSurface: UIView {
     func bind() {
         guard let connection else { return }
         isMultipleTouchEnabled = true
+        transfer.attach(self)
         editor.frame = bounds
         editor.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         editor.surface = self
@@ -105,6 +113,7 @@ package final class SceneSurface: UIView {
         editor.resignFirstResponder()
     }
     func detach() {
+        transfer.detach()
         beginBack = nil
         NotificationCenter.default.removeObserver(self)
         cancelInput()

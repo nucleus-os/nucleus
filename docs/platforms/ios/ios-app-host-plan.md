@@ -1,9 +1,9 @@
 # iOS and iPadOS application host plan
 
-Status: active. Phase 5 has [interaction coverage](ios-app-host-qualification.md#interaction-and-accessibility)
-in Simulator. Native input and assistive technology checks remain open
-alongside the physical gates for Phases 2–4. Phase 6 is next for
-Simulator development.
+Status: active. Phase 6 has [native service coverage](ios-app-host-qualification.md#native-services)
+in Simulator and [initial data comparisons](ios-app-host-qualification.md#native-data-comparisons)
+on macOS. Phase 7 starts on the A16. Physical gates for Phases 2–6,
+including input and system service checks, remain open.
 
 ## Invariant
 
@@ -130,6 +130,12 @@ keyboards and accessibility. Record per-device gaps. Keep unsupported
 Pencil and iPad hardware claims open for physical qualification.
 
 ## Phase 6 — Complete native services
+
+The UIKit host now bridges scene appearance, plain text, single-item
+copy, document pickers and restoration activities. The fixture transfers
+a document across scenes and reopens it in a new process. Keep file and
+restoration operations host-internal until an independent SDK consumer
+establishes their portable contract. Retain both shared data paths.
 
 Implement appearance, clipboard, drag and drop, file import and export,
 and scene restoration through native services. Keep security-scoped

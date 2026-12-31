@@ -79,10 +79,12 @@ package final class UIKitHost: PlatformAppHost {
         -> UIHostServices
     {
         #if targetEnvironment(simulator)
-        .inMemory()
+        let result = UIHostServices.inMemory()
         #else
-        services.makeServices(for: request)
+        let result = services.makeServices(for: request)
         #endif
+        result.pasteboard.replaceAdapter(SystemClipboard())
+        return result
     }
 
     package func present(_ scene: WindowScene, request: ScenePresentationRequest)
@@ -146,6 +148,18 @@ package final class UIKitConnection {
     package private(set) var surface = SceneSurface()
     var nextContact: UInt64 = 1
     package var windowScene: UIWindowScene? { native.windowScene }
+    package let documents = SceneDocuments()
+    package var documentID: UUID?
+    private let shield = UIView()
+    package var obscured: Bool { shield.superview === native && native.subviews.last === shield }
+
+    func protectSnapshot() {
+        shield.frame = native.bounds
+        shield.backgroundColor = .systemBackground
+        shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        shield.accessibilityElementsHidden = true
+        native.addSubview(shield)
+    }
     package let scene: WindowScene
     package let window: Window
     package let id: UInt64
@@ -167,6 +181,7 @@ package final class UIKitConnection {
     }
 
     fileprivate func install() {
+        documents.window = native
         let controller = UIViewController()
         bindSurface()
         controller.view = surface
@@ -260,7 +275,12 @@ package final class UIKitConnection {
         guard host != nil else { return }
         if state == .disconnected { disconnect(); return }
         let wasVisible = foreground
-        if state != .active { surface.cancelInput() }
+        if state != .active {
+            protectSnapshot()
+            surface.cancelInput()
+        } else {
+            shield.removeFromSuperview()
+        }
         foreground = state != .background
         if !foreground {
             #if !targetEnvironment(simulator)
@@ -292,6 +312,9 @@ package final class UIKitConnection {
     package func disconnect() {
         guard let host else { return }
         self.host = nil
+        documents.window = nil
+        documents.cancel()
+        shield.removeFromSuperview()
         surface.detach()
         native.connection = nil
         host.remove(native)

@@ -110,6 +110,9 @@ public final class WindowScene: ~Sendable {
     private var captures: [InputSequenceKey: CaptureRecord] = [:]
     private lazy var gestures = GestureArena(scene: self)
     package var activeDragSession: DragSession?
+    /// A native interaction owns initiation and terminal events for these offers.
+    package var projectsDrag: (@MainActor (DragOfferMetadata) -> Bool)?
+    package var platformDragID: DragSessionID?
     /// The view the pointer is currently over, for enter/exit.
     private weak var trackedView: View?
 
@@ -479,7 +482,7 @@ public final class WindowScene: ~Sendable {
         // whatever was underneath it.
         if applyPopoverDismissal(event) { return .handled }
 
-        if activeDragSession != nil {
+        if let drag = activeDragSession, drag.id != platformDragID {
             endGesture(event)
             switch event.type {
             case .pointerMoved, .pointerDragged, .touchMoved:

@@ -274,7 +274,9 @@ private final class DragStartGestureRecognizer: GestureRecognizer, ~Sendable {
         let point = steady(event.location)
         switch event.type {
         case .pointerDown, .touchDown:
-            guard start == nil, let source = view?.dragSource(at: event.location) else {
+            guard start == nil, let source = view?.dragSource(at: event.location),
+                view?.window?.windowScene?.projectsDrag?(source.offer) != true
+            else {
                 state = .failed
                 return
             }
@@ -313,6 +315,19 @@ private final class DragStartGestureRecognizer: GestureRecognizer, ~Sendable {
 }
 
 extension WindowScene {
+    package func platformDragSource(at point: Point) -> (View, DragSourceConfiguration)? {
+        guard let hit = hitTest(at: point) else { return nil }
+        let local = convert(point, toViewIn: hit)
+        var candidate: View? = hit.view
+        while let view = candidate {
+            if let source = view.dragSource(at: view.convert(local, from: hit.view)) {
+                return projectsDrag?(source.offer) == true ? (view, source) : nil
+            }
+            candidate = view.parentView
+        }
+        return nil
+    }
+
     @discardableResult
     public func beginDrag(
         from sourceView: View,
@@ -643,6 +658,7 @@ extension WindowScene {
     ) {
         guard !session.isTerminal else { return }
         session.isTerminal = true
+        if platformDragID == session.id { platformDragID = nil }
         session.pendingPayload?.cancel()
         session.pendingPayload = nil
         if notifyExit { self.notifyExit(session) }

@@ -24,7 +24,10 @@ package final class UIKitSceneDelegate: UIResponder, UIWindowSceneDelegate {
             let host = app.host
         else { return }
         do {
-            _ = try connect(scene, host: host)
+            let next = try connect(scene, host: host)
+            if let activity = session.stateRestorationActivity {
+                restore(activity, into: next)
+            }
         } catch {
             NucleusLogger(subsystem: "uikit").error("connection failed: \(error)")
         }
@@ -45,6 +48,32 @@ package final class UIKitSceneDelegate: UIResponder, UIWindowSceneDelegate {
     package func sceneWillEnterForeground(_ scene: UIScene) {
         guard attached === scene else { return }
         connection?.transition(to: .inactive)
+    }
+
+    private var activityType: String {
+        (Bundle.main.bundleIdentifier ?? "org.nucleus") + ".document"
+    }
+    package func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
+        guard scene === attached, let id = connection?.documentID else { return nil }
+        let state = NSUserActivity(activityType: activityType)
+        state.isEligibleForHandoff = false
+        state.isEligibleForSearch = false
+        state.isEligibleForPublicIndexing = false
+        state.userInfo = ["document": id.uuidString]
+        return state
+    }
+    package func scene(
+        _ scene: UIScene, restoreInteractionStateWith stateRestorationActivity: NSUserActivity
+    ) {
+        guard scene === attached, let connection else { return }
+        restore(stateRestorationActivity, into: connection)
+    }
+    private func restore(_ activity: NSUserActivity, into connection: UIKitConnection) {
+        guard activity.activityType == activityType,
+            let raw = activity.userInfo?["document"] as? String,
+            let id = UUID(uuidString: raw)
+        else { return }
+        connection.documentID = id
     }
     package func sceneDidBecomeActive(_ scene: UIScene) {
         if attached === scene { connection?.transition(to: .active) }

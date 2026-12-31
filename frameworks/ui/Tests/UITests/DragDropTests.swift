@@ -90,6 +90,27 @@ import Testing
             preview: preview)
     }
 
+    @Test func platformDragSurvivesTouchCancellationUntilItsOwnCompletion() throws {
+        var outcomes: [DragCompletionOutcome] = []
+        let fixture = makeFixture(
+            payload: { [1] }, completion: { outcomes.append($0) },
+            events: { _, _ in }, perform: { _, _ in true })
+        let scene = fixture.scene
+        let start = Point(x: 60, y: 50)
+        #expect(scene.platformDragSource(at: start) == nil)
+        scene.projectsDrag = { $0.contentTypes.contains("text/plain") }
+        let (view, offer) = try #require(scene.platformDragSource(at: start))
+        #expect(view === fixture.source)
+        let id = try #require(scene.beginDrag(from: view, source: offer, at: start))
+        scene.platformDragID = id
+        scene.receiveInput(Event(type: .touchCancelled, location: start))
+        #expect(outcomes.isEmpty)
+        scene.completeDrag(sessionID: id, outcome: .performed(.copy))
+        scene.completeDrag(sessionID: id, outcome: .cancelled)
+        #expect(scene.platformDragID == nil)
+        #expect(outcomes == [.performed(.copy)])
+    }
+
     @Test func pointerAndAccessibilityUseTheSameLifecycle() async {
         for accessibility in [false, true] {
             var names: [String] = []

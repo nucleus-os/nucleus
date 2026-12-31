@@ -191,6 +191,62 @@ Linux UI run `20261231T034243.423Z-3545400845` covered cancellation
 with queued input and reused the Android host lifecycle result. Studio
 Mac host run `20261231T034249.997Z-3037542095` passed.
 
+## Native services
+
+December 31, 2026 UTC, changes based on `30474098b`. Repeat the
+[Simulator tasks](#scene-and-resource-lifetimes). Run clipboard and
+picker automation only in the disposable Simulator. The interactive
+device fixture leaves clipboard and file access to the user.
+
+Studio iPad mini run `20261231T040317.470Z-2483601001` passed the
+background round trip, two-window transfer, restoration and picker
+scenarios on the [mobile probe toolchain](#mobile-probe).
+
+| Service | Automated evidence | Remaining observations |
+| --- | --- | --- |
+| Snapshot protection | Before reporting background entry the window checks for an opaque system-background cover above its content. The cover is absent on reactivation. | Inspect the actual app switcher image with disposable credentials. |
+| Clipboard and drag | One scene writes text to UIPasteboard and another reads and clears it. The second accepts UTF-8 bytes through an NSItemProvider and retained drop destination. Duplicate source completion is ignored. | Test cross-application authorization, lift, preview and drop cancellation with real input. Only single-item copy is projected. |
+| Documents | Present UIDocumentPickerViewController, cancel, then supply an app-local URL through the delegate. Verify UTF-8 import and reject a late cancellation from the previous picker. Stage an export and simulate destination selection. | Select an actual external provider, confirm exported bytes and exercise permission loss. The fixture does not grant itself a security scope. |
+| Restoration | Persist only the activity type and document UUID from the UIKit delegate. A fresh process reconstructs the activity and reopens the transferred document into a fresh scene. | Exercise UIKit-initiated restoration after OS termination. |
+| Image pressure | Resolve a generated 3072 × 2048 JPEG in two scenes. Issue a memory warning, verify cache eviction and resolve again. | Measure peak resident memory and GPU uploads on device. |
+
+On a signed device press Open, edit Notes, then use Import text and
+Export notes. Drag Export notes onto Notes in another window. Check
+that only the note transfers. Keep password contents out of all document
+and activity records.
+
+## Native data comparisons
+
+Run `collider test apple-gpu.MacPresentationTests.macos-arm64 --filter AppleDataTests`
+on the Mac role. The [comparison](../../../platforms/macos/Tests/MacPresentationTests/AppleDataTests.swift)
+ran on the M2 Ultra in `20261231T035807.282Z-2838972134`. Each result
+is the median of five warm batches after one warmup. Time excludes
+source generation, GPU upload, painting and presentation.
+
+| Batch | Shared path | Apple candidate |
+| --- | ---: | ---: |
+| Display P3 PNG with alpha, 3072 × 2048 into a 192 pixel box | 114.06 ms | 24.54 ms |
+| Display P3 JPEG with orientation 6, same box | 3.62 ms | 2.46 ms |
+| 300 repeated labels across five strings | 2.76 ms | 7.19 ms |
+| 300 changing labels | 7.83 ms | 7.82 ms |
+
+**Images.** Retain the existing decoder. Investigate PNG downsampling
+first. Both PNGs produced 192 × 128. The JPEG produced 192 × 128 from
+Skia and 128 × 192 from ImageIO with orientation applied. Reconcile
+encoded and displayed dimensions through metadata, layout and pixels
+before switching. Alpha and profile pixel equivalence, cancellation,
+resource churn and device frame cost remain open.
+
+**Text.** Retain the shared text system. The Core Text candidate builds
+a typesetter and line per label. The shared path creates or reuses
+immutable layouts. With 17-point system fonts and a 115-point width,
+break offsets differed on all five probes spanning Latin, Arabic,
+Devanagari, Japanese and emoji. Three differed at the first grapheme
+caret and three in the first selection extent at a half-point tolerance.
+The probes compare observed layout behavior. They do not isolate fallback
+font choice or establish parity for bidirectional caret movement, glyph
+reuse or painting. Keep Metal allocation policy unchanged.
+
 ## Simulator decision
 
 Use deterministic scene recording for now. The raster readback proves

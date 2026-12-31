@@ -8,7 +8,10 @@ import UIKitHost
 @MainActor
 final class SessionCheck {
     private let restoring: Bool
-    private let document = URL.documentsDirectory.appending(path: "Marker.txt")
+    private let stateFile = URL.documentsDirectory.appending(path: "Scene.plist")
+    private func document(_ id: UUID) -> URL {
+        URL.documentsDirectory.appending(component: id.uuidString)
+    }
     private weak var first: UIKitConnection?
     private var requested = false
     private var checking = false
@@ -19,7 +22,17 @@ final class SessionCheck {
         guard !checking else { return }
         if restoring {
             do {
-                guard let x = Double(try String(contentsOf: document, encoding: .utf8)),
+                let state = try PropertyListDecoder().decode(
+                    [String: String].self, from: Data(contentsOf: stateFile))
+                guard let scene = connection.windowScene,
+                    let delegate = scene.delegate as? UIKitSceneDelegate,
+                    let type = state["type"]
+                else { throw Failure("restoration activity") }
+                let activity = NSUserActivity(activityType: type)
+                activity.userInfo = ["document": state["document"] as Any]
+                delegate.scene(scene, restoreInteractionStateWith: activity)
+                guard let id = connection.documentID,
+                    let x = Double(try String(contentsOf: document(id), encoding: .utf8)),
                     x == 137, let marker = connection.window.contentView?.subviews.first,
                     marker.frame.x == 40, app.host?.connectionCount == 1
                 else { throw Failure("document restoration") }
@@ -71,17 +84,81 @@ final class SessionCheck {
             let peer = second.window.contentView?.subviews.first
         else { throw Failure("session isolation") }
         mark.frame.x = 137
-        try String(mark.frame.x).write(to: document, atomically: true, encoding: .utf8)
-        let source = ImageRequestSource.resource(
-            "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+        let id = UUID()
+        first.documentID = id
+        guard let delegate = primary.delegate as? UIKitSceneDelegate,
+            let activity = delegate.stateRestorationActivity(for: primary),
+            let saved = activity.userInfo?["document"] as? String, saved == id.uuidString,
+            activity.userInfo?.count == 1, !activity.isEligibleForHandoff,
+            !activity.isEligibleForSearch
+        else { throw Failure("private activity") }
+        try PropertyListEncoder().encode(["type": activity.activityType, "document": saved]).write(
+            to: stateFile)
+        let contents = String(mark.frame.x)
+        try await first.scene.uiContext.services.pasteboard.writeString(contents)
+        guard try await second.scene.uiContext.services.pasteboard.readString() == contents
+        else { throw Failure("cross-scene paste") }
+        try await second.scene.uiContext.services.pasteboard.clear()
+        var received: Data?
+        var completed: [DragCompletionOutcome] = []
+        mark.setDragSource(
+            .init(
+                payloadProviders: ["text/plain": { Array(contents.utf8) }],
+                completion: { completed.append($0) }))
+        peer.setDropDestination(
+            .init(
+                acceptedContentTypes: ["text/plain"],
+                proposal: { _ in
+                    .init(contentType: "text/plain", operation: .copy)
+                },
+                perform: { _, payload in
+                    received = Data(payload.data); return true
+                }))
+        guard let provider = first.surface.dragItem(at: Point(x: 145, y: 108)) else {
+            throw Failure(
+                "drag offer, hit=\(first.scene.hitTest(at:Point(x:145,y:108))?.view === mark)")
+        }
+        guard await second.surface.receiveDrop(provider, at: Point(x: 48, y: 108)) else {
+            throw Failure(
+                "drop delivery types=\(provider.registeredTypeIdentifiers) hit=\(second.scene.hitTest(at:Point(x:48,y:108))?.view === peer)"
+            )
+        }
+        guard let data = received, data == Data(contents.utf8) else {
+            throw Failure("payload bytes")
+        }
+        first.surface.endDrag(.performed(.copy))
+        first.surface.endDrag(.cancelled)
+        guard completed == [.performed(.copy)] else { throw Failure("source completion") }
+        try data.write(to: document(id), options: .atomic)
+        let large = URL.temporaryDirectory.appending(component: "large.jpg")
+        defer { try? FileManager.default.removeItem(at: large) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: 3072, height: 2048), format: format)
+        try renderer.jpegData(withCompressionQuality: 0.9) { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 3072, height: 2048))
+        }.write(to: large)
+        let source = ImageRequestSource.resource(large.path)
+        let target = CGSize(width: 192, height: 128)
+        guard let reader = UIImage(contentsOfFile: large.path)?.preparingThumbnail(of: target),
+            reader.cgImage?.width == 192, reader.cgImage?.height == 128,
+            let original = reader.pngData()
+        else { throw Failure("large thumbnail") }
         for scene in [first.scene, second.scene] {
             let images = scene.uiContext.imageRequests
-            guard case .success = await images.resolve(source),
+            guard case .success(let resolved) = await images.resolve(source),
+                resolved.pixelSize == Size(width: 3072, height: 2048),
                 images.cachedResolution(for: source) != nil
             else { throw Failure("image resolution") }
         }
         NotificationCenter.default.post(
             name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+        guard reader.pngData() == original,
+            UIImage(contentsOfFile: large.path)?.preparingThumbnail(of: target)?.pngData()
+                == original
+        else { throw Failure("thumbnail after pressure") }
         for scene in [first.scene, second.scene] {
             let images = scene.uiContext.imageRequests
             guard images.cachedResolution(for: source) == nil,

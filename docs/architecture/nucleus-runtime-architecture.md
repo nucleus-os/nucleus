@@ -386,6 +386,13 @@ The retained editor owns selection, preedit and undo. Only a keyboard
 that spans the bottom edge contributes a scene inset. Accessibility
 elements follow semantic IDs and reject actions after detachment.
 
+Each UIKit connection owns its [document picker](../../platforms/ios/Sources/UIKitHost/SceneDocuments.swift).
+It coordinates a scoped read off the main actor and hands the application
+owned bytes. Export uses a temporary protected copy. UIKit restoration
+activities identify an app-owned document by UUID. The application owns
+its durable contents. Cover the window before notifying the scene of
+inactivity and remove the cover on activation.
+
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
 A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `RenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.

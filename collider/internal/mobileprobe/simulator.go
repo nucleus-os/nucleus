@@ -122,10 +122,11 @@ func simulator(app, suffix, model string) task.Task {
 			if !strings.Contains(result, "MobileProbe passed recorded=2 resumed=1 presentation=unmeasured") {
 				return nil, fmt.Errorf("missing successful scene resume")
 			}
-			phases := []string{"interaction"}
+			var phases []string
 			if !strings.HasPrefix(model, "iPhone") {
 				phases = append(phases, "sessions", "restore")
 			}
+			phases = append(phases, "interaction")
 			for _, phase := range phases {
 				output, err := run(ctx, "launch", "--console", id, identifier, "--"+phase)
 				if err != nil {

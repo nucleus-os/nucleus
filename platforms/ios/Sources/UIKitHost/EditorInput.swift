@@ -73,6 +73,31 @@ final class EditorInput: UIView, UITextInput, TextInputAdapter {
     override var canBecomeFirstResponder: Bool { client != nil }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(copy(_:)), #selector(cut(_:)):
+            return !isSecureTextEntry && editor?.selectedRange.isEmpty == false
+        case #selector(paste(_:)):
+            return editor != nil && UIPasteboard.general.hasStrings
+        case #selector(selectAll(_:)):
+            return hasText
+        default:
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+    override func copy(_ sender: Any?) {
+        if !isSecureTextEntry { _ = editor?.performAction(.copy, event: Event(type: .action)) }
+    }
+    override func cut(_ sender: Any?) {
+        if !isSecureTextEntry { _ = editor?.performAction(.cut, event: Event(type: .action)) }
+    }
+    override func paste(_ sender: Any?) {
+        _ = editor?.performAction(.paste, event: Event(type: .action))
+    }
+    override func selectAll(_ sender: Any?) {
+        _ = editor?.performAction(.selectAll, event: Event(type: .action))
+    }
+
     func textInputDidActivate(_ client: any TextInputClient) {
         session = EditingSession()
         self.client = client

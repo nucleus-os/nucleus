@@ -138,6 +138,10 @@ Compare cold start, steady state, memory peaks and retirement under churn.
 
 ## Phase 6 — Compare native data paths
 
+The [initial mobile-host comparisons](../ios/ios-app-host-qualification.md#native-data-comparisons)
+retain both shared paths. Investigate JPEG orientation across metadata
+and decode before pursuing the measured PNG opportunity.
+
 Compare ImageIO downsampling with decoding a large source for a small
 destination. Match orientation, alpha, profiles and cancellation.
 Compare Core Text with the existing SkParagraph path at the immutable

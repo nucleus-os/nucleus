@@ -9,8 +9,10 @@ final class InteractionPage {
     let field = TextField()
     let secret = TextField(isSecure: true)
     let area = TextView()
+    let load = Button(title: "Import text")
+    let save = Button(title: "Export notes")
     private(set) var opens = 0
-    private var controls: [View] { [field, secret, area] }
+    private var controls: [View] { [field, secret, area, load, save] }
 
     init(root: View) {
         open.accessibilityLabel = "Open"
@@ -19,6 +21,7 @@ final class InteractionPage {
         secret.accessibilityLabel = "Password"
         secret.placeholderString = "Password"
         area.accessibilityLabel = "Notes"
+        area.placeholderString = "Notes"
         for (i, view) in ([open] + controls).enumerated() {
             view.frame = Rect(x: 20, y: Double(150 + i * 60), width: 240, height: 50)
             view.backgroundColor = Color(0.22, 0.24, 0.30, 1)
@@ -27,7 +30,57 @@ final class InteractionPage {
         }
     }
 
-    func bind(_ surface: SceneSurface) {
+    func bind(_ connection: UIKitConnection) {
+        let surface = connection.surface
+        load.onPress { [weak self, weak connection] _ in
+            guard let self, let connection else { return }
+            _ = connection.window.makeFirstResponder(nil)
+            Task { @MainActor in
+                do {
+                    guard let bytes = try await connection.documents.importDocument() else {
+                        return
+                    }
+                    guard let value = String(data: bytes, encoding: .utf8) else {
+                        throw Failure("UTF-8")
+                    }
+                    area.stringValue = value
+                    load.title = "Import text"
+                } catch { load.title = "Import failed" }
+            }
+        }
+        save.onPress { [weak self, weak connection] _ in
+            guard let self, let connection else { return }
+            _ = connection.window.makeFirstResponder(nil)
+            Task { @MainActor in
+                do {
+                    if try await connection.documents.exportDocument(
+                        Data(area.stringValue.utf8), name: "Notes.txt")
+                    {
+                        save.title = "Exported"
+                    }
+                } catch { save.title = "Export failed" }
+            }
+        }
+        save.setDragSource(
+            .init(payloadProviders: [
+                "text/plain": { [weak self] in
+                    guard let self else { throw CancellationError() }
+                    return Array(area.stringValue.utf8)
+                }
+            ]))
+        area.setDropDestination(
+            .init(
+                acceptedContentTypes: ["text/plain"],
+                proposal: { _ in
+                    .init(contentType: "text/plain", operation: .copy)
+                },
+                perform: { [weak self] _, payload in
+                    guard let self, let text = String(bytes: payload.data, encoding: .utf8) else {
+                        return false
+                    }
+                    area.stringValue = text
+                    return true
+                }))
         open.onPress { [weak self, weak surface] _ in
             guard let self, let surface else { return }
             opens += 1
@@ -61,7 +114,7 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     let scene = connection.scene
     guard let root = connection.window.contentView else { throw Failure("root") }
     let page = scene.uiContext.construct { InteractionPage(root: root) }
-    page.bind(surface)
+    page.bind(connection)
     let (field, secret, area) = (page.field, page.secret, page.area)
     var count: Int { page.opens }
     func frame(_ i: UInt64) throws {
@@ -118,6 +171,14 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     let open = try element("Open")
     guard open.accessibilityActivate(), count == 3 else { throw Failure("accessibility press") }
     let originalScale = scene.uiContext.environment.textScale
+    for style in [UIUserInterfaceStyle.light, .dark] {
+        surface.traitOverrides.userInterfaceStyle = style
+        surface.setNeedsLayout()
+        surface.layoutIfNeeded()
+        guard scene.uiContext.environment.appearance == (style == .light ? .light : .dark)
+        else { throw Failure("scene appearance") }
+    }
+    surface.traitOverrides.remove(UITraitUserInterfaceStyle.self)
     surface.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
     surface.setNeedsLayout()
     surface.layoutIfNeeded()
@@ -187,6 +248,10 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     input.insertText("\n")
     input.insertText("two")
     guard area.stringValue == "one\ntwo" else { throw Failure("multiline") }
+    area.selectAllText()
+    guard await area.copySelection() else { throw Failure("copy") }
+    area.stringValue = ""
+    guard await area.paste(), area.stringValue == "one\ntwo" else { throw Failure("paste") }
     _ = connection.window.makeFirstResponder(nil)
     surface.bounds.size = size
     surface.layoutIfNeeded()
@@ -217,5 +282,63 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     else { throw Failure("retired action or range") }
     connection.surface.textInput.insertText("d")
     guard field.stringValue.contains("d") else { throw Failure("replacement focus") }
+    _ = connection.window.makeFirstResponder(nil)
+    try await checkDocuments(connection.documents)
+}
+
+@MainActor
+private func checkDocuments(_ documents: SceneDocuments) async throws {
+    func presented(_ phase: String) async throws -> UIDocumentPickerViewController {
+        for _ in 0..<200 {
+            if let picker = documents.picker, picker.viewIfLoaded?.window != nil,
+                !picker.isBeingPresented
+            {
+                return picker
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        throw Failure(
+            "picker \(phase) pending=\(documents.picker != nil) presenting=\(documents.picker?.isBeingPresented == true) attached=\(documents.picker?.viewIfLoaded?.window != nil)"
+        )
+    }
+    func dismiss(_ picker: UIDocumentPickerViewController) async {
+        await withCheckedContinuation { done in
+            picker.dismiss(animated: false) { done.resume() }
+        }
+    }
+    defer { documents.cancel() }
+    let pending = Task { try await documents.importDocument() }
+    let retired = try await presented("cancel")
+    await dismiss(retired)
+    documents.documentPickerWasCancelled(retired)
+    guard try await pending.value == nil else { throw Failure("cancelled import") }
+    let url = URL.documentsDirectory.appending(component: "Import.txt")
+    let sample = Data("Hello, 世界".utf8)
+    try sample.write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let read = Task { try await documents.importDocument() }
+    let picker = try await presented("open")
+    documents.documentPickerWasCancelled(retired)
+    await dismiss(picker)
+    documents.documentPicker(picker, didPickDocumentsAt: [url])
+    guard try await read.value == sample else { throw Failure("import bytes") }
+    let write = Task { try await documents.exportDocument(sample, name: "Export.txt") }
+    let export = try await presented("save")
+    guard let staged = documents.stagedFile, try Data(contentsOf: staged) == sample else {
+        throw Failure("staged bytes")
+    }
+    await dismiss(export)
+    documents.documentPicker(export, didPickDocumentsAt: [url])
+    guard try await write.value, !FileManager.default.fileExists(atPath: staged.path) else {
+        throw Failure("export cleanup")
+    }
+    let cancelled = Task { try await documents.importDocument() }
+    _ = try await presented("task cancellation")
+    cancelled.cancel()
+    do {
+        _ = try await cancelled.value
+        throw Failure("picker task cancellation")
+    } catch is CancellationError {}
+    guard documents.picker == nil else { throw Failure("retained picker") }
 }
 #endif

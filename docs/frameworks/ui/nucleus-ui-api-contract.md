@@ -606,6 +606,14 @@ DragPayload.data preserves those bytes, including zeros and invalid UTF-8.
 The compositor adapter validates Wayland serials and negotiates actions at
 the wire boundary.
 
+The [UIKit adapter](../../../platforms/ios/Sources/UIKitHost/DataTransfer.swift)
+uses the system pasteboard for plain text. For a copy offer with a
+recognized MIME type, UIKit owns the drag gesture and the scene owns
+destination negotiation. A cancelled touch during native lift cannot
+end the transfer. Start the selected item provider inside the drop
+callback, then validate the retained destination after loading. Native
+transfer currently accepts one item and up to 8 MiB of incoming data.
+
 ## Accessibility publication
 
 Accessible objects have stable context-scoped identities independent of render

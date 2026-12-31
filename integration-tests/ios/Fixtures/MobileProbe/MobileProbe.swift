@@ -77,7 +77,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
             host.onActive = { [weak self] connection in
                 if let root = connection.window.contentView as? ProbeRoot, root.page == nil {
                     let page = connection.scene.uiContext.construct { InteractionPage(root: root) }
-                    page.bind(connection.surface)
+                    page.bind(connection)
                     root.page = page
                 }
                 guard self?.finished == false else { return }
@@ -138,7 +138,8 @@ final class MobileProbe: UIResponder, UIKitApplication {
 
     private func record(_ connection: UIKitConnection) throws {
         let scene = connection.scene
-        guard scene.activationState == .active, scene.keyWindow === connection.window,
+        guard scene.activationState == .active, !connection.obscured,
+            scene.keyWindow === connection.window,
             connection.window.frame.width > 0,
             let mark = connection.window.contentView?.subviews.first,
             let sink = scene.visualContext.commitSink as? InMemoryCommitSink
@@ -162,8 +163,12 @@ final class MobileProbe: UIResponder, UIKitApplication {
             else { throw Failure("scene publication \(step)") }
             if step == 1 {
                 firstScene = scene
-                scene.onActivationChange = { [weak self, weak scene] state in
+                scene.onActivationChange = { [weak self, weak scene, weak connection] state in
                     guard state == .background, scene?.keyWindow == nil else { return }
+                    guard connection?.obscured == true else {
+                        self?.report("failed snapshot protection")
+                        return
+                    }
                     self?.backgrounded = true
                     self?.signal("background")
                 }
