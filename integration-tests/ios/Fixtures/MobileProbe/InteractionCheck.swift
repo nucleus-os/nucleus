@@ -11,10 +11,16 @@ final class InteractionPage {
     let area = TextView()
     let load = Button(title: "Import text")
     let save = Button(title: "Export notes")
+    private let paste = Button(title: "Paste notes")
+    private var checking = false
+    private var exported: Data?
     private(set) var opens = 0
-    private var controls: [View] { [field, secret, area, load, save] }
+    private var controls: [View] { [field, secret, area, load, save] + (checking ? [paste] : []) }
 
     init(root: View) {
+        #if !targetEnvironment(simulator)
+        checking = CommandLine.arguments.contains("--services")
+        #endif
         open.accessibilityLabel = "Open"
         field.accessibilityLabel = "Title"
         field.placeholderString = "Title"
@@ -39,19 +45,41 @@ final class InteractionPage {
         field.onChange = protect
         secret.onChange = protect
         area.onChange = protect
+        if checking {
+            observeServices(connection)
+            paste.onPress { [weak self, weak connection] _ in
+                guard let self, let connection else { return }
+                _ = connection.window.makeFirstResponder(nil)
+                Task { @MainActor in
+                    do {
+                        guard
+                            let text = try await connection.scene.uiContext.services.pasteboard
+                                .readString()
+                        else { paste.title = "Paste unavailable"; return }
+                        area.stringValue = text
+                        paste.title = "Pasted"
+                    } catch { paste.title = "Paste failed" }
+                }
+            }
+        }
         load.onPress { [weak self, weak connection] _ in
             guard let self, let connection else { return }
             _ = connection.window.makeFirstResponder(nil)
             Task { @MainActor in
                 do {
                     guard let bytes = try await connection.documents.importDocument() else {
+                        if checking { load.title = "Import cancelled" }
                         return
                     }
                     guard let value = String(data: bytes, encoding: .utf8) else {
                         throw Failure("UTF-8")
                     }
                     area.stringValue = value
-                    load.title = "Import text"
+                    if checking, let exported {
+                        load.title = bytes == exported ? "Notes matched" : "Notes differ"
+                    } else {
+                        load.title = "Import text"
+                    }
                 } catch { load.title = "Import failed" }
             }
         }
@@ -60,9 +88,11 @@ final class InteractionPage {
             _ = connection.window.makeFirstResponder(nil)
             Task { @MainActor in
                 do {
+                    let notes = Data(area.stringValue.utf8)
                     if try await connection.documents.exportDocument(
-                        Data(area.stringValue.utf8), name: "Notes.txt")
-                    {
+                        notes, name: checking ? "MobileProbe-\(UUID().uuidString).txt" : "Notes.txt"
+                    ) {
+                        if checking { exported = notes }
                         save.title = "Exported"
                     }
                 } catch { save.title = "Export failed" }
@@ -102,6 +132,33 @@ final class InteractionPage {
                     if commit == true { surface.beginBack = nil }
                 }
             }
+        }
+    }
+
+    private func observeServices(_ connection: UIKitConnection) {
+        // Only the synthetic document's identity travels through NSUserActivity.
+        // Never reconstruct it from saved fixture state on a new launch.
+        let file = URL.documentsDirectory.appending(component: "ProbeMarker")
+        if let id = connection.documentID,
+            let saved = try? Data(contentsOf: file), saved == Data(id.uuidString.utf8)
+        {
+            open.title = "Open restored"
+            print("MobileProbe restored synthetic document")
+        } else {
+            let id = UUID()
+            do {
+                try Data(id.uuidString.utf8).write(
+                    to: file, options: [.atomic, .completeFileProtection])
+                connection.documentID = id
+                print("MobileProbe new synthetic document")
+            } catch { print("MobileProbe failed synthetic document") }
+        }
+        connection.scene.onActivationChange = { [weak connection] state in
+            guard let connection else { return }
+            let enabled = connection.protectsSnapshot
+            let covered = connection.obscured
+            print("MobileProbe scene=\(state) private=\(enabled) covered=\(covered)")
+            unsafe fflush(stdout)
         }
     }
 }

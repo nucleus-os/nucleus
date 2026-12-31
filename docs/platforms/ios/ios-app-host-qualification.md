@@ -149,10 +149,11 @@ Air presentation run `20261231T032754.046Z-516289194` passed both cases.
 The Air also passed ordinary and immersive transitions, scroll after idle
 and Metal resume in `20261231T032545.683Z-1956586563`.
 
-These checks measure logical lifetimes. System rotation, memory under
-physical load, peak resident bytes, OS termination and restoration, and
-background GPU submission on a phone remain unmeasured. The cache ceiling
-is provisional pending those measurements.
+These checks measure logical lifetimes. See [device recovery](#a16-recovery-and-sustained-scroll)
+for rotation and [physical services](#physical-service-check) for
+controlled restart. Physical memory pressure, peak resident bytes,
+OS eviction and background GPU submission on a phone remain open.
+The cache ceiling is provisional pending those measurements.
 
 ## Interaction and accessibility
 
@@ -184,8 +185,9 @@ On a signed device, wait for the first presentation report and press
 Open. Edit Title, Password and Notes. Use disposable text. Dismiss the
 keyboard first, then cancel and repeat the leading-edge gesture. Check
 that cancellation preserves the field contents. On tablets repeat with
-two active scenes and external input. Neither a phone nor a tablet has
-physical interaction evidence yet.
+two active scenes and external input. The [phone service check](#physical-service-check)
+covers editing and the app switcher. It does not qualify the back gesture,
+external input or physical tablets.
 
 Linux UI run `20261231T034243.423Z-3545400845` covered cancellation
 with queued input and reused the Android host lifecycle result. Studio
@@ -215,16 +217,60 @@ can cancel the touch without prematurely completing the drag.
 
 | Service | Automated evidence | Remaining observations |
 | --- | --- | --- |
-| Snapshot protection | A private scene checks for the opaque system-background cover on resignation and its removal on reactivation. The empty fixture allows normal previews until an edit, paste, drop or import. | Inspect Home transitions and the actual app switcher image with disposable credentials. |
-| Clipboard and drag | One scene writes text to UIPasteboard and another reads and clears it. The second accepts UTF-8 bytes through an NSItemProvider and retained drop destination. Duplicate source completion is ignored. | Test cross-application authorization, lift, preview and drop cancellation with real input. Only single-item copy is projected. |
-| Documents | Present UIDocumentPickerViewController, cancel, then supply an app-local URL through the delegate. Verify UTF-8 import and reject a late cancellation from the previous picker. Stage an export and simulate destination selection. | Select an actual external provider, confirm exported bytes and exercise permission loss. The fixture does not grant itself a security scope. |
-| Restoration | Persist only the activity type and document UUID from the UIKit delegate. A fresh process reconstructs the activity and reopens the transferred document into a fresh scene. | Exercise UIKit-initiated restoration after OS termination. |
+| Snapshot protection | A private scene checks for the opaque system-background cover on resignation and its removal on reactivation. The empty fixture allows normal previews until an edit, paste, drop or import. | Repeat the protected phone check on tablets and with two scenes. |
+| Clipboard and drag | One scene writes text to UIPasteboard and another reads and clears it. The second accepts UTF-8 bytes through an NSItemProvider and retained drop destination. Duplicate source completion is ignored. | Test paste denial and cross-window drop with real input. Only single-item copy is projected. |
+| Documents | Present UIDocumentPickerViewController, cancel, then supply an app-local URL through the delegate. Verify UTF-8 import and reject a late cancellation from the previous picker. Stage an export and simulate destination selection. | Exercise external provider permission loss. The fixture does not grant itself a security scope. |
+| Restoration | Persist only the activity type and document UUID from the UIKit delegate. A fresh process reconstructs the activity and reopens the transferred document into a fresh scene. | Repeat the controlled restart after actual OS eviction. |
 | Image pressure | Resolve a generated 3072 × 2048 JPEG in two scenes. Issue a memory warning, verify cache eviction and resolve again. | Measure peak resident memory and GPU uploads on device. |
 
 On a signed device press Open, edit Notes, then use Import text and
 Export notes. Drag Export notes onto Notes in another window. Check
 that only the note transfers. Keep password contents out of all document
 and activity records.
+
+### Physical service check
+
+Install the internal MobileProbe, then launch with `--services`.
+Use only disposable values. Keep the app's console attached. It reports
+scene transitions and whether the opaque cover is above the surface.
+Determine what the switcher actually displays by observation.
+
+1. Press Open, edit Title, Password and Notes, enter the switcher and
+   return. Check that the preview hides the fields and the app recovers.
+2. Cancel Import text. Export notes to Files, then import that file.
+   Require Notes matched. The fixture compares the original note bytes
+   in memory. It exports neither the title nor the password.
+3. Copy disposable text in another app and press Paste notes. Check the
+   result, lift the export button and cancel away from the destination.
+4. Return Home. After background entry, relaunch with `--services` and
+   `--terminate-existing`. A match requires UIKit to return the document
+   UUID on the new connection. The protected fixture file supplies only
+   the comparison value. Never restore the form or infer OS eviction
+   from a developer-requested restart.
+
+December 31 UTC, Studio run `20261231T071153.223Z-2463283938`,
+Xcode 27.3 (27C47), iPhone 14 Pro Max on iOS 27.4. The observer saw a
+black switcher preview and the form returned on activation. The scene
+reported a cover on resignation and removed it on return. The observer
+cancelled the Files picker, exported the note and matched its bytes on
+reimport. The observer also pasted a word from another application
+and saw a drag preview before cancelling the lift. A full background
+round trip kept the cover until activation and produced a timed retired
+drawable on return. After a second background entry the developer tools
+terminated only MobileProbe. The new process received the matching
+synthetic document through UIKit and confirmed presentation. This does
+not establish provider revocation behavior or memory-pressure eviction.
+
+Two inactive-to-active transitions timed out waiting for presentation
+without a guaranteed visual change. The device fixture now changes
+the marker color on reactivation. It leaves normal host scheduling
+untouched. In `20261231T071559.593Z-2912729819` the observer saw the
+color change on every switcher return with the public scene uncovered.
+The initial and last activation each retired a drawable without a
+timestamp. Count visible recovery separately from timing. Compact
+phone and iPad mini Simulator checks passed interaction, background
+and return in `20261231T071415.991Z-339077088`. The mini also completed
+sixteen session cycles and the fresh-process restoration check.
 
 ## Native data comparisons
 
@@ -525,9 +571,8 @@ checks, then timed retired frames at 430 × 932, 932 × 430 and 430 × 932
 points through UIKit geometry requests. The fixture drove the connection
 to background, observed no ticks for 500 ms, reactivated and confirmed
 a timed frame in cycle two. Disconnect rejected stale activation and
-stopped ticks. No validation errors appeared. OS suspension, eviction
-and restoration and a protected app-switcher preview with disposable
-text still need physical checks.
+stopped ticks. No validation errors appeared. Track OS eviction and
+the protected preview separately in the [physical service check](#physical-service-check).
 
 Set `MOBILE_WORKLOAD=sustained` for 7,200 scroll edits. Two runs timed
 7,177 and 7,184 edits with no history overflow. The second took 60.37 s

@@ -9,8 +9,9 @@ matched edits to swaps even when timestamps were missing. Phase 8
 has an [independent Swift client](ios-app-host-qualification.md#independent-swift-client)
 running on both phones and [package resource checks](ios-app-host-qualification.md#package-resources-and-privacy).
 Physical iOS 27.0 and distribution acceptance remain open.
-Keep physical service, protected preview and OS-driven recovery checks open
-before expanding support claims.
+The [A16 service check](ios-app-host-qualification.md#physical-service-check)
+covers protected previews, paste, Files and controlled restart.
+Keep provider revocation, cross-window drop and OS eviction open.
 
 ## Invariant
 

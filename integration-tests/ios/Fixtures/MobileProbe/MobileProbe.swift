@@ -13,6 +13,7 @@ import NucleusPresentation
 
 private final class ProbeRoot: View {
     var page: InteractionPage?
+    let mark = View()
 }
 
 private struct ProbeApp: App {
@@ -24,7 +25,7 @@ private struct ProbeApp: App {
             #endif
             let root = ProbeRoot()
             root.backgroundColor = Color(0.12, 0.14, 0.18, 1)
-            let mark = View()
+            let mark = root.mark
             mark.backgroundColor = Color(0.2, 0.6, 0.8, 1)
             mark.frame = Rect(x: 40, y: 100, width: 32, height: 32)
             root.addSubview(mark)
@@ -106,12 +107,21 @@ final class MobileProbe: UIResponder, UIKitApplication {
                         }
                     }
                 }
-                if let root = connection.window.contentView as? ProbeRoot, root.page == nil {
-                    let page = connection.scene.uiContext.construct { InteractionPage(root: root) }
-                    page.bind(connection)
-                    root.page = page
+                if let root = connection.window.contentView as? ProbeRoot {
+                    if root.page == nil {
+                        let page = connection.scene.uiContext.construct {
+                            InteractionPage(root: root)
+                        }
+                        page.bind(connection)
+                        root.page = page
+                    } else {
+                        // Returning from the switcher can leave the surface unchanged.
+                        // Give the probe a real edit before requiring another drawable.
+                        root.mark.backgroundColor =
+                            cycle.isMultiple(of: 2)
+                            ? Color(0.2, 0.8, 0.4, 1) : Color(0.2, 0.6, 0.8, 1)
+                    }
                 }
-                connection.window.contentView?.setNeedsDisplay()
                 Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .seconds(10)) } catch { return }
                     guard let self, self.activation == cycle, !self.finished else { return }
