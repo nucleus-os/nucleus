@@ -308,7 +308,9 @@ Phase 6 supplies the loader, browser host and versioned SDK inputs.
    its compilers, JSI or application bytecode.
 2. Qualify the [Web host](nitro-ui-platform-plan.md#web-host) with the
    [same editable list](nitro-ui-native-qualification.md#one-application).
-   Mount a React root beside a Swift control.
+   Mount a React root beside a Swift control on the same isolated,
+   threaded Web SDK. Stall the UI and verify that a published animation
+   advances on the render worker. Stall the worker and check input delivery.
    Replay the same TypeScript on installed Hermes and the browser engine.
    Change Unicode labels, reorder rows and edit text during composition.
    Compare layout, event order, focus, accessibility and synchronous

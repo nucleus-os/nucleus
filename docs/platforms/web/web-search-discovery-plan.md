@@ -39,7 +39,11 @@ no response, preview or published asset.
 
 ## Phase 2 — Embed the verified build
 
-Follow the [Web deployment contract](../../../platforms/web/Package/README.md#deploy).
+Require the [isolated Web deployment](bitmeadow-web-platform-plan.md#web-deployment)
+on every application URL. Verify that a missing header leaves the same
+readable public document and an actionable error without launching Wasm.
+Use the [package instructions](../../../platforms/web/Package/README.md#deploy)
+matching the qualified archive.
 Generate the page with a trusted template and the matching verified loader
 references. Preserve integrity checks, CSP, same-origin asset resolution,
 MIME types and cache lifetimes at nested URLs. Keep user text out of

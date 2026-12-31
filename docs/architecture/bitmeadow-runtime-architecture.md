@@ -2697,12 +2697,14 @@ and `os_unfair_lock` on Apple platforms, both of which the sanitizer
 intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
 `Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
 
-The browser Wasm baseline uses a single owner. Collider checks for unshared
-wasm32 memory before execution. The lock rejects recursive access before
-projecting the value. `withLockIfAvailable` returns nil on a busy owner.
+Today's browser application uses a single owner. Collider's portable
+comparisons check for unshared wasm32 memory before execution. In that
+configuration the lock rejects recursive access before projecting the
+value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
-The [threaded Web assembly](../../collider/internal/webthreads/probe.go)
-declares `NUCLEUS_WASM_PTHREADS` together with the pthread runtime,
+The [Web SDK migration](../platforms/web/web-render-concurrency-plan.md)
+requires the ABI exercised by the [threaded probes](../../collider/internal/webthreads/probe.go).
+Declare `NUCLEUS_WASM_PTHREADS` together with the pthread runtime,
 atomics and shared memory. That ABI uses pthread mutexes. The presence
 of Swift's Synchronization module alone does not imply pthread support.
 Keep contended work on workers. The document can try a lock or consume

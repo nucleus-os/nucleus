@@ -573,18 +573,24 @@ capabilities clearly. Keep presentation policy with each host.
 
 ### Browser execution
 
-The single-threaded Swift Wasm host samples, prepares, records and
-submits inside a callback. It plans, keeps and repairs a frame as other hosts
-do and encodes it with WebGPU itself. A canvas gives every frame a new
-texture that holds none of the last one, so the composition is an image the
-host owns: a frame draws what changed into it, then all of it into the
-canvas. Acquire the canvas texture late, only for a frame that has something
+Today the Swift Wasm host samples, prepares, records and submits inside
+a document callback. The [required worker migration](../platforms/web/web-render-concurrency-plan.md)
+moves that work to the dedicated render worker. The document owns input,
+layout and scene mutation. Publish immutable revisions through bounded
+shared storage and return capacity asynchronously. Only the worker owns
+the transferred canvas, Graphite and WebGPU objects. It samples published
+animations on its own callbacks, even when a UI turn runs long.
+
+Preserve the same frame and repair rules through the move. A canvas gives
+each frame a fresh texture. Draw changes into a retained image owned by
+the renderer, then copy the complete image to the canvas. Acquire the
+canvas texture late, only for a frame that has something
 new, and release it before returning. Retain
 only owned intermediates across turns. Coalesce suspended demand. Never
 wait on a worker, promise or fence inside the callback. Leave deadlines
 and actual presentation unknown when the browser supplies no evidence.
-Keep [worker execution](../platforms/web/web-render-concurrency-plan.md)
-independent of these rules.
+Tag completions with their canvas and device generation. Retire old uses
+without publishing stale results after replacement.
 
 ## One display timeline
 

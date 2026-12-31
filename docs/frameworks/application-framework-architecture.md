@@ -62,8 +62,9 @@ Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 | `UIHostServices`, `WebResources`, package resources | Foundation bundles and application directories | Check a named image and a text file from one declared package. Preserve browser storage semantics and private directories. Do not expose a fictitious writable file URL. |
 
 Check the selected SDK before using new features. NucleusUI tracks model
-reads with Swift Observation on native targets and the single-threaded
-[browser runtime](../platforms/web/web-platform-qualification.md#application-module-availability).
+reads with Swift Observation on native targets and today's single-threaded
+browser runtime. The [threaded SDK requires safe Observation locks](../platforms/web/web-platform-qualification.md#application-module-availability).
+Keep model tracking on the UI owner and publish immutable drawing state.
 Views that conform to `ViewPropertyUpdating` observe their models in
 [property updates](ui/bitmeadow-ui-api-contract.md#automatic-observation).
 Layout and drawing consume the resulting retained values. The application

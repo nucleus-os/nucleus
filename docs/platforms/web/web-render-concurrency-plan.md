@@ -1,45 +1,34 @@
 # Web render concurrency
 
-Status: active. Phases 1 and 2 passed in Chromium. Worker graphics follow
-the native [render owners](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation),
-which are in place.
-The [Web platform plan](bitmeadow-web-platform-plan.md) owns baseline SDK
-delivery independently. Threaded SDK delivery remains open.
+Status: active. Phases 1 and 2 passed in isolated Chromium probes. Phase 3
+is next. The current SDK still draws on the document thread. Completing
+this plan is required for [Web Phase 6](bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 
 ## Invariant
 
-Keep one full Swift application model, scene representation and incremental
-compiler. The [single-threaded browser path](../../graphics/rendering-architecture.md#browser-execution)
-must work without cross-origin isolation. For isolated deployments, test
-whether sharing Wasm memory lets a render worker keep an animation moving
-while application code is busy, at acceptable startup, memory and input cost.
-Only browser assembly selects the execution model.
+Ship one Web execution model. Full Swift uses Emscripten pthreads and
+shared Wasm memory in a cross-origin-isolated document. A dedicated
+render worker advances published animations while the UI is busy.
+Use the same scene representation and incremental compiler as the
+[native render owners](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation).
+One execution model keeps ownership, recovery and testing consistent.
+Remove the document renderer at cutover. Offer no alternate archive,
+build switch, startup selector or single-thread fallback.
 
-Keep mutable scene state on the UI executor. Publish immutable revisions
-through a bounded handoff. Keep Graphite, Emdawn handles, the WebGPU
-device, queue and canvas context on the render worker. Shared linear
-memory gives no authority to use another worker's JavaScript objects.
-Keep pixels on the GPU between passes. Never send individual drawing
-commands through JavaScript or block the browser main thread.
+## Ownership
 
-## Candidate topologies
-
-Test A first. It preserves the existing document and UI integration.
-Compare B when main-thread contention remains material. Count the extra
-input and accessibility handoffs and verify operations that require user
-activation before selecting B.
+Keep DOM access, user activation, input, accessibility and mutable Swift
+UI state on the document thread. Transfer the canvas before acquiring a
+context. The [render worker](../../graphics/rendering-architecture.md#browser-execution)
+owns its animation callbacks, Graphite, Emdawn handles, the WebGPU
+device, queue and canvas context. Shared linear memory gives no authority
+to use another worker's JavaScript objects. Keep pixels on the GPU between
+passes. Never proxy individual draw calls or block the document thread.
 
 ```mermaid
-flowchart TB
-    subgraph A["A · UI on the browser main thread"]
-        A1["Document, input and Swift UI"] -->|Immutable revision| A2["Render worker"]
-        A2 -->|Outcomes and returned capacity| A1
-    end
-    subgraph B["B · UI on a separate worker"]
-        B1["Document and input"] <-->|Events and semantic updates| B2["Swift UI worker"]
-        B2 -->|Immutable revision| B3["Render worker"]
-        B3 -->|Outcomes and returned capacity| B2
-    end
+flowchart LR
+    A["Document, input and Swift UI"] -->|Bounded immutable revisions| B["Render worker and OffscreenCanvas"]
+    B -->|Outcomes and returned capacity| A
 ```
 
 ## Decision order
@@ -47,13 +36,9 @@ flowchart TB
 Run the phases in order using the [threaded checks](web-platform-qualification.md#threaded-rendering-investigation).
 Record the first failed gate, a minimal reproducer, affected contracts and
 the condition for retry. A reproducible blocker stops dependent phases.
-Record which checks it precludes. An unattempted experiment supplies no
-evidence of incompatibility.
-
-The native executor contracts took in the runtime and handoff findings
-from Phases 1 and 2 below. Native execution can proceed without a
-working threaded browser build. Keep worker graphics and SDK selection
-outside the native gate.
+Native delivery remains independent. Keep portable ABI and recording
+fixtures as focused correctness tests. Use recorded pre-migration results
+for comparisons without maintaining a second application path.
 
 ## Phase 1 — Establish the threaded toolchain
 
@@ -62,7 +47,7 @@ passed in Chromium with the pinned compiler and a separate pthread build
 of full Swift. Workers exercised thread-local storage, mutex contention,
 cross-thread allocation and release, concurrent ARC, shared heap growth
 and shutdown across two loads. A Swift job observed cancellation on an
-explicit worker executor. The ordinary SDK retains unshared memory.
+explicit worker executor. The current SDK still uses unshared memory.
 
 ## Phase 2 — Transfer immutable revisions
 
@@ -83,8 +68,8 @@ abruptly terminating a worker will run finalizers or release GPU uses.
 
 ## Phase 3 — Establish worker graphics
 
-Transfer an unused canvas to the worker
-as an OffscreenCanvas. Initialize Graphite and Emdawn there against the
+Transfer an unused canvas to the worker as an OffscreenCanvas.
+Initialize Graphite and Emdawn there against the
 browser's WebGPU implementation. Deliver worker animation callbacks,
 resize and visibility changes without synchronous calls back to the UI.
 Acquire, encode and submit in the same drawing turn.
@@ -96,15 +81,17 @@ or backend when the failing control passes.
 
 ## Phase 4 — Integrate a NucleusUI application
 
-Run the same application source and assets on the
-baseline and candidate. Reuse the shared executor contracts. Keep document
-focus, text input, clipboard, accessibility and lifecycle with the host.
-Test topology A and record whether the evidence warrants B.
+Require [Observation and synchronization](web-platform-qualification.md#application-module-availability)
+on the pthread runtime before integrating the worker with NucleusUI.
+Run a Swift application through the shared executor contracts.
+Exercise retained painting and
+GPUView on the worker's device. Keep focus, text input, clipboard,
+accessibility and lifecycle with the document. Publish immutable data
+without moving live views or JavaScript handles across threads.
 
-**Gate.** Require equivalent interaction, semantics and pixels through
-resize, detach and restoration. Verify that a stalled recorder leaves
-document events serviceable. Revisit the topology if crossings or lost
-browser capabilities prevent equivalence.
+**Gate.** Compare interaction, semantics and pixels with native references
+through resize, detach and restoration. Verify a stalled recorder leaves
+document events serviceable and a late callback cannot affect a new root.
 
 ## Phase 5 — Measure independent progress
 
@@ -112,35 +99,23 @@ Integrate bounded [frame preparation](../../graphics/rendering-architecture.md#s
 Exercise published animations, scrolling momentum and overload.
 Preserve browser callback timing throughout.
 
-**Gate.** Compare both modes under the same UI stalls and normal load.
-Require useful progress on already published work, bounded queues and
-equivalent recovery. Separate gains during a stall from ordinary input
-latency and memory costs. Revisit after profiling identifies a removable
-cost if the benefit does not justify the overhead.
+**Gate.** Compare normal load with controlled UI stalls on the threaded
+build. Require advancing samples and submissions for published work,
+bounded queues and recovery to the latest revision. Measure input latency,
+startup, memory and CPU/GPU costs against budgets set before the run.
 
-## Phase 6 — Decide SDK delivery
+## Phase 6 — Qualify the threaded SDK
 
-Only advance a qualified candidate. Compare baseline-only, threaded-only
-for controlled deployments and automatic selection from separate builds.
-Check isolation, shared memory, worker graphics and deployment policy
-before committing the visible canvas. Exercise failed startup after
-transfer with a fresh canvas and no duplicate application initialization.
-Keep failed startup distinct from device loss in a running application.
+Stage one archive with one pthread ABI across Swift, native bridges,
+Graphite, the application link and worker assets. Move the Web
+builder, CLI preview, check harness and CI consumers to it together.
+Retire the unshared application runtime, its packaging and its test
+matrix. Keep the [runtime probes](web-platform-qualification.md#threaded-runtime-controls)
+as regression tests against the same threaded runtime.
 
-**Gate.** Verify an external consumer without a Nucleus checkout, record
-which assets each configuration downloads and qualify the baseline on an
-ordinary origin. Publish requirements and recovery behavior before enabling
-selection. Reopen on deployment or toolchain changes if delivery costs
-outweigh the measured benefit.
-
-## Outcomes
-
-Adopt shared memory for qualifying deployments only after all gates pass.
-Otherwise keep the baseline. If shared Swift ownership fails, isolate
-worker graphics in a standalone single-threaded worker with its own Wasm
-memory. If that control succeeds, investigate independent Wasm instances
-with bounded semantic batches and explicit resource lifetimes. A whole
-application worker can isolate the document from application work but
-cannot isolate rendering from a stalled UI on that same worker. Both
-alternatives need worker graphics. If that fails, retain main-thread
-drawing until the failing control changes.
+**Gate.** Build an external consumer without a checkout. Verify the
+[deployment contract](bitmeadow-web-platform-plan.md#web-deployment)
+on loopback and HTTPS. Exercise the [delivery failures](web-platform-qualification.md#threaded-rendering-investigation)
+and verify exactly one application launch on success. Return the
+qualified archive to Web Phase 6 for application and distribution checks.
+A failed gate blocks delivery until corrected.

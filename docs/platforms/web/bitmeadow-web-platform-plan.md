@@ -8,7 +8,11 @@ Phase 4 passed after system Phase 6 with the [drawing checks](browser-graphite-q
 and [Wayland acceptance](browser-graphite-qualification.md#normal-browser-acceptance).
 Phase 5 closed with [single-window host integration](web-platform-qualification.md#browser-application-host).
 Native SDK delivery is available.
-Phase 6 is active. The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
+Phase 6 is active. The current archive runs on one thread. Its replacement
+requires [threaded rendering](web-render-concurrency-plan.md) for every
+Web application. The concurrency work has passed its runtime and
+snapshot probes. Worker graphics remain open.
+The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
 builds a version-pinned client. [Preview 2](web-platform-qualification.md#web-090-preview-2)
 passed independent assembly, hardware Chromium delivery and recovery
 after device loss. The external effects client needs a published native
@@ -33,7 +37,7 @@ qualification follow the [execution order](../../README.md#web-applications).
 Follow the [frame scheduling contract](../../architecture/bitmeadow-runtime-architecture.md#frame-opportunities).
 Apply the [browser execution model](../../graphics/rendering-architecture.md#browser-execution)
 throughout shared renderer development. Require the
-[single-threaded checks](web-platform-qualification.md#shared-rendering-changes)
+[shared rendering checks](web-platform-qualification.md#shared-rendering-changes)
 at each shared rendering transition, including changes after SDK delivery.
 Use the browser animation callback's time for scene sampling. Leave the
 submission deadline unknown. Resume after throttling without replaying
@@ -59,7 +63,7 @@ The [optional NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md#option
 runs the application, React and the shared mutation renderer in the
 browser's JavaScript engine. Its [generated bindings](../../frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host)
 call Swift NucleusUI in Wasm. Both products retain the same loader,
-JavaScriptKit browser services, single-threaded host, NucleusUI hierarchy
+JavaScriptKit browser services, threaded host, NucleusUI hierarchy
 and WebGPU path. Qualify NitroUI separately after Web Phase 6 and
 NitroUI SDK Phase 4. Changes confined to NitroUI must leave the
 Swift-only build reusable and its downloads unchanged.
@@ -136,10 +140,11 @@ of that closure. Validate row strides, offsets, alignment, pixel layout,
 alpha, color, clipping, transforms and buffer lease bounds with checked
 arithmetic. Include failure before submission and after replacement.
 
-Use a recording target with no worker, no blocking wait, an asynchronous
-completion and no physical display timestamp. Feed it a target that
-preserves no previous pixels. Maintain a bounded retained intermediate
-or redraw when reconstruction requires it. Never infer canvas contents
+For this portable fixture alone, use a serial recording target with
+asynchronous completion, no blocking waits and no physical display
+timestamp. Feed it a target that preserves no previous pixels.
+Maintain a bounded retained intermediate or redraw when reconstruction
+requires it. Never infer canvas contents
 from the previous frame's damage. Keep native direct scanout, explicit
 synchronization, wide color and presentation feedback available to the
 paths that support them.
@@ -174,19 +179,12 @@ On resume recheck time, scale, size, focus and resources. Handle navigation,
 back-forward cache restoration, removal and multiple independent roots.
 Correctness cannot depend on an unload callback.
 
-Implement the baseline on one execution thread. Logical owners can share
-an executor. A suspended task permits reentry. Never block for a promise,
-fence, semaphore, worker or nested event pump. Never hold a borrow, lock
-or partially committed UI transaction across suspension or a call into
-JavaScript. Add workers only for measured work, with explicit isolation,
-transfer, cancellation and fallback to the qualified single-thread path.
-Qualify shared memory separately under its deployment requirements.
-
-Keep single-threaded full Swift as the required SDK baseline. Investigate
-[shared-memory render workers](web-render-concurrency-plan.md) as the preferred
-optimization for cross-origin-isolated deployments. Preserve the same
-application source, rendering semantics and browser services in both modes.
-Web Phase 6 proceeds independently of the threaded investigation.
+The returning control exercised one execution thread. In the application,
+keep the document responsive while [a dedicated worker](web-render-concurrency-plan.md#ownership)
+renders. A suspended task permits reentry. Never block the document for a
+promise, fence, semaphore, worker or nested event pump. Never hold a borrow,
+lock or partially committed UI transaction across suspension or a call into
+JavaScript. Return publication capacity asynchronously.
 
 ### Swift and JavaScript
 
@@ -359,6 +357,12 @@ packages both for external applications. Run real applications from the
 
 ## Phase 6 — Deliver the Web SDK
 
+Complete [Web render concurrency](web-render-concurrency-plan.md) through
+its staged external consumer before final application equivalence and
+delivery. Ship only that threaded build. Retire the old host and its
+unshared SDK configuration with the replacement. Neither an unsupported
+browser nor a failed worker may select a different renderer.
+
 Keep the [application module checks](web-platform-qualification.md#application-module-availability)
 on the external consumer. Qualify Foundation independently of Observation
 before requiring it in shared application sources.
@@ -390,11 +394,41 @@ report startup failures before accepting input.
 Complete [NucleusUI graphics effects](../../graphics/ui-graphics-effects-plan.md)
 with an external shader and backdrop client.
 Require [application equivalence](web-platform-qualification.md#application-and-delivery)
-on the supported matrix. Gate on a clean version-pinned consumer outside the checkout, served over
-a secure origin. Check cold and warm loading, wrong asset versions, update
-and rollback, browser matrix, support documentation and native SDK reuse.
-Update the SDK skill and examples when the target becomes supported.
+on the supported matrix. Gate on a clean version-pinned consumer outside
+the checkout, served from an [isolated origin](#web-deployment). Check
+cold and warm loading, wrong asset versions, update and rollback,
+browser coverage, support documentation and native SDK reuse.
+At cutover update the [SDK guide](../../../sdk/package/README.md),
+[SDK skill](../../../sdk/package/skills/nucleus-sdk/SKILL.md),
+[Web package instructions](../../../platforms/web/Package/README.md)
+and examples together. Replace plain file server instructions with a
+preview that supplies the required response headers.
 Native publication proceeds on its own qualified evidence.
+
+### Web deployment
+
+Require HTTPS or trustworthy loopback and [cross-origin isolation](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated).
+Serve every application document, including deep links and CLI previews,
+with these headers. Apply the matching embedder policy to worker scripts.
+
+```http
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
+
+Keep runtime assets on the same origin. Permit the verified worker and
+Wasm in CSP, preserve isolation in Permissions Policy and check cross-origin
+resources and embedded documents against [the embedder policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cross-Origin-Embedder-Policy).
+Test popup and sign-in flows without assuming a cross-origin opener.
+
+Before transferring the visible canvas, check isolation, shared Wasm
+memory, worker startup, canvas transfer support and WebGPU availability
+on the worker. Confirm surface setup before accepting input. Report the
+missing capability or deployment error in accessible HTML. On partial
+startup, discard stale callbacks, release resources and use a fresh
+canvas for an explicit retry. Handle device loss in a running session
+separately.
+The document remains readable without a running application.
 
 ## Optional site integration after Phase 6
 

@@ -7,6 +7,11 @@ frame preparation and the GPU-disabled recording host passed in Chromium.
 The published WebGPU checks cover first-frame correctness on Chromium.
 Broader browser services and display timing remain unqualified.
 
+The [threaded SDK](web-render-concurrency-plan.md) is the sole application
+target for Web Phase 6. Historical single-thread results establish the
+starting point. Serial compiler and recording fixtures below test portable
+contracts only. They supply no evidence of worker rendering or SDK delivery.
+
 ## Browser runtime
 
 Compare each full Swift consumer in pinned headless Chromium with its
@@ -59,10 +64,10 @@ of WebGPU drawing.
 ## Shared rendering changes
 
 For changes to the [shared renderer](../../graphics/rendering-architecture.md),
-verify the full Swift baseline in Chromium
-without Wasm workers or shared memory. Keep this path working when native
-owners move to separate executors. Select additional checks by the changed
-contract.
+verify the threaded application in isolated Chromium as each stage
+becomes available. Until the application runs, record the missing
+coverage and run the applicable [threaded checks](#threaded-rendering-investigation).
+Select additional checks by the changed contract.
 
 1. Run the [portable frame comparison](#portable-frame-preparation) and
    [returning application](#returning-application). Require native agreement
@@ -83,7 +88,7 @@ contract.
 
 Record the Collider runs, compiler and browser versions, exercised paths
 and any missing evidence. Distinguish submission, queue completion and
-observed presentation. Record worker experiments separately.
+observed presentation. Identify probe and application results separately.
 
 **Shared glyph measurement, December 30, 2026 UTC.** The browser links
 [shared drawing](../../../backends/skia/Sources/SkiaGraphiteBridge/Drawing.cpp)
@@ -105,11 +110,12 @@ presentation timing remain unmeasured.
 
 ## Threaded rendering investigation
 
-Use these checks for [Web render concurrency](web-render-concurrency-plan.md).
-Run the [baseline](#shared-rendering-changes) first. Use the same Swift
-source, browser, GPU, scene, scale, input and build settings apart from
-the execution model. Compare on the same isolated origin, then exercise
-selection on an ordinary origin. Keep the real application as the
+For [Web render concurrency](web-render-concurrency-plan.md), use
+the same Swift source, browser, GPU, scene, scale and input for
+controlled comparisons. Check serial preparation with deterministic
+fixtures and native references. Exercise the threaded application under
+normal load and with each owner stalled separately. Use a non-isolated
+origin only to test rejection. Keep the real application as the
 [browser acceptance surface](browser-graphite-qualification.md).
 
 1. **Runtime.** Record compiler, Swift runtime, Emscripten and browser
@@ -145,23 +151,27 @@ selection on an ordinary origin. Keep the real application as the
    work. Compare ordinary and stalled input-to-submit latency, missed
    callbacks, queue depth, CPU and GPU cost, crossings, allocations and peak
    memory. Report visibility only when independently observed.
-6. **Delivery.** Test missing isolation, denied worker creation, unsupported
-   worker graphics and initialization failure after transfer. Verify the
-   selected build, canvas ownership, cleanup and single application launch.
+6. **Delivery.** Verify [isolation and worker policy](bitmeadow-web-platform-plan.md#web-deployment)
+   on the application URL, nested links, CLI preview and check server.
+   Assert one threaded artifact set, shared memory and actual worker
+   submission. Remove each isolation header, block worker creation,
+   deny worker WebGPU and fail initialization after canvas transfer.
+   Check the visible diagnostic, resource cleanup and absence of any
+   second renderer or duplicate application. Retry with a fresh canvas.
    Measure raw and compressed downloads by component, worker startup,
    first submission and steady-state memory including stacks and caches.
 
-For each gate retain the Collider run identifiers, conditions, control and
-candidate results, failure reproducer and decision. Define comparison
+For each gate retain the Collider run identifiers, conditions, reference
+and observed results, failure reproducer and decision. Define comparison
 budgets before collecting paired runs. Keep elapsed-time comparisons in
 benchmark evidence and exact semantic checks in correctness tests. Mark
 unavailable observations explicitly and name the change needed to retry.
 
 ### Threaded runtime controls
 
-Run on Linux x86_64. These exact-name Collider tasks stay outside hosted
-selection and the Web SDK dependency graph. Only the Swift probes add
-the Swift compiler and a threaded runtime built from the
+Run on Linux x86_64. Today these explicitly selected Collider tasks sit
+outside hosted selection and the Web SDK dependency graph. Only the Swift
+probes add the Swift compiler and a threaded runtime built from the
 [SDK pins](../../../collider/internal/websdk/sdk.go).
 
 ```sh
@@ -220,7 +230,8 @@ Use the [threaded controls](#threaded-runtime-controls) above. The
 compiles the real RenderModel closure against the threaded SDK. Force one
 worker to hold a Nucleus lock until the document has tried and declined
 it. Count 40,000 protected mutations across two workers. Require the
-portable frame and ordinary browser builds to retain single-owner locking.
+portable frame fixture to retain single-owner locking. Verify that the
+threaded application uses real pthread locks.
 Selecting pthreads by importing Synchronization failed this control.
 The portable SDK has that module but lacks pthread mutex functions.
 
@@ -664,9 +675,11 @@ Repeat the [returning application](#returning-application) for lifecycle
 or executor changes. Compare a small direct import at the hot boundary
 when bridge costs warrant it. Record retained objects and data movement.
 Use [animation callbacks](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)
-with delayed and missing turns. Test without cross-origin isolation,
-workers, shared memory or GPU. Validate [shared memory deployment](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)
-only for an optional measured configuration.
+with delayed and missing turns. Keep the GPU-disabled control for callback
+ordering. Exercise the real host with isolation and [shared memory](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer).
+Grow memory while each owner holds a view. Reacquire views on both sides
+and check bounds against the new memory size. Do not rely on old shared
+buffers detaching.
 
 Replay hidden, resumed, detached and restored pages. Include a stale
 callback after reuse of a root ID, memory growth during transfer, pending
@@ -706,7 +719,7 @@ unavailable WebGPU without asking users to change browser settings.
 
 ## Browser build products
 
-On Linux resolve the opt-in tasks by exact name. Set
+On Linux resolve the build tasks by exact name. Set
 `NUCLEUS_WEB_SWIFT_ARCHIVE` to select a local digest-checked Swift
 source archive when needed. Inspect the first
 plan, then repeat the plan after building to verify reuse.
@@ -794,8 +807,12 @@ if supported APIs expose a live active range or canvas highlighting.
 ## External browser SDK
 
 Build the Web SDK on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
-Protected CI builds `web.distribution` for `sdk.package.web`. Only the
-threaded probes require explicit selection. The package compiles the host and Graphite entry points once.
+Protected CI builds `web.distribution` for `sdk.package.web`. At cutover
+trace the resolved graph from this archive through every Wasm object and
+the final link. Require one pthread runtime, a matching worker bootstrap
+and no dependency on an unshared application build. Check worker asset
+digests and packaging as part of the same archive selection.
+The package compiles the host and Graphite entry points once.
 It consumes the browser compiler, Swift SDK, JavaScriptKit, Emdawn, Skia,
 frameworks, host, drawing objects and browser runtime. Application sources,
 recording entry points and the fixture pages stay outside the package.
@@ -904,23 +921,25 @@ The [headless Foundation client](#headless-foundation) exercises
 
 The [SDK recipe](../../../collider/internal/websdk/sdk.go) builds Swift
 revision `85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f`. In those sources
-`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. Enable it
-only for the single-threaded runtime. Stage the module and archive in
-the [distribution](../../../collider/internal/webapp/distribution.go)
-and link `swiftObservation` in the [application](../../../collider/internal/webapp/link.go).
-The host compiler supplies the `ObservationMacros` plugin. In this
-revision the Observation lock and unlock paths for `arch(wasm32)` have
-empty bodies. Keep the pthread experiment separate until it has a safe
-implementation and a concurrent tracking test. Module detection alone
-must never enable shared observation across workers.
+`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. The current
+build enables it only for the single-threaded runtime. Observation's
+wasm32 lock and unlock functions in this revision have empty bodies.
 
-Build Swift Synchronization in both runtimes. For the ordinary browser
-target keep `SWIFT_THREADING_PACKAGE=none` and
-`SWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=ON`. Ship
-`Synchronization.swiftmodule` and link `libswiftSynchronization.a`.
-The [Nucleus lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift)
-continues to check single-owner reentry. Only the explicit
-`NUCLEUS_WASM_PTHREADS` build selects pthread locks on Wasm.
+**Required for concurrency Phase 4.** Qualify a thread-safe Observation
+implementation on the pinned or updated toolchain. Test concurrent
+registration, invalidation and cancellation, including reentry and
+destruction. Keep live observed UI models on the document owner. Stage
+the module and archive in the [distribution](../../../collider/internal/webapp/distribution.go),
+link `swiftObservation` in the [application](../../../collider/internal/webapp/link.go)
+and verify the compiler's `ObservationMacros` plugin with a real consumer.
+A missing or unsafe implementation blocks application integration.
+
+Require Swift Synchronization and `SWIFT_THREADING_PACKAGE=pthreads`,
+`SWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=OFF`, atomics, bulk memory and
+the `NUCLEUS_WASM_PTHREADS` [lock implementation](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift)
+throughout the application. Verify contention on workers and nonblocking
+access on the document thread. Module availability alone proves neither
+the ABI nor the locking behavior.
 
 Use a client outside the package with the same source on each target.
 Check import, compilation, final link and execution separately. Record
@@ -1021,7 +1040,8 @@ its initial restoration status. Test persistence separately.
 From a resolved sample, exercise the published CLI's
 `doctor`, `build` and `run` commands with `--platform web` and the same
 verified archive. Check the preview's loopback binding, MIME types,
-cache policy and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the
+cache policy, [isolation headers](bitmeadow-web-platform-plan.md#web-deployment)
+and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the
 absolute built site path and run `collider --go-tool test -count=1
 ./internal/nucleusrun` from `collider/` on a hardware WebGPU host.
 Verify a nonuniform canvas PNG and propagation of a startup error.
@@ -1053,7 +1073,7 @@ First-frame evidence above does not qualify document delivery.
 | Exercise | Required observation |
 | --- | --- |
 | Request a nested mixer URL without JS, then with a preview client | HTTP 200, identical public title, useful description, canonical link and ordinary links. An invented URL and missing Wasm return 404. |
-| Load with JS, then disable WebGPU or corrupt an asset | A verified build opens the mixer directly. Failure preserves readable HTML, reports the problem and never activates unverified code. |
+| Load with JS, then remove isolation, block the worker, disable WebGPU or corrupt an asset | A verified threaded build opens the mixer directly. Failure preserves readable HTML, reports the problem and never activates unverified code or a second runtime. |
 | Change a color, inspect About, return, resize and navigate history | Preserve the live choice across panel use. Check keyboard and screen reader order, IME input and one announcement per control. Test history against the selected example. |
 | Switch builds with an old tab open, then roll back | Verify nested asset URLs, CSP, digests, compression and old asset availability. Neither release mixes artifacts. |
 

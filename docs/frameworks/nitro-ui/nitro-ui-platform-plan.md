@@ -134,11 +134,13 @@ back across the boundary when JavaScript already owns the current value.
 Combine writes only where a measured cost warrants it and no intervening
 read or callback can observe a different state.
 
-The browser owns the event loop, microtasks and debugger. Use the
-single-threaded Swift host's UI turn and frame callbacks. Leave timers,
-networking, text composition and accessibility with the Web adapters.
-Return control between turns. Assume neither a nested inspector loop
-nor a worker or shared memory. Run the [Web SDK checks](nitro-ui-sdk-plan.md#optional-web-delivery)
+The browser owns the event loop, microtasks and debugger. Run React,
+generated bindings and Swift UI on the document thread. Use the same
+[render worker](../../platforms/web/web-render-concurrency-plan.md#ownership)
+as Swift-only applications. Keep synchronous calls within the UI turn
+and return control without waiting for graphics or nesting an event loop.
+Leave timers, networking, text composition and accessibility with the Web
+adapters. Run the [Web SDK checks](nitro-ui-sdk-plan.md#optional-web-delivery)
 before claiming support.
 
 ### Why use the browser engine
