@@ -23,9 +23,9 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     private let side: Int
     private let scale: Double
 
-    init(side: Int = 64, scale: Int = 2) throws {
+    init(side: Int = 64, scale: Double = 2) throws {
         self.side = side
-        self.scale = Double(scale)
+        self.scale = scale
         node = try ExternalImageDmaBufTests.NodeCore(applicationName: "GPUViewTests")
         let core = node.core
         let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
@@ -91,15 +91,16 @@ private final class LinuxRenderer: GPUViewTestRenderer {
         try TablePixels.compareResidency { try LinuxRenderer(side: 1024, scale: 2) }
     }
 
-    @Test(arguments: [1, 2]) func gpuDRM_glyphsMatchIsolatedText(scale: Int) throws {
+    @Test(arguments: TablePixels.textScales)
+    func gpuDRM_glyphsMatchIsolatedText(scale: Double) throws {
         try TablePixels.compareText(scale: scale) {
-            try LinuxRenderer(side: 512 * scale, scale: scale)
+            try LinuxRenderer(side: Int(512 * scale), scale: scale)
         }
     }
 
-    @Test(arguments: [1, 2]) func gpuDRM_tableMatchesFreshScene(scale: Int) throws {
+    @Test(arguments: [1.0, 1.5, 2]) func gpuDRM_tableMatchesFreshScene(scale: Double) throws {
         try TablePixels.compare(make: {
-            try LinuxRenderer(side: TablePixels.side * scale, scale: scale)
+            try LinuxRenderer(side: Int(Double(TablePixels.side) * scale), scale: scale)
         }) {
             $0.detachOutput()
         }

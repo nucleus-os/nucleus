@@ -99,7 +99,26 @@ private extension GlyphAtlas {
         _ = atlas.resolve(label(6), by: painter, work: &work)
         #expect(Set(painter.writes).count == 5)
         #expect(work.glyphMisses == 5 && work.glyphs == 14)
-        #expect(atlas.resolve(label(7, scale: 1.5), by: painter, work: &work) == nil)
+    }
+
+    @Test func changingScaleSeparatesInkEvenWhenPixelExtentsMatch() throws {
+        let storage = ImageStorage(limits: .init(budget: 4096, ceiling: 4096))
+        let painter = Painter()
+        let atlas = GlyphAtlas<Int>(storage: storage, side: 32)
+        var work = PaintWork()
+        let first = try #require(atlas.resolve(label(1, scale: 1.5), by: painter, work: &work))
+        for scale in [1.51, 3.0, 1.25] {
+            let next = try #require(atlas.resolve(label(1, scale: scale), by: painter, work: &work))
+            #expect(next != first)
+        }
+        #expect(atlas.resolve(label(1, scale: 1.5), by: painter, work: &work) == first)
+        #expect(painter.reads == 4 && work.glyphMisses == 4)
+        let request = FramePaintRequest(
+            layerID: 1, reference: .init(role: .paint, handle: .init(raw: 1)),
+            extent: .init(width: 24, height: 12), glyphLayout: 1)
+        for scale in [0.0, -1.0, .infinity, .nan] {
+            #expect(GlyphAtlas<Int>.Run(request, scale: scale) == nil)
+        }
     }
 
     @Test func sharedGlyphsRequireNativeRoundingAtEveryUse() throws {

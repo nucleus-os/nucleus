@@ -98,9 +98,12 @@ struct PaintPages<Image> {
     }
 
     static func takes(_ key: PaintKey) -> Bool {
-        let held = key.held
-        return key.area == nil && held.width > 0 && held.height > 0
-            && max(held.width, held.height) <= longest && held.pixelCount <= mostPixels
+        key.area == nil && fits(width: key.width, height: key.height)
+    }
+
+    static func fits(width: Int32, height: Int32) -> Bool {
+        width > 0 && height > 0 && max(width, height) <= longest
+            && UInt64(width) * UInt64(height) <= mostPixels
     }
 
     /// A place for `key` on one of the `writer`'s pages, before page `number`

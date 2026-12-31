@@ -2080,6 +2080,51 @@ fall back to painting. The [label tests](../../../frameworks/ui/Tests/UITests/Te
 cover changes to color, style and font generation, plus transformed
 manual drawing.
 
+### Glyph identity across display scales
+
+December 31, 2026. Compare [plain text and repeated letters](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+against freshly painted labels with a corner mask outside the ink.
+Compare every byte. Use `glyphsMatchIsolatedText` in
+`apple-gpu.GPUViewportTests.macos-arm64` and `gpu-drm.linux-x86_64`.
+Include 1×, 1.2×, 1.25×, 4/3×, 1.5×, 1.75×, 2×, 2.625×, 3×, 3.5× and
+4×. Require atlas use, no direct glyphs in the reference and fewer than
+one miss per two placements on the repeated text. The other panel
+includes mixed scripts, combining marks, ligatures and emoji.
+
+**Cache identity.** Count new atlas slots on the first capture of the
+repeated panel with scale support enabled in both builds. Before rounding,
+Metal used `20261231T205857.831Z-2317077464` and Vulkan used
+`20261231T205852.969Z-3343770008`. With horizontal mask phases, use
+`20261231T205932.881Z-3629156500` and `20261231T205928.972Z-1819784079`
+respectively. The renderers used the M2 Ultra and RTX 4090 offscreen.
+These counts measure reuse on first paint. They predict no timing gain
+for a warmed table that already has zero misses.
+
+| Scale | Metal misses before / after | Vulkan misses before / after |
+| --- | ---: | ---: |
+| 1× | 242 / 77 | 227 / 76 |
+| 1.5× | 244 / 76 | 235 / 69 |
+| 2× | 244 / 77 | 228 / 79 |
+| 3× | 244 / 75 | 232 / 73 |
+
+**Raster choice.** At 4× a 256 × 42 point label exceeds the page pixel
+limit. In Metal run `20261231T205720.621Z-2011778964` the processor atlas
+differed by one channel value from the standalone Graphite texture even
+with exact phases. Keep that label on its standalone path. The 176-point
+control still fits a page and exercises direct glyphs. Check this boundary
+again if the page limits or Metal painting policy change.
+
+**Verification.** Metal with API and GPU validation
+(`20261231T210212.191Z-3869879858`) and Vulkan
+(`20261231T210207.977Z-3201103769`) passed all eleven scales, residency
+and mutation comparisons. All 250 warmed table frames per backend at
+1×, 1.5× and 2× matched fresh isolated painting with plan reuse and
+zero glyph misses. Linux `FrameExecutionTests` passed including reuse
+across scale changes (`20261231T210045.399Z-1663864201`).
+The iOS 27 device build and iPad Simulator fixture passed
+(`20261231T210049.933Z-3490309060`). Physical iPhone rendering remains
+unmeasured for this change.
+
 ### Scene compilation and glyph residency
 
 **December 30, 2026 UTC.** Repeat the [table and controls](#large-table-updates)

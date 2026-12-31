@@ -58,14 +58,34 @@ package enum TablePixels {
         }
     }
 
+    nonisolated package static let textScales = [
+        1.0, 1.2, 1.25, 4.0 / 3, 1.5, 1.75, 2, 2.625, 3, 3.5, 4,
+    ]
+
     /// Force isolation with a corner mask outside the ink. Include touching
     /// glyphs, marks, fallback fonts and glyphs with intrinsic color.
-    package static func compareText<R: GPUViewTestRenderer>(scale: Int, make: () throws -> R) throws
-    {
-        let samples = [
-            "0123456789", "WAVY office fi", "Italic fj", "e\u{301} a\u{308}", "سَلَام",
-            "שָׁלוֹם", "重叠", "🙂", "A👩‍🔬B", "jÁfÅ", "fꜛg", "///---",
-        ]
+    package static func compareText<R: GPUViewTestRenderer>(
+        scale: Double, make: () throws -> R
+    ) throws {
+        for repeated in [false, true] {
+            try compareText(scale: scale, repeated: repeated, make: make)
+        }
+    }
+
+    private static func compareText<R: GPUViewTestRenderer>(
+        scale: Double, repeated: Bool, make: () throws -> R
+    ) throws {
+        let samples =
+            repeated
+            ? [
+                "iiiiiiiiiiiiii", "jjjjjjjjjjjj", "llllllllllllll", "oooooooooo",
+                "WWWWWW", "0000000000", "nnnnnnnnnn", "rrrrrrrrrrrrrr",
+                "mmmmmmm", "AAAAAAAAA", "iiiiiaiiiiiii", "iiiiibiiiiiii",
+            ]
+            : [
+                "0123456789", "WAVY office fi", "Italic fj", "e\u{301} a\u{308}", "سَلَام",
+                "שָׁלוֹם", "重叠", "🙂", "A👩‍🔬B", "jÁfÅ", "fꜛg", "///---",
+            ]
         func rendered(isolated: Bool) throws -> GPUViewTestPixels {
             let renderer = try make()
             defer { renderer.shutDown() }
@@ -77,8 +97,10 @@ package enum TablePixels {
                 for (row, text) in samples.enumerated() {
                     for col in 0..<2 {
                         let label = Label(text)
+                        // At 4×, include both page-sized and standalone labels.
                         label.frame = Rect(
-                            x: Double(col * 256), y: Double(row * 42), width: 256, height: 42)
+                            x: Double(col * 256), y: Double(row * 42),
+                            width: row == 0 || repeated ? 176 : 256, height: 42)
                         label.fontSize = col == 0 ? 13 : 27
                         label.textColor = col == 0 ? Color(0.82, 0.54, 0.65, 1) : Color(1, 1, 1, 1)
                         if isolated { label.cornerRadius = 0.5 }
@@ -95,9 +117,15 @@ package enum TablePixels {
         let actual = try rendered(isolated: false)
         let expected = try rendered(isolated: true)
         try #require(actual.glyphs > 0 && actual.glyphMisses > 0 && expected.glyphs == 0)
+        if repeated {
+            #expect(actual.glyphMisses * 2 < actual.glyphs)
+        }
+        try #require(actual.bytes.count == expected.bytes.count)
         for row in samples.indices {
-            let stride = 42 * scale * 512 * scale * 4
-            let range = (row * stride)..<((row + 1) * stride)
+            let stride = actual.width * 4
+            let start = Int(Double(row * 42) * scale) * stride
+            let end = Int(Double((row + 1) * 42) * scale) * stride
+            let range = start..<(row == samples.count - 1 ? actual.bytes.count : end)
             let matches = actual.bytes[range].elementsEqual(expected.bytes[range])
             #expect(matches, "glyphs differ from isolated painting for \(samples[row])")
         }

@@ -30,9 +30,9 @@ private final class MacRenderer: GPUViewTestRenderer {
     private let side: Int
     private let scale: Double
 
-    init(side: Int = 64, scale: Int = 2, rotatingSurfaces: Bool = false) throws {
+    init(side: Int = 64, scale: Double = 2, rotatingSurfaces: Bool = false) throws {
         self.side = side
-        self.scale = Double(scale)
+        self.scale = scale
         let metal = try #require(MTLCreateSystemDefaultDevice())
         let gpu = try #require(MetalRenderGPU(device: metal))
         let host = SwiftResourceHost()
@@ -111,15 +111,16 @@ private final class MacRenderer: GPUViewTestRenderer {
         try TablePixels.compareResidency { try MacRenderer(side: 1024, scale: 2) }
     }
 
-    @Test(arguments: [1, 2]) func glyphsMatchIsolatedText(scale: Int) throws {
+    @Test(arguments: TablePixels.textScales)
+    func glyphsMatchIsolatedText(scale: Double) throws {
         try TablePixels.compareText(scale: scale) {
-            try MacRenderer(side: 512 * scale, scale: scale)
+            try MacRenderer(side: Int(512 * scale), scale: scale)
         }
     }
 
-    @Test(arguments: [1, 2]) func tableMatchesFreshScene(scale: Int) throws {
+    @Test(arguments: [1.0, 1.5, 2]) func tableMatchesFreshScene(scale: Double) throws {
         try TablePixels.compare(make: {
-            try MacRenderer(side: TablePixels.side * scale, scale: scale)
+            try MacRenderer(side: Int(Double(TablePixels.side) * scale), scale: scale)
         }) {
             $0.detachOutput()
         }

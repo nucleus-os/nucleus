@@ -55,7 +55,7 @@ final class GlyphAtlas<Image> {
             guard let layout = request.glyphLayout, let extent = request.extent,
                 let width = Int32(exactly: extent.width),
                 let height = Int32(exactly: extent.height),
-                scale == 1 || scale == 2
+                scale.isFinite, scale > 0
             else { return nil }
             revision = request.reference.handle.raw
             self.layout = layout
@@ -214,7 +214,11 @@ private final class GlyphPage<Image> {
         _ key: Run, of production: PaintProduction,
         by painter: some ContentPainter<Image>, work: inout PaintWork
     ) -> [FrameDraws.Glyph]? {
+        // A standalone texture uses the recording even when small labels
+        // use processor pages. Keep the same rasterizer as isolated paint.
+        let writer = painter.writer(of: production, range: .standard)
         guard !full, !failed, !storage.isShort,
+            writer != .processor || PaintPages<Image>.fits(width: key.width, height: key.height),
             key.width == production.width, key.height == production.height,
             let command = production.content.commands.first,
             command.overridesForeground, command.alpha == 1, command.color.a == 1,
@@ -266,7 +270,6 @@ private final class GlyphPage<Image> {
 
         var placed: [FrameDraws.Glyph] = []
         placed.reserveCapacity(groups.count)
-        let writer = painter.writer(of: production, range: .standard)
         for group in groups {
             let first = footprints[group.lowerBound]
             var area = first.area

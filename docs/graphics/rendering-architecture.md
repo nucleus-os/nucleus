@@ -276,10 +276,14 @@ count and frames in flight are independent.
 
 Metal and Vulkan share one [atlas policy](../../frameworks/rendering/Sources/FrameExecution/GlyphAtlas.swift).
 Consider a standard-range, opaque foreground on a single plain text command
-at 1× or 2×. Every visible use of that painting must allow the same
+at any finite positive display scale. Every visible use must allow the same
 pixel-for-pixel mapping. A crop in source coordinates, transformed sampling,
 a rounded mask, vibrancy or a fade keeps the isolated painting. Ordinary
 damage clips can cut through a glyph. Other painters can decline the run.
+Keep scale in both placement and ink identity even when two scales give
+the same pixel extent. A processor atlas requires a label that would also
+fit on a [shared paint page](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift).
+Larger Metal labels keep their standalone Graphite rasterization.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned
@@ -301,7 +305,15 @@ color range and exact mapping, and uses that same painting if the
 atlas declines it.
 
 Ink depends on typeface, font size and raster settings, glyph, scale,
-subpixel position and foreground. Store premultiplied color so a hit preserves the painter's
+subpixel position and foreground. The [Skia bridge](../../backends/skia/Sources/SkiaGraphiteBridge/Drawing.cpp)
+rounds horizontal device positions to the nearest quarter pixel for
+subpixel masks and to whole pixels otherwise. Derive the slot bounds
+and cache phase from the same rounded coordinate. Rounding across a
+pixel boundary moves the slot with it. Keep the exact vertical phase
+and draw using the original shaped positions. Recheck the
+[scale comparisons](../frameworks/ui/native-layout-qualification.md#glyph-identity-across-display-scales)
+when changing raster settings or Skia's mask rounding.
+Store premultiplied color so a hit preserves the painter's
 edge coverage. On first use, a CPU raster gives conservative ink spans
 per row. Join overlapping spans into one slot in paint order. The key
 includes each member and its offset within the group. This lets adjacent

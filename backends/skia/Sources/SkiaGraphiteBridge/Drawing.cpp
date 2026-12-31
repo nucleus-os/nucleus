@@ -1121,13 +1121,17 @@ public:
                 return;
             }
             if (box.isEmpty()) continue;
-            // Include hinting and the subpixel antialias fringe. The slot
-            // starts at an integer translation of the original glyph.
-            const auto area = box.makeOffset(px, py).makeOutset(2, 2).roundOut();
+            // Skia's direct masks round horizontal positions before splitting
+            // integer placement from the two subpixel bits. Round the slot
+            // origin with the key so the last phase can carry into the next
+            // pixel. Draw at the original shaped position.
+            const float x = font.isSubpixel() ? std::floor(px * 4 + 0.5f) * 0.25f
+                                               : std::floor(px + 0.5f);
+            const auto area = box.makeOffset(x, py).makeOutset(2, 2).roundOut();
             out.positions.push_back(position);
             out.glyphs.push_back({
                 font.getTypeface()->uniqueID(), flags, run.glyphs[i],
-                font.getSize(), px - std::floor(px), py - std::floor(py),
+                font.getSize(), x - std::floor(x), py - std::floor(py),
                 area.left(), area.top(), area.width(), area.height()});
         }
     }
