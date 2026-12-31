@@ -306,6 +306,23 @@ on device. Package verification alone cannot establish device behavior.
 
 ### Mac application window demand
 
+Exercise the last available drawable in the [native window suite](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift).
+Present twice on a detached layer, take a UI turn without publishing,
+then edit again. Require the third image to match a fresh window and
+all three frames to retire. In the [gate suite](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
+deliver a revoked failure before the replacement's first failure and
+a revoked success before its retry fails. Only the replacement's
+first failure should request a redraw.
+
+Both suites passed on the Studio (`20261231T075540.579Z-633241858`)
+and Air (`20261231T075556.701Z-709661774`). The unanswered turn test
+finished in 0.288 seconds on the Air. With only the expiry timer
+disabled, the same test was still pending after two minutes. Collider
+recorded that control run as interrupted (`20261231T075618.878Z-3662297843`).
+The shared presenter also passed three
+[refocus cycles](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+on the iPhone 14 Pro Max (`20261231T075712.592Z-2307190727`).
+
 Use the [two-window test](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift)
 in the Mac presentation suite. Share one application and store between
 two outputs with distinct contexts, roots and offscreen Metal layers.

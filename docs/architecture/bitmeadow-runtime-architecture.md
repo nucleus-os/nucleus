@@ -1913,7 +1913,11 @@ the render thread keeps at most one unused update drawable for the
 requested UI turn. The UI receives only the target. Its publication
 can start rendering to that drawable if it names the same target, the
 attachment still matches and the submission deadline has yet to pass.
-The next update or reconfiguration drops the offer. Submission checks
+On Apple platforms, release an unused offer at its deadline even if
+the UI never replies. The next update can depend on that slot. Only
+an offer waiting for the UI arms a one-shot timer on the render loop.
+Consumption, replacement and reconfiguration cancel it. A late reply
+still publishes and cannot consume a newer offer. Submission checks
 the attachment again after recording. GPU retirement and presentation
 feedback retain their own identities.
 
@@ -2039,9 +2043,10 @@ resized, hidden or closed during recording refuses the frame. The
 composition queue presents it right after the frame's own commands.
 
 Each window allows two outstanding frames across attachment changes. A
-completion returns its serial. The first failure of a row also asks the
-same attachment to draw its scene again. Closing a window never waits for
-a completion.
+completion returns its serial. The first failure in a row asks the
+current attachment to draw its scene again. A revoked attachment's
+late completion can neither consume nor renew that retry. Closing a
+window never waits for a completion.
 
 The [tick gate](../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift)
 keeps one unclaimed target and one scheduled delivery per window.

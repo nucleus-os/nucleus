@@ -61,7 +61,9 @@ package final class AppleTickGate: Sendable {
         var outstanding: Set<UInt64> = []
         var completed: UInt64 = 0
         var failed: UInt64 = 0
-        /// Whether the frame retired last had failed.
+        /// Earlier serials still occupy slots but cannot affect recovery.
+        var revokedThrough: UInt64 = 0
+        /// Whether the last retirement of this attachment failed.
         var failing = false
     }
     private let state = Lock(State())
@@ -91,6 +93,7 @@ package final class AppleTickGate: Sendable {
         state.withLock {
             guard $0.outstanding.remove(serial) != nil else { return false }
             if success { $0.completed += 1 } else { $0.failed += 1 }
+            guard serial > $0.revokedThrough else { return false }
             defer { $0.failing = !success }
             return !success && !$0.failing
         }
@@ -99,6 +102,8 @@ package final class AppleTickGate: Sendable {
     package func revoke() -> UInt64 {
         state.withLock {
             $0.generation += 1
+            $0.revokedThrough = $0.nextSerial
+            $0.failing = false
             $0.pending = nil
             return $0.generation
         }

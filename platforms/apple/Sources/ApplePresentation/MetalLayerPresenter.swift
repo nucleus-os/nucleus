@@ -40,7 +40,13 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     /// At most one unused update, confined to this render loop. Its UI
     /// reply can draw until the deadline or the next update, whichever
     /// arrives first. No thread waits for that reply.
-    private var offered: (target: FrameTarget, drawable: any CAMetalDrawable)?
+    private var offered: (target: FrameTarget, drawable: any CAMetalDrawable)? {
+        didSet {
+            expiry?.invalidate()
+            expiry = nil
+        }
+    }
+    private var expiry: Timer?
     private var acquired: (any CAMetalDrawable)?
     /// Whether submitted commands present the acquired drawable.
     private var isPresented = false
@@ -244,7 +250,27 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         offered = (target, update.drawable)
         // A retained animation or an earlier pending publication owns the
         // turn immediately, even if the UI actor is stuck.
-        if demand.needsDraw || sampling { render(attachment, target: target) }
+        if demand.needsDraw || sampling {
+            render(attachment, target: target)
+            return
+        }
+        // A busy UI or a publisher waiting for credit may never reply to
+        // this tick. The link may need this very slot for its next update.
+        let now = FrameTarget.nanoseconds(CACurrentMediaTime())
+        guard let deadline = target.deadlineNanoseconds, deadline > now else {
+            offered = nil
+            return
+        }
+        expiry = Timer.scheduledTimer(
+            timeInterval: Double(deadline - now) / 1e9, target: self,
+            selector: #selector(expireOffer(_:)), userInfo: nil, repeats: false)
+    }
+
+    @objc private func expireOffer(_ timer: Timer) {
+        guard timer === expiry else { return }
+        offered = nil
+        // Drain the update's autorelease pool even if no commands arrive.
+        CFRunLoopStop(CFRunLoopGetCurrent())
     }
 
     func renderReply(to target: FrameTarget, generation: UInt64) {

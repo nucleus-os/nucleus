@@ -122,6 +122,24 @@ import Testing
         #expect(gate.usage.outstanding == 0)
     }
 
+    @Test func revokedFramesNeitherConsumeNorRestoreTheCurrentRetry() throws {
+        let gate = AppleTickGate()
+        let old = gate.revoke()
+        let failure = try #require(gate.reserve(old))
+        let success = try #require(gate.reserve(old))
+        let current = gate.revoke()
+        #expect(!gate.retire(failure, success: false))
+        let first = try #require(gate.reserve(current))
+        #expect(gate.retire(first, success: false))
+        #expect(!gate.retire(success, success: true))
+        let retry = try #require(gate.reserve(current))
+        #expect(!gate.retire(retry, success: false))
+        let replacement = gate.revoke()
+        let next = try #require(gate.reserve(replacement))
+        #expect(gate.retire(next, success: false))
+        #expect(gate.usage == (5, 1, 4, 0))
+    }
+
     /// A GPU that fails every frame is not asked for another at each refresh.
     @Test func onlyTheFirstFailureOfARowAsksForAnotherFrame() throws {
         let gate = AppleTickGate()

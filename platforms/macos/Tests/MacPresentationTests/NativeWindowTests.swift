@@ -658,6 +658,27 @@ import Testing
         #expect(script.outcomes == [.drawn(presentations: 1)])
     }
 
+    @Test func anUnansweredTurnReturnsTheLastDrawable() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        try window.change(to: 1)
+        _ = try await window.nextFrame()
+        // An offscreen layer keeps both presented images. Leave the UI
+        // turn for its third slot unanswered, then request a real edit.
+        var delivered = false
+        window.output.onTick = { _ in delivered = true }
+        window.output.arm()
+        try await window.wait { delivered }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(window.usage.submitted == 2)
+        try window.change(to: 2)
+        let final = try await window.nextFrame()
+        await window.close()
+        #expect(window.usage == (3, 3, 0, 0))
+        #expect(try await final.pixels == whole(step: 2))
+    }
+
     @Test func resizeWaitsForThisWindowsLayout() async throws {
         let window = try TestWindow()
         window.open()
