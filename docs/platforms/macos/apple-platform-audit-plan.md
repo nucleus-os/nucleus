@@ -83,18 +83,26 @@ motion checks and verify steady-state Direct presentation returns.
 
 ### Custom fullscreen coverage
 
-Ordinary fullscreen windows keep their camera-safe rectangle. For
-custom edge-to-edge content, first probe whether the existing Spaces
-transition retains a full-display drawable after AppKit settles.
-Compare actual window, view and backing extents with the screen frame.
-AppKit can constrain the final content even when the animation targets
-the full frame. Preserve system menu access and normal exit behavior.
+Keep ordinary fullscreen windows on the camera-safe Spaces path. In the
+[Air coverage experiment](../../graphics/application-render-qualification.md#coverage-beside-the-camera)
+AppKit restored the safe height after the custom animation. A shadowless
+borderless window in the current Space supported a full-size Direct
+drawable. With automatic menu reveal, another window covered the strip
+in the window ordering. Hiding the menu bar and Dock made the fixture
+frontmost there. Keep that application-wide policy out of ordinary windows.
+
+Before exposing a custom presentation mode, verify a reversible way
+to access system controls. Test an explicit exit, activation loss,
+switching apps, a second window, close and interruption. Restore prior
+presentation options, frame, style, shadow, focus and screen association.
+Measure the animation separately. The coverage probe changed size directly.
 
 Keep the unobscured main rectangle and the optional upper regions from
 [NSScreen](https://developer.apple.com/documentation/AppKit/NSScreen/auxiliaryTopLeftArea-uglc)
-separate. Convert each to window-local points. Test a continuous
-background, a distinct hit target in each upper region, the exclusion
-between them, menu reveal, scale and display changes, and a screen
+separate. Convert each to window-local points. Allow backgrounds across
+the full surface. Exclude the gap between the upper regions from
+controls, hit testing and accessibility. Verify real pointer delivery
+on each side, menu reveal, scale and display changes, and a screen
 without a camera cutout. Confirm Direct presentation and smooth entry
 and exit before choosing a host API.
 

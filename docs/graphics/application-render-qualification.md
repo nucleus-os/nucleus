@@ -621,6 +621,70 @@ leaving both upper corners unused. Check motion on the Studio separately. Real
 interruption, close during motion, rapid reversal, altered Reduce Motion
 settings, tracking-mode drags and display changes remain open.
 
+### Coverage beside the camera
+
+**December 31, 2026 UTC.** Temporary probes on `25f6df20b`, same Macs
+and display modes as above. Use `ApplicationSceneTests/windowTransitions`
+on the foreground display lane. After entry compare the screen, window,
+content view and drawable at rest. The Air reported 1710 × 1112 points
+and a 37.5-point top inset. Its two auxiliary rectangles measured
+751 × 37.5 each, starting at x = 0 and 959. The 208-point gap is the
+region excluded by those rectangles. The Studio reported neither inset
+nor auxiliary rectangles.
+
+**Native fullscreen.** Targeting the entire screen still settled at
+1710 × 1074 on the Air (`20261231T014918.016Z-3709456057`). Setting
+the frame again on entry briefly returned 1112 points. Overriding the
+frame constraint (`20261231T015010.169Z-3949932687`), requesting the
+full content size and deferring the resize one main-actor turn
+(`20261231T015101.625Z-2444277054`) all settled at 1074. A delayed
+full-size content view also broke windowed restoration
+(`20261231T015153.407Z-3856980667`). Hiding both bars through the
+fullscreen delegate still gave a 3420 × 2148 Direct drawable
+(`20261231T015637.037Z-2310209085`).
+
+**Current Space.** Keep the original layer and let the window become
+key and main while borderless. Save the style, frame and application
+presentation options. Apply the screen frame directly and restore
+the saved state on exit. Repeat twice. At 32 points from either side
+and halfway down the top inset, check the window capture, the converted
+view point, the scene's corner hit target and the front window number.
+At the center check the background and membership in neither upper
+rectangle. AppKit still hit the view there. Layout must explicitly
+exclude this region. No physical clicks were sent.
+
+Both marks appeared in the Air window capture. With automatic menu
+and Dock reveal, a level-25 window occupied the top 38 points ahead of
+the fixture even while the menu reported hidden. With both bars hidden
+the fixture was frontmost at both marks. The HUD sampled Direct with
+the bars hidden, an opaque black window background and shadow disabled
+on the Air at 3420 × 2224 (`20261231T015922.124Z-3147418431`) and
+Studio at 5120 × 2880 (`20261231T015923.738Z-4292735172`). The Air
+also sampled Direct changing only the shadow on the borderless window
+(`20261231T020014.057Z-2227851939`), versus Composited with the
+original shadow (`20261231T015606.622Z-2331880757`).
+
+Run `ApplicationSceneTests/scrollAfterIdle` separately from the HUD.
+One launch per row, 720 submissions and retirements each. Times are
+median / p99 move edit to drawable presentation in ms. Exclude untimed
+frames. Borderless runs hid both bars. The shadowless timing runs also
+set the opaque background.
+
+| Display | Window | Move time | Run |
+| --- | --- | ---: | --- |
+| Air 60 Hz | Native | 32.87 / 32.95 | `20261231T020104.870Z-2933112249` |
+| Air 60 Hz | Borderless | 49.91 / 49.98 | `20261231T015731.541Z-125507839` |
+| Air 60 Hz | Borderless, shadowless | 32.86 / 32.98 | `20261231T015831.762Z-1717134306` |
+| Studio 120 Hz | Native | 15.76 / 15.88 | `20261231T020106.817Z-1840275399` |
+| Studio 120 Hz | Borderless, shadowless | 15.73 / 15.85 | `20261231T015833.642Z-1176331524` |
+
+The Studio scroll passed but the separate 128-pixel corner check in
+the same invocation failed. Both lower marks were present at point
+resolution. A 640-pixel probe excluding shadows passed on both Macs.
+No claim about animation or physical menu interaction follows from
+these tests. Keep [custom coverage](../platforms/macos/apple-platform-audit-plan.md#custom-fullscreen-coverage)
+separate from the normal fullscreen path.
+
 ## Evidence
 
 ### Host checks on December 29 2026
