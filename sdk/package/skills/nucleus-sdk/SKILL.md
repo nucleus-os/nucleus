@@ -246,6 +246,10 @@ final class RootView: View {
 - Views are main-actor classes. For manual placement use `addSubview` or
   `setBody` and override `layout()` to assign frames. Colours come from
   `effectivePalette`, which follows the system appearance.
+- When manual placement is independent of a child's size and baselines,
+  call `setIntrinsicSizeDependency(on: child, enabled: false)` on its parent
+  after adding it. A fixed table cell is one example. Re-enable before
+  using its measurements for placement. Reattachment restores the default.
 - For automatic layout, use `import Nucleus`. Create a stack with
   `View(axis: .horizontal, spacing: 8, alignment: .center)` or
   `View(axis: .vertical)`. Add members with `setArrangedBody` or

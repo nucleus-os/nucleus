@@ -17,6 +17,7 @@ package final class LabelTable: View {
             label.fontSize = 13
             label.textColor = Color(0.42, 0.43, 0.46, 1)
             addSubview(label)
+            setIntrinsicSizeDependency(on: label, enabled: false)
         }
     }
 

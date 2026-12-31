@@ -73,6 +73,12 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         accessibilityLabel = text
     }
 
+    // A leaf draws at its assigned width. Measurement reads the new
+    // paragraph on demand even when no placement pass is necessary.
+    override var needsLocalLayoutForIntrinsicSize: Bool {
+        !childViews.isEmpty || usesLayoutSolver
+    }
+
     public override var intrinsicContentSize: Size {
         return textLayout(containerWidth: nil).intrinsicSize
     }

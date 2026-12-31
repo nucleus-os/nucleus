@@ -9,6 +9,101 @@ import Testing
         installTestTextBackend()
     }
 
+    @Test func independentLabelRefreshesMeasurementsPaintAndAccessibilityWithoutLayout() {
+        let parent = View()
+        let label = Label("A")
+        label.frame = Rect(width: 240, height: 50)
+        parent.addSubview(label)
+        parent.setIntrinsicSizeDependency(on: label, enabled: false)
+        LayoutScheduler.run(roots: [parent])
+        let original = label.cachedRecording
+        let width = label.intrinsicContentSize.width
+        let baseline = label.firstBaselineOffsetFromTop
+
+        label.text = "Much longer"
+        label.fontSize = 24
+        #expect(!parent.hasLayoutWork)
+        #expect(label.accessibilityLabel == label.text)
+        #expect(label.measure(.unconstrained).width > width)
+        #expect(label.firstBaselineOffsetFromTop > baseline)
+        #expect(label.needsDisplay)
+        parent.displayIfNeeded()
+        #expect(label.cachedRecording != original)
+        #expect(!parent.hasLayoutWork)
+
+        parent.setIntrinsicSizeDependency(on: label, enabled: true)
+        #expect(parent.needsLayout)
+        parent.layoutIfNeeded()
+        label.text = "A"
+        #expect(parent.needsLayout && label.needsIntrinsicContentSizeUpdate)
+    }
+
+    @Test func dependencyChangesFollowDeferredAttachmentOrder() {
+        let parent = View()
+        let label = Label("A")
+        parent.uiContext.deferringLayoutChanges = true
+        parent.addSubview(label)
+        parent.setIntrinsicSizeDependency(on: label, enabled: false)
+        parent.uiContext.finishLayoutPass()
+        parent.layoutIfNeeded()
+        label.text = "B"
+        #expect(!parent.hasLayoutWork)
+        parent.removeSubviews([label])
+        parent.addSubview(label)
+        parent.layoutIfNeeded()
+        label.text = "C"
+        #expect(parent.needsLayout)
+    }
+
+    @Test func intrinsicDependencyFollowsTheAttachment() {
+        let first = View()
+        let second = View(flow: .row, alignment: .firstBaseline)
+        let label = Label("A")
+        first.addSubview(label)
+        first.setIntrinsicSizeDependency(on: label, enabled: false)
+        second.addSubview(label)
+        first.setIntrinsicSizeDependency(on: label, enabled: false)
+        second.layoutIfNeeded()
+        label.text = "B"
+        #expect(second.needsLayout)
+
+        second.setIntrinsicSizeDependency(on: label, enabled: false)
+        second.addArrangedSubview(label)
+        second.setIntrinsicSizeDependency(on: label, enabled: false)
+        let width = second.measure(.unconstrained).width
+        second.layoutIfNeeded()
+        label.text = "Several words"
+        #expect(second.needsLayout)
+        #expect(second.measure(.unconstrained).width > width)
+    }
+
+    @Test func independentPlacementPreservesLocalAndAlreadyScheduledWork() {
+        final class Probe: View {
+            var passes = 0
+            override func layout() { passes += 1 }
+        }
+        let parent = Probe()
+        let child = Probe()
+        parent.addSubview(child)
+        parent.setIntrinsicSizeDependency(on: child, enabled: false)
+        parent.layoutIfNeeded()
+        let before = (parent.passes, child.passes)
+        child.invalidateIntrinsicContentSize()
+        parent.layoutIfNeeded()
+        #expect(parent.passes == before.0)
+        #expect(child.passes == before.1 + 1)
+
+        let label = Label("A")
+        parent.addSubview(label)
+        parent.setIntrinsicSizeDependency(on: label, enabled: false)
+        parent.layoutIfNeeded()
+        label.setNeedsLayout()
+        label.text = "B"
+        #expect(label.needsLayout)
+        parent.layoutIfNeeded()
+        #expect(!label.needsLayout)
+    }
+
     @Test func arrangedMembershipFollowsNativeOrderAndMovesOnce() {
         let stack = View(flow: .column)
         let first = View()

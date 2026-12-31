@@ -281,8 +281,23 @@ attachment. A parent link reads as empty from the last release, even if
 destruction on the main actor is pending. A child can join another parent
 in that interval. Only the current parent may clear its membership.
 
-Invalidate intrinsic size when a measurement input changes. The scheduler
-commits the connected root's logical results before arranging its members.
+Invalidate measurement when any intrinsic input changes. A manual parent
+depends on its child's intrinsic size by default. When placement never
+reads that child's measurements or baselines, the parent can call
+`setIntrinsicSizeDependency(on: child, enabled: false)` after attachment.
+This excludes only the parent layout request from that child's intrinsic
+invalidation. A leaf label has no local placement work, so changing its
+text can update paint and accessibility without a layout pass. The next
+measurement reads the new text. Custom layout hooks, existing requests
+and automatic layout still run.
+
+Re-enabling schedules parent layout. The dependency belongs to the
+attachment. Reordering keeps it, detaching clears it, and arranged,
+foreign and document slots always use their usual layout rules. Defer a
+dependency change during layout in the same order as hierarchy edits.
+
+The scheduler commits the connected root's logical results before
+arranging its members.
 Each changed member receives one arrangement in placement order, even
 when only insets, visibility, overflow or baselines change. An exiting
 member keeps its animated frame. Inside an arrangement callback,

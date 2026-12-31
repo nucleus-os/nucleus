@@ -3098,15 +3098,36 @@ down from 19. Studio showed no latency gain. All 250 steps at both scales
 matched fresh rendering on Vulkan (`20261231T151633.977Z-1150745210`)
 and Metal with API and GPU validation (`20261231T151638.858Z-3532950794`).
 
-Keep all probes out of the runtime. Investigate separating stale
-measurement from the decision to schedule layout. A parent that assigns
+### Independent manual placement
+
+Keep the probes out of the runtime. A parent that assigns
 fixed frames can still read intrinsic sizes or baselines. For example,
 [menu rows](../../../frameworks/ui/Sources/NucleusUI/MenuPresentationController.swift)
-read the widths of their title and shortcut labels. Only skip scheduling
-when the current attachment guarantees independent placement and the
-child has no local layout work. Preserve measurement invalidation,
-clear any such guarantee on reparenting and test the transition back
-to measured placement before considering an SDK change.
+read the widths of their title and shortcut labels. The table derives
+cell frames from row and column alone. It now calls
+`setIntrinsicSizeDependency(on:enabled:)` with `false` on each attachment.
+This lets a leaf label invalidate measurement, paint and accessibility
+without scheduling layout. The same paragraph and paint lookup paths
+still serve all 1,920 labels.
+
+The default remains dependent. UI tests exercise fresh sizes and baselines,
+custom layout hooks, pending work, deferred attachment, reparenting,
+arranged layout and switching back to measured placement. A public SDK
+consumer also checks that re-enabling the dependency requests layout.
+
+On Studio, `20261231T181030.225Z-9484437` passed the table, individual
+mutation and scroll after idle tests. Against the ordinary repeat above,
+instructions per table step fell from 24.30 to 23.60 million. Median
+callback to submit across 250 steps was 3.52 ms with p99 of 4.99 ms
+and zero full rebuilds. For the 31 edits of 360 labels, median UI work
+was 1.04 ms and callback to submit was 4.78 ms versus 4.75 ms before.
+All 31 fit 8.33 ms through submission. There is no demonstrated latency
+gain. Air was offline, so its earlier bypass result remains diagnostic.
+
+All 250 warmed updates matched fresh rendering at both scales on Vulkan
+(`20261231T180637.356Z-293137763`) and Metal with API and GPU validation
+(`20261231T180836.934Z-625639683`). Each scale reused 52,560 paintings
+without creating text layouts or registering new paintings.
 
 ## Layout performance
 

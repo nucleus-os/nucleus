@@ -42,6 +42,26 @@ private struct WindowedUmbrellaFixtureApp: App {
 }
 
 @MainActor
+@Test func manuallyPlacedLabelsCanChangeWithoutAParentLayoutPass() throws {
+    let host = InMemoryAppHost()
+    defer { host.detach() }
+    NucleusAppRuntime.installHost(host)
+    WindowedUmbrellaFixtureApp.main()
+    let scene = try #require(host.presentedScenes.first?.scene)
+    scene.uiContext.construct {
+        let parent = View()
+        let label = Label("A")
+        parent.addSubview(label)
+        parent.setIntrinsicSizeDependency(on: label, enabled: false)
+        parent.layoutIfNeeded()
+        label.text = "B"
+        #expect(!parent.needsLayout && !label.needsLayout)
+        parent.setIntrinsicSizeDependency(on: label, enabled: true)
+        #expect(parent.needsLayout)
+    }
+}
+
+@MainActor
 @Observable
 private final class SwitchModel {
     var selected = false

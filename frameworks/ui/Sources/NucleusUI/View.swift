@@ -17,6 +17,7 @@ open class View: Responder, Accessible, ~Sendable {
     final var parentView: View? {
         get { parentLink.view }
         set {
+            parentUsesIntrinsicSize = true
             parentLink = ViewLink(newValue)
             updateAppearanceInheritance(from: newValue)
         }
@@ -42,6 +43,7 @@ open class View: Responder, Accessible, ~Sendable {
         var participates: Bool { self == .arranged || self == .foreign }
     }
     final var childSlot = ChildSlot.ordinary
+    private var parentUsesIntrinsicSize = true
 
     /// What most views never have. One empty slot keeps it out of their
     /// construction and release. Reading a default never allocates.
@@ -550,12 +552,32 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     private func clearOrphanedMembership() {
+        parentUsesIntrinsicSize = true
         if childSlot.participates && usesLayoutSolver { layoutNeedsUpdate = true }
         childSlot = .ordinary
     }
 
     public func addSubview(_ child: View) {
         insertSubview(child, at: childViews.count)
+    }
+
+    /// Whether this parent needs layout when a manually placed child's
+    /// intrinsic size changes. Enabled by default on each new attachment.
+    /// Disable only when placement depends on neither the child's measurements
+    /// nor its baselines. Enabling again schedules layout immediately.
+    /// Other children, including arranged members, are unaffected.
+    public func setIntrinsicSizeDependency(on child: View, enabled: Bool) {
+        if uiContext.deferringLayoutChanges {
+            uiContext.layoutEdits.append {
+                self.setIntrinsicSizeDependency(on: child, enabled: enabled)
+            }
+            return
+        }
+        guard owns(child), child.childSlot == .ordinary,
+            child.parentUsesIntrinsicSize != enabled
+        else { return }
+        child.parentUsesIntrinsicSize = enabled
+        if enabled { setNeedsLayout() }
     }
 
     /// Inserts or reorders a native child. Invalid indices leave both trees intact.
@@ -1409,17 +1431,22 @@ open class View: Responder, Accessible, ~Sendable {
         if !uiContext.deferringLayoutChanges { layoutIfNeeded() }
     }
 
-    /// Invalidates measurement and the ancestor path that depends on it: the
-    /// automatic layout the view is in, and the view that places that layout.
+    /// Custom views can depend on their own intrinsic size in layout().
+    var needsLocalLayoutForIntrinsicSize: Bool { true }
+
+    /// Invalidates measurement and schedules the layout that consumes it.
     open func invalidateIntrinsicContentSize() {
         if uiContext.deferringLayoutChanges {
             uiContext.layoutEdits.append { self.invalidateIntrinsicContentSize() }
             return
         }
-        invalidateLayout(.content)
+        let notifyParent = parentUsesIntrinsicSize || childSlot != .ordinary
+        let schedule = notifyParent || needsLocalLayoutForIntrinsicSize
+        invalidateLayout(.content, schedule: schedule)
+        guard schedule else { return }
         intrinsicContentSizeNeedsUpdate = true
         setNeedsLayout()
-        parentView?.setNeedsLayout()
+        if notifyParent { parentView?.setNeedsLayout() }
         if childSlot.participates { layoutRoot.parentView?.setNeedsLayout() }
     }
 

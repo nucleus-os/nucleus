@@ -187,7 +187,7 @@ extension View {
         return root
     }
 
-    func invalidateLayout(_ change: LayoutChange) {
+    func invalidateLayout(_ change: LayoutChange, schedule: Bool = true) {
         #if LAYOUT_PHASES
         let started = ContinuousClock.now
         #endif
@@ -204,7 +204,7 @@ extension View {
         let invalidated = ContinuousClock.now
         LayoutDiagnostics.current.invalidationTime += started.duration(to: invalidated)
         #endif
-        layoutRoot.setNeedsLayout()
+        if schedule { layoutRoot.setNeedsLayout() }
         #if LAYOUT_PHASES
         LayoutDiagnostics.current.scheduleTime += invalidated.duration(to: .now)
         #endif
