@@ -315,6 +315,9 @@ package struct FrameComposition: Sendable {
     package let images: [UInt64]
     /// Those that each painting drawn in place draws.
     private let imagesInPlace: [PaintContentHandle: [UInt64]]
+    /// One entry per operation drawn directly, regardless of its repair cuts.
+    /// The painter releases the previous texture for this layer and output.
+    package let layersInPlace: [UInt64]
     /// The appearances actually read, before deduplicating their imports.
     package let clientOperations: Set<Int>
     /// The paintings it samples, which the frame draws for itself unless an
@@ -336,7 +339,8 @@ package struct FrameComposition: Sendable {
     package init(
         output: RegionRect, repair: Region?, imports: [PlanTextureReference],
         paintings: [FramePaintRequest], passes: [Pass], images: [UInt64] = [],
-        imagesInPlace: [PaintContentHandle: [UInt64]] = [:], clientOperations: Set<Int> = [],
+        imagesInPlace: [PaintContentHandle: [UInt64]] = [:], layersInPlace: [UInt64] = [],
+        clientOperations: Set<Int> = [],
         usable: [Int: Region] = [:], filtered: FilteredSources = FilteredSources(),
         coveredPixelCount: UInt64 = 0
     ) {
@@ -347,6 +351,7 @@ package struct FrameComposition: Sendable {
         self.imports = imports
         self.images = images
         self.imagesInPlace = imagesInPlace
+        self.layersInPlace = layersInPlace
         self.clientOperations = clientOperations
         self.paintings = paintings
         self.passes = passes
@@ -365,6 +370,7 @@ package struct FrameComposition: Sendable {
     /// Visit what drawing `piece` samples: what its operation shows, or for a
     /// painting drawn in place, the images its commands draw.
     func forEachContent(of piece: Piece, in plan: FramePlan, _ visit: (Content) -> Void) {
+        if piece.inPlace && imagesInPlace.isEmpty { return }
         if let handle = piece.location?.texture {
             if piece.inPlace {
                 for image in images(inPlace: PaintContentHandle(raw: handle.raw)) {
@@ -622,6 +628,7 @@ package struct FrameComposition: Sendable {
         var known: Set<Content> = []
         var images: [UInt64] = []
         var imagesInPlace: [PaintContentHandle: [UInt64]] = [:]
+        var layersInPlace: [UInt64] = []
         /// The images `painting` draws, which the frame then needs.
         func needImages(of painting: PaintContentStore.Content?) -> [UInt64] {
             let drawn = painting?.imageDependencies ?? []
@@ -658,28 +665,33 @@ package struct FrameComposition: Sendable {
                 passes.append(.backdrop(Backdrop(filter, draws: use.visible, on: output)))
                 continue
             }
-            var inPlace = false
             let painting = use.registration?.content
-            if case .textureQuad(let quad) = op, let direct = painting?.direct,
-                let handle = quad.texture.map({ PaintContentHandle(raw: $0.raw) }),
-                quad.draws(direct)
+            if case .textureQuad(let quad) = op, let painting, let direct = painting.direct,
+                let texture = quad.texture, quad.draws(direct)
             {
-                inPlace = true
-                if imagesInPlace[handle] == nil {
-                    imagesInPlace[handle] = needImages(of: painting)
+                let start = run.count
+                Self.append(
+                    use.operation, command: op, location: use.location,
+                    visible: use.visible, inPlace: true, to: &run)
+                if run.count > start { layersInPlace.append(quad.layerId) }
+                if !painting.imageDependencies.isEmpty {
+                    let handle = PaintContentHandle(raw: texture.raw)
+                    if imagesInPlace[handle] == nil {
+                        imagesInPlace[handle] = needImages(of: painting)
+                    }
                 }
+                continue
             }
             Self.append(
                 use.operation, command: op, location: use.location,
-                visible: use.visible, inPlace: inPlace, to: &run)
-            if inPlace { continue }
+                visible: use.visible, inPlace: false, to: &run)
             switch op {
             case .textureQuad(let quad):
                 guard let handle = quad.texture else { continue }
                 if quad.role == .content { clientOperations.insert(use.operation) }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
-                let shown = quad.role == .paint ? quad.shownPainting(on: output) : nil
-                guard known.insert(.texture(reference)).inserted else {
+                if quad.role == .paint {
+                    let shown = quad.shownPainting(on: output)
                     if let place = painted[reference] {
                         var request = paintings[place]
                         if !quad.allowsGlyphs || request.extent != quad.paintExtent {
@@ -693,10 +705,8 @@ package struct FrameComposition: Sendable {
                                 height: max(held.height, extent.height))
                         }
                         paintings[place] = request
+                        continue
                     }
-                    continue
-                }
-                if quad.role == .paint {
                     painted[reference] = paintings.count
                     paintings.append(
                         FramePaintRequest(
@@ -705,7 +715,7 @@ package struct FrameComposition: Sendable {
                             extent: quad.paintExtent,
                             images: needImages(of: painting),
                             glyphLayout: quad.allowsGlyphs ? painting?.glyphLayout : nil))
-                } else {
+                } else if known.insert(.texture(reference)).inserted {
                     imports.append(reference)
                 }
             case .fillQuad, .visualStyle, .shadowQuad, .backdrop: break
@@ -727,7 +737,8 @@ package struct FrameComposition: Sendable {
         }
         self.init(
             output: output, repair: repair, imports: imports, paintings: paintings, passes: passes,
-            images: images, imagesInPlace: imagesInPlace, clientOperations: clientOperations,
+            images: images, imagesInPlace: imagesInPlace, layersInPlace: layersInPlace,
+            clientOperations: clientOperations,
             usable: found, filtered: filtered, coveredPixelCount: covered)
         candidates = walk.candidates
     }

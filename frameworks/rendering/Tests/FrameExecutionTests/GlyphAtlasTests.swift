@@ -125,7 +125,7 @@ private extension GlyphAtlas {
             try #require(composition.paintings.count == 1)
             var shown: [FrameComposition.Content: PaintedImages<Int>.Shown] = [:]
             _ = images.resolve(
-                composition, of: plan, paints: paints, target: target, by: painter, into: &shown)
+                composition, paints: paints, target: target, by: painter, into: &shown)
             return shown[composition.paintings[0].content]?.glyphRun?.glyphs
         }
 

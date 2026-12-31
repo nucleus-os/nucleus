@@ -2866,6 +2866,42 @@ submission for text. No other list or scroll launch exceeded half a
 period late. Scroll retired three untimed submissions on Studio and
 two on Air. Keep presentation timing separate from CPU savings.
 
+### Preparing composition and recording draws
+
+December 31, 2026 UTC. Repeat [the list](#damage-work-on-the-apple-list)
+and [table](#large-table-updates) in the same Mac configurations.
+Composition now records which layers draw in place, deduplicates
+paintings with the request index and records image dependencies only
+when present. Recording reuses equal repair regions across passes and
+translates only the run bounds. Continue to load preserved pixels
+between disjoint repair rectangles.
+
+| Run | Studio 120 Hz | Air 60 Hz |
+| --- | --- | --- |
+| List, composition changes alone | `20261231T090050.779Z-1472726752` | `20261231T090049.074Z-814480456` |
+| List, including recording | `20261231T090206.575Z-3851445563` | `20261231T090227.610Z-2468497389` |
+| Table, including recording | `20261231T090311.926Z-1675818184` | `20261231T090357.011Z-1948390473` |
+
+The final list run timed all 1800 edits per Mac. Studio had two late
+frames each in Large and Motion, Air two in Plain. Both scroll launches
+retired two frames untimed and had no late timed results. Callback to
+submit p99 for Motion move, Large text, Rows wrap and Scroll move was
+2.09, 2.86, 4.07 and 3.55 ms on Studio and 1.03, 1.74, 2.38 and 2.02 ms
+on Air. Large used 3.76 and 3.48 million process instructions per edit
+respectively. The previous runs measured 3.72 and 3.50 million.
+Removing a repeated walk simplifies ownership. These samples establish
+no consistent improvement in whole-frame cost.
+
+Both table runs timed 250 of 250 submissions with zero plan rebuilds,
+registrations, full snapshots and glyph misses. Callback to submit
+median / p99 / maximum was 3.73 / 5.14 / 5.21 ms on Studio and
+5.87 / 9.19 / 9.34 ms on Air. For the 31 largest updates the median
+UI / resolution / draw preparation intervals were 1.25 / 0.51 / 0.31 ms
+and 3.47 / 0.62 / 0.29 ms. Studio painted no new items. Air painted
+up to 63 per frame. A glyph miss counter cannot establish how many
+requests qualified for the atlas. Check placement and painting
+eligibility on the smaller display before changing atlas policy.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

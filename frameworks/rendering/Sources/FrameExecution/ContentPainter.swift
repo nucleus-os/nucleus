@@ -91,19 +91,14 @@ extension PaintedImages {
     /// reads them all. A painting of `paints` that is drawn in place needs none,
     /// and lets go of what it had. What cannot be made is left out.
     package func resolve(
-        _ composition: FrameComposition, of plan: FramePlan,
+        _ composition: FrameComposition,
         paints: FramePaints, target: RenderTarget,
         by painter: some ContentPainter<Image>,
         into images: inout [FrameComposition.Content: Shown]
     ) -> Resolution {
         let output = target.outputId
-        for case .draw(let pieces) in composition.passes {
-            var last: Int?
-            for piece in pieces where piece.inPlace && piece.operation != last {
-                last = piece.operation
-                guard case .textureQuad(let quad) = piece.command(in: plan) else { continue }
-                drawsInPlace(layerID: quad.layerId, outputID: output)
-            }
+        for layer in composition.layersInPlace {
+            drawsInPlace(layerID: layer, outputID: output)
         }
         var time = PaintTime()
         var drawingNs: UInt64 = 0

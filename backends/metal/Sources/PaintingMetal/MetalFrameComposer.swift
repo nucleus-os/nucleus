@@ -114,14 +114,14 @@ import SkiaGraphiteBridge
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             try resolve(
-                group.materialize, of: frame.plan, content: frame.content, target: frame.target,
-                source) != .complete
+                group.materialize, content: frame.content, target: frame.target, source)
+                != .complete
         {
             stores.replay(&drawing)
         }
         guard
             try resolve(
-                drawing.scene.composition, of: frame.plan, content: frame.content,
+                drawing.scene.composition, content: frame.content,
                 target: frame.target, source) != .refused
         else { throw ComposerFailure(.exhausted, isPainted: false) }
 
@@ -180,8 +180,7 @@ import SkiaGraphiteBridge
             let composition = draft.repair.composition
             guard
                 try resolve(
-                    composition, of: draft.plan, content: draft.content, target: draft.target,
-                    source) != .refused
+                    composition, content: draft.content, target: draft.target, source) != .refused
             else { throw unavailable() }
             graph = FrameGraph(composition, of: draft.plan, for: work.copies)
             try lendPictures(to: graph, on: UInt64(draft.target.outputId), from: source)
@@ -416,7 +415,7 @@ import SkiaGraphiteBridge
     /// Find the images of all that `composition` samples, and have the painter
     /// draw those of its paintings that are missing.
     private func resolve(
-        _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
+        _ composition: FrameComposition, content: FrameContent,
         target: RenderTarget, _ source: any ComposerSource
     ) throws(ComposerFailure) -> Contents.Resolution {
         painter.sources = painter.driver.paintSources(of: content)
@@ -425,8 +424,7 @@ import SkiaGraphiteBridge
                 source.picture(handle, outputID: UInt64(target.outputId)), for: handle)
         }
         var found = stores.paintings.resolve(
-            composition, of: plan, paints: content.paints, target: target, by: painter,
-            into: &contents)
+            composition, paints: content.paints, target: target, by: painter, into: &contents)
         for reference in composition.imports where try !lend(reference, from: source) {
             if found == .complete { found = .partial }
         }

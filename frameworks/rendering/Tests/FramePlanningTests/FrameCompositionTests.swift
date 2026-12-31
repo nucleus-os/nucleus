@@ -798,6 +798,29 @@ import Testing
         return layers
     }
 
+    @Test func sharedDirectPaintReleasesEachVisibleLayerOnceAcrossRepairCuts() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        for id: UInt64 in 1...3 {
+            plan.appendTextureQuad(
+                TextureQuad(
+                    layerId: id, role: .paint, texture: .init(raw: 1),
+                    dst: Self.rect(10, Float(id * 20), 40, 10), src: nil, alpha: 1))
+        }
+        let paints: FramePaints = [
+            .init(raw: 1): .init(
+                commands: [PaintCommand(kind: .rect, w: 40, h: 10)], width: 40, height: 10)
+        ]
+        let repair = Region(rectangles: [
+            RegionRect(x: 10, y: 20, width: 5, height: 30),
+            RegionRect(x: 40, y: 20, width: 5, height: 30),
+        ])
+        let composition = FrameComposition(
+            plan, output: Self.output, repair: repair, paints: paints)
+        #expect(composition.layersInPlace == [1, 2])
+        #expect(composition.paintings.isEmpty)
+        #expect(composition.violation(in: plan) == nil)
+    }
+
     /// A painting that qualifies is drawn in place. It takes a texture only
     /// where commands that cover one another fade or meet a rounded edge.
     @Test func aSimplePaintingNeedsNoTexture() throws {

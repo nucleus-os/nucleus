@@ -279,7 +279,7 @@ import Testing
     private func resolve(_ composition: FrameComposition, of frame: PreparedFrame) -> Sources? {
         var drawn: [FrameComposition.Content: PaintedImages<Image>.Shown] = [:]
         let found = bench.content.stores.paintings.resolve(
-            composition, of: frame.plan, paints: frame.content.paints, target: frame.target,
+            composition, paints: frame.content.paints, target: frame.target,
             by: Painter(device: self), into: &drawn)
         if found == .refused { return nil }
         var sources = Sources(commands: frame.content.paints)

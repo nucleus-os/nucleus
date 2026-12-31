@@ -236,8 +236,12 @@ under the [producer contract](gpu-view-plan.md). Its queue and device can
 be independent of the window renderer.
 
 An operation drawn in place has commands and may have no backing image.
-Preserve that distinction through execution. Lower eligible simple commands
-directly. When a run needs a paint surface, declare its inputs, extent,
+Preserve that distinction through execution. When emitting pieces, record
+each visible direct operation's layer once, even when several cuts show
+it. Two layers sharing a painting still retire their previous textures
+independently on the current output. Resolution consumes this list and
+the paint requests without walking the draw passes again.
+When a run needs a paint surface, declare its inputs, extent,
 isolation, validity and consumers in the graph before allocating it.
 Combining commands must preserve device-space sampling, group opacity,
 color precision and every intervening destination read.

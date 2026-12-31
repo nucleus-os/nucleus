@@ -336,25 +336,33 @@ package struct FrameDraws: Sendable {
                 let pass = graph.passes[end]
                 for read in pass.reads where read.version.resource == image {
                     precondition(read.access == .blend, "a pass samples what it draws into")
-                    isReplaced = isReplaced && read.region.subtracting(written).isEmpty
+                    if isReplaced, read.region != written {
+                        isReplaced = read.region.subtracting(written).isEmpty
+                    }
                 }
-                written.formUnion(pass.write.region)
+                // Clear and draw often use exactly the same repair, even
+                // when it consists of many separate rectangles.
+                if end == start {
+                    written = pass.write.region
+                } else if written != pass.write.region {
+                    written.formUnion(pass.write.region)
+                }
                 end += 1
             }
             guard let storage = graph.storage[image] else {
                 preconditionFailure("no image \(image) to draw into")
             }
-            if isReplaced, let box = written.bounds, written.rectangles != [box] {
-                let holes = Region(box).subtracting(written)
-                isReplaced = holes.intersection(storage.held).isEmpty
-            }
-            // From here on in the image's own pixels. The scene is drawn into
-            // images that begin where the output does.
-            written = written.translated(x: -storage.bounds.x, y: -storage.bounds.y)
-            guard let area = written.bounds else {
+            guard var area = written.bounds else {
                 start = end
                 continue
             }
+            if isReplaced, written.rectangleCount > 1, !storage.held.isEmpty {
+                let holes = Region(area).subtracting(written)
+                isReplaced = holes.intersection(storage.held).isEmpty
+            }
+            // Only the run bounds need to move into the image's own pixels.
+            area.x -= storage.bounds.x
+            area.y -= storage.bounds.y
             needsBreak = true
             let first = batches.count
             var load: Load = isReplaced ? .discard : .keep
@@ -461,10 +469,12 @@ package struct FrameDraws: Sendable {
                         }
                         if piece.area == area { load = .discard }
                     }
-                    if draw.isHiding(piece.area) {
-                        bare.subtract(piece.area)
-                    } else {
-                        fillBare(with: ground)
+                    if !bare.isEmpty {
+                        if draw.isHiding(piece.area) {
+                            bare.subtract(piece.area)
+                        } else {
+                            fillBare(with: ground)
+                        }
                     }
                     append(draw, in: piece.area)
                 }

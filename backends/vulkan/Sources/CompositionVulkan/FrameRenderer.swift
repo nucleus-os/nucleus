@@ -219,14 +219,14 @@ package final class FrameRenderer {
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             resolve(
-                group.materialize, of: frame.plan, content: frame.content, target: frame.target,
-                inputs) != .complete
+                group.materialize, content: frame.content, target: frame.target, inputs)
+                != .complete
         {
             stores.replay(&drawing)
         }
         guard
             resolve(
-                drawing.scene.composition, of: frame.plan, content: frame.content,
+                drawing.scene.composition, content: frame.content,
                 target: frame.target, inputs) != .refused
         else { throw discarded(.unavailable) }
         timings.resolveNs = elapsedNanoseconds(settled, clock.now)
@@ -310,8 +310,7 @@ package final class FrameRenderer {
         // Drafted without a history, it composes everything.
         let composition = draft.repair.composition
         guard
-            resolve(
-                composition, of: draft.plan, content: draft.content, target: draft.target, inputs)
+            resolve(composition, content: draft.content, target: draft.target, inputs)
                 != .refused
         else { throw discarded(.unavailable) }
         var (work, drawn) = ready(copies)
@@ -454,12 +453,12 @@ package final class FrameRenderer {
     /// Find the images of all that `composition` samples, and have the painter
     /// draw those of its paintings that are missing.
     private func resolve(
-        _ composition: FrameComposition, of plan: FramePlan, content: FrameContent,
+        _ composition: FrameComposition, content: FrameContent,
         target: RenderTarget, _ inputs: some FrameInputs
     ) -> Contents.Resolution {
         painter.gather(composition.images)
         var found = stores.paintings.resolve(
-            composition, of: plan, paints: content.paints, target: target,
+            composition, paints: content.paints, target: target,
             by: Painting(renderer: self), into: &contents)
         for reference in composition.imports where !lend(.texture(reference), from: inputs) {
             if found == .complete { found = .partial }

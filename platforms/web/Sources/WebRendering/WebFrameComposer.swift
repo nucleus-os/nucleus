@@ -229,7 +229,7 @@ final class WebFrameComposer {
             painter.sources.show(try picture(handle, of: frame), for: handle)
         }
         var found = stores.paintings.resolve(
-            composition, of: frame.plan, paints: frame.content.paints, target: frame.target,
+            composition, paints: frame.content.paints, target: frame.target,
             by: painter, into: &contents)
         for reference in composition.imports {
             guard reference.role == .content else {
