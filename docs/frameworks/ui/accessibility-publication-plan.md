@@ -1,6 +1,7 @@
 # Incremental accessibility publication
 
-Status: active. Shared publication passed. Phase 4 is next.
+Status: active. The Linux export consumes incremental publications.
+Phase 5 is next.
 
 A single label edit should change one semantic record even when the
 window contains thousands of siblings. A client arriving after that edit
@@ -94,6 +95,13 @@ and stale actions. After 64 add/remove cycles the live cache returns to
 baseline. Disconnect leaves no routes and delivers the final removals.
 
 ## Phase 4 — Apply only the required Linux export changes
+
+Complete. Run `20270101T032604.387Z-2767556251` passed late and direct
+client access, zero and one registry subscription, standalone speech,
+root order, reconnect and final detach. Unchanged turns skip the service.
+Run `20270101T032604.661Z-567602725` measured 0.330 ms to project 120
+changes. Phase 5 uses the new bridge, projection and delivery markers
+on the physical session.
 
 Combine deltas in scene attachment order. Handle first attachment of an
 already published scene, root-only changes and final detach explicitly.

@@ -748,6 +748,8 @@ Native hosts drive lifecycle and call their platform presentation module.
 Only the presenter reaches the drawing backend and its native device API
 on that path. The Linux presenter also assembles text services. Linux
 accessibility projects UI state onto D-Bus independently of presentation.
+It uses the leaf instrumentation module to time publication, projection
+and delivery and count events. No accessible text enters a trace.
 
 A first-party Swift source import requires an active direct declaration
 on that target. A re-export permits clients to use the vocabulary. An

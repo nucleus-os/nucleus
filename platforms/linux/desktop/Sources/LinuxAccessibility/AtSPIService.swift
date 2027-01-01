@@ -2,6 +2,9 @@ import Foundation
 import LinuxDBus
 internal import LinuxReactor
 package import NucleusUI
+#if canImport(Tracy)
+internal import Tracy
+#endif
 
 #if canImport(FoundationInternationalization)
 import FoundationInternationalization
@@ -78,7 +81,6 @@ package final class AtSPIService: LinuxReactorSource {
     package init(applicationName: String) {
         model = AtSPIExportModel(applicationName: applicationName)
         _ = model.apply(
-            snapshot: AccessibilityTreeSnapshot(),
             update: AccessibilityTreeUpdate(
                 revision: 0,
                 rootIDs: [],
@@ -155,11 +157,17 @@ package final class AtSPIService: LinuxReactorSource {
         }
     }
 
-    package func apply(
-        snapshot: AccessibilityTreeSnapshot,
-        update: AccessibilityTreeUpdate
-    ) {
-        let exported = model.apply(snapshot: snapshot, update: update)
+    func apply(update: AccessibilityTreeUpdate) {
+        #if canImport(Tracy)
+        let projection = Trace.beginZone("nucleus.atspi.project", color: Trace.Color.blue)
+        #endif
+        let exported = model.apply(update: update)
+        #if canImport(Tracy)
+        projection.end()
+        Trace.plot("swift.nucleus.atspi.events", UInt64(exported.events.count))
+        let delivery = Trace.beginZone("nucleus.atspi.deliver", color: Trace.Color.blue)
+        defer { delivery.end() }
+        #endif
         guard connectionPhase == .ready else {
             enqueue(events: exported.events)
             return

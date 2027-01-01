@@ -77,7 +77,7 @@ var grants = map[string]string{
 	"gbm":                  "drm",
 	"drm":                  "",
 	"desktop-adapter":      "ui platform",
-	"accessibility":        "ui platform",
+	"accessibility":        "ui platform instrumentation",
 	"messages":             "model",
 	"transport":            "messages",
 	"service-client":       "foundation model platform messages transport",

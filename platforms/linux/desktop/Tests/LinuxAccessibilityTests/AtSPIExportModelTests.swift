@@ -14,8 +14,8 @@ private final class RecordingAtSPIExport {
     }
 
     func bridge(scene: WindowScene) -> AtSPIBridge {
-        AtSPIBridge(scene: scene) { [self] snapshot, update in
-            updates.append(model.apply(snapshot: snapshot, update: update))
+        AtSPIBridge(scene: scene) { [self] update in
+            updates.append(model.apply(update: update))
         }
     }
 }
@@ -64,6 +64,34 @@ struct AtSPIExportModelTests {
         #expect(!bridge.perform(.init(target: second.accessibilityID, action: .press)))
     }
 
+    @Test func unchangedApplicationSkipsExportButReorderAndSpeechReachIt() throws {
+        let label = Label("Hello")
+        let scene = makeScene(root: label)
+        let first = try #require(scene.windows.first)
+        let second = Window(title: "Other")
+        scene.orderFront(second)
+        scene.accessibilityTree.publish()
+        let recorder = RecordingAtSPIExport()
+        let bridge = recorder.bridge(scene: scene)
+        let initial = bridge.publish()
+        #expect(initial.inserted.contains { $0.id == label.accessibilityID })
+        #expect(bridge.publish().revision == initial.revision)
+        #expect(recorder.updates.count == 1)
+        scene.orderFront(first)
+        let reordered = bridge.publish()
+        #expect(reordered.revision == initial.revision + 1)
+        #expect(
+            recorder.model.objects[AtSPIExportModel.rootPath]?.childPaths
+                == [second, first].map { AtSPIExportModel.path(for: $0.accessibilityID) })
+        label.postAccessibilityAnnouncement("Ready")
+        #expect(bridge.publish().notifications.count == 1)
+        #expect(recorder.updates.count == 3)
+        bridge.detach(scene)
+        #expect(recorder.model.objects.count == 1)
+        #expect(bridge.publish().isEmpty)
+        #expect(recorder.updates.count == 4)
+    }
+
     @Test func anUpdateProjectsOnlyTheObjectsItNames() {
         let root = View()
         let buttons = (0..<64).map { Button(title: "Item \($0)") }
@@ -74,19 +102,19 @@ struct AtSPIExportModelTests {
         var model = AtSPIExportModel(applicationName: "Test")
 
         let update = tree.publish()
-        let initial = model.project(snapshot: tree.snapshot, update: update)
+        let initial = model.project(update: update)
         #expect(tree.snapshot.nodes.count > buttons.count)
         #expect(initial.objectsProjected == UInt64(tree.snapshot.nodes.count + 1))
         #expect(initial.addedPaths == initial.objectsProjected)
 
         let unchanged = tree.publish()
-        let clean = model.project(snapshot: tree.snapshot, update: unchanged)
+        let clean = model.project(update: unchanged)
         #expect(clean.objectsProjected == 0)
         #expect(clean.emittedEvents == 0)
 
         buttons[7].title = "Renamed"
         let renamed = tree.publish()
-        let incremental = model.project(snapshot: tree.snapshot, update: renamed)
+        let incremental = model.project(update: renamed)
         #expect(incremental.objectsProjected == 1)
         #expect(incremental.objectsReused == initial.exportedObjects - 1)
         #expect(incremental.emittedEvents == 1)
@@ -106,7 +134,7 @@ struct AtSPIExportModelTests {
         var model = AtSPIExportModel(applicationName: "Test")
         func childEvents() -> Int {
             let update = tree.publish()
-            return model.apply(snapshot: tree.snapshot, update: update).events.count {
+            return model.apply(update: update).events.count {
                 $0.kind == .childrenAdded || $0.kind == .childrenRemoved
             }
         }

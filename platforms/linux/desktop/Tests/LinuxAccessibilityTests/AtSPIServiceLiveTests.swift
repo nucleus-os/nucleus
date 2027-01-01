@@ -1,4 +1,5 @@
 import Glibc
+import LinuxDBus
 import NucleusUI
 import UITestSupport
 import Testing
@@ -556,6 +557,16 @@ struct AtSPIServiceLiveTests {
             focus.contains(
                 AtSPIExportModel.path(for: button.accessibilityID)))
 
+        let registry = "org.a11y.atspi.Registry"
+        let registryPath = "/org/a11y/atspi/registry"
+        func registrations() throws -> String {
+            let reply = try privateBus.call(
+                adapter: adapter, destination: registry,
+                path: registryPath, interface: registry, member: "GetRegisteredEvents")
+            try #require(reply.status == 0)
+            return reply.standardOutput
+        }
+        #expect(try registrations().contains("a(ss) 0"))
         let property = try observe(
             interface: "org.a11y.atspi.Event.Object",
             member: "PropertyChange"
@@ -564,6 +575,27 @@ struct AtSPIServiceLiveTests {
         }
         #expect(property.contains("accessible-name"))
         #expect(property.contains("After"))
+
+        // Keep the registration's connection alive through the subsequent
+        // publication. A separate monitor observes the actual broadcast.
+        let listener = try SDBusConnection(address: privateBus.address)
+        defer { listener.close() }
+        let _: Bool = try listener.call(
+            service: registry, path: registryPath,
+            interface: registry, member: "RegisterEvent",
+            encode: { writer in
+                let event = writer.string("object:property-change")
+                guard event >= 0 else { return event }
+                let properties = writer.stringArray([])
+                guard properties >= 0 else { return properties }
+                return writer.string("")
+            }, decode: { _ in true })
+        #expect(try registrations().contains("a(ss) 1"))
+        let registered = try observe(
+            interface: "org.a11y.atspi.Event.Object",
+            member: "PropertyChange"
+        ) { button.title = "Registered" }
+        #expect(registered.contains("Registered"))
 
         let state = try observe(
             interface: "org.a11y.atspi.Event.Object",

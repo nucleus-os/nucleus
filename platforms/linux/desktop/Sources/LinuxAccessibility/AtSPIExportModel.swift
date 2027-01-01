@@ -122,10 +122,9 @@ package struct AtSPIExportModel: Sendable {
     }
 
     package mutating func project(
-        snapshot: AccessibilityTreeSnapshot,
         update: AccessibilityTreeUpdate
     ) -> AtSPIProjectionResult {
-        let result = apply(snapshot: snapshot, update: update)
+        let result = apply(update: update)
         return AtSPIProjectionResult(
             exportedObjects: UInt64(result.objects.count),
             addedPaths: UInt64(result.addedPaths.count),
@@ -136,7 +135,6 @@ package struct AtSPIExportModel: Sendable {
     }
 
     mutating func apply(
-        snapshot: AccessibilityTreeSnapshot,
         update: AccessibilityTreeUpdate
     ) -> AtSPIExportUpdate {
         let wasEmpty = objects.isEmpty
@@ -147,15 +145,15 @@ package struct AtSPIExportModel: Sendable {
         var changedObjects: [String: AtSPIExportedObject] = [:]
 
         if wasEmpty {
-            idToPath.reserveCapacity(snapshot.nodes.count)
-            objects.reserveCapacity(snapshot.nodes.count + 1)
-            for id in snapshot.nodes.keys {
-                idToPath[id] = Self.path(for: id)
+            idToPath.reserveCapacity(update.inserted.count)
+            objects.reserveCapacity(update.inserted.count + 1)
+            for node in update.inserted {
+                idToPath[node.id] = Self.path(for: node.id)
             }
             objects[Self.rootPath] = applicationObject(
-                children: snapshot.rootIDs.compactMap { idToPath[$0] })
-            for (id, node) in snapshot.nodes {
-                guard let path = idToPath[id] else { continue }
+                children: update.rootIDs.compactMap { idToPath[$0] })
+            for node in update.inserted {
+                guard let path = idToPath[node.id] else { continue }
                 objects[path] = object(
                     for: node,
                     path: path,
@@ -179,28 +177,26 @@ package struct AtSPIExportModel: Sendable {
                 idToPath[node.id] = Self.path(for: node.id)
             }
 
-            let insertedIDs = Set(update.inserted.map(\.id))
-            let changedIDs = insertedIDs.union(update.updated.map(\.id))
             var projectedCount = 0
-            for id in changedIDs.sorted() {
-                guard let node = snapshot.nodes[id],
-                    let path = idToPath[id]
-                else { continue }
-                if let previous = objects[path] {
-                    changedObjects[path] = previous
-                } else {
-                    added.append(path)
+            for nodes in [update.inserted, update.updated] {
+                for node in nodes {
+                    guard let path = idToPath[node.id] else { continue }
+                    if let previous = objects[path] {
+                        changedObjects[path] = previous
+                    } else {
+                        added.append(path)
+                    }
+                    objects[path] = object(
+                        for: node,
+                        path: path,
+                        idToPath: idToPath)
+                    projectedCount += 1
                 }
-                objects[path] = object(
-                    for: node,
-                    path: path,
-                    idToPath: idToPath)
-                projectedCount += 1
             }
 
-            if snapshot.rootIDs != oldRootIDs {
+            if update.rootIDs != oldRootIDs {
                 objects[Self.rootPath] = applicationObject(
-                    children: snapshot.rootIDs.compactMap { idToPath[$0] })
+                    children: update.rootIDs.compactMap { idToPath[$0] })
                 projectedCount += 1
             }
             objectsProjected = UInt64(projectedCount)
@@ -209,7 +205,7 @@ package struct AtSPIExportModel: Sendable {
             removed.sort()
         }
 
-        rootIDs = snapshot.rootIDs
+        rootIDs = update.rootIDs
         var events: [AtSPIEvent] = []
 
         events.reserveCapacity(added.count + removed.count)

@@ -1,4 +1,7 @@
 package import NucleusUI
+#if canImport(Tracy)
+internal import Tracy
+#endif
 
 /// One application export, preserving scene attachment order. Scene numbers
 /// can be reused, so route actions by the currently published semantic IDs.
@@ -7,31 +10,22 @@ package final class AtSPIBridge {
     private var trees: [AccessibilityTree] = []
     private var published = Set<ObjectIdentifier>()
     private var owners: [AccessibilityID: AccessibilityTree] = [:]
-    private var snapshot = AccessibilityTreeSnapshot()
-    private let applyUpdate:
-        @MainActor (
-            AccessibilityTreeSnapshot,
-            AccessibilityTreeUpdate
-        ) -> Void
+    private var roots: [AccessibilityID] = []
+    private var revision: UInt64 = 0
+    private let applyUpdate: @MainActor (AccessibilityTreeUpdate) -> Void
 
     package init(
         scene: WindowScene? = nil,
         service: AtSPIService
     ) {
-        applyUpdate = { snapshot, update in
-            service.apply(snapshot: snapshot, update: update)
-        }
+        applyUpdate = { service.apply(update: $0) }
         service.collections = self
         if let scene { attach(scene) }
     }
 
     init(
         scene: WindowScene,
-        applyUpdate:
-            @escaping @MainActor (
-                AccessibilityTreeSnapshot,
-                AccessibilityTreeUpdate
-            ) -> Void
+        applyUpdate: @escaping @MainActor (AccessibilityTreeUpdate) -> Void
     ) {
         self.applyUpdate = applyUpdate
         attach(scene)
@@ -51,31 +45,30 @@ package final class AtSPIBridge {
         tree.onNotificationsPending = nil
         published.remove(ObjectIdentifier(tree))
         let removed = owners.compactMap { $0.value === tree ? $0.key : nil }.sorted()
-        for id in removed {
-            owners[id] = nil
-            snapshot.nodes[id] = nil
-        }
-        snapshot.revision += 1
-        snapshot.rootIDs.removeAll { owners[$0] == nil }
+        guard !removed.isEmpty else { return }
+        for id in removed { owners[id] = nil }
+        revision += 1
+        roots.removeAll { owners[$0] == nil }
         applyUpdate(
-            snapshot,
             AccessibilityTreeUpdate(
-                revision: snapshot.revision, rootIDs: snapshot.rootIDs, inserted: [], updated: [],
+                revision: revision, rootIDs: roots, inserted: [], updated: [],
                 removed: removed, notifications: []))
     }
 
     @discardableResult
     package func publish() -> AccessibilityTreeUpdate {
-        snapshot.revision += 1
+        #if canImport(Tracy)
+        let zone = Trace.beginZone("nucleus.atspi.publish", color: Trace.Color.blue)
+        defer { zone.end() }
+        #endif
         var update = AccessibilityTreeUpdate(
-            revision: snapshot.revision, rootIDs: [], inserted: [], updated: [],
+            revision: revision, rootIDs: [], inserted: [], updated: [],
             removed: [], notifications: [])
         for tree in trees {
             let delta = tree.publish()
             update.rootIDs += delta.rootIDs
             for id in delta.removed where owners[id] === tree {
                 owners[id] = nil
-                snapshot.nodes[id] = nil
                 update.removed.append(id)
             }
             // A scene can have published before joining this application.
@@ -86,17 +79,16 @@ package final class AtSPIBridge {
             for node in inserted {
                 precondition(owners[node.id] == nil)
                 owners[node.id] = tree
-                snapshot.nodes[node.id] = node
-                update.inserted.append(node)
             }
-            for node in delta.updated where !initial {
-                snapshot.nodes[node.id] = node
-                update.updated.append(node)
-            }
+            update.inserted += inserted
+            if !initial { update.updated += delta.updated }
             update.notifications += delta.notifications
         }
-        snapshot.rootIDs = update.rootIDs
-        applyUpdate(snapshot, update)
+        guard !update.isEmpty || roots != update.rootIDs else { return update }
+        roots = update.rootIDs
+        revision += 1
+        update.revision = revision
+        applyUpdate(update)
         return update
     }
 

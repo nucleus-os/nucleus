@@ -84,7 +84,11 @@ Closing writes what is queued for at most a quarter second.
 The native shell and the Linux application host each install one
 `AtSPIBridge` and `AtSPIService`. The bridge combines scene roots in
 attachment order, dispatches actions by semantic ID and removes a
-scene's objects on detach, including the last root. Export-model, wire-boundary, private-bus live, reconnect, malformed
+scene's objects on detach, including the last root. The bridge keeps
+ownership and root order. The service consumes changed nodes directly.
+Materialize an existing scene on first attachment if it has already
+published. Skip service work only when roots, nodes and notifications
+are all unchanged. Export-model, wire-boundary, private-bus live, reconnect, malformed
 request, announcement, action, and teardown tests define the Linux contract.
 
 Linux publishes after processing a frame. The work shares the main thread

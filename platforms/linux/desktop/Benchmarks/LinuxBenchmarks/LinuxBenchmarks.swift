@@ -99,7 +99,7 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
                 // reader can. Charge materialization and release separately.
                 phases.measure(phase + "_snapshot") { reader = tree.snapshot }
                 let projection = phases.measure(phase + "_projection") {
-                    model.project(snapshot: reader, update: change)
+                    model.project(update: change)
                 }
                 metrics[phase + "_visited"] = tree.lastMetrics.nodesVisited
                 metrics[phase + "_reused"] = tree.lastMetrics.cachedSubtreesReused
@@ -112,6 +112,7 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
                 checksum.mix(projection.exportedObjects)
                 checksum.mix(projection.emittedEvents)
                 checksum.mix(change.revision)
+                checksum.mix(UInt64(reader.nodes.count))
                 return change
             }
             metrics["initial_nodes"] = UInt64(publish("initial").inserted.count)
@@ -226,12 +227,10 @@ private func atSPIProjectionWorkload(
                 applicationName: "NucleusBenchmark")
             let initial = phases.measure("initial_projection") {
                 model!.project(
-                    snapshot: initialSnapshot,
                     update: initialUpdate)
             }
             let clean = phases.measure("clean_projection") {
                 model!.project(
-                    snapshot: initialSnapshot,
                     update: AccessibilityTreeUpdate(
                         revision: 1,
                         rootIDs: initialSnapshot.rootIDs,
@@ -241,18 +240,14 @@ private func atSPIProjectionWorkload(
                         notifications: []))
             }
 
-            var revisedSnapshot = initialSnapshot
-            var revisedNode = revisedSnapshot.nodes[targetID]!
+            var revisedNode = initialSnapshot.nodes[targetID]!
             revisedNode.label = "changed-item"
-            revisedSnapshot.revision = 2
-            revisedSnapshot.nodes[targetID] = revisedNode
             copiedBytes += UInt64("changed-item".utf8.count)
             let incremental = phases.measure("incremental_projection") {
                 model!.project(
-                    snapshot: revisedSnapshot,
                     update: AccessibilityTreeUpdate(
                         revision: 2,
-                        rootIDs: revisedSnapshot.rootIDs,
+                        rootIDs: initialSnapshot.rootIDs,
                         inserted: [],
                         updated: [revisedNode],
                         removed: [],
