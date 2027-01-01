@@ -4888,7 +4888,7 @@ each series, including 120 ms for feedback and excluding row formatting.
 Use only intact rows. Earlier trials that interleaved buffered rows
 with the next usage marker are excluded.
 
-**January 1 UTC.** Same machines and display modes as the
+**January 1, 2027 UTC.** Same machines and display modes as the
 [slot timers](#placement-and-metal-residency), AC, automatic clocks,
 ordinary desktop load, SDK builds with the alignment fix. One launch
 per configuration, reuse first. The control omits the reuse provider.
@@ -4967,6 +4967,20 @@ Studio motion had a two-period maximum gap. `scrollAfterIdle` retired
 720 on each, with 717 and 718 timed. `editAfterIdle` retired one
 submission on each without a shown timestamp. No attended assessment
 or new physical Linux comparison was made here.
+
+**Correctness.** With the alignment fix, the four Metal lanes for
+composition, rendering, GPU views and presentation passed on Studio
+(`20270101T070145.735Z-2622956993`) and Air
+(`20270101T070143.299Z-2574918305`). API and GPU validation were on
+for the heap and pixel tests. The renderer tests check exact dimensions,
+full capacity charges, retained references, pressure, stable-size trim
+and refusal above the cap. The 205 frame execution tests on Linux
+(`20270101T064906.530Z-3747690923`) include delayed retirement and
+eviction. The RTX 4090 passed the GPU suite
+(`20270101T065635.113Z-2495710280`) and deployed resize tests
+(`20270101T070235.225Z-3398495994`). Both backends matched fresh
+pixels at 1×, 1.5× and 2× and passed the warmed five-width replay
+with both changing and fixed targets.
 
 ##### Ordered commands during resize
 

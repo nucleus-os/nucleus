@@ -3,7 +3,9 @@
 Status: active. Steps 1–5 landed. See [placement and Metal residency](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency),
 [ordered commands](../frameworks/ui/native-layout-qualification.md#ordered-commands-during-resize)
 and [Metal memory reuse](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize).
-Step 6 is open.
+Step 6 is open. Both Macs passed the display controls and both backends
+matched fresh pixels. The physical Linux comparison, attended motion
+and sustained memory and energy measurements remain open.
 
 The [resize plan](native-resize-plan.md) owns the motion and delivery
 decision. This work reduces CPU work per delivered size. Linux scheduling
