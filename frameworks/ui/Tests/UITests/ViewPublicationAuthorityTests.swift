@@ -641,9 +641,22 @@ private final class DamagePaintView: View {
 
         label.text = "changed"
         label.frame.width = 200
+        let prior = sink.tree.get(id)?.content
+        sink.invalidatesLastUpdate = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(layer.frame.width == 190)
+        #expect(sink.tree.get(id)?.content == prior)
+        sink.invalidatesLastUpdate = false
         _ = try publisher.publish(roots: [root])
-        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
-        #expect(publisher.lastMetrics.placementsAuthored == 0)
+        #expect(publisher.lastMetrics.snapshotsAuthored == 0)
+        #expect(publisher.lastMetrics.placementsAuthored == 1)
+        #expect(publisher.lastMetrics.paintReplacements == 1)
+        let ink = try #require(sink.transactions.last?.paintReplacements.first)
+        #expect(ink.damage == nil)
+        #expect(sink.tree.get(id)?.content == .paint(.init(raw: ink.paint.handle)))
+        #expect(sink.tree.get(id)?.content != prior)
+        #expect(layer.frame.width == 200)
+        #expect(sink.tree.get(id)?.model.properties.clip?.rect.2 == 200)
         try Transaction.run(in: label, configuration: .animated) { label.frame.width = 205 }
         _ = try publisher.publish(roots: [root])
         #expect(sink.transactions.last?.propertyUpdates.first?.properties.actionPolicy == .default)
