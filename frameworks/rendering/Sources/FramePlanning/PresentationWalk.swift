@@ -321,6 +321,7 @@ package enum PresentationWalk {
         _ plan: inout FramePlan
     ) {
         guard let content = contentTexture(layer.content) else { return }
+        let localDamage = content.role == .paint ? PaintDamage(layer.damage) : nil
         let sample = layer.presentation.contentSample
         if sample.srcSize.0 > 0, sample.srcSize.1 > 0,
             sample.logicalSize.w > 0, sample.logicalSize.h > 0
@@ -335,11 +336,8 @@ package enum PresentationWalk {
                     srcWidth: Double(sample.srcSize.0), srcHeight: Double(sample.srcSize.1),
                     transform: sample.transform, logicalSize: sample.logicalSize,
                     opaqueFullSurface: sample.opaqueFullSurface))
-            if content.role == .paint {
-                quad?.localPaintDamage = PaintDamage(layer.damage)
-            }
             quad?.foregroundVibrancy = vibrancy(layer, vibrancyStack)
-            if let quad { plan.appendTextureQuad(quad) }
+            if let quad { plan.appendTextureQuad(quad, localDamage: localDamage) }
             return
         }
 
@@ -364,10 +362,8 @@ package enum PresentationWalk {
                 dst: dst, unclippedPaintDestination: full == dst ? nil : full, src: nil,
                 alpha: input.combinedOpacity,
                 maskRRect: maskRRect(layer, input, full, target),
-                foregroundVibrancy: vibrancy(layer, vibrancyStack),
-                localPaintDamage: content.role == .paint
-                    ? PaintDamage(layer.damage)
-                    : nil))
+                foregroundVibrancy: vibrancy(layer, vibrancyStack)),
+            localDamage: localDamage)
     }
 
     /// What the layer's content changed on the target: its paint damage through

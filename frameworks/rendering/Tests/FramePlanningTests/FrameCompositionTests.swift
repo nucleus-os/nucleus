@@ -544,6 +544,25 @@ import Testing
         #expect(composition.violation(in: plan) == nil)
     }
 
+    @Test func repairUsesTheVisibleLayersPaintHistory() {
+        var plan = FramePlan(FrameInfo(width: 100, height: 100))
+        var left = Self.texture(.paint, 7, Self.rect(0, 0, 10, 10))
+        var right = Self.texture(.paint, 7, Self.rect(20, 0, 10, 10))
+        left.layerId = 1
+        right.layerId = 2
+        let first = PaintDamage(rect: .init(w: 2, h: 2), paintings: [.init(raw: 5)])
+        let second = PaintDamage(rect: .init(w: 3, h: 3), paintings: [.init(raw: 6)])
+        plan.appendTextureQuad(left, localDamage: first)
+        plan.appendTextureQuad(right, localDamage: second)
+        #expect(plan.resourceSummary.paintRequests.first?.localDamage == first)
+        let repair = Self.region(20, 0, 10, 10)
+        let visible = FrameComposition(plan, output: Self.output, repair: repair)
+        #expect(visible.paintings.first?.localDamage == second)
+        plan.appendFillQuad(FillQuad(dst: left.dst, color: (0, 0, 0, 1)))
+        plan.cullOccludedOps()
+        #expect(plan.resourceSummary.paintRequests.first?.localDamage == second)
+    }
+
     @Test func brokenCompositionsAreNamed() throws {
         var plan = FramePlan(FrameInfo(width: 100, height: 100))
         plan.appendTextureQuad(Self.texture(.content, 1, Self.rect(0, 0, 100, 100)))

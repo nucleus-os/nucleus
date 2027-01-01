@@ -1,7 +1,8 @@
 # Scene representation during resize
 
-Status: active. Concrete glyph layouts, placement storage and projected
-compilation landed. See [measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency).
+Status: active. Steps 1–4 landed. See [placement and Metal residency](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
+and [ordered commands](../frameworks/ui/native-layout-qualification.md#ordered-commands-during-resize).
+The next comparison concerns Metal resource lifetimes in step 5.
 
 The [resize plan](native-resize-plan.md) owns the motion and delivery
 decision. This work reduces CPU work per delivered size. Linux scheduling
@@ -52,10 +53,14 @@ the measured cost disappears or the controls regress.
 
 ## Next comparison
 
-The walk still joins a layer once. Geometry no longer carries that layer
-through emission. Composition uses the shared backdrop index for filters.
-Count remaining copies before extending the split or replacing the
-operation pages. The Linux instruction target remains unverified.
+Keep the command pages shared by repair and encoding. Paint history
+now follows each output's damage. The walk's unique layer positions
+index the retained drawings directly. The deployed Linux replay fell
+from 65.14 to 55.15 million render instructions per changing size.
+Building the repair index accounts for 2.66 million. Replacing the pages
+alone cannot close the gap to 35–40 million. For a further CPU comparison,
+measure the cost of reading only the presentation fields needed by
+the walk instead of reconstructing a layer per visit.
 
 On Metal, compare exact-sized allocations with bounded reuse of backing
 storage across a resize. Keep logical texture extent, clipping, sampling,

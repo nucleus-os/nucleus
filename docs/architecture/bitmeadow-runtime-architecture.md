@@ -1268,6 +1268,17 @@ it, and a refusal returns it beside what changed since. An answer names the
 binding generation. Detach drops that history. Producer completions wait
 for every remaining binding.
 
+The [ordered plan](../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+uses the walk's layer positions for both drawing and repair when each
+layer appears once. A clipped layer keeps an empty slot. Repeated layers
+require separate appearances, so the ordinary walk keeps their individual
+drawing keys. Repair and encoding read the same command geometry.
+The [frame's resource summary](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
+keeps partial paint history by layer. Two layers showing the same paint
+may have reached it from different earlier images. A repair uses the
+history of the first layer it draws for that paint. Each new frame
+replaces the history without rewriting commands to clear an old change.
+
 A binding also remembers which decoded pictures it has shown, by the
 context that held them and that context's own count. Each context counts
 from the start, so everything a replacement holds is newer than anything

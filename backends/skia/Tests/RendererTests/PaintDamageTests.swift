@@ -106,17 +106,11 @@ import Testing
             target: target,
             frame: FrameInfo(outputId: 1))
         let snapshot = try #require(plan.drawn[LayerAppearance(layer: 7)])
-        let quad = try #require(
-            plan.ops.compactMap {
-                if case .textureQuad(let quad) = $0 {
-                    return quad
-                }
-                return nil
-            }.first)
+        let request = try #require(plan.resourceSummary.paintRequests.first)
 
         #expect(snapshot.content == .within([changed]))
         #expect(
-            quad.localPaintDamage
+            request.localDamage
                 == PaintDamage(
                     rect: RenderRect(x: 5, y: 6, w: 10, h: 12),
                     paintings: [PaintContentHandle(raw: 8)]))

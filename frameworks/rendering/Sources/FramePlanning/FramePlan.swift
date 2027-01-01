@@ -123,8 +123,6 @@ package struct TextureQuad: Equatable, Sendable {
     package var maskRRect: RRectMask?
     package var opaqueRect: PlanRect?
     package var foregroundVibrancy: ForegroundVibrancy?
-    /// What to paint again over an earlier painting. Nil means all of it.
-    package var localPaintDamage: PaintDamage?
 
     package init(
         layerId: UInt64 = 0, zBand: Int32 = 0, role: TextureQuadRole = .unknown,
@@ -132,7 +130,7 @@ package struct TextureQuad: Equatable, Sendable {
         unclippedPaintDestination: PlanRect? = nil, src: PlanRect?,
         transform: BufferTransform = .none, alpha: Float,
         blendMode: BlendMode = .srcOver, maskRRect: RRectMask? = nil, opaqueRect: PlanRect? = nil,
-        foregroundVibrancy: ForegroundVibrancy? = nil, localPaintDamage: PaintDamage? = nil
+        foregroundVibrancy: ForegroundVibrancy? = nil
     ) {
         self.layerId = layerId
         self.zBand = zBand
@@ -147,7 +145,6 @@ package struct TextureQuad: Equatable, Sendable {
         self.maskRRect = maskRRect
         self.opaqueRect = opaqueRect
         self.foregroundVibrancy = foregroundVibrancy
-        self.localPaintDamage = localPaintDamage
     }
 }
 
@@ -266,6 +263,8 @@ extension ShadowQuad {
 }
 
 /// One ordered visual operation. Mirrors `Op`.
+/// Shared by the walk, repair and encoder. Keep these payloads free of
+/// references so copying a command never has to manage a resource lifetime.
 package enum PlanOp: Sendable {
     case textureQuad(TextureQuad)
     case fillQuad(FillQuad)
@@ -574,6 +573,11 @@ package struct FrameResourceSummary: Sendable {
     private var paints: [FramePaintRequest] = []
     private var retained: PlanOperations?
 
+    /// Only the current frame can reuse a layer's previous paint. Several
+    /// layers can show the same paint but have different predecessors.
+    /// Keep this history out of the ordered geometry shared across frames.
+    var paintDamage: [UInt64: PaintDamage] = [:]
+
     /// A retained plan already owns the ordered uses. Only a restricted
     /// output or an explicit inspection needs their first-use projection.
     package var textureReferences: [PlanTextureReference] {
@@ -588,7 +592,7 @@ package struct FrameResourceSummary: Sendable {
             result.append(
                 FramePaintRequest(
                     layerID: quad.layerId, reference: .init(role: .paint, handle: handle),
-                    localDamage: quad.localPaintDamage))
+                    localDamage: paintDamage[quad.layerId]))
         }
         return result
     }
@@ -627,7 +631,9 @@ package struct FrameResourceSummary: Sendable {
         return true
     }
 
-    mutating func reset() {
+    /// Rebuild first uses after culling. Layer-local damage still belongs
+    /// to this frame, even if the first use of a shared painting changed.
+    mutating func resetUses() {
         windowStarts.removeAll(keepingCapacity: true)
         clientSurfaceIDs.removeAll(keepingCapacity: true)
         textures.removeAll(keepingCapacity: true)
@@ -670,7 +676,7 @@ package struct FrameResourceSummary: Sendable {
                     FramePaintRequest(
                         layerID: quad.layerId,
                         reference: reference,
-                        localDamage: quad.localPaintDamage))
+                        localDamage: paintDamage[quad.layerId]))
             }
         case .backdrop(let spec):
             let source =
@@ -715,11 +721,12 @@ package struct FramePlan: Sendable {
         [(
             id: LayerAppearance, window: LayerAppearance?, content: DrawnAppearance.ContentChange
         )] = []
-    private var appearanceCounts: [UInt64: Int] = [:]
+    /// During the walk this gives the preceding occurrence of a repeated
+    /// layer. With unique layers it is already the retained placement index.
+    private(set) var lastAppearance: [UInt64: Int] = [:]
     /// The root of the window that appearances begun next are part of.
     private(set) var window: LayerAppearance?
-    /// A full walk may visit a layer more than once. Sealing transfers
-    /// its visible drawings into traversal order and releases this map.
+    /// Only plans without retained order need a dictionary of drawings.
     private var base: [LayerAppearance: DrawnAppearance] = [:]
     var retained: RetainedPlan?
     /// Flatten only for an independent comparison or a cold reconstruction.
@@ -826,7 +833,7 @@ package struct FramePlan: Sendable {
     /// The order is now fixed. Release walk-only state before retaining it.
     mutating func seal(bindings: ContentBindings) {
         base = [:]
-        appearanceCounts = [:]
+        lastAppearance = [:]
         work.copied += ops.indexForRepair(owners: owners, appearances: appearances.count)
         ops.bindings = bindings
         resourceSummary.seal(ops)
@@ -896,15 +903,16 @@ package struct FramePlan: Sendable {
     mutating func beginAppearance(
         of layerID: UInt64, content: DrawnAppearance.ContentChange = .none
     ) {
-        let index = appearanceCounts[layerID, default: 0]
-        appearanceCounts[layerID] = index + 1
+        let prior = lastAppearance.updateValue(appearances.count, forKey: layerID)
+        let index = prior.map { appearances[$0].id.index + 1 } ?? 0
         appearances.append((LayerAppearance(layer: layerID, index: index), window, content))
     }
 
     /// Have the appearances that follow be part of the window whose root,
     /// `layerID`, appears next.
     mutating func beginWindow(of layerID: UInt64) {
-        window = LayerAppearance(layer: layerID, index: appearanceCounts[layerID, default: 0])
+        let index = lastAppearance[layerID].map { appearances[$0].id.index + 1 } ?? 0
+        window = LayerAppearance(layer: layerID, index: index)
     }
 
     /// Go on with `outer`, the window around one that is complete.
@@ -916,12 +924,15 @@ package struct FramePlan: Sendable {
         owners.append(appearances.isEmpty ? nil : appearances.count - 1)
     }
 
-    /// Record what each appearance drew, from the operations kept.
-    private mutating func recordAppearances() {
+    /// The materials that sample what lies behind their window.
+    var behindWindow: Set<Int> {
+        Set(resourceSummary.backdrops.lazy.filter { $0.source < $0.operation }.map(\.operation))
+    }
+
+    /// Record drawings for a plan without a retained index.
+    mutating func recordAppearances() {
         base.removeAll(keepingCapacity: true)
-        /// The materials that sample what lies behind their window.
-        let behind = Set(
-            resourceSummary.backdrops.lazy.filter { $0.source < $0.operation }.map(\.operation))
+        let behind = behindWindow
         var start = 0
         while start < ops.count {
             let owner = owners[start]
@@ -957,12 +968,19 @@ package struct FramePlan: Sendable {
             content: appearances[owner].content, contentArea: contentArea)
     }
 
+    /// Finish a one-shot walk. A retained walk instead records drawings
+    /// directly in placement order after the same cull.
+    mutating func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
+        discardHiddenOperations(sampleTime: sampleTime)
+        recordAppearances()
+    }
+
     /// Remove draws that fall wholly outside the output or whose complete pixel
     /// footprint is hidden by opaque draws above them, so the plan's resources
     /// name only what the frame shows. Coverage uses inward-rounded opaque
     /// rectangles and outward-rounded candidate rectangles, so fractional
     /// geometry never causes false culling.
-    mutating func cullOccludedOps(sampleTime: (() -> UInt64)? = nil) {
+    mutating func discardHiddenOperations(sampleTime: (() -> UInt64)?) {
         work.lowered += ops.count
         work.coverageChecks += ops.count
         var opaque = Region()
@@ -1025,10 +1043,7 @@ package struct FramePlan: Sendable {
             }
         }
         clientDraws.reverse()
-        guard !omitted.isEmpty else {
-            recordAppearances()
-            return
-        }
+        guard !omitted.isEmpty else { return }
         var client = 0
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count - omitted.count)
@@ -1053,7 +1068,7 @@ package struct FramePlan: Sendable {
         counters.fillQuads = 0
         counters.shadowQuads = 0
         counters.backdropDraws = 0
-        resourceSummary.reset()
+        resourceSummary.resetUses()
         let summaryStart = sampleTime?()
         for (index, op) in ops.enumerated() {
             resourceSummary.record(
@@ -1070,10 +1085,10 @@ package struct FramePlan: Sendable {
         if let summaryStart, let sampleTime {
             resourceSummaryConstructionNs = sampleTime() - summaryStart
         }
-        recordAppearances()
     }
 
-    package mutating func appendTextureQuad(_ quad: TextureQuad) {
+    package mutating func appendTextureQuad(_ quad: TextureQuad, localDamage: PaintDamage? = nil) {
+        if let localDamage { resourceSummary.paintDamage[quad.layerId] = localDamage }
         append(.textureQuad(quad))
         counters.textureQuads += 1
     }

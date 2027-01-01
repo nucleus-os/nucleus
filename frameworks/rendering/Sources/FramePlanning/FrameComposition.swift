@@ -741,7 +741,8 @@ package struct FrameComposition: Sendable {
                     paintings.append(
                         FramePaintRequest(
                             layerID: quad.layerId, reference: reference,
-                            localDamage: quad.localPaintDamage, shown: shown,
+                            localDamage: plan.resourceSummary.paintDamage[quad.layerId],
+                            shown: shown,
                             extent: extent,
                             images: needImages(of: painting),
                             glyphLayout: allowsGlyphs ? painting?.glyphLayout : nil,

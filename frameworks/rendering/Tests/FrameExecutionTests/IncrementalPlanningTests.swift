@@ -272,6 +272,39 @@ import Testing
         #expect(first.plan.resourceSummary.textureReferences.count == 32)
     }
 
+    @Test func localPaintHistoryExpiresWithoutEditingGeometry() throws {
+        let store = try make(31, painted: true)
+        let compiler = CompiledScene()
+        var history = CompositionHistory()
+        let initial = try #require(store.publish())
+        history.drawing = .init(
+            draft(initial, store: store, compiler: compiler, history: history).plan)
+        history.format = .init(width: 512, height: 512, range: .standard)
+        history.isIntact = true
+        let rect = RenderRect(w: 0.5, h: 0.5)
+        var edit = Transaction(contextId: compositorContextId)
+        edit.paintReplacements = [.init(nodeId: 1, paint: .init(raw: 2), damage: [rect])]
+        try store.ingest(edit).get()
+        let partial = draft(
+            try #require(store.publish()), store: store, compiler: compiler, history: history)
+        let local = PaintDamage(rect: rect, paintings: [.init(raw: 1)])
+        #expect(partial.plan.resourceSummary.paintRequests.first?.localDamage == local)
+        history.drawing = .init(partial.plan)
+        edit.paintReplacements = [.init(nodeId: 1, paint: .init(raw: 3))]
+        try store.ingest(edit).get()
+        let snapshot = try #require(store.publish())
+        let full = draft(snapshot, store: store, compiler: compiler, history: history)
+        #expect(full.plan.reused && full.plan.work.rebound == 1)
+        #expect(full.plan.work.visited == 0 && full.plan.work.copied == 0)
+        #expect(full.plan.resourceSummary.paintDamage.isEmpty)
+        #expect(full.plan.resourceSummary.paintRequests.first?.localDamage == nil)
+        #expect(partial.plan.resourceSummary.paintRequests.first?.localDamage == local)
+        let fresh = PresentationWalk.buildFramePlan(
+            tree: snapshot.tree, damage: snapshot.damage, target: target, frame: full.plan.frame)
+        let expected = fresh.damage(since: partial.plan.drawn, preservesContents: true)
+        #expect(full.repair.damage.repair == expected.repair)
+    }
+
     @Test func replacementPreservesOldPaintsAndSharingKeepsThePlan() throws {
         let store = try make(128, painted: true)
         let compiler = CompiledScene()
@@ -467,6 +500,12 @@ import Testing
         #expect(!locked.reusable && locked.ops.isEmpty && locked.drawn.isEmpty)
         let subset = redraw(target, roots: [2])
         #expect(!subset.reused && subset.ops.count == 1)
+        let repeated = redraw(target, roots: [2, 1, 2, 2])
+        #expect(!repeated.reusable)
+        #expect(repeated.drawn.count == 4)
+        #expect(repeated.drawn[LayerAppearance(layer: 2, index: 0)]?.order == 0)
+        #expect(repeated.drawn[LayerAppearance(layer: 2, index: 1)]?.order == 2)
+        #expect(repeated.drawn[LayerAppearance(layer: 2, index: 2)]?.order == 3)
         #expect(!redraw(target, retain: false).reusable)
         for output in [UInt64(1), 2] {
             let size: UInt32 = output == 1 ? 1024 : 512

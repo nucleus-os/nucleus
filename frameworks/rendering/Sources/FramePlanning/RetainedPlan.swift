@@ -17,9 +17,9 @@ struct RetainedPlan: Sendable {
             2 * placement + MemoryLayout<Range<Int>>.stride
             + MemoryLayout<LayerAppearance>.stride * 4
             + MemoryLayout<(PaintContentHandle, Int)>.stride
-        let command =
-            MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
+            + MemoryLayout<(UInt64, PaintDamage)>.stride
             + DamageState.maximumPaintings * MemoryLayout<PaintContentHandle>.stride
+        let command = MemoryLayout<PlanOp>.stride + MemoryLayout<Int>.stride
         // Restricted roots may share a larger handle index than they draw.
         let binding = MemoryLayout<LayerContent>.stride
         guard bindings <= budget / binding, appearances <= (budget - bindings * binding) / layer
@@ -42,10 +42,9 @@ struct RetainedPlan: Sendable {
     let entries: Set<UInt64>?
     var revision: UInt64
     var sampled: Set<UInt64>
-    var localPaint: Set<UInt64> = []
 
     /// The stable traversal order includes layers clipped to nothing.
-    var positions: [UInt64: Int] = [:]
+    let positions: [UInt64: Int]
     var lastOpaque = -1
     // A clipped appearance keeps its slot. Only pages containing changed
     // drawings detach from the preceding plan.
@@ -151,6 +150,7 @@ struct RetainedPlan: Sendable {
             (roots?.count ?? 0) <= plan.appearances.count,
             snapshot.tree.layers.changed.count <= plan.appearances.count,
             plan.work.visited == plan.appearances.count,
+            plan.lastAppearance.count == plan.appearances.count,
             !plan.work.occluded, !plan.needsExtendedRange,
             !plan.resourceSummary.hasOtherTextures
         else { return nil }
@@ -163,10 +163,15 @@ struct RetainedPlan: Sendable {
         entries = roots.map(Set.init)
         revision = snapshot.revision
         sampled = snapshot.tree.layers.changed
+        positions = plan.lastAppearance
+        let behind = plan.behindWindow
+        let count = plan.appearances.count
+        pages.reserveCapacity((count + Self.pageSize - 1) / Self.pageSize)
+        var page: [DrawnAppearance?] = []
         var cursor = 0
         for owner in plan.appearances.indices {
             let id = plan.appearances[owner].id
-            guard id.index == 0 else { return nil }
+            let start = cursor
             var sawPaint = false
             while cursor < plan.ops.count && plan.owners[cursor] == owner {
                 let op = plan.ops[cursor]
@@ -176,17 +181,19 @@ struct RetainedPlan: Sendable {
                         let handle = quad.texture, handle.isValid, op.footprint != nil
                     else { return nil }
                     sawPaint = true
-                    if quad.localPaintDamage != nil { localPaint.insert(id.layer) }
                 }
                 cursor += 1
             }
-            positions[id.layer] = owner
+            if page.isEmpty { page.reserveCapacity(min(count - owner, Self.pageSize)) }
+            page.append(
+                plan.drawing(of: owner, commands: start..<cursor, order: owner, behind: behind))
+            if page.count == Self.pageSize {
+                pages.append(page)
+                page = []
+            }
         }
         guard cursor == plan.ops.count else { return nil }
-        for start in stride(from: 0, to: plan.appearances.count, by: Self.pageSize) {
-            let end = min(start + Self.pageSize, plan.appearances.count)
-            pages.append(plan.appearances[start..<end].map { plan.drawing($0.id) })
-        }
+        if !page.isEmpty { pages.append(page) }
     }
 }
 
@@ -208,7 +215,6 @@ extension CompiledView {
         {
             changes.formUnion(index.sampled)
             changes.formUnion(snapshot.tree.layers.changed)
-            changes.formUnion(index.localPaint)
             if let damage { changes.formUnion(damage.keys) }
             // Only the publisher can prove a content-only transition.
             // A skipped revision, a sample on either side or a local
@@ -217,7 +223,7 @@ extension CompiledView {
             if index.revision == snapshot.baseRevision, let damage {
                 for id in changes where snapshot.damage[id]?.bindingOnly == true {
                     guard let change = damage[id], change.flags.content,
-                        change.localContentRects == nil, !index.localPaint.contains(id),
+                        change.localContentRects == nil,
                         !index.sampled.contains(id), !snapshot.tree.layers.changed.contains(id)
                     else { continue }
                     if let owner = index.positions[id] {
@@ -240,23 +246,26 @@ extension CompiledView {
                 return next
             }
         }
-        var result = buildFramePlan(
-            damage: damage, target: target, frame: frame,
+        var result = PresentationWalk.lower(
+            tree: tree, compiled: self, damage: damage, target: target, frame: frame,
             rootContexts: rootContexts, rootLayerIDs: rootLayerIDs,
-            lockContexts: lockContexts, sampleTime: sampleTime)
-        if eligible {
-            result.retained = RetainedPlan(
+            lockContexts: lockContexts)
+        result.discardHiddenOperations(sampleTime: sampleTime)
+        if eligible,
+            let index = RetainedPlan(
                 result, snapshot: snapshot, target: target,
                 contexts: rootContexts, roots: rootLayerIDs)
-            if result.retained != nil {
-                result.seal(bindings: snapshot.tree.layers.bindings)
-                let visible = result.counters.textureQuads
-                if visible != paintedLayers {
-                    let hidden = paintedLayers - visible
-                    result.retained?.selectPaints(
-                        in: result.ops, excluding: hidden < visible ? hidden : nil)
-                }
+        {
+            result.retained = index
+            result.seal(bindings: snapshot.tree.layers.bindings)
+            let visible = result.counters.textureQuads
+            if visible != paintedLayers {
+                let hidden = paintedLayers - visible
+                result.retained?.selectPaints(
+                    in: result.ops, excluding: hidden < visible ? hidden : nil)
             }
+        } else {
+            result.recordAppearances()
         }
         return result
     }
@@ -324,7 +333,6 @@ extension FramePlan {
         next.rebound = rebound
         next.firstChange = .max
         next.visibilityChanged = false
-        next.localPaint = []
         var replacements: [PlanOperations.Edit] = []
         replacements.reserveCapacity(patch.ops.count)
         var cursor = 0
@@ -369,7 +377,6 @@ extension FramePlan {
                             of: owner, commands: source, order: placement, behind: [])
                     else { return nil }
                     result.counters.textureQuads += 1
-                    if quad.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                     next[placement] = value
                 }
                 next.visibilityChanged = true
@@ -388,7 +395,6 @@ extension FramePlan {
                 case (.textureQuad, .textureQuad(let rhs)):
                     guard rhs.role == .paint, rhs.layerId == id.layer, rhs.texture?.isValid == true
                     else { return nil }
-                    if rhs.localPaintDamage != nil { next.localPaint.insert(id.layer) }
                 case (.fillQuad, .fillQuad), (.visualStyle, .visualStyle),
                     (.shadowQuad, .shadowQuad):
                     break
@@ -416,6 +422,7 @@ extension FramePlan {
         next.updatePaints(
             from: self, index: index, to: result, patch: patch, paintedLayers: paintedLayers,
             layers: snapshot.tree.layers.count)
+        result.resourceSummary.paintDamage = patch.resourceSummary.paintDamage
         result.resourceSummary.seal(result.ops)
         guard
             RetainedPlan.fits(

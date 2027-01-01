@@ -4717,6 +4717,93 @@ both table updates and scrolling. Air stayed at one period. These are
 single launches. The Linux physical comparison, energy, modest hardware
 and attended motion checks remain open.
 
+##### Ordered commands during resize
+
+On January 1 UTC, repeated the [resize cost replay](#resize-render-cost-profile)
+in the deployed Linux lane on the i9-13900KF and RTX 4090, NVIDIA
+620.85.02 with .29, automatic clocks and ordinary desktop load. This
+is the CPU work of rendering a published scene to a dma-buf. It excludes
+UI publication, target allocation by the fixture and physical delivery.
+
+| Version | Changing target, M instructions | Planning | Composition | Draw construction | Fixed target, M instructions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `4a46dabc2` | 65.14 | 28.55 | 10.95 | 8.30 | 88.09 |
+| Frame-local paint history | 59.01 | 25.26 | 8.78 | 7.75 | 79.53 |
+| Also reuse the placement index and write ordered drawings directly | 55.15 | 21.41 | 8.78 | 7.75 | 79.20 |
+
+The changing target took 15.3% fewer render instructions and 25.0%
+fewer planning instructions. The fixed target took 10.1% fewer render
+instructions. It normally patches the plan, so it saw little benefit
+from changing how the initial index is built. Neither result establishes
+a latency gain.
+
+The previous texture command held optional damage with an array of
+earlier paints. Even with no local damage, the changing replay called
+the Swift copy and destroy helpers for `PlanOp` 18,182 and 15,362 times
+per step. Both calls disappeared after moving that history into the
+frame's resource summary. Plain copies remain. With a unique appearance
+per layer, the retained plan now uses the walk's index and writes
+drawings straight into its pages. Repeated appearances keep the ordinary
+dictionary comparison.
+
+Keep the bounded command pages. Building the repair index took 2.66 M
+instructions of the final 55.15 M. In the walk, joining the layer took
+3.46 M and direct calls to block copies took another 2.55 M. Check the
+walk's reads before changing page storage. The 35–40 M target remains open.
+
+**Repeat.** Run `collider test deployed-gpu-drm.linux-x86_64 --filter gpuDRM_resizeRender`.
+The builds above were `20270101T041101.147Z-2271100712`,
+`20270101T041650.433Z-2953626588` and `20270101T042139.237Z-2260137865`.
+Use the same Callgrind 3.27.1 procedure as the original replay, this
+time without cache simulation. Use the exact symbol for
+`TablePixels.measured` for both triggers. Local profiles in
+`.nucleus/profiles/resize-render/` are `callgrind.out.3310800`,
+`callgrind.out.3316366` and `callgrind.out.3325309` with suffixes
+`.1` (fixed) and `.2` (changing). Confirm zero and 80 calls to
+`attachOutputGeometry` respectively. Divide inclusive instructions in
+`LinuxRenderer.render` less `RenderCore.pollCompletedSubmissionSerial`
+by 80. Read `CompiledView.plan`, the outer `FrameComposition` initializer
+and `FrameDraws.draw` separately. Each variant warms ten steps and
+checks for no new paragraphs, glyph misses or repaints.
+
+**Correctness.** Linux run `20270101T042138.050Z-1720934493` passed 449
+planning, execution and renderer tests. Check that a paint replacement
+after a partial repaint discards the earlier history, visits and copies
+zero geometry, and leaves the old frame intact. Check the second use of
+a shared painting when repair skips the first and when culling removes
+it. Repeated roots keep separate order numbers. Compare clipped geometry,
+patches and damage with fresh plans. The `GPUViewTests` filter passed on
+Metal on the Studio in `20270101T042143.027Z-2091907296` and on deployed
+Vulkan in `20270101T042642.450Z-343907405`. This includes fresh pixel
+comparisons at 1×, 1.5× and 2× for resize and sparse table changes.
+
+**Display controls.** On January 1 UTC we ran `aTableChanges`,
+`mutationToPresentation` and `scrollAfterIdle` on the Linux seat and
+the Mac display, adding `denseResize` on Mac. One launch per control,
+fixed 120 Hz on both hosts, ordinary
+desktop load with automatic clocks. Linux used the 4090 for rendering
+and scanout at 3840 × 2160 on HDMI-A-2 with the powersave governor and
+performance preference. The Studio used the M2 Ultra at 5120 × 2880.
+For the 250 ordinary table edits, both showed and retired all 250
+submissions with no full rebuilds, glyph misses or discards.
+
+| Run | Callback to submit median / p99 ms | Callback to presentation median ms | Maximum interval ms | Timing source |
+| --- | ---: | ---: | ---: | --- |
+| Linux `20270101T042546.076Z-2481632321` | 2.57 / 3.62 | 9.52 | 8.33 | Estimate |
+| Studio `20270101T042518.377Z-342594087` | 3.26 / 5.62 | 15.85 | 8.33 | Drawable |
+
+Each host showed all 360 submissions of each of the five edit controls.
+The Studio's plain edit had one 16.67 ms interval. Linux reported 720
+scroll presentations and estimated 9.94 ms to the first after idle. The
+Studio timed 718 of 720 scroll submissions. Its first timestamp was
+39.82 ms after resume, leaving the first edit's latency unknown. The
+Studio's dense resize recorded 12 samples with intermediate images,
+27 layouts, aligned final corners and no dark or missing samples.
+These measurements do not time
+submission of the intermediate sizes. The 4 ms resize goal, energy and
+an Air repeat remain open. The Air was offline. All three Linux session
+handoffs returned without a flip timeout or empty dequeue warning.
+
 ##### Linux frame wake and main turn
 
 A frame callback reaches the application's edit through four thread
