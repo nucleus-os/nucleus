@@ -134,20 +134,23 @@ implementation and qualification records.
 
 ## File modifications
 
-- Use native tools for reviewable manual changes. Codex calls `apply_patch`
-  directly. If the native tools lack a delete or rename operation, either
-  agent may use a standalone `rm` or `mv` with explicit file paths.
-- Never create or edit file contents through shell commands, redirects,
-  heredocs or scripts for manual changes. If an edit fails, reread the
-  file and retry with corrected context. Never bypass a denial. If you
-  made an unauthorized shell edit, stop and tell the user.
-- Explain any automated change before running it and inspect the diff
-  afterward. Allowed operations include standard formatting, repository
-  generation, dependency management, semantic refactoring, binary asset
-  processing and repetitive bulk transformations. Applying the same
-  compiler fix at many sites qualifies. Several distinct edits do not.
+- Make targeted edits with the native edit tools, so that each change
+  renders for review. Claude Code uses Edit and Write. Codex calls
+  `apply_patch` directly. A targeted edit is any change you write out
+  yourself, however many files it touches.
+- Never write file content through the shell for such an edit: no
+  redirects, heredocs, in-place editors or inline scripts. If an edit
+  fails, reread the file and retry with corrected context. Never work
+  around a denial. If you made an edit through the shell, stop and tell
+  the user.
+- Use commands for mechanical work: moving, copying and deleting files,
+  formatting, generation, dependency management, semantic refactoring,
+  binary assets, and one transformation applied across many files, such
+  as a rename or the same compiler fix at every site. Say what a bulk
+  change will do before running it and inspect the diff afterward.
+- Never discard uncommitted changes with Git, as `git restore` and
+  `git reset --hard` do. Undo your own edit with the edit tool.
 - Use the shell for inspection, searches, diagnostics and output capture.
-  Run builds, tests, benchmarks and commits separately from manual edits.
 
 ## Working in the repository
 
