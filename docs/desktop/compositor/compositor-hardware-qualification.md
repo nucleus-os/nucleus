@@ -2009,6 +2009,49 @@ input afterwards. No capture or checksum was taken.
   logind's delay lock until its time ran out. Nucleus held none.
 - The session quit at the first request and released the display.
 
+### Timeout entering a test session on 2027-01-01 UTC
+
+Open. The RTX 4090 display showed a black console with a flip timeout
+on entry to the [accessibility controls](../../frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display).
+All three invocations passed their application checks but failed clean
+handoff. Ubuntu kernel 7.3.0-15-generic, paired NVIDIA 620.85.02 modules,
+HDMI-A-2 at 3840 × 2160 and 120 Hz. The driver verifier matched the
+loaded build IDs and vblank setting with 7.3.0-23-generic as the stock
+recovery installation. No recovery boot was attempted.
+
+| Trace or run | Time of head 0 timeout, monotonic seconds | Delay until warning | Compositor blocked | logind blocked |
+| --- | ---: | ---: | ---: | ---: |
+| `20270101T032714.360Z` | 247885.013106 | 116 ms | 3.070 s | 3.026 s |
+| `20270101T032809.947Z-1546724944` | 247903.061118 | 115 ms | Untraced | Untraced |
+| `20270101T033024.831Z` | 248017.110131 | 108 ms | 3.072 s | 3.023 s |
+
+In both traces the main compositor thread and logind left uninterruptible
+sleep within 2 ms of the kernel message. The NVIDIA modeset worker slept
+for 3.142 and 3.131 s. The application process started over a second
+after the timeout. The boot journal also records the timeout before
+these changes, including at 244672.469160 s.
+
+The blocking `nv_drm_atomic_commit` waits three seconds for an empty
+flip list and drains it on expiry. In all three runs the subsequent
+warning came from `nv_drm_event_callback` through
+`nv_drm_handle_flip_occurred` to the empty dequeue at
+`nvidia-drm-crtc.h` line 395. This is consistent with a late callback.
+The traces do not establish which commit it belongs to or why the
+worker stalled. No Xid appeared during the runs.
+
+Compare `journalctl -k -b -o short-monotonic` with the seat trace.
+Before changing the driver or compositor, capture the blocked kernel
+stacks and correlate display ownership, the blocking commit and the
+modeset worker's callback across the VT switch. Compare stock and
+enhanced modules on the same mode when available. Require entry and
+return without a timeout or empty dequeue.
+
+```sql
+SELECT t.name, s.ts/1e9 AS start_s, (s.ts+s.dur)/1e9 AS end_s, s.dur/1e6 AS ms
+FROM thread_state s JOIN thread t USING(utid)
+WHERE s.state='D' AND s.dur>2000e6;
+```
+
 ## Cursor and presentation independence
 
 The desktop [authorizes each cursor](../../../desktop/compositor/Sources/CompositorServer/DisplayPlanes.swift)
