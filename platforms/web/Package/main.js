@@ -4,7 +4,7 @@ import { SwiftRuntime } from "./runtime.mjs"
 import { applicationLifetime, frameRequests, launchApplication } from "./application.js"
 import { bindDocument } from "./document.js"
 import { canvasSurface } from "./canvas.js"
-import { startGraphite, drawInto, graphiteSession } from "./graphite.js"
+import { startGraphite, drawInto, graphiteSession, requestHardwareAdapter } from "./graphite.js"
 import { bind } from "./bindings.js"
 
 const status = document.querySelector("aside")
@@ -28,16 +28,7 @@ async function start() {
     signal.throwIfAborted()
     let recover
     async function acquire() {
-        // Chromium can return null while its GPU process initializes.
-        // Retry on the next browser frame without selecting a software adapter.
-        const options = { powerPreference: "high-performance" }
-        let adapter = await navigator.gpu.requestAdapter(options)
-        if (!adapter) {
-            await new Promise(requestAnimationFrame)
-            signal.throwIfAborted()
-            adapter = await navigator.gpu.requestAdapter(options)
-        }
-        if (!adapter || adapter.info.isFallbackAdapter) throw Error("Hardware WebGPU is unavailable.")
+        const adapter = await requestHardwareAdapter(signal)
         const device = await adapter.requestDevice()
         device.lost.then(info => {
             if (signal.aborted) return

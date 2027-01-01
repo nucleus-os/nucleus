@@ -7,23 +7,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 )
 
-func baseFlags(sk, port, rendering string) []string {
-	flags := []string{
-		"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
-		"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
-		"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", "-I" + rendering,
-		rendering + "/GraphiteDevice.cpp", rendering + "/WebGraphite.cpp", "-I" + sk + "/third_party/libpng",
-		"--embed-file", sk + "/resources/fonts/Roboto-Regular.ttf@/font.ttf",
-		"-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH", "-sSTACK_SIZE=1048576",
-		"-sENVIRONMENT=web", "-sEXPORTED_RUNTIME_METHODS=HEAPU8", "--no-entry",
-	}
-
-	for _, a := range strings.Fields("skia skcms skshaper skunicode_icu skunicode_core icu harfbuzz freetype2 png zlib") {
-		flags = append(flags, sk+"/out/lib"+a+".a")
-	}
-	return flags
-}
-
 func (a application) objects() []string {
 	names := slices.Clone(a.Frame)
 	names = append(names, a.UI...)
@@ -51,7 +34,8 @@ func (a application) link() []string {
 	const render = "/repo/" + rendering
 	bridge := "/repo/" + webrender.Bridge(a.Modules)
 	const runtime = "/sdk/emscripten"
-	flags := baseFlags("/skia", "/port", strings.TrimSuffix(render, "/"))
+	flags := append(webrender.GraphiteFlags(render), render+"WebGraphite.cpp", "-I/skia/third_party/libpng",
+		"--embed-file", "/skia/resources/fonts/Roboto-Regular.ttf@/font.ttf", "-sENVIRONMENT=web")
 	flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser", "-lswiftObservation", "-lswiftSynchronization")
 	for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 		flags = append(flags, "/render/"+obj+".o")

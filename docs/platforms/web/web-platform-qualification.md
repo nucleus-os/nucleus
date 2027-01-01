@@ -5,6 +5,8 @@ the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
 observations separate from acceptance. Full Swift controls, portable
 frame preparation and the GPU-disabled recording host passed in Chromium.
 The published WebGPU checks cover first-frame correctness on Chromium.
+The separate [worker graphics check](#worker-graphics) covers threaded
+submission and recovery with the production Graphite device bridge.
 Broader browser services and display timing remain unqualified.
 
 The [threaded SDK](web-render-concurrency-plan.md) is the sole application
@@ -219,8 +221,8 @@ concurrency disabled and Synchronization enabled. The pinned configuration
 otherwise fails to import Synchronization. Pass pthread, atomics and
 bulk-memory options through the Clang importer. This required no upstream
 patch. The cancellation result covers an explicit executor with one job.
-General task scheduling, actor hops, suspension, browser callbacks and
-worker graphics remain unverified. Emscripten warns about the cost of
+General Swift task scheduling, actor hops, suspension and browser callbacks
+remain unverified. Emscripten warns about the cost of
 growing shared memory for JavaScript access. This check measures no timing.
 
 ### Shared snapshot handoff
@@ -269,7 +271,58 @@ from 16,777,216 to 24,248,320 bytes. The table counts retained payload
 and publication metadata separately from heap capacity. It measures no
 GPU residency or frame latency. These controls use explicit pthread
 entry points, cooperative shutdown and a polling browser harness.
-Worker graphics, general executor scheduling and forced teardown remain open.
+General executor scheduling and forced teardown remain open.
+
+### Worker graphics
+
+Use hardware WebGPU on Linux x86_64. Run the [worker check](../../../collider/internal/webgraphics/graphics.go)
+explicitly. It builds the pthread Skia archives with the same Emdawn port
+as the application. It reads Swift annotations from the threaded SDK and
+links the [device bridge](../../../platforms/web/Sources/WebRendering/GraphiteDevice.cpp)
+without a Swift application. The current external SDK has no worker option.
+
+```sh
+collider plan web.threads.graphics
+collider build web.threads.graphics --output web.threads.graphics:record=.nucleus/worker-graphics.json
+```
+
+Check that the hardware task executed before recording new evidence.
+Use the CLI's isolated loopback server and a disposable Chrome profile.
+The [document](../../../platforms/web/qualification/threads/graphics.js)
+transfers each unused canvas through a MessagePort to an
+[Emscripten pthread](../../../platforms/web/qualification/threads/graphics.cpp).
+Require shared Wasm memory and cross-origin isolation on both sides.
+
+1. In a [worker animation callback](../../../platforms/web/qualification/threads/worker.js),
+   clear an RGBA8 texture red. Blend blue at alpha 128 over the right half
+   using WebGPU, then repeat with Graphite on the same device. Copy each
+   result to the current canvas texture before yielding. Sample two interior
+   pixels from the copy on the worker only. Expect opaque red and
+   `[127, 0, 128, 255]` within one code value. Await queue completion and
+   drain Graphite before accepting each frame.
+2. Inject a hide message with a callback pending. Require cancellation,
+   no new draw while hidden and correct pixels at the resumed size.
+   Attach a replacement canvas with a submission outstanding, then destroy
+   the device during another submission. Reject both stale results and
+   require matching pixels after each replacement.
+3. Trace Emscripten's JavaScript proxy function on the worker. Require
+   one asynchronous bootstrap call and zero further calls through teardown.
+   Revalidate this hook and the pthread lookup against new Emscripten pins.
+
+Run `20270101T000118.496Z-4122785963` found two synchronous `fd_write`
+calls from Skia logging failed maps during device loss. Routing the
+platform log sink to the calling thread's console preserved diagnostics
+and removed both calls. Run `20270101T000349.755Z-1110686126` passed
+on Linux with headless Chrome 159.0.8154.58, NVIDIA Lovelace, driver
+620.85.02, Emscripten 7.0.5 (`0c579737e35d`), Skia `b91e0874186d` and
+Dawn `dfc836b2dea3`. Both 300×150 controls passed, followed by 120×48
+after resume and 96×64 after each replacement. Six Graphite submissions
+across two device generations left no outstanding work.
+
+This check forces Vulkan and uses synthetic visibility and size messages.
+It establishes worker correctness in that configuration. Check the real
+document lifecycle, browser defaults, application integration, independent
+progress and display timing separately.
 
 ## Portable frame preparation
 
@@ -281,10 +334,13 @@ text service pulled in the actor executor through isolated cleanup.
 Keeping line geometry and glyph positions separate preserved native
 cleanup and the runtime import boundary.
 
-Swift 6.4.3 and Chromium 159.0.8154.59 matched the Linux reference.
-The reactor exported memory, `_initialize`, `submitFrame` and
-`completeFrame` with 22 initial pages. Check the following workload
-again when selecting a drawing backend.
+Run `20270101T000708.287Z-2585057864` matched the Linux reference with
+Swift 6.4.4 and Chromium 159.0.8154.59. The reactor exported memory,
+`_initialize`, `submitFrame` and `completeFrame` with 23 initial pages.
+Use the nonisolated array identity helper for both snapshot buffers and
+binding pages. An actor-isolated buffer closure in `SnapshotStorage.bindings`
+introduced an executor check and the rejected `clock_res_get` import.
+Check the following workload again when selecting a drawing backend.
 
 - Compile the four-layer revision through the production publication
   owner. Hold the first plan, skip one publication and verify the new

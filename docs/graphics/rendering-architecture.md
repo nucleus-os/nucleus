@@ -672,6 +672,13 @@ shared storage and return capacity asynchronously. Only the worker owns
 the transferred canvas, Graphite and WebGPU objects. It samples published
 animations on its own callbacks, even when a UI turn runs long.
 
+The [worker surface](../../platforms/web/Runtime/worker-surface.js) owns
+the transferred context. Size and visibility updates invalidate callbacks
+scheduled against old geometry. Detach unconfigures the canvas and retires
+pending completions. The [Graphite session](../../platforms/web/Runtime/graphite.js)
+tracks device replacement separately. Route Skia diagnostics directly to
+the local console so reporting a lost device cannot wait on the document.
+
 Preserve the same frame and repair rules through the move. A canvas gives
 each frame a fresh texture. Draw changes into a retained image owned by
 the renderer, then copy the complete image to the canvas. Acquire the

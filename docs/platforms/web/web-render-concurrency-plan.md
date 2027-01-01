@@ -1,6 +1,6 @@
 # Web render concurrency
 
-Status: active. Phases 1 and 2 passed in isolated Chromium probes. Phase 3
+Status: active. Phases 1–3 passed in isolated Chromium probes. Phase 4
 is next. The current SDK still draws on the document thread. Completing
 this plan is required for [Web Phase 6](bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 
@@ -68,16 +68,18 @@ abruptly terminating a worker will run finalizers or release GPU uses.
 
 ## Phase 3 — Establish worker graphics
 
-Transfer an unused canvas to the worker as an OffscreenCanvas.
-Initialize Graphite and Emdawn there against the
-browser's WebGPU implementation. Deliver worker animation callbacks,
-resize and visibility changes without synchronous calls back to the UI.
-Acquire, encode and submit in the same drawing turn.
+Complete. The [hardware check](web-platform-qualification.md#worker-graphics)
+passed on a real Emscripten pthread. WebGPU and Graphite drew matching
+reference pixels through a transferred OffscreenCanvas. A worker animation
+callback acquired, encoded and submitted each frame before yielding.
+The worker handled synthetic visibility and size changes, retired the old
+canvas with work pending and recovered from explicit device destruction.
+Skia logs now stay on the calling thread. The trace recorded no Emscripten
+JavaScript proxies during drawing or recovery.
 
-**Gate.** Verify real GPU drawing, asynchronous completion, canvas
-replacement and device recovery. Distinguish worker API availability
-from binding or renderer failures. Retry with a changed browser, binding
-or backend when the failing control passes.
+Keep this control independent of Swift application startup. Recheck the
+pthread bootstrap and proxy trace when changing Emscripten. Actual DOM
+lifecycle events and interaction belong to Phase 4.
 
 ## Phase 4 — Integrate a NucleusUI application
 
