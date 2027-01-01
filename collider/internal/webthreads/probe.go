@@ -81,8 +81,7 @@ func Probe(name string, web webframework.Modules) task.Task {
 				}
 				// Declare the actual runtime ABI. A Synchronization module alone
 				// also exists in the single-threaded portable Swift SDK.
-				flags := append(webframework.Flags("/sdk"), "-D", "NUCLEUS_WASM_PTHREADS",
-					"-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory", "-I", "/work")
+				flags := slices.Concat(webframework.Flags("/sdk"), webframework.PthreadFlags(), []string{"-I", "/work"})
 				for _, module := range modules {
 					sources, err := web.Sources(env.Workspace, module)
 					if err != nil {
@@ -100,7 +99,7 @@ func Probe(name string, web webframework.Modules) task.Task {
 					flags = append(flags, "/repo/"+fixture+"Snapshot.swift")
 				} else {
 					flags = append(flags, "/repo/"+fixture+"Probe.swift")
-					link = append(link, "-DPROBE_SWIFT", "-Wl,--export=countVisits")
+					link = append(link, "-DPROBE_SWIFT", "-Wl,--export=countVisits", "-lswiftObservation")
 				}
 				flags = append(flags, "-o", "Probe.o")
 				if err = w.Run(task.Compile, "/work", webframework.Compiler, flags...); err != nil {

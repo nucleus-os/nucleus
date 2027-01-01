@@ -23,23 +23,30 @@ import (
 )
 
 const Name = "web.javascriptkit"
+const Threaded = "web.threads.javascriptkit"
 
-func Task() task.Task {
-	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
-		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{websdk.Name, webcompiler.Name}, Outputs: []string{"tree"},
+func Task(name string) task.Task {
+	sdk := websdk.Name
+	if name == Threaded {
+		sdk = websdk.Threaded
+	}
+	return linuxroot.Base.Reads(task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{sdk, webcompiler.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			compiler, err := env.Digest(webcompiler.Name, "tree")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			digest, err := env.Digest(websdk.Name, "tree")
+			digest, err := env.Digest(sdk, "tree")
 			return identity.Inputs{Arguments: []string{webcompiler.Emscripten.SHA256, bindings.KitRevision, bindings.KitDigest},
-				Consumed: map[string]string{websdk.Name + ":tree": digest, webcompiler.Name + ":tree": compiler}}, err
-		}, Run: build})
+				Consumed: map[string]string{sdk + ":tree": digest, webcompiler.Name + ":tree": compiler}}, err
+		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+			return build(ctx, env, dir, sdk)
+		}})
 }
 
-func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-	sdk, err := env.Tree(ctx, websdk.Name)
+func build(ctx context.Context, env *task.Env, dir, runtimeSDK string) (map[string]string, error) {
+	sdk, err := env.Tree(ctx, runtimeSDK)
 	if err != nil {
 		return nil, err
 	}
@@ -90,6 +97,11 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 		"-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus",
 		"-whole-module-optimization", "-O", "-I", "bindings", "-module-alias", "WasmLibc=EmscriptenLibc",
 		"-emit-object", "-avoid-emit-module-source-info"}
+	cflags := []string{"--target=wasm32-unknown-emscripten", "--sysroot=" + sys, "-O2"}
+	if runtimeSDK == websdk.Threaded {
+		flags = append(flags, "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory")
+		cflags = append(cflags, "-pthread", "-matomics", "-mbulk-memory")
+	}
 	for _, name := range []string{"JavaScriptKit", "JavaScriptEventLoop"} {
 		c := "_C" + name
 		src := "Sources/" + c
@@ -114,8 +126,8 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 				return nil, err
 			}
 		}
-		if err := compile(ctx, env, root, c, "/work/install/bin/clang", "--target=wasm32-unknown-emscripten", "--sysroot="+sys,
-			"-O2", "-I", include, "-c", input, "-o", "bindings/"+c+".o"); err != nil {
+		if err := compile(ctx, env, root, c, "/work/install/bin/clang",
+			append(cflags, "-I", include, "-c", input, "-o", "bindings/"+c+".o")...); err != nil {
 			return nil, err
 		}
 		flags = append(flags, "-I", include)
@@ -130,7 +142,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 			if e.IsDir() && strings.HasSuffix(path, ".docc") {
 				return filepath.SkipDir
 			}
-			// Only the single-threaded executor is supported by this SDK.
+			// JavaScriptKit owns the document loop. Emscripten owns the render pthread.
 			if name == "JavaScriptEventLoop" && (strings.HasPrefix(e.Name(), "WebWorker") || e.Name() == "JSRemote.swift" || e.Name() == "JSSending.swift") {
 				return nil
 			}

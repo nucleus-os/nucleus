@@ -66,7 +66,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 	out := w.Dir + "/out"
 	var cpp, link []string
 	args := []string{"-c"}
-	for _, arg := range a.link() {
+	for _, arg := range a.link("web", fallback, "out/app.mjs") {
 		switch {
 		case strings.HasSuffix(arg, ".cpp"):
 			cpp = append(cpp, arg)

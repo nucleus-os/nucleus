@@ -95,7 +95,7 @@ func (a application) build(ctx context.Context, env *task.Env, dir string) (map[
 	if err = webrender.HeaderView(dir, sdk); err != nil {
 		return nil, err
 	}
-	if err = a.compile(ctx, env, w); err != nil {
+	if err = a.compile(ctx, env, w, webrender.Name); err != nil {
 		return nil, err
 	}
 	if err = os.Mkdir(dir+"/out", 0755); err != nil {
@@ -118,9 +118,9 @@ func (a application) hostFlags() []string {
 	return append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 }
 
-func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace) error {
+func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace, renderer string) error {
 	run := func(args []string) error { return w.Run(task.Compile, "/work", webframework.Compiler, args...) }
-	render, err := env.Tree(ctx, webrender.Name)
+	render, err := env.Tree(ctx, renderer)
 	if err != nil {
 		return err
 	}
@@ -140,6 +140,10 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		return err
 	}
 	flags := a.hostFlags()
+	if renderer == webrender.Threaded {
+		flags = append(flags, webframework.PthreadFlags()...)
+		flags = append(flags, "/repo/"+assembly+"WorkerRenderer.swift")
+	}
 	for _, file := range a.sources() {
 		flags = append(flags, "/repo/"+file)
 	}

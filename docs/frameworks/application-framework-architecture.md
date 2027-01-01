@@ -63,7 +63,8 @@ Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 
 Check the selected SDK before using new features. NucleusUI tracks model
 reads with Swift Observation on native targets and today's single-threaded
-browser runtime. The [threaded SDK requires safe Observation locks](../platforms/web/web-platform-qualification.md#application-module-availability).
+browser runtime. The [threaded application check](../platforms/web/web-platform-qualification.md#application-module-availability)
+uses the same registrar with pthread mutexes on wasm32.
 Keep model tracking on the UI owner and publish immutable drawing state.
 Views that conform to `ViewPropertyUpdating` observe their models in
 [property updates](ui/bitmeadow-ui-api-contract.md#automatic-observation).

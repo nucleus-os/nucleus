@@ -27,6 +27,7 @@ extern "C" void *retainObject(void *);
 extern "C" int countVisits(void *);
 extern "C" int readObject(void *);
 extern "C" void releaseObject(void *);
+extern "C" void checkRegistrar(void *, bool);
 int visitObject(void *p) {
     void *owned = retainObject(p);
     int value = readObject(owned);
@@ -62,6 +63,9 @@ void *exercise(void *raw) {
     ++ready;
     grownSize.wait(0);
     if (emscripten_get_heap_size() != grownSize.load()) abort();
+#ifdef PROBE_SWIFT
+    checkRegistrar(job.object, job.id == 1);
+#endif
     for (int i = 0; i < iterations; ++i) {
         if (visitObject(job.object) != 42 || local != job.id) abort();
         pthread_mutex_lock(&lock);

@@ -37,7 +37,7 @@ export function workerSurface() {
             if (width !== canvas.width) canvas.width = width
             if (height !== canvas.height) canvas.height = height
         },
-        // Take the texture and submit synchronously in this callback. Only
+        // Acquire only for new pixels. Submit synchronously in this callback. Only
         // completion may yield. A retired generation cannot publish a result.
         frame(owner, submit) {
             if (!visible || !context || !canvas.width || !canvas.height) return Promise.resolve(false)
@@ -52,7 +52,7 @@ export function workerSurface() {
                 const id = requestAnimationFrame(time => {
                     pending = null
                     try {
-                        const completion = submit(context.getCurrentTexture(), time)
+                        const completion = submit(() => context.getCurrentTexture(), time)
                         Promise.resolve(completion).then(
                             result => resolve(current === generation && result),
                             error => current === generation ? reject(error) : resolve(false))

@@ -93,7 +93,8 @@ export async function run(app, port) {
         const initial = await acquire()
         async function check() {
             const device = session?.device ?? initial
-            const complete = await surface.frame(device, (target, time) => {
+            const complete = await surface.frame(device, (acquireTexture, time) => {
+                const target = acquireTexture()
                 if (!Number.isFinite(time) || target.width !== size.width || target.height !== size.height)
                     throw Error("Incorrect worker frame geometry or timestamp")
                 paint(device, target, session && app)
@@ -124,8 +125,8 @@ export async function run(app, port) {
 
         phase = "canvas replacement"
         const next = await receive("replace")
-        const stale = await surface.frame(initial, target => {
-            paint(initial, target, app)
+        const stale = await surface.frame(initial, acquireTexture => {
+            paint(initial, acquireTexture(), app)
             const fence = session.fence()
             surface.attach(next.target)
             return fence
@@ -136,8 +137,8 @@ export async function run(app, port) {
         await check()
 
         phase = "device replacement"
-        const [published, replaced, loss] = await surface.frame(initial, target => {
-            paint(initial, target, app)
+        const [published, replaced, loss] = await surface.frame(initial, acquireTexture => {
+            paint(initial, acquireTexture(), app)
             const fence = session.fence()
             initial.destroy()
             const recovery = session.replace(initial, acquire)

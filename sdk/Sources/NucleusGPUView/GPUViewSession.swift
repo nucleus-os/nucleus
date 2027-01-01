@@ -3,6 +3,7 @@
 // window's device, `openDevice(for:shaders:)`, and a `GPUViewLoan` that lends
 // an image to the window, with `makeLentTexture(_:)` for the image itself.
 
+#if !NUCLEUS_WASM_PTHREADS
 internal import GPUViewLifecycle
 internal import NucleusGPU
 internal import NucleusUI
@@ -89,3 +90,4 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
         try image.loan.present(image.texture, from: device, on: viewport)
     }
 }
+#endif

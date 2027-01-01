@@ -30,19 +30,19 @@ func frameworkObjects(names []string) []string {
 	return objects
 }
 
-func (a application) link() []string {
+func (a application) link(environment, fontPath, output string) []string {
 	const render = "/repo/" + rendering
 	bridge := "/repo/" + webrender.Bridge(a.Modules)
 	const runtime = "/sdk/emscripten"
 	flags := append(webrender.GraphiteFlags(render), render+"WebGraphite.cpp", "-I/skia/third_party/libpng",
-		"--embed-file", "/skia/resources/fonts/Roboto-Regular.ttf@/font.ttf", "-sENVIRONMENT=web")
+		"--embed-file", "/skia/resources/fonts/Roboto-Regular.ttf@/font.ttf", "-sENVIRONMENT="+environment)
 	flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser", "-lswiftObservation", "-lswiftSynchronization")
 	for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 		flags = append(flags, "/render/"+obj+".o")
 	}
 	const exports = "-sEXPORTED_FUNCTIONS=_closeUI,_installWebHost,_webHostStarted,_webEvent,_prepareUIFrame,_uiFrame,_releaseWebImages"
-	flags = append(flags, "--embed-file", fallback+"@/fallback.ttf", "Client.o")
+	flags = append(flags, "--embed-file", fontPath+"@/fallback.ttf", "Client.o")
 	flags = append(flags, exports, "/host/WebHost.o", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "--js-library", "/kit/imports.js", "/kit/JavaScriptKit.o", "/kit/JavaScriptEventLoop.o", "/kit/_CJavaScriptKit.o", "/kit/_CJavaScriptEventLoop.o")
 	flags = append(flags, a.objects()...)
-	return append(flags, "-I"+bridge, "-I"+bridge+"/include", "-I"+webrender.Include, "Paint.o", "/render/Drawing.o", runtime+"/wasm32/swiftrt.o", "-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx", "-lswift_StringProcessing", "-lswiftCommandLineSupport", "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8", "-o", "out/app.mjs")
+	return append(flags, "-I"+bridge, "-I"+bridge+"/include", "-I"+webrender.Include, "Paint.o", "/render/Drawing.o", runtime+"/wasm32/swiftrt.o", "-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx", "-lswift_StringProcessing", "-lswiftCommandLineSupport", "-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8", "-o", output)
 }

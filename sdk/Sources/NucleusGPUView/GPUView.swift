@@ -49,7 +49,11 @@ public struct GPUViewSize: Sendable, Equatable, Hashable {
 /// can throw before it sets a stored property.
 public protocol GPUViewRenderer: ~Copyable {
     /// The values one frame needs, taken on the UI actor.
+    #if NUCLEUS_WASM_PTHREADS
+    associatedtype Content: Sendable
+    #else
     associatedtype Content
+    #endif
     /// Resources of one image, such as its depth, intermediate targets and
     /// uniforms. The view never lends them again while the GPU or the window
     /// uses them, so `draw` can write them at once.
@@ -124,9 +128,14 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
             host: { [weak viewport] in viewport?.gpuViewHost ?? .empty },
             prepare: { [weak self, weak viewport] target in
                 self?.observeDevice()
+                #if NUCLEUS_WASM_PTHREADS
+                return DeviceViewSession(
+                    target: target, shaders: shaders, prepare: prepare, viewport: viewport)
+                #else
                 let prepared = try await prepareGPUView(
                     target: target, shaders: shaders, prepare: prepare)
                 return DeviceViewSession(prepared, viewport: viewport)
+                #endif
             })
     }
 

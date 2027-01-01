@@ -10,6 +10,7 @@ public typealias GPUViewDevice = WebGPUDevice
 
 typealias GPUViewTarget = WebWindowDevice
 
+#if !NUCLEUS_WASM_PTHREADS
 func openDevice(for target: GPUViewTarget, shaders: GPUViewShaders) throws -> GPUViewDevice {
     try WebGPUDevice(
         device: target.handle, shaders: shaders.load(), uniformBuffers: shaders.uniformBuffers,
@@ -55,6 +56,8 @@ final class GPUViewLoan {
         isReturned = false
     }
 }
+
+#endif
 
 extension ExternalImageView {
     /// Where this view's window takes frames.

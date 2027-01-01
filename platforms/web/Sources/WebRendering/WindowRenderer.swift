@@ -1,15 +1,12 @@
 import CompositionWebGPU
 internal import FrameExecution
-import Layers
 internal import NucleusGraphics
 import NucleusRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 
-/// Has the page's one window show its scene, drawn as every host draws. It
-/// outlives the devices it draws with: what a frame shows and still lacks is
-/// known without one.
-@MainActor
+/// Created, used and destroyed on the drawing owner. The mutable UI tree
+/// never enters the renderer. A publication holds its own resource leases.
 final class WindowRenderer {
     /// What asking for a frame came to, as the page is told.
     enum Outcome: Int32 {
@@ -44,8 +41,6 @@ final class WindowRenderer {
 
     private static let output: UInt64 = 1
 
-    private let store: RetainedTreeStore
-    private let lent: WebExternalImages
     private let admission = FrameAdmission()
     private var scene = CompiledScene()
     private var composer: WebFrameComposer?
@@ -53,12 +48,6 @@ final class WindowRenderer {
     private var pictures: UInt64 = 0
     private var serial: UInt64 = 0
     private var device: UInt64 = 0
-
-    init(store: RetainedTreeStore, lent: WebExternalImages) {
-        self.store = store
-        self.lent = lent
-        prepare()
-    }
 
     /// Begin what the first frame would wait for, where the page has a device.
     private func prepare() {
@@ -75,18 +64,16 @@ final class WindowRenderer {
         admission.oweEveryOutput()
     }
 
-    /// Whether the scene has room for another revision. Where it has none and
-    /// none will be let go of, the one kept to compare with is.
-    func hasRoom() -> Bool {
-        if store.canPublish() { return true }
-        if store.snapshotUsage.pending == 0 { scene = CompiledScene() }
-        return false
-    }
+    func dropBaseline() { scene = CompiledScene() }
 
     /// Show the scene as it is now on a canvas of `size`. `isOwed` says that the
     /// canvas shows nothing any more, so that it needs a frame of whatever is
     /// there.
-    func draw(_ size: OutputTargetMetadata, isOwed: Bool) -> Outcome {
+    func draw(
+        _ size: OutputTargetMetadata, isOwed: Bool, publication: ScenePublication,
+        resources: SwiftResourceHost, generations: [UInt64: UInt64], next: UInt64,
+        image: (UInt64) -> WebGPUImage?
+    ) -> Outcome {
         prepare()
         guard let composer else { return .retry }
         let target = RenderTargetAssembly.make(size)
@@ -98,27 +85,13 @@ final class WindowRenderer {
         } else if isOwed {
             admission.oweEveryOutput()
         }
-        guard
-            let publication = store.publishScene(
-                rootContexts: [Self.output: [.init(raw: Layers.ContextID.root.rawValue)]])
-        else { preconditionFailure("Another publisher consumed the browser frame credit") }
         let snapshot = publication.scene
         evict(admission.adopt(snapshot))
-        scene.update(snapshot, paints: store.resourceHost.paintContents)
-        if composer.update(from: store.resourceHost, of: scene) { pictures += 1 }
-        let outcome = draw(publication, with: composer)
-        if outcome.rawValue >= 0, admission.everyOutputShows(store.revision) {
-            store.markPresented()
-        }
-        return outcome
-    }
-
-    private func draw(
-        _ publication: ScenePublication, with composer: WebFrameComposer
-    ) -> Outcome {
+        scene.update(snapshot, paints: resources.paintContents)
+        if composer.update(from: resources, of: scene) { pictures += 1 }
         let output = Self.output
         let held = Held(
-            pictures: pictures, lent: lent.generations,
+            pictures: pictures, lent: generations,
             history: composer.stores.history(of: output))
         let due: FrameAdmission.DueFrame
         switch admission.start(
@@ -131,8 +104,8 @@ final class WindowRenderer {
         }
         let claim = admission.claim(outputID: output, due, of: publication, holding: held) {
             .init(
-                scene: scene.view, resourceHost: store.resourceHost,
-                nextContentGeneration: lent.nextGeneration, copies: [],
+                scene: scene.view, resourceHost: resources,
+                nextContentGeneration: next, copies: [],
                 cursor: CursorComposition(), scansOut: false)
         }
         guard let claim else { return .failed }
@@ -150,7 +123,7 @@ final class WindowRenderer {
         }
         serial += 1
         do throws(WebFrameComposer.Failure) {
-            try composer.render(frame, as: serial, lent: { lent.image($0) }) {
+            try composer.render(frame, as: serial, lent: image) {
                 unsafe acquireCanvasTexture().map {
                     WebGPUImage(adopting: unsafe OpaquePointer($0))
                 }
@@ -176,6 +149,8 @@ final class WindowRenderer {
         composer.stores.accept(output)
         return .drawn
     }
+
+    func shows(_ revision: UInt64) -> Bool { admission.everyOutputShows(revision) }
 
     /// Let go of what is kept to draw `layers`, which the scene dropped.
     private func evict(_ layers: Set<UInt64>) {

@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	Name    = "web.renderer"
-	Include = "/work/imports"
-	Em      = "/work/install/emscripten/em++"
+	Name     = "web.renderer"
+	Threaded = "web.threads.renderer"
+	Include  = "/work/imports"
+	Em       = "/work/install/emscripten/em++"
 )
 
 // The directories of the native owners the renderer adapts, as the graph
@@ -51,15 +52,19 @@ func backend(m webframework.Modules) string {
 	return m.Path("TextBackend") + "/SkiaTextLayoutBackend.swift"
 }
 
-func Task(m webframework.Modules) task.Task {
-	needs := []string{webcompiler.Name, websdk.Name, webskia.Name, webframework.Frameworks}
-	return webtools.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
+func Task(name string, m webframework.Modules) task.Task {
+	sdk, skia, frameworks := websdk.Name, webskia.Name, webframework.Frameworks
+	if name == Threaded {
+		sdk, skia, frameworks = websdk.Threaded, webskia.Threaded, webframework.Threaded
+	}
+	needs := []string{webcompiler.Name, sdk, skia, frameworks}
+	return webtools.Reads(task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webrender", Needs: needs, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			in, err := webframework.Inputs(ctx, env, needs, append(m.Headers(), Bridge(m), Text(m), TextBridge(m), backend(m)))
 			in.Arguments = append(in.Arguments, websdk.Sources.SHA256)
 			return in, err
 		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			return build(ctx, env, dir, m)
+			return build(ctx, env, dir, m, name, sdk, skia, frameworks)
 		}})
 }
 
@@ -147,19 +152,19 @@ func plugin(w *webtools.Workspace) error {
 		host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, files...)...)
 }
 
-func build(ctx context.Context, env *task.Env, dir string, m webframework.Modules) (map[string]string, error) {
-	w, err := webtools.Open(ctx, env, dir, Name, websdk.Sources)
+func build(ctx context.Context, env *task.Env, dir string, m webframework.Modules, name, runtimeSDK, skia, frameworks string) (map[string]string, error) {
+	w, err := webtools.Open(ctx, env, dir, name, websdk.Sources)
 	if err != nil {
 		return nil, err
 	}
 	defer w.Close()
 	defer os.RemoveAll(filepath.Join(dir, "swift-"+websdk.Development))
-	for dep, path := range map[string]string{webcompiler.Name: webcompiler.Mount, websdk.Name: "/sdk", webskia.Name: "/skia", webframework.Frameworks: "/frameworks"} {
+	for dep, path := range map[string]string{webcompiler.Name: webcompiler.Mount, runtimeSDK: "/sdk", skia: "/skia", frameworks: "/frameworks"} {
 		if err = w.Mount(dep, path); err != nil {
 			return nil, err
 		}
 	}
-	sdk, err := env.Tree(ctx, websdk.Name)
+	sdk, err := env.Tree(ctx, runtimeSDK)
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +183,9 @@ func build(ctx context.Context, env *task.Env, dir string, m webframework.Module
 	bridge := "/repo/" + Bridge(m)
 	const cwd = "/work/render"
 	flags := []string{"-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-I" + Include, "-I/skia", "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG"}
+	if name == Threaded {
+		flags = append(flags, "-pthread")
+	}
 	if err = w.Run(task.Compile, cwd, Em, append(flags, "-fno-rtti", "-I"+bridge+"/include", bridge+"/Drawing.cpp")...); err != nil {
 		return nil, err
 	}
@@ -216,6 +224,9 @@ func build(ctx context.Context, env *task.Env, dir string, m webframework.Module
 		return nil, err
 	}
 	args := append(SwiftFlags(cwd), m.UIImports("/repo", "/frameworks")...)
+	if name == Threaded {
+		args = append(args, webframework.PthreadFlags()...)
+	}
 	args = append(args, "-Xcc", "-fmodule-map-file="+cwd+"/Text.modulemap", "-module-name", "TextBackend", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+Include, "-Xcc", "-fmodule-map-file="+cwd+"/include/UI.modulemap", "-emit-module", "-emit-module-path", "TextBackend.swiftmodule", "SkiaTextLayoutBackend.swift", "-o", "TextBackend.o")
 	if err = w.Run(task.Compile, cwd, webframework.Compiler, args...); err != nil {
 		return nil, err

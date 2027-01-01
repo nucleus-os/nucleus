@@ -72,7 +72,7 @@ async function start() {
     app = await Promise.race([startGraphite(create, device, fail, options), failed.promise])
     signal.throwIfAborted()
     const region = document.querySelector("main")
-    renderer = graphiteSession(app, device, 2)
+    renderer = graphiteSession(app, device, 2, () => app._releaseWebImages())
     const frames = frameRequests(signal, () => surface.active && renderer.available, async time => {
         // Leave the previous image visible while reclaiming old revisions.
         if (!app._prepareUIFrame()) {

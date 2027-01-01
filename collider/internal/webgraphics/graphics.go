@@ -30,7 +30,7 @@ func Task(web webframework.Modules) task.Task {
 	needs := []string{webport.Name, webskia.Threaded, websdk.Threaded}
 	bridge := webrender.Bridge(web)
 	scripts := []string{fixture + "graphics.js", fixture + "worker.js", runtime + "canvas.js", runtime + "graphite.js", runtime + "worker-surface.js"}
-	paths := append([]string{fixture + "graphics.cpp",
+	paths := append([]string{fixture + "graphics.cpp", fixture + "blend.cpp",
 		rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp",
 		bridge + "/DrawingPriv.hpp", bridge + "/include/SkiaGraphite/Graphite.hpp"}, scripts...)
 	return webtools.Reads(task.Task{
@@ -93,6 +93,6 @@ func link(ctx context.Context, env *task.Env, dir, bridge string) error {
 	const render = "/repo/" + rendering
 	flags := append(webrender.GraphiteFlags(render), "-I/work", "-I"+bridge, "-I"+bridge+"/include",
 		"-pthread", "-g2", "-sPTHREAD_POOL_SIZE=1", "-sALLOW_BLOCKING_ON_MAIN_THREAD=0",
-		"-sENVIRONMENT=web,worker", "-sDYNAMIC_EXECUTION=0", "/repo/"+fixture+"graphics.cpp", "-o", "site/draw.js")
+		"-sENVIRONMENT=web,worker", "-sDYNAMIC_EXECUTION=0", "/repo/"+fixture+"graphics.cpp", "/repo/"+fixture+"blend.cpp", "-o", "site/draw.js")
 	return w.Run(task.Link, "/work", webrender.Em, flags...)
 }
