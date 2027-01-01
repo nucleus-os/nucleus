@@ -134,6 +134,7 @@ package final class WindowTimingFixture {
                 + "/\(median(work.map(\.damageNs)))/\(median(times))"
                 + "/\(median(ui.map(\.displayNs)))/\(median(work.map(\.resolveNs)))"
                 + "/\(median(work.map(\.compositeNs)))"
+                + " worst_\(count)_ns=\(times.max() ?? 0)"
         }.joined()
         return " joined=\(rows.count) registrations=\(registrations)"
             + " means=\(means(rows.count)) slow10=\(means(min(rows.count, 10)))"
@@ -168,8 +169,34 @@ package final class WindowTimingFixture {
             return
                 "\(sorted[(sorted.count - 1) / 2])/\(sorted[(99 * sorted.count - 1) / 100])/\(sorted.last!)"
         }
+        let adjacent = zip(samples, samples.dropFirst())
+        let intervals = adjacent.compactMap { previous, next -> UInt64? in
+            guard let a = previous.end, let b = next.end, b >= a else { return nil }
+            return b - a
+        }
+        let visible = adjacent.compactMap { $1.presentationInterval(since: $0) }
+        let latency = samples.compactMap { sample -> UInt64? in
+            guard let start = sample.target?.callbackNanoseconds,
+                let shown = sample.shown?.time, shown >= start
+            else { return nil }
+            return shown - start
+        }
+        let gpu = samples.compactMap { sample -> UInt64? in
+            guard let range = sample.retirement?.composition else { return nil }
+            return range.upperBound - range.lowerBound
+        }
+        let ui = samples.compactMap { sample -> UInt64? in
+            guard let start = sample.target?.callbackNanoseconds,
+                let queued = sample.work?.queued, queued >= start
+            else { return nil }
+            return queued - start
+        }
         let planning =
-            " work=\(work.count) rebuilt=\(work.filter { !$0.reusedPlan }.count)"
+            " ui_ns=\(distribution(ui)) render_ns=\(distribution(rendering))"
+            + " gpu_ns=\(distribution(gpu)) submit_interval_ns=\(distribution(intervals))"
+            + " visible_interval_ns=\(distribution(visible)) callback_visible_ns=\(distribution(latency))"
+            + " observed=\(ui.count)/\(rendering.count)/\(gpu.count)/\(intervals.count)/\(visible.count)/\(latency.count)"
+            + " work=\(work.count) rebuilt=\(work.filter { !$0.reusedPlan }.count)"
             + " plan_ns=\(distribution(work.map(\.planNs))) damage_ns=\(distribution(work.map(\.damageNs)))"
             + " lowered=\(distribution(work.map(\.lowered))) copied=\(distribution(work.map(\.copied)))"
             + " rebound=\(distribution(work.map(\.rebound)))"

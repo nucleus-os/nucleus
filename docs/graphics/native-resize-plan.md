@@ -1,7 +1,7 @@
 # Native resize plan
 
-Status: active. Phase 5 is next. Review the [native UI baseline](../README.md#native-ui)
-after Phase 5 and before NitroUI platform Phase 2.
+Status: active. Phase 5 found a motion failure. Resolve it and repeat
+qualification before NitroUI platform Phase 2.
 
 ## Invariant
 
@@ -195,3 +195,19 @@ Report any remaining refresh misses and unavailable hardware explicitly.
 Review the evidence before deciding whether to continue native work or
 start NitroUI. Record supported behavior in the owning contracts and
 keep the repeatable checks in qualification.
+
+**Decision after the first review.** [Continue native work](../frameworks/ui/native-layout-qualification.md#resize-qualification-and-baseline-decision).
+The Studio admitted twice as many intermediate table sizes but every
+sampled intermediate render still exceeded one period. Repeated AppKit
+size changes outside live tracking stretched the previous image on both
+Macs. Keep the plan open.
+
+1. Reproduce the [dense corner check](../frameworks/ui/native-layout-qualification.md#motion-evidence)
+   with a repeatable assertion for intermediate sizes. Preserve the
+   pairing of layout and drawable under successive requests. Keep
+   isolated changes, visibility, release and interruption cheap and safe.
+2. Profile the remaining Studio work at the same sizes and verify
+   throughput and actual motion separately. Resolve the scroll stall
+   and Linux tail uncertainty against repeated controls.
+3. Repeat this gate, including the outstanding attended and accessibility
+   checks. Require presentation evidence before claiming smoothness.

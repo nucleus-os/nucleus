@@ -4272,6 +4272,169 @@ Shared planning, execution and model tests passed in
 reentry. Resizing one target left the second idle in the admission test
 `20270101T004445.195Z-2977285380`. See also [partial scene selection](../../graphics/render-benchmarking.md#partial-scene-selection).
 
+#### Resize qualification and baseline decision
+
+**Continue native work.** The fitting table gets more intermediate frames
+through submission. It still stretches under repeated programmatic resize.
+Do not start NitroUI on the strength of steady-state edits.
+
+On December 31, 2026, we alternated the release control before text reuse
+(A) with all four changes (B) at ordinary load and automatic clocks.
+Linux presentation times below are compositor estimates. Both Macs ran on AC with Metal rendering to their own display at 2×.
+Studio used the M2 Ultra at 5120 × 2880, 120 Hz. Air used the M5 at
+3420 × 2148 usable, 60 Hz. Linux used the i9-13900KF with the RTX 4090
+for Vulkan and scanout at 3840 × 2160, 120 Hz, NVIDIA 620.85.02. The
+desktop was active before switching seats. Collider serialized other
+builds outside physical tests. Each entry below is an independent launch.
+
+| Host | B | A | B | A |
+| --- | --- | --- | --- | --- |
+| Studio | `20270101T005323.539Z-3315035230` | `20270101T005459.051Z-2584995557` | `20270101T005640.609Z-957075911` | `20270101T005901.046Z-2338224103` |
+| Air | `20270101T005325.085Z-4013215961` | `20270101T005459.400Z-1904568144` | `20270101T005637.916Z-188455490` | `20270101T005958.458Z-837713908` |
+| Linux | `20270101T005408.257Z-463290840` | `20270101T005721.453Z-4097202132` | `20270101T005828.747Z-3677752137` | `20270101T005843.176Z-1915151441` |
+
+**Fullscreen entry.** Repeat `ApplicationSceneTests/aTableChanges` on
+`mac-display.macos-arm64`. Temporary identical timers counted intermediate
+widths above 800 points and below the final size. Measure render entry
+through submission, excluding UI and acquisition. The small samples make
+nearest-rank p99 equal to the maximum. Different widths coalesce between
+launches. Use the [fixed replay](#resize-replay) to compare identical work.
+
+| Host | Intermediate submissions A → B by launch | Median ms A → B by launch | Slowest ms A → B | B above period |
+| --- | --- | --- | --- | --- |
+| Studio | 15, 14 → 31, 32 | 15.94, 15.89 → 9.27, 9.03 | 16.64 → 14.23 | 63/63 |
+| Air | 22, 22 → 24, 24 | 9.27, 9.07 → 6.98, 6.81 | 11.56 → 10.12 | 0/48 |
+
+At most one submission remained outstanding at each sampled return.
+Peak sampled Metal device allocations reached 306 MB on Studio and
+157 MB on Air in both builds. Time from first larger layout to first
+final-size submission fell from 545–556 to 506–508 ms on Studio and
+465–467 to 442–460 ms on Air. See [motion evidence](#motion-evidence)
+for the limits of presentation feedback.
+
+**Steady table.** All twelve launches retired and reported showing all
+250 edits, including the 31 with 360 replacements, with zero warmed
+rebuilds. Times below are ms. Use the shared timing fixture on the Mac
+lane above or `session-seat.linux-x86_64` with the display coordinated.
+Each distribution reports median / p99 / maximum and the observed
+counts follow the same column order. UI measures callback to queue.
+Render is the renderer's own timer. GPU covers composition only.
+Submission intervals and visible intervals use adjacent samples only.
+Callback to visible excludes untimed frames and starts after input.
+These stages overlap. Do not add percentiles.
+
+| Host | Submit p99 A → B, both launches | Largest edits median B | Worst large edit B | Period left at B p99 |
+| --- | --- | --- | --- | --- |
+| Studio | 4.69, 4.90 → 4.88, 4.76 | 4.59, 4.33 | 4.92 | 41–43% |
+| Air | 7.64, 7.62 → 7.62, 7.61 | 7.34, 7.28 | 7.87 | 54% |
+| Linux | 4.02, 4.19 → 4.65, 3.98 | 3.70, 3.73 | 5.51 | 44–52% |
+
+The fraction is nominal headroom from callback to submit. Individual
+deadlines can be shorter. The first B launch on each host recorded these median / p99
+pairs across 250 frames and 249 intervals.
+
+| Host | UI | Render | GPU | Submit interval | Visible interval | Callback to visible |
+| --- | --- | --- | --- | --- | --- | --- |
+| Studio | 1.74 / 2.67 | 0.74 / 1.00 | 0.12 / 0.15 | 8.27 / 11.00 | 8.33 / 8.33 | 15.83 / 15.94 |
+| Air | 3.90 / 5.34 | 0.85 / 1.04 | 0.69 / 0.75 | 16.75 / 19.92 | 16.67 / 16.67 | 32.84 / 32.96 |
+| Linux | 1.51 / 2.32 | 0.56 / 1.50 | unavailable | 8.33 / 10.25 | 8.33 / 8.33 | 9.47 / 9.71 |
+
+Studio B had one launch with a 16.67 ms maximum visible gap. All other
+ordinary launches stayed within one period plus timestamp variation.
+Steady edit latency shows no repeatable improvement. The staging estimate
+for a large edit rose by 2,904 bytes on each platform (73,120 to 76,024
+on Mac, 76,024 to 78,928 on Linux). This counts value strides. Measure RSS independently.
+
+**Controls.** With an opaque 1 × 1 view at x = 50,000, all six launches
+reported 250 presentations and zero rebuilds. Submit p99 in ms was
+4.77 → 4.87 on Studio, 7.64 → 7.75 on Air and 4.08 → 5.05 on Linux.
+One pair cannot resolve a tail regression.
+
+| Host | Offscreen A | Offscreen B | Final B without temporary probes |
+| --- | --- | --- | --- |
+| Studio | `20270101T010211.542Z-1869565132` | `20270101T010239.220Z-1858180585` | `20270101T010602.374Z-304675364` |
+| Air | `20270101T010213.318Z-2116871623` | `20270101T010236.723Z-2748084369` | `20270101T010605.394Z-1865589548` |
+| Linux | `20270101T010206.900Z-3547413979` | `20270101T010232.405Z-3042674280` | `20270101T010557.458Z-609997989` |
+
+Final ordinary B submit p99 was 4.65 / 7.65 / 6.64 ms respectively,
+with zero rebuilds. Linux's UI p99 climbed to 3.87 ms and the longest
+estimated visible interval reached 16.67 ms. Keep the Linux tail open.
+
+Repeat `mutationToPresentation` and `scrollAfterIdle` alongside the first
+B and A launches. For the 120 small text and 120 wrapping edits, median
+edit-to-visible ms on B were 15.68 and 15.68 on Studio, 32.87 and 32.87
+on Air and an estimated 9.34 and 9.37 on Linux. First reported scroll
+frame after idle took 55.57 / 67.53 / 3.23 ms respectively. The two
+Mac B launches of `editAfterIdle` each submitted once and confirmed
+content but had no isolated presentation time. Mac render threads used
+zero CPU in the measured 1.5 s idle windows before scrolling.
+
+One Studio B scroll took 25.89 ms to submit including 16.68 ms planning.
+The maximum visible gap reached 41.67 ms. The second B and final B
+scrolls peaked at 3.61 and 3.55 ms to submit. A further A/B pair
+(`20270101T010648.300Z-1627854866`, `20270101T010712.670Z-27927498`)
+peaked at 3.71 / 2.84 ms. The stall remains unexplained. Studio process
+energy across 720 steps ranged from 0.29 to 1.28 J. In the last B run
+91% of instructions ran on performance cores versus 1% in the paired
+A. Compare [core placement](#mac-core-placement) before attributing
+energy changes to the renderer. Air used 0.18 J in both builds. First
+A/B scroll peak RSS was 108/110 MB Studio, 105/105 MB Air and 280/280 MB
+Linux. Linux energy and moderate hardware remain unmeasured.
+
+Shared wrapping, hit testing and accessibility controls passed in
+`20270101T005312.132Z-1539777833`. Compact iPhone and 11-inch iPad
+Simulator layout and interaction passed in `20270101T005929.858Z-3713644624`.
+Neither establishes physical mobile performance or live accessibility
+during motion.
+
+##### Motion evidence
+
+Repeat [window transitions](../../graphics/application-render-qualification.md#mac-window-transitions)
+and interruptions. Studio `20270101T005756.622Z-3182749044` and Air
+`20270101T010112.218Z-3097421376` passed reversal, close, reveal, corner
+hit testing and final drawable alignment. Across two entries and exits,
+Nucleus had zero dark samples among 156 valid on Studio and 185 on Air.
+81 and 99 captures respectively were missing. The observer confirmed
+smooth Air edge and corner drags with reversal and release in
+`20270101T010021.767Z-2477117793` (91 / 143 layouts, 75 callbacks at
+unchanged size during the pause). Reject unattended runs with no drag
+events even if final alignment passes. Studio physical drags remain
+unmeasured in this round.
+
+For a separate stress check insert the same 1,920 labels behind the
+corner markers, edit on layout six and sample only the fixture window.
+Count content-view size callbacks, layouts, drawable admissions and
+positive Metal presentation times in order. Layout can run more than
+once per request. The first Studio run at 640 capture pixels
+(`20270101T010310.183Z-32112664`) failed coverage with 34 transparent
+samples per entry, also seen on the AppKit control. Repeating at the
+fixture's usual 128 pixels passed. Air passed at 640.
+
+| Host | First entry | First exit | Final width reported after first request, entry / exit |
+| --- | --- | --- | --- |
+| Studio `20270101T010408.244Z-321437358` | 45 / 62 / 31 / 4 | 33 / 49 / 25 / 9 | 586 / 641 ms |
+| Air `20270101T010311.846Z-1906432267` | 27 / 48 / 26 / 4 | 24 / 46 / 24 / 3 | 619 / 599 ms |
+
+The longest first-entry gap between positive times was 367 / 417 ms.
+Zero times and capture gaps prevent bounding actual staleness, sharpness
+or the first visible edit through Spaces. Final alignment alone misses
+a reproducible problem. During repeated programmatic growth from 800 to
+960 points only one drawable was admitted per host (11 / 14 requests).
+The Air's left corner grew from about 64 to 78 points before returning
+to 64. The old image persisted for at least 0.5 s. A temporary trial
+sent every visible size change through live-resize tracking. Admissions
+rose to 10 / 12, but restoring one size admitted two / three frames,
+and positive times were up to 125 / 150 ms apart
+(Studio `20270101T010503.052Z-526978611`, Air
+`20270101T010505.055Z-925829807`). Drop that policy. Investigate how
+to keep an acquired layout and drawable valid across successive sizes
+without switching clocks for isolated geometry changes.
+
+Linux `resizeAndTurnoverAfterIdle` in the first B run matched all 22
+Wayland changes to output flips. The two eight-step sweeps peaked at
+16.49 and 8.22 ms request to flip. This gray surface isolates window
+delivery. It does not exercise dense text during the sweep.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)
