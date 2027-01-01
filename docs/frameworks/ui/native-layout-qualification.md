@@ -4504,8 +4504,9 @@ sample changed 240 labels. It spent 3.30 ms before mutation, 1.60 ms
 through UI publication (1.60 ms CPU), then 0.82 ms to queue. It reached
 submission at 8.32 ms and estimated presentation at 17.53 ms. The next
 slowest estimated latency was 9.72 ms. The pre-edit interval includes
-dispatch and UI preparation. Split those before attributing the miss to
-the scheduler or changing pacing.
+dispatch and UI preparation. The [wake trace](#linux-frame-wake-and-main-turn)
+splits them: dispatch costs 0.3 ms, and the delay comes from the main
+thread's earlier turn.
 
 **Verification.** Host and Metal presentation suites passed on Studio
 (`20270101T012402.445Z-4216377453`). Fresh resize comparisons passed on
@@ -4661,6 +4662,111 @@ and ordinary desktop load, SDK display run
 `20270101T023856.331Z-2448659320` recorded 34 intermediate sizes.
 Median render through submission was 7.70 ms and eight exceeded 8.33 ms.
 One transition cannot establish a latency gain.
+
+##### Linux frame wake and main turn
+
+A frame callback reaches the application's edit through four thread
+wakeups, and none of them waits behind another thread. The main thread's
+own turn is the pressure: it runs 6.1 ms of each 8.33 ms period, and
+accessibility publication after the frame takes most of it.
+
+**Method.** `aTableChanges` ran 250 steps on the seat lane under a
+Perfetto system trace with scheduler, idle and vblank events. Run
+`20270101T023453.764Z-1602292090` carried application markers. Run
+`20270101T024116.680Z-972875693` recorded kernel events only and confirms
+the markers cost nothing that matters. Run
+`20270101T024744.653Z-3320919065` sampled call stacks at 1 kHz: read its
+proportions, not its times. The workstation ran 3840 × 2160 at 120 Hz
+on the RTX 4090 with `intel_pstate` powersave and the performance
+preference. Chrome was active throughout. All three runs passed.
+
+**Wake path.** The compositor wakes the Wayland connection thread, which
+stamps the callback and wakes the render thread. The render thread
+computes the target and posts a main-actor job. That job signals the
+render-wake descriptor. A reactor thread sees it and resumes the main
+turn, which runs the edit.
+
+| Wakeup, kernel-only run | Median wait µs | p90 µs |
+| --- | ---: | ---: |
+| Compositor to connection thread | 1.8 | 8.5 |
+| Connection thread to render thread | 10.9 | 75.1 |
+| Render thread to main-actor job | 79.7 | 103.6 |
+| Main-actor job to reactor thread | 65.6 | 123.9 |
+| Reactor thread to main turn | 51.2 | 81.8 |
+
+The waits sum to 210 µs at the median and 406 µs at most. The threads
+between them run 100 µs. From the compositor's wake to the main turn
+took 282 µs at the median without markers and 289 µs with them. With
+markers it took 472 µs at p99 and 686 µs at most, and publication began
+145 µs into the turn. No marked frame waited longer than 0.78 ms before
+publication.
+
+Every wait is an idle processor leaving its idle state. Of 503 main
+thread wakeups, 498 landed on an idle processor and waited 68 µs at the
+median. All 250 reactor wakeups did, on efficiency cores, and waited
+64 µs. The five that landed on an occupied processor waited at most
+33 µs. Nothing here calls for a priority, clock or pacing change.
+
+**Main turn.** The turn that serves a frame ran 6.13 ms at the median,
+8.20 ms at p99 and 9.38 ms at most without markers. With markers:
+
+| Part of the turn | Median ms | p99 ms |
+| --- | ---: | ---: |
+| Turn start to publication | 0.15 | 0.24 |
+| UI publication | 0.74 | 1.15 |
+| Publication end to accessibility tree | 0.49 | 0.78 |
+| Accessibility tree publication | 3.44 | 4.43 |
+| After the tree, to the end of the turn | 1.48 | 2.20 |
+| Whole turn | 6.27 | 8.16 |
+
+The sampled run attributes 69.1% of 1,587 main-thread samples to
+`AtSPIBridge.publish`, 10.6% to the scene's frame and 4.9% to queueing
+the render. Inside the bridge, the tree's publication takes 48.6% of all
+samples, applying the export model 10.3% and emitting D-Bus signals
+9.7%. Dictionary merges take 22.1%. The bridge publishes and emits after
+every frame without asking whether anything listens. Each step changes
+120 to 360 of 1,920 labels.
+
+The next callback arrives 8.33 ms after the last, and its delivery is a
+main-actor job. A turn past about 8.0 ms therefore holds it. Three of
+250 marked frames found the earlier turn still running, and the longest
+held 0.67 ms. The earlier 2.61 to 3.30 ms pre-edit intervals did not
+recur in these runs. An overrunning turn is the only mechanism found
+that produces them.
+
+**The missed frame.** The marked run showed one two-refresh gap, at
+frame 12. Seven Chrome pool threads ran 6 to 9 ms each from about 3 ms
+before its callback, five of them on performance cores. The render
+thread ran on an efficiency core for 4.29 ms against a 1.30 ms median.
+The main thread stayed on a performance core and still took 1.56 ms to
+publish and 5.78 ms for the accessibility tree. The frame was submitted 7.60 ms after its
+callback and the next callback came 16.0 ms after it. Frame 13 was
+submitted at 6.14 ms and kept its refresh. Across the run the render
+thread used an efficiency core in 20 frames. In the 14 it spent wholly
+there it took 2.09 ms at the median. The kernel-only run showed no gap.
+The sampled run showed one, unexamined.
+
+**What the trace justifies.** Make accessibility publication cost follow
+the changed nodes, and skip export and emission while nothing listens.
+That work is about 5 ms of each period on the main thread, and it is
+what runs into the next callback. Let the render thread signal the
+render-wake descriptor itself: the main-actor job and its two wakeups
+cost about 0.2 ms a frame and carry no frame work. Leave core placement
+alone.
+
+Processor frequency is unmeasured: this driver emits no frequency
+events. The slowdown of the main thread on a performance core during
+the Chrome burst is unexplained. Whether an assistive technology was
+registered during the runs is unrecorded.
+
+**Repeat.** Run `collider test session-seat.linux-x86_64 --filter
+aTableChanges --trace --interrupt-desktop`, adding
+`--trace-markers=false` for the kernel-only control and `--trace-stacks`
+for attribution. Take the fixture's start and end stamps from its
+`Scene table` line. Treat a compositor wake of the connection thread
+that follows at least 1 ms of quiet and falls 6.5 ms or more after a
+vblank event as the callback. Walk `thread_state` wakers back from each
+main turn.
 
 ## Layout performance
 
