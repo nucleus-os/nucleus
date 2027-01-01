@@ -18,6 +18,9 @@ final class SceneApplication {
         var performanceCycles: UInt64
         var performanceInstructions: UInt64
         var energyNJ: UInt64
+        /// Gauges at the end of the sample, even for a difference.
+        var footprint: UInt64
+        var peakFootprint: UInt64
         var interruptWakes: UInt64
         var packageWakes: UInt64
         var qos: [UInt64]
@@ -45,6 +48,8 @@ final class SceneApplication {
             performanceCycles = info.ri_pcycles
             performanceInstructions = info.ri_pinstructions
             energyNJ = info.ri_energy_nj
+            footprint = info.ri_phys_footprint
+            peakFootprint = info.ri_lifetime_max_phys_footprint
             interruptWakes = info.ri_interrupt_wkups
             packageWakes = info.ri_pkg_idle_wkups
             qos = [
@@ -119,6 +124,7 @@ final class SceneApplication {
     let processID: Int32
     var frontmost: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == processID }
     var log: String { state.withLock { $0.log } }
+    var events: [Event] { state.withLock { $0.events } }
 
     enum Presentation: String { case fullscreen, windowed, returned }
 

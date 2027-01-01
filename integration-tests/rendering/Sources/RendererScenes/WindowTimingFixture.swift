@@ -3,6 +3,53 @@ import NucleusPresentation
 import NucleusSynchronization
 internal import NucleusUI
 
+/// Collect resize stages on the display lane. Each interval owns its own
+/// history so late presentation feedback never moves to the next interval.
+@MainActor
+package enum ResizeSamples {
+    package static func measure(
+        _ name: String, _ action: () async throws -> Void
+    ) async throws -> Bool {
+        func mark(_ step: Int) {
+            let stamp = DispatchTime.now().uptimeNanoseconds
+            FileHandle.standardOutput.write(Data("scene \(name) \(step) \(stamp)\n".utf8))
+        }
+        let history = Lock(WindowFrameHistory(capacity: 512))
+        WindowFrameProbe.capture = { _, _ in
+            WindowFrameProbe { id, event in
+                history.withLock { $0.record(id, event, run: 1, effects: []) }
+            }
+        }
+        defer { WindowFrameProbe.capture = nil }
+        mark(0)
+        try await action()
+        try await Task.sleep(for: .milliseconds(120))
+        mark(1)
+        let result = history.withLock { $0 }
+        let frames = result.samples.values.sorted { $0.id.serial < $1.id.serial }
+        // Keep rows and markers on the same unbuffered stream. Buffered
+        // output can split a frame row around the next usage marker.
+        var rows = ""
+        for sample in frames {
+            guard let end = sample.end, let work = sample.work, let start = work.rendering,
+                start <= end
+            else { continue }
+            let gpu = sample.retirement?.composition
+            let timing = [
+                end - start, work.renderThreadNs ?? 0, work.compileNs, work.planNs,
+                work.damageNs, work.accumulatorNs, work.resolveNs, work.compositeNs,
+                work.submitNs, gpu.map { $0.upperBound - $0.lowerBound } ?? 0,
+            ]
+            let fields = timing.map(String.init).joined(separator: " ")
+            rows +=
+                "resize \(name) \(sample.id.serial) \(work.targetPixels) \(fields)"
+                + " \(sample.shown?.time ?? 0) \(work.glyphMisses) \(work.painted)\n"
+        }
+        FileHandle.standardOutput.write(Data(rows.utf8))
+        return result.lostEvents == 0 && !rows.isEmpty
+    }
+}
+
 /// A single-window application marks the content it is about to publish.
 /// Record only the declared span and explicit responses to test input.
 @MainActor

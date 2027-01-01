@@ -1,6 +1,7 @@
 import AppKit
 import Nucleus
 import QuartzCore
+import RendererScenes
 @unsafe @preconcurrency import ScreenCaptureKit
 
 /// Sample just the fixture's window. A desktop-independent capture cannot
@@ -8,7 +9,7 @@ import QuartzCore
 @MainActor
 enum WindowTransition {
     static let scenes = [
-        "dense-resize",
+        "dense-resize", "resize-cost",
         "transition", "immersive", "immersive-close", "reverse", "close-entering", "live-resize",
     ]
 
@@ -25,11 +26,57 @@ enum WindowTransition {
         }
     }
 
+    /// Compare the same table at three cadences, then grow it near the size
+    /// of a 5K display wherever the window fits. No capture competes with
+    /// these steps. The ordinary dense test checks pixels.
+    private static func measureResize(_ window: NSWindow, _ original: NSSize) async throws -> Bool {
+        for (width, height, delay) in [
+            (800, 600, 50), (800, 600, 25), (800, 600, 16), (2160, 1120, 50),
+        ] {
+            if width > 800 {
+                guard let screen = window.screen else { return false }
+                let extent = NSRect(x: 0, y: 0, width: width + 160, height: height + 120)
+                let frame = window.frameRect(forContentRect: extent)
+                if frame.width > screen.visibleFrame.width
+                    || frame.height > screen.visibleFrame.height
+                {
+                    continue
+                }
+            }
+            window.setContentSize(NSSize(width: width, height: height))
+            try await Task.sleep(for: .milliseconds(300))
+            let recorded = try await ResizeSamples.measure("steps-\(width)-\(delay)") {
+                for index in 1...80 {
+                    let offset = 40 - abs(index - 40)
+                    window.setContentSize(
+                        NSSize(width: width + offset * 4, height: height + offset * 3))
+                    try await Task.sleep(for: .milliseconds(delay))
+                }
+            }
+            guard recorded else { return false }
+        }
+        window.setContentSize(original)
+        try await Task.sleep(for: .milliseconds(300))
+        for phase in ["enter", "exit"] {
+            let recorded = try await ResizeSamples.measure(phase) {
+                window.toggleFullScreen(nil)
+                try await Task.sleep(for: .milliseconds(1500))
+            }
+            guard recorded, window.styleMask.contains(.fullScreen) == (phase == "enter") else {
+                return false
+            }
+        }
+        return true
+    }
+
     private static func exercise() async throws -> Bool {
         guard let window = NSApp.keyWindow, let view = window.contentView,
             let metal = view.layer as? CAMetalLayer
         else { print("missing key Metal window", NSApp.keyWindow as Any); return false }
         let original = view.bounds.size
+        if CommandLine.arguments.contains("resize-cost") {
+            return try await measureResize(window, original)
+        }
         if CommandLine.arguments.contains("live-resize") {
             return try await resize(window, view, metal)
         }

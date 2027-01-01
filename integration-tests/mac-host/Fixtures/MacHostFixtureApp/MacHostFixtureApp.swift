@@ -63,7 +63,7 @@ private struct SceneFixture: App {
     var body: some Scene {
         WindowGroup("Mac host fixture") {
             if WindowTransition.scenes.contains(part) {
-                TransitionView(dense: part == "dense-resize")
+                TransitionView(dense: part == "dense-resize" || part == "resize-cost")
             } else if let variant = MutationWindow.Variant(rawValue: part) {
                 MutationWindow(variant)
             } else {

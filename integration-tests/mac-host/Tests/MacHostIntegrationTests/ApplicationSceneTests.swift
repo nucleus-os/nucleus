@@ -62,6 +62,10 @@ struct ApplicationSceneTests {
         try await transition("dense-resize")
     }
 
+    @Test func resizeCost() async throws {
+        try await transition("resize-cost")
+    }
+
     @Test func liveResize() async throws {
         try await transition("live-resize")
     }
@@ -79,6 +83,16 @@ struct ApplicationSceneTests {
         }
         let result = try await app.measurement("transition end")
         print(app.log)
+        let events = app.events
+        for (start, end) in zip(events, events.dropFirst())
+        where start.name == end.name && start.step == 0 && end.step == 1 {
+            let spent = end.usage - start.usage
+            print(
+                "usage \(start.name) render_ns=\(spent.rendererNanoseconds) cpu_ns=\(spent.nanoseconds)"
+                    + " instructions=\(spent.instructions) cycles=\(spent.cycles)"
+                    + " pcycles=\(spent.performanceCycles) energy_nj=\(spent.energyNJ)"
+                    + " footprint=\(spent.footprint) peak=\(spent.peakFootprint)")
+        }
         #expect(result == "transition end ok=true")
         app.stop()
         try await app.awaitEnd()
