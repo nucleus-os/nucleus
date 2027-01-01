@@ -5085,6 +5085,36 @@ every changed layout. Even complete reuse on Linux does not guarantee
 the deadline when many bindings change. Count first visits and reversals
 separately. A fast UI step does not establish presentation.
 
+**Controls at `606a725d8`.** The Vulkan and Metal viewport checks
+passed, including isolated glyph comparisons at eleven scales and
+fresh resize comparisons at three (`20270101T110825.794Z-1703665110`,
+`20270101T110954.680Z-4116540233`). Both browser suites passed in
+`20270101T110832.152Z-8830536`.
+An eviction test left a one-line history in the shared suite context
+in `20270101T110857.834Z-1639769689`. After resetting history after
+each capacity test, the Linux and Studio UI suites passed in
+`20270101T111741.473Z-1189415477` and `20270101T111745.680Z-1925210464`.
+
+Repeat the [physical controls](#paint-indices-and-direct-glyph-batches)
+at the same 120 Hz modes, power and ordinary load. Each table run
+reported 250/250 with zero plan rebuilds, glyph misses or repaints.
+Callback to submission and callback to reported presentation are
+median / p99 ms. Linux presentation uses estimates.
+
+| Display | Submit | Presentation | Longest presentation interval | Run |
+| --- | ---: | ---: | ---: | --- |
+| M2 Ultra Studio | 3.28 / 4.72 | 15.83 / 16.08 | 8.33 | `20270101T111325.823Z-50228111` |
+| i9 and RTX 4090 | 2.49 / 4.00 | 9.58 / 10.32 | 16.67 | `20270101T111108.742Z-3075270549` |
+| Same Linux table alone | 2.48 / 4.16 | 9.49 / 9.69 | 8.33 | `20270101T111710.583Z-219157125` |
+
+One Linux interval spanned two refreshes. Only aggregate timings
+were logged, so its cause remains unknown. Scrolling reported 720/720
+on Linux and 718/720 on Studio. First reported presentation after idle
+took 4.16 and 37.41 ms respectively. Studio fullscreen entry / exit
+rendering through submission took 3.46 / 3.55 ms at median and 5.33 /
+8.02 ms at worst across 51 / 61 sizes. Only 3 / 2 had presentation
+timestamps. The capture saw 22 intermediate images. No attended checks.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.

@@ -491,6 +491,7 @@ import Testing
 
     @Test func labelHistoryIsBoundedAndExcludesLongOrMultilineText() {
         let context = Application.currentUIContext
+        defer { context.labelLayouts = LabelLayouts() }
         context.labelLayouts = LabelLayouts(capacity: 2)
         let backend = RecordingBackend()
         context.services.textSystem.installBackend(backend)
@@ -514,6 +515,7 @@ import Testing
 
     @Test func cutsStayWithTheirLineWhenASlotIsReused() throws {
         let context = Application.currentUIContext
+        defer { context.labelLayouts = LabelLayouts() }
         context.labelLayouts = LabelLayouts(capacity: 1)
         let backend = RecordingBackend()
         backend.spans = [10..<20, 20..<30, 30..<40]
@@ -545,6 +547,7 @@ import Testing
 
     @Test func aLineReclaimsSpaceFromOlderLinesOnReversal() throws {
         let context = Application.currentUIContext
+        defer { context.labelLayouts = LabelLayouts() }
         context.labelLayouts = LabelLayouts(capacity: 2)
         let backend = RecordingBackend()
         backend.spans = (1...7).map { Double($0 * 5)..<Double($0 * 5 + 5) }
@@ -596,6 +599,7 @@ import Testing
 
     @Test func sharedLabelHitsProtectReusedLayoutsAcrossEviction() {
         let context = Application.currentUIContext
+        defer { context.labelLayouts = LabelLayouts() }
         context.labelLayouts = LabelLayouts(capacity: 3)
         let backend = RecordingBackend()
         context.services.textSystem.installBackend(backend)

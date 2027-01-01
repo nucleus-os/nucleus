@@ -317,3 +317,11 @@ Keeping cuts with the natural line eliminates most return layouts.
 First visits still exceed 8.33 ms. Preserve line ranges, hit tests
 and pixels on reversals. Measure new cuts separately from the work
 needed to publish existing cuts before changing the history again.
+
+For the next comparison use the Linux digits-first reversal as the
+control with zero layout creations. Attribute the 10.72 ms worst step
+across display, paint lookup, resource registration, staging and
+acceptance. Compare steps with and without new registrations. A faster
+text backend alone cannot recover that interval. Keep the first visit
+in the same run and measure peak live bytes before considering more
+retained state.
