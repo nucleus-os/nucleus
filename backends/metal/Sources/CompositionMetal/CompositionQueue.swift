@@ -2,10 +2,12 @@ internal import Dispatch
 package import Metal
 internal import NucleusSynchronization
 
-/// A drawable its window has given to a frame. `completed` is called once, on a
-/// thread of Metal's, with the successful commit's feedback or nil on failure.
+/// A drawable its window has given to a frame. The commit presents it unless
+/// `presents` is false, and then the window does once the commit has signaled
+/// it. `completed` is called once, on a thread of Metal's, with the successful
+/// commit's feedback or nil on failure.
 package typealias PresentedFrame = (
-    drawable: any MTLDrawable, completed: CompositionCompletion
+    drawable: any MTLDrawable, presents: Bool, completed: CompositionCompletion
 )
 
 package typealias CompositionCompletion = @Sendable ((any MTL4CommitFeedback)?) -> Void
@@ -48,7 +50,8 @@ package final class CompositionQueue {
     /// replaces it.
     package var hasFailed: Bool { state.withLock { $0.hasFailed } }
 
-    /// Run `command` after `waits`, and then show `frame`. Nothing here can
+    /// Run `command` after `waits`, and then show `frame` or leave it signaled
+    /// for its window to show. Nothing here can
     /// fail or be taken back. `done` holds what the commands use until it is
     /// called, because they retain nothing themselves.
     func commit(
@@ -94,7 +97,7 @@ package final class CompositionQueue {
         commands.commit([command], options: options)
         if let frame {
             commands.signalDrawable(frame.drawable)
-            frame.drawable.present()
+            if frame.presents { frame.drawable.present() }
         }
         commands.signalEvent(timeline, value: value)
     }

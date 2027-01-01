@@ -5908,7 +5908,8 @@ inside the transaction that carries the window's frame. It removed the
 scaling that captures show during entry and halved the time from a size
 to its present request. It cost refreshes: layout and rendering now run
 in series on the main thread's time, and their sum nearly fills a
-120 Hz refresh for this table. The prototype was not landed.
+120 Hz refresh for this table. The Mac host now presents every moving
+size this way. **As built** below gives its figures.
 
 **Method.** The Mac display lane ran the dense 1,920-label table on the
 Studio at 5120 × 2880 and 120 Hz in the SDK build, six launches of each
@@ -5974,16 +5975,58 @@ transition.
   transitions. With the transaction none did, because the main thread
   returns to AppKit only after presenting.
 
-**Decision.** Present a resized frame with its window's transaction. An
-image that matches its window outranks the refreshes it costs, and a
-size that AppKit dictates, in a drag or a programmatic frame change,
-allows nothing else. The cost follows the sum of the UI turn and
-rendering, 6.7 ms here, which leaves 1.6 ms of a refresh. The host
-drives the fullscreen animation itself, so it need not pay that sum
-there: it can lay out the next size while the previous one renders and
-set each window frame together with its finished drawable. Build both
-in one change, and have someone watch a transition in each mode on the
-Studio first. Nobody has.
+**As built.** While a window's size moves, the geometry callback lays
+out, waits up to 100 ms for the frame and presents it before returning
+to AppKit. The render thread acquires a drawable as soon as it learns a
+size and answers every layout once. Three launches on the Studio by the
+method above:
+
+| Three launches as built | Entry | Exit |
+|---|---:|---:|
+| Sizes from AppKit per transition | 47–48 | 53–54 |
+| Images presented per transition | 47–48 | 54–55 |
+| Images one refresh apart | 103 of 140 | 133 of 160 |
+| Size to present, median | 7.0–7.3 ms | 6.7–7.0 ms |
+| Main thread waits for the frame, median | 3.6–3.7 ms | 3.5 ms |
+| Longest wait for the frame | 16.9 ms | 12.4 ms |
+| `nextDrawable`, median | 2.4–2.5 ms | 0.7–0.9 ms |
+| Main thread busy per transition | 532–559 ms | 488–538 ms |
+
+Every size AppKit delivered got a frame, and no layout was dropped. One
+of 86 entry captures showed the mark scaled by more than a pixel, in
+height alone, and its width stayed within 0.8%. Exit stays unjudged: 69
+of 351 exit captures came back empty, and 2 of the 34 from the first
+620 ms showed the mark scaled. The Mac display lane passes with its
+dense resize, live resize, immersive and fullscreen checks.
+
+**Stepped animation, tried and removed.** The host stepped the
+fullscreen animation itself through an animated property of the window.
+Each step laid out the size of its moment without waiting, and the
+window took each frame's size together with its finished drawable.
+Layout and rendering were meant to take a refresh each. Three launches
+of each variant on the Studio:
+
+| Variant | Images per entry | One refresh apart, entry | One refresh apart, exit |
+|---|---:|---:|---:|
+| Frame shown at the next step | 38–44 | 16–20 | 18–22 |
+| Frame shown when it finishes | 41–44 | 22–26 | 27–33 |
+
+Both kept the mark's width within 3.9% on entry. Both presented fewer
+images than waiting does: 41 to 50 frames answered 50 to 58 layouts. In
+a traced stretch of an exit the layer returned the next drawable 7 to
+14 ms after it was asked. A finished frame there waits for the main
+thread before it presents, and the layer's three drawables do not cover
+that wait. The cause is inferred from the trace and was not isolated.
+
+**Decision.** Present every moving size with its window's transaction,
+the fullscreen animation included. An image that matches its window
+outranks the refreshes it costs, and a size that AppKit dictates, in a
+drag or a programmatic frame change, allows nothing else. The cost
+follows the sum of the UI turn and rendering, 6.7 ms here, which leaves
+1.6 ms of a refresh. Reordering the handoff does not recover it.
+Shortening that sum does. On the Air at 60 Hz the prototype and separate
+presentation looked alike to the person watching, the prototype possibly
+smoother. Nobody has watched a transition on the Studio at 120 Hz.
 
 ##### Ordered commands during resize
 

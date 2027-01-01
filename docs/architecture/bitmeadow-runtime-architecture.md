@@ -2042,19 +2042,24 @@ A visible layer on the same display keeps its link across ordinary resizes.
 Changing refresh preference resets the timing sample. Hiding, changing
 displays or replacing the layer invalidates the link.
 
+A moving window shows each size in the transaction that moves it.
 During a custom fullscreen animation, successive sizes on the same
-display share one attachment generation. The main actor queues the
-configuration before offering an immediate target through the UI gate.
-The render thread invalidates the link before acquiring any drawable.
-From publication until the acquisition worker returns, keep the layer
-at the published size and remember only the latest requested geometry.
-Then let the UI lay out that size while the renderer records the previous
-layout into its matching drawable. Neither thread waits for the other.
+display share one attachment generation, and the layer presents with
+its transaction. The render thread invalidates the link and acquires a
+drawable on a worker as soon as it learns a size, so an outstanding
+wait never occupies the render thread. In the geometry callback the
+main actor gives the scene its size, runs the UI turn, waits for the
+frame and presents the drawable before returning to AppKit. The Metal
+commit signals that drawable and leaves presenting it to the main
+actor. The render thread answers every layout once, with a frame or
+with none. A newer size abandons a layout whose drawable has not come.
+The main actor waits at most 100 ms. A later frame, and the one a
+movement opens with, present when they arrive. A frame that arrives
+after the window rests is dropped, because the link draws from there.
 Ending the transition revokes this generation and applies the latest size.
 On success or failure, wait for any acquisition to return before
-installing the link again. An outstanding wait never occupies the
-render thread. Ordinary occlusion suspension resumes after the animation.
-Panels and Reduce Motion use the system transition.
+installing the link again. Ordinary occlusion suspension resumes after
+the animation. Panels and Reduce Motion use the system transition.
 
 During a live resize, each changed size uses the same geometry handoff.
 A view display link watches for a refresh without motion in the tracking

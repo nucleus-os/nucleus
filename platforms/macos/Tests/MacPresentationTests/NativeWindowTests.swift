@@ -94,10 +94,10 @@ import Testing
         var residency: any MTLResidencySet { presentation.residency }
 
         func admit() -> Admission? {
-            guard let (drawable, completed) = presentation.admit() else { return nil }
+            guard let (drawable, presents, completed) = presentation.admit() else { return nil }
             count += 1
             let fails = script.fails(frame)
-            return (drawable, { completed(fails ? nil : $0) })
+            return (drawable, presents, { completed(fails ? nil : $0) })
         }
     }
 
@@ -763,7 +763,56 @@ import Testing
         await moving.close()
     }
 
-    @Test func transitionKeepsThePublishedSizeAndCoalescesNewerSizes() async throws {
+    @Test func aMovingWindowGivesItsFrameToWhoeverMovesIt() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        #expect(window.output.layOutTransition())
+        let frame = try #require(window.output.takeTransitionFrame(waiting: true))
+        #expect(frame.pixels == CGSize(width: 240, height: 160))
+        frame.present()
+        // The queued turn finds this size laid out already.
+        #expect(!window.output.layOutTransition())
+        let drawn = try await window.nextFrame()
+        await window.close()
+        #expect(window.deliveries == 2)
+        #expect(try await drawn.pixels == whole(width: 120))
+    }
+
+    @Test func aMovingFrameNobodyWaitedForIsAnnounced() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        var announced = false
+        window.output.onTransitionFrame = { announced = true }
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        try await window.wait { announced }
+        let frame = try #require(window.output.takeTransitionFrame(waiting: false))
+        #expect(frame.pixels.width == 240)
+        #expect(window.output.takeTransitionFrame(waiting: false) == nil)
+        await window.close()
+    }
+
+    @Test func aRestingWindowLetsGoOfAFrameOfItsMovement() async throws {
+        let window = try TestWindow()
+        window.open()
+        _ = try await window.nextFrame()
+        var announced = false
+        window.output.onTransitionFrame = { announced = true }
+        window.output.setTransitioning(true)
+        window.open(width: 120)
+        try await window.wait { announced }
+        window.output.setTransitioning(false)
+        #expect(window.output.takeTransitionFrame(waiting: false) == nil)
+        let resting = try await window.nextFrame()
+        await window.close()
+        #expect(resting.pixels.width == 240)
+    }
+
+    @Test func aNewerSizeReplacesALayoutWhoseDrawableHasNotCome() async throws {
         let window = try TestWindow()
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -781,12 +830,11 @@ import Testing
         window.open(width: 120)
         window.open(width: 130)
         release.signal()
-        let first = try await window.nextFrame()
-        let last = try await window.nextFrame()
+        let frame = try await window.nextFrame()
         await window.close()
         #expect(window.deliveries == 2)
-        #expect(try await first.pixels == whole(width: 110))
-        #expect(try await last.pixels == whole(width: 130))
+        #expect(window.usage.submitted == 1)
+        #expect(try await frame.pixels == whole(width: 130))
     }
 
     @Test func aMovingEdgeDoesNotCancelTheDrawableBeingRecorded() async throws {

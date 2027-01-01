@@ -263,13 +263,14 @@ before application mutation. Neither result proves refresh compliance.
    after the present request. Presented separately, 95 of 235 entry
    captures show the image scaled to its window, by up to 27%.
    [Presented with the window's transaction](../frameworks/ui/native-layout-qualification.md#transition-frames-presented-with-the-windows-transaction)
-   in a prototype, its width stays within two pixels, and images one
-   refresh apart
-   fall from 90% to 75% on entry and from 98% to 81% on exit, because
-   layout and rendering then share one refresh in series. Present
-   resized frames with the transaction, and let the host's fullscreen
-   animation lay out one size ahead of the one it shows, in one
-   change. Have someone watch a transition in each mode first. Judge
+   as the Mac host now does for every moving size, its width stays
+   within a pixel, every size gets a frame, and images one refresh
+   apart fall from 90% to 74% on entry and from 98% to 83% on exit,
+   because layout and rendering then share one refresh in series. A
+   fullscreen animation stepped by the host, laying out one size ahead
+   of the one it shows, presented fewer images and was removed. The
+   remaining cost follows the sum of the UI turn and rendering. Watch
+   a transition on the Studio at 120 Hz. Judge
    render time on the fullscreen series:
    the Studio's clock falls from 3.2 to 1.75 GHz when sizes arrive
    50 ms apart.

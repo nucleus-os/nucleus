@@ -75,6 +75,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
         view.controller = self
         presenter.onTick = { [weak self] target in self?.renderFrame(target: target) }
+        presenter.onTransitionFrame = { [weak self] in self?.transitionFrameArrived() }
         nsWindow.contentView = view
         nsWindow.delegate = self
         nsWindow.acceptsMouseMovedEvents = true
@@ -154,8 +155,18 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         if !isClosed { presenter.setTransitioning(transitioning) }
     }
 
-    /// The view's size or backing scale changed: resize the drawables, tell the
-    /// window and the render core, and request an asynchronous frame.
+    /// A frame of the moving window finished that nobody waited for: the one
+    /// a transition opens with, or one later than the wait allows.
+    private func transitionFrameArrived() {
+        guard !isClosed else { return }
+        presenter.takeTransitionFrame(waiting: false)?.present()
+    }
+
+    /// The view's size or backing scale changed: resize the drawables and tell
+    /// the window and the render core. While the size moves, lay out at once
+    /// and show the frame in the transaction that moves the window, so no
+    /// image is scaled to a frame it was not drawn for. Otherwise request an
+    /// asynchronous frame.
     func viewGeometryDidChange() {
         guard !isClosed else { return }
         if let immersive { scene.insets = immersive.insets(in: view) }
@@ -203,6 +214,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                     backingScaleFactor: BackingScaleFactor(scale))))
         scene.displayBounds = Rect(x: 0, y: 0, width: width, height: height)
         requestFrame()
+        if presenter.layOutTransition() {
+            presenter.takeTransitionFrame(waiting: true)?.present()
+        }
     }
 
     func viewAttachmentChanged(_ attached: Bool) {

@@ -30,7 +30,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     private var link: CAMetalDisplayLink?
     var isVisible: Bool { attachment?.visible == true }
     private var acquiring = false
+    #if os(macOS)
+    /// The moving window's layout that waits for a drawable.
     private var pendingTransition: FrameTarget?
+    /// A drawable acquired for the moving window's size before its layout.
+    private var prefetched: (any CAMetalDrawable)?
+    #endif
     private var previous: UInt64?
     private var demand = AppleFrameDemand()
     private var sampling = false
@@ -66,6 +71,8 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         precondition(Thread.current === owner)
         #if os(macOS)
         launchCheck = nil
+        abandonTransition()
+        prefetched = nil
         #endif
         link?.invalidate()
         link = nil
@@ -81,7 +88,9 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
 
     func configure(_ value: AppleAttachment, publication: ScenePublication?) {
         guard value.output.gate.accepts(value.generation) else { return }
-        pendingTransition = nil
+        #if os(macOS)
+        abandonTransition()
+        #endif
         let geometry = value.geometry
         let old = attachment?.geometry
         if !value.visible || attachment?.layer !== value.layer
@@ -122,8 +131,12 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             link = nil
             previous = nil
             sampling = false
+            // Acquire while the UI lays out this size.
+            if let early = prefetched, !fits(early, value) { prefetched = nil }
+            if prefetched == nil { requestDrawable(value) }
             return
         }
+        prefetched = nil
         #endif
         if let link {
             if old?.maximumFPS != geometry.maximumFPS {
@@ -300,8 +313,14 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
         if demand.requiresPresentation { demand.drawing = .reply }
         #if os(macOS)
         if attachment.transitioning {
+            abandonTransition()
             pendingTransition = target
-            requestDrawable(attachment)
+            if let early = prefetched {
+                prefetched = nil
+                renderTransition(attachment, into: early)
+            } else {
+                requestDrawable(attachment)
+            }
             return
         }
         #endif
@@ -320,10 +339,23 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
     }
 
     #if os(macOS)
+    /// No frame follows the layout that waited.
+    private func abandonTransition() {
+        guard let target = pendingTransition else { return }
+        pendingTransition = nil
+        attachment?.output.transitionFrames.fail(target)
+    }
+
+    private func fits(_ drawable: any CAMetalDrawable, _ value: AppleAttachment) -> Bool {
+        drawable.texture.width == Int(value.geometry.pixels.width)
+            && drawable.texture.height == Int(value.geometry.pixels.height)
+            && drawable.texture.pixelFormat == (value.extended ? .rgba16Float : .bgra8Unorm)
+    }
+
     // A busy layer must never block the render loop serving other windows.
-    // Keep one acquisition in flight and only the newest layout behind it.
+    // Keep one acquisition in flight.
     private func requestDrawable(_ value: AppleAttachment) {
-        guard !acquiring, pendingTransition != nil else { return }
+        guard !acquiring else { return }
         acquiring = true
         DispatchQueue.global(qos: .userInteractive).async { [executor] in
             autoreleasepool {
@@ -346,24 +378,49 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
             installDisplayLink(attachment)
             return
         }
-        guard attachment.generation == result.attachment.generation else {
+        // The layer gave a drawable of the size it had when asked. A size
+        // or layer that has moved on since needs another.
+        guard attachment.generation == result.attachment.generation,
+            let drawable = result.drawable
+        else {
+            if result.drawable == nil && attachment.generation == result.attachment.generation {
+                // The layer has none to give. The next size asks again.
+                abandonTransition()
+            } else {
+                requestDrawable(attachment)
+            }
+            return
+        }
+        guard fits(drawable, attachment) else {
             requestDrawable(attachment)
             return
         }
-        // Let AppKit lay out the latest size while this drawable records.
-        // A failed acquisition must release the pending resize too.
-        Task { @MainActor in
-            attachment.output.acquisitionEnded(attachment.generation)
+        if pendingTransition == nil {
+            prefetched = drawable
+        } else {
+            renderTransition(attachment, into: drawable)
         }
-        guard let target = pendingTransition, let drawable = result.drawable,
-            drawable.texture.width == Int(attachment.geometry.pixels.width),
-            drawable.texture.height == Int(attachment.geometry.pixels.height),
-            drawable.texture.pixelFormat == (attachment.extended ? .rgba16Float : .bgra8Unorm),
-            attachment.output.gate.usage.outstanding < 2
-        else { return }
+    }
+
+    /// Draw the layout that waits and hand its frame to the main thread,
+    /// which presents it in the transaction that moves the window. Every
+    /// layout gets one answer.
+    private func renderTransition(_ attachment: AppleAttachment, into drawable: any CAMetalDrawable)
+    {
+        guard let target = pendingTransition else { return }
         pendingTransition = nil
+        let output = attachment.output
+        guard output.gate.usage.outstanding < 2 else {
+            return output.transitionFrames.fail(target)
+        }
         offered = (target, drawable)
+        isPresented = false
         render(attachment, target: target)
+        guard isPresented else { return output.transitionFrames.fail(target) }
+        output.transitionFrames.finish(
+            AppleTransitionFrame(
+                pixels: attachment.geometry.pixels, target: target, drawable: drawable))
+        output.transitionFrameFinished()
     }
 
     #endif
@@ -535,7 +592,13 @@ final class MetalLayerPresenter: NSObject, PresentationBackend, CAMetalDisplayLi
                 #endif
             }
         }
-        return (drawable, completed)
+        #if os(macOS)
+        // The window presents a moving frame itself, in the transaction that
+        // moves it.
+        return (drawable, !attachment.transitioning, completed)
+        #else
+        return (drawable, true, completed)
+        #endif
     }
 
     /// A layer that has rested for about a quarter of a second reports zero

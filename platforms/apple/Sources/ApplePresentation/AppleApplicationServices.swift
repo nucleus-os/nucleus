@@ -26,7 +26,18 @@ package protocol AppleWindowOutput: AnyObject {
     func setVisible(_ visible: Bool)
     func replaceLayer(_ layer: CAMetalLayer)
     #if os(macOS)
+    /// While the window's size moves, each size is laid out at once and its
+    /// frame goes to whoever moves the window, to present in the transaction
+    /// that moves it.
     func setTransitioning(_ active: Bool)
+    /// Lay out the size just given now. True when the renderer will answer
+    /// with a frame or with none.
+    func layOutTransition() -> Bool
+    /// The newest finished frame of the moving window, or nil once the window
+    /// rests. Waiting holds the main thread for the answer to the last layout.
+    func takeTransitionFrame(waiting: Bool) -> AppleTransitionFrame?
+    /// A frame finished that nobody waited for.
+    var onTransitionFrame: (@MainActor () -> Void)? { get set }
     #endif
     @discardableResult func resize(_ geometry: AppleWindowGeometry) -> Bool
     func setHeadroom(_ headroom: Float)

@@ -1,7 +1,65 @@
+import Dispatch
 import Metal
 package import QuartzCore
 import NucleusSynchronization
 package import NucleusPresentation
+
+#if os(macOS)
+/// A finished frame of a window whose size is moving. Whoever moves the
+/// window presents the frame on the main thread, in the same transaction.
+package struct AppleTransitionFrame: @unchecked Sendable {
+    /// The backing size the frame was drawn for.
+    package let pixels: CGSize
+    let target: FrameTarget
+    let drawable: any CAMetalDrawable
+
+    @MainActor package func present() { drawable.present() }
+}
+
+/// The render thread answers each layout of a moving window here: with its
+/// frame, or that none follows. The main thread can wait for the answer to
+/// one layout. A frame nobody waited for stays until it is taken or replaced.
+final class AppleTransitionFrames: Sendable {
+    private struct State: @unchecked Sendable {
+        var frame: AppleTransitionFrame?
+        var failed: FrameTarget?
+    }
+    private let state = Lock(State())
+    private let answered = DispatchSemaphore(value: 0)
+
+    func finish(_ frame: AppleTransitionFrame) {
+        state.withLock { $0.frame = frame }
+        answered.signal()
+    }
+
+    /// No frame follows the layout for `target`.
+    func fail(_ target: FrameTarget) {
+        state.withLock { $0.failed = target }
+        answered.signal()
+    }
+
+    func take() -> AppleTransitionFrame? {
+        state.withLock {
+            defer { $0.frame = nil }
+            return $0.frame
+        }
+    }
+
+    /// The frame of the layout for `target`, or nil once it is known to have
+    /// none or `deadline` passes. An older frame met on the way is let go.
+    func wait(for target: FrameTarget, until deadline: DispatchTime) -> AppleTransitionFrame? {
+        while true {
+            let (frame, failed) = state.withLock { state in
+                defer { state.frame = nil }
+                return (state.frame, state.failed == target)
+            }
+            if let frame, frame.target == target { return frame }
+            if failed { return nil }
+            guard answered.wait(timeout: deadline) == .success else { return nil }
+        }
+    }
+}
+#endif
 
 /// AppKit resolves points, backing pixels and screen identity together.
 package struct AppleWindowGeometry: Equatable, Sendable {
@@ -138,9 +196,10 @@ final class AppleOutput: AppleWindowOutput {
     private var visible = false
     private var transitioning = false
     #if os(macOS)
-    /// From publication until nextDrawable returns, the layer must keep
-    /// this size. AppKit can keep replacing the requested geometry meanwhile.
-    private var acquiringFor: AppleWindowGeometry?
+    nonisolated let transitionFrames = AppleTransitionFrames()
+    /// The moving window's last layout whose answer nobody has taken.
+    private var unanswered: FrameTarget?
+    var onTransitionFrame: (@MainActor () -> Void)?
     #endif
     private var generation: UInt64 = 0
     private var detached = false
@@ -203,10 +262,38 @@ final class AppleOutput: AppleWindowOutput {
         configure()
     }
 
-    func acquisitionEnded(_ generation: UInt64) {
-        guard !detached, self.generation == generation, let acquiringFor else { return }
-        self.acquiringFor = nil
-        if acquiringFor != geometry { configure(continuingTransition: true) }
+    /// A stalled renderer holds the main thread this long for one frame.
+    /// The frame then presents by itself when it arrives.
+    private static let patience = DispatchTimeInterval.milliseconds(100)
+
+    func layOutTransition() -> Bool {
+        guard transitioning, visible, !detached else { return false }
+        let before = unanswered
+        deliver()
+        return unanswered != before
+    }
+
+    func takeTransitionFrame(waiting: Bool) -> AppleTransitionFrame? {
+        guard !detached, transitioning else {
+            // The window came to rest. Its display link draws it from here,
+            // and a late frame of the movement must not follow one of those.
+            _ = transitionFrames.take()
+            return nil
+        }
+        guard waiting, let target = unanswered else {
+            let frame = transitionFrames.take()
+            if frame?.target == unanswered { unanswered = nil }
+            return frame
+        }
+        unanswered = nil
+        return transitionFrames.wait(for: target, until: .now() + Self.patience)
+    }
+
+    /// The render thread finished a frame. Whoever waited for it already has it.
+    nonisolated func transitionFrameFinished() {
+        Task { @MainActor in
+            if !detached { onTransitionFrame?() }
+        }
     }
     #endif
 
@@ -232,9 +319,9 @@ final class AppleOutput: AppleWindowOutput {
             previous.scale == geometry.scale, previous.maximumFPS == geometry.maximumFPS,
             previous.refresh == geometry.refresh
         {
-            // Once acquired, the drawable and layout belong together. A new
-            // size on this display must not revoke them during recording.
-            if acquiringFor == nil { configure(continuingTransition: true) }
+            // Sizes of one movement share the attachment, so a frame still
+            // recording for the last size keeps its admission.
+            configure(continuingTransition: true)
             return true
         }
         #endif
@@ -263,11 +350,17 @@ final class AppleOutput: AppleWindowOutput {
         if !continuingTransition {
             generation = gate.revoke()
             #if os(macOS)
-            acquiringFor = nil
+            unanswered = nil
             #endif
         }
         if layer.contentsScale != geometry.scale { layer.contentsScale = geometry.scale }
         if layer.drawableSize != geometry.pixels { layer.drawableSize = geometry.pixels }
+        #if os(macOS)
+        // A moving window shows each frame in the transaction that moves it.
+        if layer.presentsWithTransaction != transitioning {
+            layer.presentsWithTransaction = transitioning
+        }
+        #endif
         if rangeChanged { applyRange() }
         executor.send(
             .configure(
@@ -277,8 +370,9 @@ final class AppleOutput: AppleWindowOutput {
                     extended: extended)))
         #if os(macOS)
         if transitioning && visible {
-            // Queue layout behind the geometry callback. The render inbox
-            // already orders configuration before the resulting publication.
+            // Whoever moves the window lays out once the scene has its size.
+            // This queued turn covers a configuration nobody follows up. The
+            // render inbox orders configuration before the publication.
             let target = FrameTarget.immediate(FrameTarget.nanoseconds(CACurrentMediaTime()))
             if gate.offer(target, generation: generation, requested: true) {
                 Task { @MainActor in deliver() }
@@ -300,7 +394,7 @@ final class AppleOutput: AppleWindowOutput {
         ) {
             needsLayout = false
             #if os(macOS)
-            if transitioning { acquiringFor = geometry }
+            if transitioning { unanswered = target }
             #endif
         }
         return services.nextAnimationEnd
