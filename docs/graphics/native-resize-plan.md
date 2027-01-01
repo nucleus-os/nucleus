@@ -356,6 +356,12 @@ The [native cut profile](../frameworks/ui/native-layout-qualification.md#native-
 found no second break on the common-prefix updates. Returning the
 line and ink together saves a fraction of a millisecond. Eviction
 costs up to 1.43 ms on Linux but cannot explain the whole overrun.
+These UI times come from the test build. The [deployed build](../frameworks/ui/native-layout-qualification.md#publishing-existing-drawings-in-the-deployed-build)
+takes 0.55 to 0.75 of them and publishes existing drawings for all
+1,920 labels in 4.4 to 6.4 ms. Only steps that create every cut at
+once still exceed 8.33 ms there, at 10.9 to 17.7 ms. Its profile
+shows no single publication cost worth removing. Judge deadlines on
+the deployed or physical lanes.
 Next measure the cost of preparing many independent lines together,
 from width checks through paint binding. Separate active lines from
 discarded history and count teardown in the same run. Keep the

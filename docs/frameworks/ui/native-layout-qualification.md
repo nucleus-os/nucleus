@@ -5260,6 +5260,74 @@ filter passed on Vulkan and Metal (`20270101T174823.729Z-2432695624`,
 `20270101T174827.781Z-1945862227`). Both browser suites passed
 (`20270101T174824.399Z-3502859101`). No physical timing in this comparison.
 
+##### Publishing existing drawings in the deployed build
+
+January 1 UTC at `78ff86656`. The UI-thread times above come from the
+`UITests` lane, which builds the frameworks with test access and without
+optimization across modules. Repeat the digits-first
+[sweep](#synchronized-reflow-and-reversal) in
+`deployed-UITests.linux-x86_64`, which builds one image as the desktop
+ships. Both lanes ran on the i9-13900KF under ordinary desktop load, one
+launch each in `20270101T202720.711Z-3678511356` and
+`20270101T202953.533Z-448629196`. Other work on the machine was not
+checked. Times are elapsed UI ms from frame assignment through
+acceptance, with no rendering.
+
+| 1,920 labels | Test build | Deployed build |
+| --- | ---: | ---: |
+| Five forward steps that each create 1,920 cuts | 17.4–21.7 | 10.9–17.7 |
+| Step 189: every label takes an existing drawing, no registration | 7.1–8.4 | 4.4–5.4 |
+| Steps 217 to 285: existing cuts, up to 1,920 registrations | 7.8–10.3 | 4.9–6.4 |
+| Alternating two widths 40 times, median | 5.6–7.0 | 3.1–3.7 |
+
+The last row sets the table to 1,600 and 2,880 points in turn. Cells 38
+and 78 points wide cut every label differently under any font, so each
+round moves all 1,920 labels between two cuts they hold.
+
+The deployed build takes 0.55 to 0.75 of the test build's time. In it no
+step that publishes existing drawings exceeds 8.33 ms. Steps that create
+every cut at once still do. The SDK's build policy was not measured,
+because a test cannot reach the publisher through it.
+
+**Profile.** Callgrind counted the 40 alternating rounds in the deployed
+image: 46.6 M instructions a round, 24,300 for each label. It ran on the
+host with the host's fonts, where 39 or 40 labels registered ink again
+each round. Valgrind 3.27.1 fails on the test build's dynamically linked
+runtime and runs the deployed image.
+
+| Stage | Share |
+| --- | ---: |
+| Assigning frames | 17.8% |
+| Display, which finds each label's paragraph and appearance | 29.3% |
+| Traversal of dirty views | 20.5% |
+| Staging, commit and cache acceptance | 22.3% |
+
+| Across the stages | Share |
+| --- | ---: |
+| Exclusivity checks | 23.0% |
+| Retain and release | 20.1% |
+| Copies of traversal updates, cache entries and recordings | about 7% |
+| Executor checks | 2.2% |
+| Hashing | 1.9% |
+
+A label pays about a hundred exclusivity checks a step at about 52
+instructions each, spread over some forty functions. The largest sites
+are applying the paint cache delta at 2.5%, `recordMutation` at 1.7% and
+`invalidateDisplay` at 1.6%. Finding a paragraph that exists takes
+17.6%, of which asking whether its layout is current takes 4.3%.
+`cachedRecording` copies a recording to read it, for 2.6%.
+
+**Decision.** Leave publication as it is. No single cost reaches 1 ms
+for 1,920 labels in the deployed build, and a frame that changes a few
+hundred drawings spends under a millisecond here. Judge UI-thread
+deadlines on the deployed lane or a physical lane. `UITests` times
+overstate them. Exclusivity checks are the largest cost across stages,
+about 0.8 ms of this step, against
+[1 to 3% of a frame](../../collider/collider-build-qualification.md#mac-frames-under-each-policy)
+where they were kept. Reopen this when an ordinary workload, not a
+synchronized sweep, misses a refresh on the UI thread in a shipped
+build. The probe was one temporary test and was removed.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.
