@@ -7,7 +7,7 @@ import RenderServerTestSupport
 private let nonblockingSocket: Int32 = 0o4000
 
 @main
-struct NucleusRenderServerThreadSanitizerHarness {
+struct BitmeadowRenderServerThreadSanitizerHarness {
     @MainActor
     static func main() {
         LinuxMainRunLoop.run {

@@ -1,5 +1,5 @@
 // Package androidrelease assembles Android's package of the SDK from the
-// distribution the Nucleus CLI installs.
+// distribution the Bitmeadow CLI installs.
 package androidrelease
 
 import (

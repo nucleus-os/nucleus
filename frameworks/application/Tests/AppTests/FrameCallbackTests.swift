@@ -1,5 +1,5 @@
-import NucleusApp
-import NucleusUI
+import BitmeadowApp
+import BitmeadowUI
 import Testing
 
 /// Per-frame view callbacks, driven the way every host drives them: the host
@@ -19,7 +19,7 @@ import Testing
 
     private func presentScene() throws -> (UIContext, View) {
         let host = InMemoryAppHost()
-        try NucleusAppRuntime.start(FrameApp.self, on: host)
+        try BitmeadowAppRuntime.start(FrameApp.self, on: host)
         let scene = try #require(host.presentedScenes.first?.scene)
         let root = try #require(scene.windows.first?.contentView)
         return (scene.uiContext, root)

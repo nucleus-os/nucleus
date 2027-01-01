@@ -13,7 +13,7 @@ package import VulkanC
 
     /// Allocate a buffer the GPU draws to and samples.
     package init?(width: Int, height: Int) {
-        guard let raw = unsafe nucleus_hardware_buffer_allocate(UInt32(width), UInt32(height))
+        guard let raw = unsafe bitmeadow_hardware_buffer_allocate(UInt32(width), UInt32(height))
         else { return nil }
         unsafe self.raw = raw
         self.width = width
@@ -22,13 +22,13 @@ package import VulkanC
 
     /// Take a reference to a buffer the caller holds.
     package init(acquiring raw: UnsafeMutableRawPointer, width: Int, height: Int) {
-        unsafe nucleus_hardware_buffer_acquire(raw)
+        unsafe bitmeadow_hardware_buffer_acquire(raw)
         unsafe self.raw = raw
         self.width = width
         self.height = height
     }
 
-    deinit { unsafe nucleus_hardware_buffer_release(raw) }
+    deinit { unsafe bitmeadow_hardware_buffer_release(raw) }
 }
 
 extension VulkanDeviceLifetime {

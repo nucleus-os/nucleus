@@ -1,5 +1,5 @@
-import NucleusGraphics
-import NucleusTypography
+import BitmeadowGraphics
+import BitmeadowTypography
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -58,8 +58,8 @@ import TextBackend
         defer { SkiaTextLayoutBackend().releaseLayout(layout.handle) }
         let pixels = Int(Float(Self.side) * scale)
         for offset in stride(from: Float(4), to: 8, by: 0.37) {
-            let surface = unsafe nucleus.skia.makeRasterSurface(Int32(pixels), Int32(pixels))
-            var white = nucleus.skia.Color()
+            let surface = unsafe bitmeadow.skia.makeRasterSurface(Int32(pixels), Int32(pixels))
+            var white = bitmeadow.skia.Color()
             (white.r, white.g, white.b, white.a) = (1, 1, 1, 1)
             unsafe surface.getCanvas().clear(white)
             var words = PaintCommand(kind: .textLayout, x: 4, y: offset, w: 100, h: 18)

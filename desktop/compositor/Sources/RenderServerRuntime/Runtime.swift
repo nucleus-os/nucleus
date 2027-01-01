@@ -2,9 +2,9 @@
 // main-actor isolated, but its reactor wait suspends that actor so unrelated
 // UI, process, and service tasks can make progress between host events.
 import Glibc
-package import NucleusConfig
+package import BitmeadowConfig
 package import ControlTransport
-package import NucleusSessionProtocol
+package import BitmeadowSessionProtocol
 internal import CompositorRendererLinux
 
 /// How the compositor ended, which its process turns into how it exits.
@@ -27,10 +27,10 @@ package func clearDisplayColor(configuration: SessionConfiguration) {
 }
 
 @MainActor
-package func runNucleusCompositor(
+package func runBitmeadowCompositor(
     configuration: SessionConfiguration = .defaults,
     liveConfiguration: RenderServerConfiguration =
-        NucleusConfiguration.defaults.renderServerProjection,
+        BitmeadowConfiguration.defaults.renderServerProjection,
     configurationEpoch: ConfigurationServiceEpoch =
         ConfigurationServiceEpoch(high: 0, low: 0),
     configurationGeneration: ConfigurationGeneration =

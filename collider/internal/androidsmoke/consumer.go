@@ -54,7 +54,7 @@ func (g guest) checkFrame(ctx context.Context, s frameSession, view int, previou
 			return "", err
 		}
 		evidence = "displayed"
-	} else if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") == "1" {
+	} else if os.Getenv("BITMEADOW_TEST_ANDROID_CAPTURE") == "1" {
 		if err := g.observe(ctx, size, want); err != nil {
 			return "", err
 		}

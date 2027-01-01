@@ -6,7 +6,7 @@
 // `TextureHandle` (canonically `composition_plan.TextureHandle`) is defined here
 // as its first Swift consumer.
 
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Opaque render-resource texture handle. Mirrors `composition_plan.TextureHandle`
 /// (`enum(u64)`).

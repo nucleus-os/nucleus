@@ -104,7 +104,7 @@ func normalizeConfig(path string) error {
 
 func build(ctx context.Context, env *task.Env, tools *process.Root, name, directory string) (string, error) {
 	variables := []string{"HOME=" + process.Home, "PATH=" + linuxroot.SwiftBin + ":/usr/bin"}
-	const workspacePath = ".nucleus/swiftpm/swift-java-tools"
+	const workspacePath = ".bitmeadow/swiftpm/swift-java-tools"
 	base := filepath.Join(env.Workspace, workspacePath)
 	staged := filepath.Join(base, "swift-java")
 	scratch := filepath.Join(base, "build")

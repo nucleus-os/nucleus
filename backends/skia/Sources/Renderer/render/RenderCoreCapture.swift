@@ -1,5 +1,5 @@
 internal import FrameExecution
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import RenderModel
 import Tracy
 
@@ -136,7 +136,7 @@ extension RenderCore {
     func rejectCapture() {
         rejectedCaptureCount &+= 1
         Trace.plot(
-            "swift.nucleus.renderer.capture.rejected",
+            "swift.bitmeadow.renderer.capture.rejected",
             rejectedCaptureCount)
     }
 
@@ -168,7 +168,7 @@ extension RenderCore {
             return
         }
         isStalled = true
-        NucleusLogger(subsystem: "renderer").error(
+        BitmeadowLogger(subsystem: "renderer").error(
             "the device finished no work for \(renderStallNanoseconds / 1_000_000_000) s "
                 + "and reported no loss: submission \(oldestSubmission / 1_000_000) ms, "
                 + "read \(oldestPixel / 1_000_000) ms, copy \(oldestCopy / 1_000_000) ms old")
@@ -176,23 +176,23 @@ extension RenderCore {
         for pending in pendingPixelCaptureJobs.values { pending.completion = nil }
         let copies =
             drawnFrameCopies.map(\.report) + takeWaitingFrameCopies().map(\.report)
-        Trace.plot("swift.nucleus.renderer.capture.stalled", UInt64(1))
+        Trace.plot("swift.bitmeadow.renderer.capture.stalled", UInt64(1))
         for completion in pixelFailures { completion(nil) }
         for copy in copies { copy.send(.failed) }
     }
 
     func publishCaptureQueueTelemetry() {
         Trace.plot(
-            "swift.nucleus.renderer.capture.pending_pixel_jobs",
+            "swift.bitmeadow.renderer.capture.pending_pixel_jobs",
             UInt64(pendingPixelCaptureJobs.count))
         Trace.plot(
-            "swift.nucleus.renderer.capture.pending_pixel_bytes",
+            "swift.bitmeadow.renderer.capture.pending_pixel_bytes",
             UInt64(pendingPixelCaptureBytes))
         Trace.plot(
-            "swift.nucleus.renderer.capture.waiting_frame_copies",
+            "swift.bitmeadow.renderer.capture.waiting_frame_copies",
             UInt64(pendingFrameCopyCount))
         Trace.plot(
-            "swift.nucleus.renderer.capture.in_flight_frame_copies",
+            "swift.bitmeadow.renderer.capture.in_flight_frame_copies",
             UInt64(inFlightFrameCopies.count))
     }
 }

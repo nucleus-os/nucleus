@@ -18,9 +18,9 @@ import (
 // version. Only protected main's delivery writes it, after the publisher,
 // which holds no store credentials, has exposed the version.
 const (
-	promotionType     = "application/vnd.nucleus.release-promotion"
-	promotionMedia    = "application/vnd.nucleus.release-promotion+json"
-	versionAnnotation = "dev.nucleus.version"
+	promotionType     = "application/vnd.bitmeadow.release-promotion"
+	promotionMedia    = "application/vnd.bitmeadow.release-promotion+json"
+	versionAnnotation = "cloud.bitmeadow.version"
 )
 
 var versionName = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)

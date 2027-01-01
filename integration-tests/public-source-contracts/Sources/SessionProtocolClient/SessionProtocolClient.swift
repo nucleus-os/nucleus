@@ -1,4 +1,4 @@
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 public func makeSessionMilestone() -> SessionMilestone {
     .compositorReady

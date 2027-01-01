@@ -1,6 +1,6 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import FrameExecution
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 internal import Vulkan
 package import VulkanC
 

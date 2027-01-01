@@ -1,5 +1,5 @@
 import Glibc
-import NucleusUI
+import BitmeadowUI
 import WindowClientRuntime
 import Testing
 
@@ -9,11 +9,11 @@ import Testing
 @Suite struct PasteboardTransferExecutorTests {
     @Test func MIMEPreferenceDoesNotDependOnOfferOrder() {
         #expect(
-            NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
+            BitmeadowDesktopPasteboardAdapter.preferredPlainTextMIMEType(
                 in: ["text/plain", "UTF8_STRING"])
                 == "UTF8_STRING")
         #expect(
-            NucleusDesktopPasteboardAdapter.preferredPlainTextMIMEType(
+            BitmeadowDesktopPasteboardAdapter.preferredPlainTextMIMEType(
                 in: ["application/json"]) == nil)
     }
 
@@ -38,7 +38,7 @@ import Testing
         #expect(result == nil)
         executor.processPollResult(
             token: token,
-            result: NucleusWindowClientPollResult(revents: Int16(POLLIN)),
+            result: BitmeadowWindowClientPollResult(revents: Int16(POLLIN)),
             nowNanoseconds: 1)
         #expect(result == nil)
 
@@ -47,7 +47,7 @@ import Testing
         close(writeFD)
         executor.processPollResult(
             token: token,
-            result: NucleusWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
+            result: BitmeadowWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
             nowNanoseconds: 2)
         #expect(try result?.get() == Array("hello".utf8))
         #expect(executor.activeTransferCount == 0)
@@ -74,7 +74,7 @@ import Testing
 
         executor.processPollResult(
             token: token,
-            result: NucleusWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
+            result: BitmeadowWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
             nowNanoseconds: 1)
 
         do {
@@ -166,7 +166,7 @@ import Testing
 
         executor.processPollResult(
             token: token,
-            result: NucleusWindowClientPollResult(revents: Int16(POLLOUT)),
+            result: BitmeadowWindowClientPollResult(revents: Int16(POLLOUT)),
             nowNanoseconds: 1)
         #expect(executor.activeTransferCount == 1)
 
@@ -179,7 +179,7 @@ import Testing
             }
             executor.processPollResult(
                 token: token,
-                result: NucleusWindowClientPollResult(revents: Int16(POLLOUT)),
+                result: BitmeadowWindowClientPollResult(revents: Int16(POLLOUT)),
                 nowNanoseconds: 2)
         }
         while true {

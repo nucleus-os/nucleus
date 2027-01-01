@@ -1,4 +1,4 @@
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 
 /// A painting's commands drawn among the operations around it.

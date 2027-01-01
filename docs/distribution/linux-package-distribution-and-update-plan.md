@@ -8,16 +8,16 @@ a separate development workflow gate.
 
 Collider builds, tests, stages private development generations, and produces
 Linux package and repository artifacts. Collider never installs, upgrades,
-rolls back, or removes the Nucleus product on a user system.
+rolls back, or removes the Bitmeadow product on a user system.
 
-Nucleus supports x86_64 Linux on processors of the x86-64-v3 level and
+Bitmeadow supports x86_64 Linux on processors of the x86-64-v3 level and
 systemd distributions with glibc 2.43 or newer, under the Linux ABI contract
 in the [runtime architecture](../architecture/bitmeadow-runtime-architecture.md). Ubuntu 26.04 LTS is the
 baseline and the release checked on real hardware; Fedora and Arch are checked
 in hosted CI containers. APT, DNF, and pacman are the only
 authorities that install, activate, upgrade,
-roll back, or remove system-owned Nucleus files.
-Nucleus does not ship a parallel installer, generation store, updater,
+roll back, or remove system-owned Bitmeadow files.
+Bitmeadow does not ship a parallel installer, generation store, updater,
 background package client, or distribution-independent replacement for the
 host package manager.
 
@@ -34,14 +34,14 @@ Explain the risks of instability, data loss and service interruptions,
 the user's assumption of risk and the exclusion of warranty to the
 extent permitted by law. Link the license for that version.
 
-Every distribution package consumes the same immutable x86_64 Nucleus runtime
+Every distribution package consumes the same immutable x86_64 Bitmeadow runtime
 payload. Distribution adapters add dependency metadata and native host
 integration; they do not rebuild, patch, or select a different runtime.
 Repository metadata is published atomically, package versions are immutable,
-and ordinary system upgrades keep Nucleus current after one explicit repository
+and ordinary system upgrades keep Bitmeadow current after one explicit repository
 enrollment.
 
-`https://packages.nucleus-os.org` is the repository and trust origin. A
+`https://packages.bitmeadow.cloud` is the repository and trust origin. A
 Cloudflare Worker serves that origin from
 [strongly consistent R2](https://developers.cloudflare.com/r2/reference/consistency/)
 repository snapshots and routes package-object requests. Immutable GitHub
@@ -75,17 +75,17 @@ product deployment.
 - Protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
   metadata.
-- APT, DNF, or pacman installs and updates Nucleus on Linux.
+- APT, DNF, or pacman installs and updates Bitmeadow on Linux.
 
 `collider setup --install` remains the one-time developer-tool bootstrap. Its
-`collider` command installation is not Nucleus product installation and is outside this
+`collider` command installation is not Bitmeadow product installation and is outside this
 plan's package-manager boundary.
 
 ## Current State
 
 Collider has no product installation surface. `collider run` publishes or
 reuses the requested checkout-private development generation directly; its
-active generation lives below `.nucleus/runtime/development-runtime`.
+active generation lives below `.bitmeadow/runtime/development-runtime`.
 
 The Linux ABI contract provides the common relocatable runtime payload,
 explicit host dependency contract, content-addressed generations, and
@@ -104,21 +104,21 @@ relying on those preliminary measurements.
 
 One release publishes a version-matched package cohort:
 
-- `nucleus-runtime` contains the immutable compositor and shared runtime.
+- `bitmeadow-runtime` contains the immutable compositor and shared runtime.
   Its dependency closure excludes the first-party shell, NitroUI and Hermes.
 - A separately installable, version-matched shell package owns its UI
   payload and any shell-only runtime dependencies. The complete installation
   selects it by default. Keep trusted session recovery and lock enforcement
   available independently of that package.
-- `nucleus-session` contains systemd, PAM, Wayland-session, and host-integration
+- `bitmeadow-session` contains systemd, PAM, Wayland-session, and host-integration
   policy for the session and its helpers.
-- `nucleus-development-host` contains only the host capability dependencies
+- `bitmeadow-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
-- `nucleus` is the complete-installation meta-package; and
-- the family-specific Nucleus repository and keyring package enrolls the machine
+- `bitmeadow` is the complete-installation meta-package; and
+- the family-specific Bitmeadow repository and keyring package enrolls the machine
   and carries signing-key transitions.
 
-Packages whose runtime contracts cannot drift require the exact matching Nucleus
+Packages whose runtime contracts cannot drift require the exact matching Bitmeadow
 release. Architecture-neutral integration and enrollment packages are `all` or
 `noarch`; runtime payloads are published for x86_64.
 
@@ -168,7 +168,7 @@ reserves a new canonical nightly version and produces a new immutable cohort.
 
 ## Repository Contract
 
-The authoritative repository origin is `https://packages.nucleus-os.org`.
+The authoritative repository origin is `https://packages.bitmeadow.cloud`.
 Nightly is the only repository channel. Its enrollment package configures one
 machine for the nightly repository, and ordinary package-manager operations keep
 that machine current. Nightly packages remain qualified, signed, immutable
@@ -197,7 +197,7 @@ one complete old or new snapshot, never a partially uploaded directory or a
 stale cached nightly mapping.
 
 Package asset names include package family, version, and architecture and are
-never reused. The GitHub release tag identifies the immutable Nucleus version
+never reused. The GitHub release tag identifies the immutable Bitmeadow version
 and build, never the mutable nightly pointer. A release is created as a draft,
 receives the complete cohort, passes digest and size verification, and is
 published only after every asset is present. Publication locks the assets and
@@ -205,7 +205,7 @@ associated tag.
 
 Each natural native package is one release asset and must be smaller than 2
 GiB. Assembly warns at 1.75 GiB and publication rejects an asset at or above 2
-GiB before upload. Nucleus does not split one package into transport fragments
+GiB before upload. Bitmeadow does not split one package into transport fragments
 to evade the backend limit.
 
 The first cohort containing a natural package at or above 2 GiB performs one
@@ -220,9 +220,9 @@ and digest verification turn any storage substitution into a loud failure.
 Repository paths are family-aware beneath the one nightly channel:
 
 ```text
-packages.nucleus-os.org/apt/nightly/
-packages.nucleus-os.org/rpm/nightly/
-packages.nucleus-os.org/arch/nightly/x86_64/
+packages.bitmeadow.cloud/apt/nightly/
+packages.bitmeadow.cloud/rpm/nightly/
+packages.bitmeadow.cloud/arch/nightly/x86_64/
 ```
 
 ## Publication Backend Matrix
@@ -230,7 +230,7 @@ packages.nucleus-os.org/arch/nightly/x86_64/
 | Payload | Backend | Mutation authority |
 |---|---|---|
 | Package and repository signatures | Protected signing environment | Release signer only |
-| Repository HTTP origin | Cloudflare Worker at `packages.nucleus-os.org` | Infrastructure deployment only |
+| Repository HTTP origin | Cloudflare Worker at `packages.bitmeadow.cloud` | Infrastructure deployment only |
 | Signed APT, RPM, and pacman snapshots and nightly state objects | Repository-metadata R2 bucket | Repository-metadata publisher only |
 | Package objects before object-store cutover | Immutable GitHub Releases | GitHub release-object publisher only |
 | Package objects from the cutover cohort onward | Package-object R2 bucket | R2 package-object publisher only |
@@ -253,13 +253,13 @@ APT receives deb822 source configuration, a repository-scoped `Signed-By`
 keyring, and signed `InRelease` metadata. It never uses `apt-key` or a globally
 trusted third-party key.
 
-DNF receives a `nucleus-release` RPM that installs the repository configuration
+DNF receives a `bitmeadow-release` RPM that installs the repository configuration
 and public key. Package signature checking and repository-metadata signature
 checking are both mandatory. RPM-family dependency wrappers may differ between
 Fedora, RHEL-compatible, and openSUSE environments while carrying the same
 runtime payload.
 
-Pacman receives a Nucleus keyring, mirror configuration, signed packages, and a
+Pacman receives a Bitmeadow keyring, mirror configuration, signed packages, and a
 signed repository database generated by `repo-add`. Its repository requires
 trusted package and database signatures.
 
@@ -320,10 +320,10 @@ and qualification.
 
 ## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 2
+Status: deferred until Bitmeadow is distributed to Linux users, after Phase 2
 restores native
 package production and lifecycle qualification. Until then nobody installs
-Nucleus from a repository, and signing, version authority, and repository
+Bitmeadow from a repository, and signing, version authority, and repository
 assembly protect no one.
 
 Under the [CI trust contract](../collider/ci-architecture.md#events-and-trust) no owned machine holds an
@@ -372,7 +372,7 @@ configuration, the active public key, and the key-transition contract and are
 themselves members of the signed snapshot.
 
 Before the first signed snapshot, every installed name -- executable and
-library basenames, systemd units, `share/nucleus`, the reverse-DNS identifier,
+library basenames, systemd units, `share/bitmeadow`, the reverse-DNS identifier,
 and the environment-variable prefix -- comes from the single definition the
 [runtime architecture](../architecture/bitmeadow-runtime-architecture.md#product-identity)
 requires; today each is spelled out in four to six Swift files.
@@ -420,7 +420,7 @@ share that invariant.
 
 ## Phase 5: Qualify One Artifact Across Distributions
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 3.
+Status: deferred until Bitmeadow is distributed to Linux users, after Phase 3.
 
 Exercise one exact staged artifact digest, built once, from the signed
 snapshots Phase 3 produces, in a sequential matrix of workflow `container:`
@@ -437,7 +437,7 @@ authentication; Wayland and Xwayland process discovery; libseat backend
 discovery; Vulkan loader and ICD discovery on lavapipe; and compositor, shell,
 and supervisor startup through noninteractive lifecycle tests. The matrix
 consumes the published output by digest and never invokes a compiler, a native
-build action, or an external network. It does not rebuild Nucleus or keep
+build action, or an external network. It does not rebuild Bitmeadow or keep
 distribution-specific expected binaries: a failure is a violated platform
 contract or an incorrect packaging adapter. Package installation, upgrade,
 rollback, and removal qualification remain Phase 7.
@@ -446,7 +446,7 @@ Gate: the same artifact digest passes the complete matrix.
 
 ## Phase 6: Publish Qualified Repository Cohorts
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 5.
+Status: deferred until Bitmeadow is distributed to Linux users, after Phase 5.
 
 Protected publication consumes only trusted-`main` package bundles and
 digest-bound qualification records accepted by the hosted CI contract. It
@@ -485,7 +485,7 @@ the trusted release index.
 
 ## Phase 7: Publish and Qualify the Nightly Update Lifecycle
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 6.
+Status: deferred until Bitmeadow is distributed to Linux users, after Phase 6.
 
 Publish only nightly repository snapshots. Enroll clean Ubuntu, Fedora, and
 Arch systems through the nightly repository package or documented trust
@@ -506,17 +506,17 @@ resolves every public version to one exact revision and digest set, and neither
 the nightly publisher nor a runner clock can choose or mutate version identity.
 
 No active workflow creates beta or stable metadata, enrollment, credentials, or
-publication state. Nucleus OS images carry the nightly repository configuration
+publication state. Bitmeadow images carry the nightly repository configuration
 and keyring at image creation, so their first update uses the ordinary package
 manager without a bootstrap step.
 
 Gate: a nightly-enrolled system remains current through ordinary `apt upgrade`,
-`dnf upgrade`, or `pacman -Syu`; no Nucleus updater or Collider command
+`dnf upgrade`, or `pacman -Syu`; no Bitmeadow updater or Collider command
 participates, and the publication surface contains no beta or stable channel.
 
 ## Phase 8: Qualify the Artifact on Physical Hardware
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
+Status: deferred until Bitmeadow is distributed to Linux users, after Phase 7.
 
 Run the artifact installed from its signed cohort on physical Linux hardware.
 Follow the [hardware procedure](../desktop/compositor/compositor-hardware-qualification.md#procedure).
@@ -527,7 +527,7 @@ Fix driver-specific failures at the Vulkan or kernel boundary and requalify
 under the same runtime contract.
 
 Gate: the installed artifact passes physical session qualification without
-distribution-specific Nucleus code or build outputs.
+distribution-specific Bitmeadow code or build outputs.
 
 ## Phase 9: Run Development Generations Beside the Installed Session
 
@@ -560,7 +560,7 @@ Publish the generation from the developer's Collider store into a temporary
 directory below the developer's development store:
 
 ```text
-${XDG_STATE_HOME:-$HOME/.local/state}/nucleus/development/
+${XDG_STATE_HOME:-$HOME/.local/state}/bitmeadow/development/
   <workspace-identity>/generations/<digest>/
 ```
 
@@ -568,7 +568,7 @@ Files unchanged from the preceding generation become hard links to it. Validate
 the published manifest and file digests before atomically renaming the
 temporary directory and replacing the workspace's `current` symlink. A failed
 or interrupted publication leaves both the previous current generation and the
-package-managed Nucleus installation untouched.
+package-managed Bitmeadow installation untouched.
 
 The development store is mode `0700`, publication refuses symlinks that escape
 it, and the generation is not signed as a release. Its integrity comes from the
@@ -576,7 +576,7 @@ validated generation manifest. It is never admitted into a
 package repository or a system-owned installation prefix.
 
 The generation carries a self-contained
-`nucleus-development-session` launcher. A stable user-level symlink points to
+`bitmeadow-development-session` launcher. A stable user-level symlink points to
 the workspace's current launcher; no package-managed executable interprets a
 private development manifest or private same-build protocol. The launcher sets
 workspace-specific configuration, data, state, cache, runtime, socket, and log
@@ -591,9 +591,9 @@ session do not attempt simultaneous KMS ownership. Switching back resumes the
 package-managed session through its ordinary seat pause/resume lifecycle.
 
 The target satisfies host dependencies through its enrolled package repository.
-The `nucleus-development-host` package provides the runtime-only host capability
-dependencies for a target that does not otherwise have Nucleus installed. It
-does not contain a Nucleus runtime or grant a development generation additional
+The `bitmeadow-development-host` package provides the runtime-only host capability
+dependencies for a target that does not otherwise have Bitmeadow installed. It
+does not contain a Bitmeadow runtime or grant a development generation additional
 privilege.
 
 Retain the current generation, a bounded number of prior generations, and every
@@ -604,4 +604,4 @@ Gate, checked by hand on the developer's Linux machine: it can run signed nightl
 build a dirty debug or release generation from its checkout, run that
 generation on another VT, switch between them through normal seat handling, and
 remove every development generation without changing package-manager state or
-installed Nucleus state.
+installed Bitmeadow state.

@@ -6,8 +6,8 @@ import SkiaGraphiteBridge
 /// entry points out of the shipped façade while still making borrowed Vulkan
 /// device teardown deterministic in tests.
 func submitGraphiteAndWait(
-    context: nucleus.skia.GraphiteContext,
-    recording: nucleus.skia.Recording,
+    context: bitmeadow.skia.GraphiteContext,
+    recording: bitmeadow.skia.Recording,
     serial: UInt64
 ) -> Bool {
     guard unsafe recording.isValid(),
@@ -17,8 +17,8 @@ func submitGraphiteAndWait(
 }
 
 func readGraphiteSurfaceRGBA(
-    context: nucleus.skia.GraphiteContext,
-    surface: nucleus.skia.Surface
+    context: bitmeadow.skia.GraphiteContext,
+    surface: bitmeadow.skia.Surface
 ) -> [UInt8]? {
     let width = unsafe Int(surface.width())
     let height = unsafe Int(surface.height())
@@ -38,11 +38,11 @@ func readGraphiteSurfaceRGBA(
     var pixels = [UInt8](repeating: 0, count: rowBytes * height)
     var pixelSpan = pixels.mutableSpan
     let status = unsafe readback.copyPixels(&pixelSpan, Int32(rowBytes))
-    return status == nucleus.skia.Status.ok ? pixels : nil
+    return status == bitmeadow.skia.Status.ok ? pixels : nil
 }
 
 func waitForGraphiteSerial(
-    context: nucleus.skia.GraphiteContext,
+    context: bitmeadow.skia.GraphiteContext,
     serial: UInt64
 ) -> Bool {
     let deadline = ContinuousClock.now.advanced(by: .seconds(10))

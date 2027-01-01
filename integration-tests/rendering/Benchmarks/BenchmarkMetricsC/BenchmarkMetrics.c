@@ -34,8 +34,8 @@ static int count_open_file_descriptors(uint64_t *count) {
     return 0;
 }
 
-int nucleus_benchmark_capture_resources(
-    struct nucleus_benchmark_resource_snapshot *snapshot) {
+int bitmeadow_benchmark_capture_resources(
+    struct bitmeadow_benchmark_resource_snapshot *snapshot) {
     if (snapshot == NULL) return -1;
     memset(snapshot, 0, sizeof(*snapshot));
     if (count_open_file_descriptors(&snapshot->open_file_descriptors) != 0) {
@@ -57,7 +57,7 @@ int nucleus_benchmark_capture_resources(
     return 0;
 }
 
-int nucleus_benchmark_pin_thread(void) {
+int bitmeadow_benchmark_pin_thread(void) {
     cpu_set_t allowed, selected;
     if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) return -1;
     // Prefer the third allowed CPU to avoid the boot CPU and its SMT sibling

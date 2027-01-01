@@ -15,7 +15,7 @@ import (
 
 // WorkRoot holds the directories the tasks of workspace execute in.
 func WorkRoot(workspace string) string {
-	return filepath.Join(workspace, ".nucleus", "work")
+	return filepath.Join(workspace, ".bitmeadow", "work")
 }
 
 // Work is the directory a task of workspace executes in. It is the task's
@@ -28,5 +28,5 @@ func Work(workspace, task string) string {
 // Tree is where workspace extracts the tree with digest. Its bytes choose
 // the path, so a build that reads it finds the same tree there every time.
 func Tree(workspace, digest string) string {
-	return filepath.Join(workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	return filepath.Join(workspace, ".bitmeadow", "trees", strings.TrimPrefix(digest, "sha256:"))
 }

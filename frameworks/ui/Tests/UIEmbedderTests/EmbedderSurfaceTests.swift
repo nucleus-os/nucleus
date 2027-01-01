@@ -1,11 +1,11 @@
 import Layers
-import NucleusGraphics
-import NucleusUI
+import BitmeadowGraphics
+import BitmeadowUI
 import UIEmbedder
 import Testing
 
 /// `UIEmbedder` is almost entirely forwarders over `package` members of
-/// NucleusUI, which makes it vulnerable to one specific failure: a public
+/// BitmeadowUI, which makes it vulnerable to one specific failure: a public
 /// forwarder whose name and signature match the member it forwards to calls
 /// *itself*. That compiles, and it dies at run time with a stack overflow.
 ///

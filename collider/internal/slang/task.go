@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	Bundle   = "NucleusSlang.artifactbundle"
+	Bundle   = "BitmeadowSlang.artifactbundle"
 	Version  = "2026.24.1"
 	Linux    = "slang.linux-x86_64"
 	checksum = "57f3bcc1bea8453d0c1c6e760dcea1ade7c710c21d71da774fc78e2cb2de7800"

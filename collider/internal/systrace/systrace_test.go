@@ -17,9 +17,9 @@ func TestInstrumentationMatchesRecording(t *testing.T) {
 		sources task.TraceSources
 		want    []string
 	}{
-		{task.TraceSources{}, []string{"NUCLEUS_TRACE_MARKERS=0", "NUCLEUS_TRACE_PASSES=0"}},
-		{task.TraceSources{Markers: true}, []string{"NUCLEUS_TRACE_MARKERS=1", "NUCLEUS_TRACE_PASSES=0"}},
-		{task.TraceSources{Markers: true, Passes: true}, []string{"NUCLEUS_TRACE_MARKERS=1", "NUCLEUS_TRACE_PASSES=1"}},
+		{task.TraceSources{}, []string{"BITMEADOW_TRACE_MARKERS=0", "BITMEADOW_TRACE_PASSES=0"}},
+		{task.TraceSources{Markers: true}, []string{"BITMEADOW_TRACE_MARKERS=1", "BITMEADOW_TRACE_PASSES=0"}},
+		{task.TraceSources{Markers: true, Passes: true}, []string{"BITMEADOW_TRACE_MARKERS=1", "BITMEADOW_TRACE_PASSES=1"}},
 	} {
 		config := Config(test.sources, nil)
 		if got := Variables(test.sources); !slices.Equal(got, test.want) ||
@@ -64,7 +64,7 @@ func TestSumsMatchTheInstallersRecord(t *testing.T) {
 // session's own.
 func TestConfigSamplesTheLanesPrograms(t *testing.T) {
 	config := Config(task.TraceSources{CallStacks: true}, []string{"LinuxHostFixtureApp"})
-	for _, want := range []string{`target_cmdline: "*Nucleus*"`, `target_cmdline: "LinuxHostFixtureApp"`} {
+	for _, want := range []string{`target_cmdline: "*Bitmeadow*"`, `target_cmdline: "LinuxHostFixtureApp"`} {
 		if !strings.Contains(config, want) {
 			t.Errorf("the configuration lacks %s", want)
 		}

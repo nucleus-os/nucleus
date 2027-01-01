@@ -1,14 +1,14 @@
-package import NucleusApp
+package import BitmeadowApp
 internal import AppHostBundle
 internal import FrameExecution
-internal import NucleusDiagnostics
+internal import BitmeadowDiagnostics
 package import Layers
 internal import RenderHost
 package import RenderModel
 internal import TextBackend
-package import NucleusUI
-package import NucleusPresentation
-internal import NucleusRendering
+package import BitmeadowUI
+package import BitmeadowPresentation
+internal import BitmeadowRendering
 
 /// A single embedded application survives replacement of its Android surface.
 @MainActor
@@ -17,7 +17,7 @@ package final class AndroidApplication: PlatformAppHost {
     private let filesDirectory: String?
     private let resourceHost: SwiftResourceHost
     private let store: RetainedTreeStore
-    private let hostBundle: NucleusAppHostBundle
+    private let hostBundle: BitmeadowAppHostBundle
     private let textSystem = TextSystem()
     private let externalImages: AndroidExternalImages
     private let wake: @Sendable () -> Void
@@ -36,12 +36,12 @@ package final class AndroidApplication: PlatformAppHost {
         externalImages = AndroidExternalImages(store: images)
         store = RetainedTreeStore(resourceHost: resources)
         store.publicationWake = wake
-        hostBundle = NucleusAppHostBundle(resourceHost: resources)
+        hostBundle = BitmeadowAppHostBundle(resourceHost: resources)
         self.wake = wake
         guard SkiaTextLayoutBackend.install(in: textSystem) else {
             throw PlatformAppHostError.presentationFailed("Android text backend unavailable")
         }
-        try NucleusAppRuntime.enter(on: self, entry)
+        try BitmeadowAppRuntime.enter(on: self, entry)
     }
 
     package func makeContext(for request: ScenePresentationRequest)
@@ -66,7 +66,7 @@ package final class AndroidApplication: PlatformAppHost {
             imageSourceResolver: .directResourcesOnly,
             externalImages: externalImages,
             diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "android-host").error(
+                BitmeadowLogger(subsystem: "android-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
         services.filesDirectory = filesDirectory

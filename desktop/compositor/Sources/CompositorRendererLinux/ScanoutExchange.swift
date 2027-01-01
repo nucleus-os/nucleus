@@ -1,7 +1,7 @@
 package import CompositorDisplayPlanning
 internal import FrameExecution
-internal import NucleusGraphics
-internal import NucleusRendering
+internal import BitmeadowGraphics
+internal import BitmeadowRendering
 internal import RenderModel
 internal import Renderer
 

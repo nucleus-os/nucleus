@@ -50,14 +50,14 @@ func TestMobileSDKPackage(t *testing.T) {
 				t.Fatalf("privacy manifest changed %v", changes)
 			}
 		}
-		if strings.HasPrefix(p.Name, "framework.MobileProbe.") || strings.HasPrefix(p.Name, "framework.MacHost.") || strings.HasPrefix(p.Name, "framework.NucleusGPU.") {
+		if strings.HasPrefix(p.Name, "framework.MobileProbe.") || strings.HasPrefix(p.Name, "framework.MacHost.") || strings.HasPrefix(p.Name, "framework.BitmeadowGPU.") {
 			t.Fatalf("unexpected package dependency %s", p.Name)
 		}
 		if !strings.HasPrefix(p.Name, "sdk.archive.") {
 			continue
 		}
 		archives++
-		for _, module := range []string{"Nucleus", "NucleusFoundation", "UIKitHost"} {
+		for _, module := range []string{"Bitmeadow", "BitmeadowFoundation", "UIKitHost"} {
 			if !slices.ContainsFunc(p.Needs, func(need string) bool {
 				return strings.HasPrefix(need, "framework."+module+".sdk.")
 			}) {
@@ -116,7 +116,7 @@ func TestMobileDestinations(t *testing.T) {
 				if strings.HasPrefix(p.Name, "framework.ApplePresentation.") {
 					hasPresentation = true
 				}
-				if strings.HasPrefix(p.Name, "framework.NucleusUI.sdk.") {
+				if strings.HasPrefix(p.Name, "framework.BitmeadowUI.sdk.") {
 					hasUI = true
 				}
 				if strings.HasPrefix(p.Name, "skia.prebuilt.") {

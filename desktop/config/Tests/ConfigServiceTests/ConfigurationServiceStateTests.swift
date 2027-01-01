@@ -1,8 +1,8 @@
 import Foundation
-import NucleusConfig
+import BitmeadowConfig
 import ConfigIO
 import ConfigService
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 import Testing
 
 @Suite struct ConfigurationServiceStateTests {
@@ -71,7 +71,7 @@ import Testing
     @Test func atomicReplaceValidatesBeforeTouchingActiveFile() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(
-                "nucleus-config-service-\(UUID().uuidString)")
+                "bitmeadow-config-service-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: false)
@@ -102,7 +102,7 @@ import Testing
     @Test func serviceReplacePublishesOnceAndWatcherDuplicateCoalesces() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(
-                "nucleus-config-service-\(UUID().uuidString)")
+                "bitmeadow-config-service-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: false)

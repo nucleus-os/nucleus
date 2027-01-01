@@ -35,7 +35,7 @@ var Platforms = []Platform{
 	{Name: "web", Title: "Web", Target: WebTarget, Package: "sdk.package.web"},
 }
 
-// Installed reports whether the Nucleus CLI installs the platform's SDK.
+// Installed reports whether the Bitmeadow CLI installs the platform's SDK.
 // SwiftPM builds for the others, whose packages hold modules.
 func (platform Platform) Installed() bool {
 	return platform.Target == AndroidTarget || platform.Target == WebTarget
@@ -45,7 +45,7 @@ func (platform Platform) Installed() bool {
 // the descriptor of its download, or the interfaces measured of its build.
 func (platform Platform) Witness() string {
 	if platform.Installed() {
-		return "Nucleus" + platform.Title + ".json"
+		return "Bitmeadow" + platform.Title + ".json"
 	}
 	return "abi/" + release.ContractFile(platform.Target, "api")
 }
@@ -68,7 +68,7 @@ const SDKResolution = "sdk.resolution"
 var Releases = packages()
 
 // Without divides the platforms into those a version carries and those it
-// leaves out, which are named. Linux is in every version: the Nucleus CLI
+// leaves out, which are named. Linux is in every version: the Bitmeadow CLI
 // installs the Android and Web SDKs there, and it renders the documentation.
 func Without(names []string) (carried, left []Platform, err error) {
 	for index, name := range names {

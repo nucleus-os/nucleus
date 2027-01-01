@@ -1,5 +1,5 @@
 /*
- * NucleusXcbC — the Swift-facing importer façade over system libxcb + xcb-util.
+ * BitmeadowXcbC — the Swift-facing importer façade over system libxcb + xcb-util.
  * The X window manager (the XCB connection, X event loop, atoms, ICCCM/EWMH
  * property parsing, selections, cursors, and Xwayland process supervision) is
  * Swift and drives XCB directly through the upstream C headers this module
@@ -12,7 +12,7 @@
  * fixed-array property accessors) plus a link probe. It reproduces no XCB state
  * machine.
  *
- * XCB ships clang-importable C headers, so — unlike NucleusWaylandC — this needs
+ * XCB ships clang-importable C headers, so — unlike BitmeadowWaylandC — this needs
  * no code generator: the module is this façade header plus a module map over the
  * system libraries the compositor already links.
  */
@@ -39,7 +39,7 @@ extern "C" {
  * This façade resolves the extension on the C side and hands back the presence
  * flag + event base.
  */
-static inline uint8_t nucleus_xcb_xfixes_event_base(xcb_connection_t *c, uint8_t *out_present) {
+static inline uint8_t bitmeadow_xcb_xfixes_event_base(xcb_connection_t *c, uint8_t *out_present) {
     const xcb_query_extension_reply_t *ext = xcb_get_extension_data(c, &xcb_xfixes_id);
     if (!ext) {
         *out_present = 0;
@@ -53,18 +53,18 @@ static inline uint8_t nucleus_xcb_xfixes_event_base(xcb_connection_t *c, uint8_t
  * fd / open façades over the variadic libc primitives (open, fcntl) Swift's Glibc
  * overlay doesn't import cleanly, used by the Xwayland process supervisor.
  */
-static inline int nucleus_open2(const char *path, int flags) {
+static inline int bitmeadow_open2(const char *path, int flags) {
     return open(path, flags);
 }
-static inline int nucleus_open3(const char *path, int flags, unsigned int mode) {
+static inline int bitmeadow_open3(const char *path, int flags, unsigned int mode) {
     return open(path, flags, (mode_t)mode);
 }
-static inline int nucleus_fd_clear_cloexec(int fd) {
+static inline int bitmeadow_fd_clear_cloexec(int fd) {
     int flags = fcntl(fd, F_GETFD);
     if (flags < 0) return -1;
     return fcntl(fd, F_SETFD, flags & ~FD_CLOEXEC);
 }
-static inline int nucleus_fd_clear_nonblock(int fd) {
+static inline int bitmeadow_fd_clear_nonblock(int fd) {
     int flags = fcntl(fd, F_GETFL);
     if (flags < 0) return -1;
     return fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);

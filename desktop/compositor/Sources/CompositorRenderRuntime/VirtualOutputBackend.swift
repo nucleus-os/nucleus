@@ -1,9 +1,9 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 package import CompositorDisplayPlanning
 import Glibc
-internal import NucleusPresentation
-package import NucleusRendering
-internal import NucleusWindowing
+internal import BitmeadowPresentation
+package import BitmeadowRendering
+internal import BitmeadowWindowing
 package import CompositorRendererLinux
 package import CompositorServer
 package import RenderModel
@@ -179,7 +179,7 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package weak var presentationSink: (any OutputPresentationSink)?
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     /// The offscreen presenter frames composite through, once brought up on
     /// a render node. It and its renderer live on the main actor, so a frame
     /// is composed by the time its request returns.
@@ -306,7 +306,7 @@ package final class VirtualOutputBackend: OutputBackend {
     ///   - server: The server whose render service a brought-up backend is.
     ///   - startNs: The backend's time at start; `CLOCK_MONOTONIC` now
     ///     unless a test fixes it.
-    package init(server: NucleusCompositorServer, startNs: UInt64? = nil) {
+    package init(server: BitmeadowCompositorServer, startNs: UInt64? = nil) {
         self.server = server
         let start = startNs ?? DesktopTimeSource.monotonicNowNs()
         self.startNs = start

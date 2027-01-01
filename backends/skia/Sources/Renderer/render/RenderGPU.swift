@@ -1,5 +1,5 @@
 package import FrameExecution
-package import NucleusRendering
+package import BitmeadowRendering
 import SkiaGraphiteBridge
 
 /// A client's buffer that a display was given. All views of the attachment
@@ -48,7 +48,7 @@ package protocol GraphiteDrawing: AnyObject {
 
     /// The Graphite context over this device. It changes only through
     /// `recreateGraphiteContext()`.
-    var graphiteContext: nucleus.skia.GraphiteContext { get }
+    var graphiteContext: bitmeadow.skia.GraphiteContext { get }
 
     /// Whether the device is lost: its driver reported it, or a wait on its
     /// queue found it. Nothing more runs on it.

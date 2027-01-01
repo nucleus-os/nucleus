@@ -4,7 +4,7 @@
 
 import CompositorServer
 import Glibc
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 import WaylandProtocolTypes
 import WaylandTestSupport

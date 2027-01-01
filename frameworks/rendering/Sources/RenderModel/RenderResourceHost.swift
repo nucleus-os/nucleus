@@ -2,7 +2,7 @@
 // (paint/image/snapshot/implicit-action registrars + lifecycles) write and the
 // renderer reads at frame time. Each runtime graph owns exactly one instance.
 //
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 package struct ResourceHostIdentity: RawRepresentable, Hashable, Sendable {
     package let rawValue: UInt64

@@ -101,7 +101,7 @@ func reactorReadinessBacklogWorkload(
             for _ in 0..<descriptorCount {
                 var descriptors = [Int32](repeating: -1, count: 2)
                 guard
-                    unsafe nucleus_linux_reactor_create_pipe(
+                    unsafe bitmeadow_linux_reactor_create_pipe(
                         &descriptors) == 0
                 else {
                     closePipes(pipes)
@@ -228,14 +228,14 @@ func reactorCancellationChurnWorkload(
             var firstPipe = [Int32](repeating: -1, count: 2)
             var secondPipe = [Int32](repeating: -1, count: 2)
             guard
-                unsafe nucleus_linux_reactor_create_pipe(
+                unsafe bitmeadow_linux_reactor_create_pipe(
                     &firstPipe) == 0
             else {
                 throw BenchmarkFailure.semantic(
                     "failed to create first cancellation benchmark pipe")
             }
             guard
-                unsafe nucleus_linux_reactor_create_pipe(
+                unsafe bitmeadow_linux_reactor_create_pipe(
                     &secondPipe) == 0
             else {
                 closePipes([firstPipe])

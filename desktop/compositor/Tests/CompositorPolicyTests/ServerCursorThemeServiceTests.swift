@@ -2,7 +2,7 @@ import Dispatch
 import Foundation
 import CompositorServer
 import CompositorServerTypes
-import NucleusRendering
+import BitmeadowRendering
 import Testing
 
 @testable import CompositorPolicy
@@ -13,7 +13,7 @@ struct ServerCursorThemeServiceTests {
     @Test func aMissAppliesFallbackWithoutWaitingForFilesystemWork() async {
         let gate = DispatchSemaphore(value: 0)
         let started = DispatchSemaphore(value: 0)
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let service = ServerCursorThemeService(
             server: server,
             fallback: cursorImage(byte: 1)
@@ -36,7 +36,7 @@ struct ServerCursorThemeServiceTests {
     @Test func aStaleCompletionCannotReplaceTheNewestCursor() async {
         let slowGate = DispatchSemaphore(value: 0)
         let slowStarted = DispatchSemaphore(value: 0)
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let service = ServerCursorThemeService(
             server: server,
             fallback: cursorImage(byte: 1)
@@ -63,7 +63,7 @@ struct ServerCursorThemeServiceTests {
     /// A new theme redraws the shape that shows and every one after it, and
     /// leaves a client's own cursor alone.
     @Test func aThemeKeepsTheShape() async {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let service = ServerCursorThemeService(
             server: server, fallback: cursorImage(byte: 1)
         ) { key in
@@ -89,7 +89,7 @@ struct ServerCursorThemeServiceTests {
 
     /// Each display's scale has its own picture, read when the display comes.
     @Test func theThemeIsReadAtEachDisplaysScale() async throws {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let service = ServerCursorThemeService(
             server: server, fallback: cursorImage(byte: 1)
         ) { key in
@@ -126,7 +126,7 @@ struct ServerCursorThemeServiceTests {
 @MainActor
 private func waitForCursorByte(
     _ byte: UInt8,
-    on server: NucleusCompositorServer
+    on server: BitmeadowCompositorServer
 ) async {
     let deadline = ContinuousClock.now + .seconds(2)
     while server.cursor.pixels.first != byte, ContinuousClock.now < deadline {

@@ -1,6 +1,6 @@
 import Foundation
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -210,7 +210,7 @@ extension SessionTests {
             static let escape: UInt16 = 1
             static let r: UInt16 = 19
             static let g: UInt16 = 34
-            /// The letters of "nucleus".
+            /// The letters of "bitmeadow".
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
 
@@ -238,7 +238,7 @@ extension SessionTests {
                         $0.title.hasPrefix("compat-page") && $0.focused && !$0.animating
                     }
                     for key in Key.word { session.keyboard.strike(key) }
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("nucleus") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("bitmeadow") }
 
                     try await Self.expectCopiedWordPastes(into: pasted, in: session)
                 }
@@ -502,14 +502,14 @@ extension SessionTests {
                     "the dialog opens at \(over) over \(under)")
 
                 for key in Key.word { session.keyboard.strike(key) }
-                _ = try await session.awaitWindow { $0.id == dialog.id && $0.title == "nucleus" }
+                _ = try await session.awaitWindow { $0.id == dialog.id && $0.title == "bitmeadow" }
                 session.keyboard.strike(Key.enter)
                 _ = try await session.awaitWindow { $0.id == window.id && $0.focused }
                 let left = try session.windows().map(\.id)
                 #expect(!left.contains(dialog.id))
 
                 for key in Key.word { session.keyboard.strike(key) }
-                _ = try await session.awaitWindow { $0.id == window.id && $0.title == "nucleus" }
+                _ = try await session.awaitWindow { $0.id == window.id && $0.title == "bitmeadow" }
             }
         }
 
@@ -573,9 +573,9 @@ extension SessionTests {
             import gi
             gi.require_version("IBus", "1.0")
             from gi.repository import GLib, IBus
-            WORDS = ["\\u5357", "nucleus", "north"]
+            WORDS = ["\\u5357", "bitmeadow", "north"]
             class Engine(IBus.Engine):
-                __gtype_name__ = "NucleusTestEngine"
+                __gtype_name__ = "BitmeadowTestEngine"
                 table = None
                 def do_focus_in(self):
                     open(__file__ + ".focused", "w").close()
@@ -610,8 +610,8 @@ extension SessionTests {
             IBus.init()
             bus = IBus.Bus()
             factory = IBus.Factory.new(bus.get_connection())
-            factory.add_engine("nucleus-test", Engine)
-            bus.request_name("org.nucleus.Test", 0)
+            factory.add_engine("bitmeadow-test", Engine)
+            bus.request_name("cloud.bitmeadow.Test", 0)
             GLib.MainLoop().run()
             """
 
@@ -628,10 +628,10 @@ extension SessionTests {
                 at: components, withIntermediateDirectories: true)
             let component = """
                 <component>
-                <name>org.nucleus.Test</name>
+                <name>cloud.bitmeadow.Test</name>
                 <exec>\(python) \(engine.path)</exec>
                 <engines><engine>
-                <name>nucleus-test</name><longname>Test</longname>
+                <name>bitmeadow-test</name><longname>Test</longname>
                 <language>en</language><layout>us</layout>
                 </engine></engines>
                 </component>
@@ -642,7 +642,7 @@ extension SessionTests {
             let setting = try session.launch(
                 "/usr/bin/gsettings",
                 arguments: [
-                    "set", "org.freedesktop.ibus.general", "preload-engines", "['nucleus-test']",
+                    "set", "org.freedesktop.ibus.general", "preload-engines", "['bitmeadow-test']",
                 ])
             let deadline = Date().addingTimeInterval(10)
             while setting.isRunning, Date() < deadline {
@@ -692,7 +692,7 @@ extension SessionTests {
                     session.keyboard.strike(Key.word[0])
                     let place = try await Self.middle(of: first, on: output, in: session)
                     session.keyboard.strike(Key.two)
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("unucleus") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("ubitmeadow") }
 
                     session.keyboard.strike(Key.word[0])
                     let next = try await Self.middle(of: first, on: output, in: session)
@@ -700,7 +700,7 @@ extension SessionTests {
                     session.pointer.move(dx: -20_000, dy: -20_000)
                     session.pointer.move(dx: Int32(next.x), dy: Int32(next.y))
                     session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("unucleus\u{5357}") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("ubitmeadow\u{5357}") }
                     #expect(try session.windows().contains { $0.id == window.id && $0.focused })
                 }
             }
@@ -1041,7 +1041,7 @@ extension SessionTests {
                     try await Self.expectMiddle(of: home, shows: Self.body, in: session)
                     for key in Key.word { session.keyboard.strike(key) }
                     session.keyboard.strike(Key.enter)
-                    try await Self.expectText("nucleus\n", in: typed)
+                    try await Self.expectText("bitmeadow\n", in: typed)
                 }
             }
         }
@@ -1266,7 +1266,7 @@ extension SessionTests {
                         "/bin/sh",
                         arguments: [
                             "-c",
-                            "printf 'alpha\\nnucleus\\n' | \(fuzzel) --config=/dev/null"
+                            "printf 'alpha\\nbitmeadow\\n' | \(fuzzel) --config=/dev/null"
                                 + " --dmenu \(colors) --lines=12 > \(chosen.path)",
                         ])
                     // The launcher shows at its output's middle, over the window.
@@ -1286,12 +1286,12 @@ extension SessionTests {
 
                     for key in Key.word.prefix(3) { session.keyboard.strike(key) }
                     session.keyboard.strike(Key.enter)
-                    try await Self.expectText("nucleus\n", in: chosen)
+                    try await Self.expectText("bitmeadow\n", in: chosen)
 
                     // The window under it read none of that, and reads again.
                     for key in Key.word { session.keyboard.strike(key) }
                     session.keyboard.strike(Key.enter)
-                    try await Self.expectText("nucleus\n", in: typed)
+                    try await Self.expectText("bitmeadow\n", in: typed)
                 }
             }
         }
@@ -1621,7 +1621,7 @@ extension SessionTests {
 
             for key in Key.word { session.keyboard.strike(key) }
             session.keyboard.strike(Key.enter)
-            try await expectText("nucleus\n", in: file)
+            try await expectText("bitmeadow\n", in: file)
         }
 
         /// An SDL program is a game's window: it presents through a Vulkan
@@ -1867,7 +1867,7 @@ extension SessionTests {
             session.keyboard.release(Key.leftShift)
             session.keyboard.release(Key.leftControl)
             session.keyboard.strike(Key.enter)
-            try await expectText("nucleus\n", in: file)
+            try await expectText("bitmeadow\n", in: file)
         }
 
         /// Expect `output` to show `color` at its middle within ten seconds.
@@ -1905,7 +1905,7 @@ extension SessionTests {
         /// Run `body` with a directory of its own, removed afterwards.
         private static func withScratch(_ body: (URL) async throws -> Void) async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-compat-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-compat-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             try await body(scratch)

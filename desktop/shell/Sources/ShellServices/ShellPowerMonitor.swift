@@ -1,5 +1,5 @@
 import LinuxReactor
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 /// A single bus connection and the subscriptions that die with it.
 @MainActor
@@ -68,7 +68,7 @@ package final class ShellPowerMonitor: LinuxReactorSource {
     }
 
     package func transportDidFail(operation: String) {
-        NucleusLogger(subsystem: "shell-power").warning(
+        BitmeadowLogger(subsystem: "shell-power").warning(
             "\(operation), retrying in \(delaySeconds)s")
         source?.onChange = nil
         source = nil

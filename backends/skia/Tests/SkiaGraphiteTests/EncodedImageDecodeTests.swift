@@ -21,7 +21,7 @@ import Darwin
 
         init(width: Int, height: Int, rgba: [UInt8]) {
             path =
-                "\(NSTemporaryDirectory())nucleus-decode-"
+                "\(NSTemporaryDirectory())bitmeadow-decode-"
                 + "\(UInt32.random(in: 0...UInt32.max)).png"
             try? Data(TestPNG.encode(width: width, height: height, rgba: rgba)).write(
                 to: URL(fileURLWithPath: path))
@@ -48,7 +48,7 @@ import Darwin
     {
         withFileDescriptor(fixture.path) {
             RasterFixtureImage(
-                nucleus.skia.decodeEncodedImageFileDescriptor(
+                bitmeadow.skia.decodeEncodedImageFileDescriptor(
                     $0,
                     maxWidth,
                     maxHeight
@@ -183,7 +183,7 @@ import Darwin
         let bytes = TestPNG.encode(
             width: 4, height: 4, rgba: TestPNG.solid(width: 4, height: 4, 200, 100, 50))
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
         #expect(!image.isExtendedRange)
         #expect(image.pixel(x: 1, y: 1) == (200, 100, 50, 255))
         let extended = image.extendedPixel(x: 1, y: 1)
@@ -199,7 +199,7 @@ import Darwin
         for _ in 0..<8 { rgba += [128, 128, 128, 255] }
         let bytes = TestPNG.encode(width: 4, height: 4, rgba: rgba, ancillary: [TestPNG.displayP3])
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
         #expect(image.isExtendedRange)
         let red = image.extendedPixel(x: 0, y: 0)
         let halfStep: Float = 1 / 1024
@@ -218,7 +218,7 @@ import Darwin
         let bytes = TestPNG.encode(
             width: 64, height: 64, rgba: rgba, ancillary: [TestPNG.displayP3])
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
         #expect(image.width == 16 && image.isExtendedRange)
         let red = image.extendedPixel(x: 8, y: 8)
         #expect(red.0 > 1.08 && red.1 < -0.2)
@@ -228,7 +228,7 @@ import Darwin
         let bytes = TestPNG.encode(
             width: 8, height: 8, rgba: TestPNG.solid(width: 8, height: 8, 30, 60, 90))
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 8, 8).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 8, 8).image)
         #expect(image.isValid)
         #expect(image.width == 8)
         #expect(image.height == 8)
@@ -238,13 +238,13 @@ import Darwin
         let bytes = TestPNG.encode(
             width: 64, height: 64, rgba: TestPNG.solid(width: 64, height: 64, 1, 2, 3))
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
         #expect(image.width == 16)
     }
 
     @Test func emptyBytesDecodeToNothing() {
         let empty: [UInt8] = []
-        let result = nucleus.skia.decodeEncodedImageMemory(empty.span, 16, 16)
+        let result = bitmeadow.skia.decodeEncodedImageMemory(empty.span, 16, 16)
         let succeeded = result.isSuccess()
         let status = result.status
         #expect(!succeeded)
@@ -257,7 +257,7 @@ import Darwin
         var bytes = TestPNG.encode(
             width: 4, height: 4, rgba: TestPNG.solid(width: 4, height: 4, 30, 60, 90))
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+            bitmeadow.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
         for index in bytes.indices { bytes[index] = 0 }
         bytes = []
         let pixel = image.pixel(x: 3, y: 3)
@@ -272,7 +272,7 @@ import Darwin
             </svg>
             """.utf8)
         let image = RasterFixtureImage(
-            nucleus.skia.decodeEncodedImageMemory(document.span, 24, 24).image)
+            bitmeadow.skia.decodeEncodedImageMemory(document.span, 24, 24).image)
         #expect(image.width == 24 && image.height == 24)
         let pixel = image.pixel(x: 12, y: 12)
         #expect(pixel == (0, 255, 0, 255))
@@ -280,23 +280,23 @@ import Darwin
 
     @Test func bytesThatAreNoImageAreRefusedByFormat() {
         let noise = [UInt8](repeating: 0x5A, count: 256)
-        let decoded = nucleus.skia.decodeEncodedImageMemory(noise.span, 16, 16)
+        let decoded = bitmeadow.skia.decodeEncodedImageMemory(noise.span, 16, 16)
         let decodeStatus = decoded.status
         #expect(decodeStatus == .unsupportedFormat)
-        let probeStatus = nucleus.skia.probeEncodedImageMemory(noise.span).status
+        let probeStatus = bitmeadow.skia.probeEncodedImageMemory(noise.span).status
         #expect(probeStatus == .unsupportedFormat)
     }
 
     @Test func aProbeReadsBytesInMemoryWithoutDecodingThem() {
         let png = TestPNG.encode(
             width: 48, height: 20, rgba: TestPNG.solid(width: 48, height: 20, 1, 2, 3))
-        let raster = nucleus.skia.probeEncodedImageMemory(png.span)
+        let raster = bitmeadow.skia.probeEncodedImageMemory(png.span)
         let rasterStatus = raster.status
         #expect(rasterStatus == .success)
         #expect(raster.width == 48 && raster.height == 20 && !raster.isVector)
 
         let document = Array("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
-        let vector = nucleus.skia.probeEncodedImageMemory(document.span)
+        let vector = bitmeadow.skia.probeEncodedImageMemory(document.span)
         let vectorStatus = vector.status
         #expect(vectorStatus == .success)
         #expect(vector.isVector)
@@ -314,7 +314,7 @@ import Darwin
         let fixture = IcoFixture(alphas: [0, 64, 255, 128])
         let image = withFileDescriptor(fixture.path) {
             RasterFixtureImage(
-                nucleus.skia.decodeEncodedImageFileDescriptor(
+                bitmeadow.skia.decodeEncodedImageFileDescriptor(
                     $0, 2, 2
                 ).image)
         }
@@ -338,7 +338,7 @@ import Darwin
         /// - Parameter alphas: top-left, top-right, bottom-left, bottom-right.
         init(alphas: [UInt8]) {
             path =
-                "\(NSTemporaryDirectory())nucleus-ico-"
+                "\(NSTemporaryDirectory())bitmeadow-ico-"
                 + "\(UInt32.random(in: 0...UInt32.max)).ico"
 
             var dib = Data()
@@ -410,7 +410,7 @@ import Darwin
     // MARK: - Failure
 
     @Test func anInvalidDescriptorDecodesToNothing() {
-        let status = nucleus.skia.decodeEncodedImageFileDescriptor(
+        let status = bitmeadow.skia.decodeEncodedImageFileDescriptor(
             -1, 32, 32
         ).status
         #expect(status == .unreadableInput)
@@ -418,17 +418,17 @@ import Darwin
 
     @Test func anUndecodableFileDecodesToNothing() {
         let path =
-            "\(NSTemporaryDirectory())nucleus-garbage-"
+            "\(NSTemporaryDirectory())bitmeadow-garbage-"
             + "\(UInt32.random(in: 0...UInt32.max)).png"
         try? Data([0xDE, 0xAD, 0xBE, 0xEF]).write(to: URL(fileURLWithPath: path))
         defer { try? FileManager.default.removeItem(atPath: path) }
 
         let statuses = withFileDescriptor(path) { descriptor in
             (
-                nucleus.skia.decodeEncodedImageFileDescriptor(
+                bitmeadow.skia.decodeEncodedImageFileDescriptor(
                     descriptor, 16, 16
                 ).status,
-                nucleus.skia.decodeEncodedImageFileDescriptor(
+                bitmeadow.skia.decodeEncodedImageFileDescriptor(
                     descriptor, 0, 0
                 ).status
             )

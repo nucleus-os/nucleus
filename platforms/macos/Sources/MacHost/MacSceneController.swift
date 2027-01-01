@@ -7,15 +7,15 @@
 #if os(macOS)
 import AppKit
 internal import ApplePresentation
-import NucleusApp
-import NucleusPresentation
-import NucleusDiagnostics
-import NucleusUI
+import BitmeadowApp
+import BitmeadowPresentation
+import BitmeadowDiagnostics
+import BitmeadowUI
 import QuartzCore
 
 @MainActor
 final class MacSceneController: NSObject, NSWindowDelegate {
-    private unowned let host: NucleusMacHost
+    private unowned let host: BitmeadowMacHost
     let request: ScenePresentationRequest
     let scene: WindowScene
     let window: Window
@@ -37,7 +37,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private var resizing: Bool { resizeClock != nil }
 
     init?(
-        host: NucleusMacHost,
+        host: BitmeadowMacHost,
         request: ScenePresentationRequest,
         scene: WindowScene,
         window: Window,
@@ -122,7 +122,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         do {
             try presenter.runFrame(target, scene: scene, window: window)
         } catch {
-            NucleusLogger(subsystem: "mac-host").error(
+            BitmeadowLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
         }
     }
@@ -496,7 +496,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         do {
             try scene.disconnect()
         } catch {
-            NucleusLogger(subsystem: "mac-host").error(
+            BitmeadowLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
         scene.uiContext.imageRequests.shutdown()

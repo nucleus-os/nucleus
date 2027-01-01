@@ -36,7 +36,7 @@ private final class TwoGPUDesktop {
     private let dmabufObject: UInt32 = 4
     private var nextObjectID: UInt32 = 5
 
-    var server: NucleusCompositorServer { graph.server }
+    var server: BitmeadowCompositorServer { graph.server }
 
     init(primary: UInt64 = left) throws {
         let sink = RunningCommitSink()

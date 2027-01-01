@@ -1,5 +1,5 @@
 internal import FrameExecution
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 
 /// Copies of what clients showed, kept while something still shows them after
 /// the client moved on or went. The composer makes and draws their images.

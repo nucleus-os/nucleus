@@ -56,9 +56,9 @@ func physicalLane(name string, validation bool) task.Task {
 }
 
 func device(ctx context.Context, apk string, validation bool, pkg string, verify func(context.Context, guest, string) error) error {
-	serial := os.Getenv("NUCLEUS_TEST_ANDROID_SERIAL")
+	serial := os.Getenv("BITMEADOW_TEST_ANDROID_SERIAL")
 	if serial == "" || strings.HasPrefix(serial, "emulator-") {
-		return fmt.Errorf("set NUCLEUS_TEST_ANDROID_SERIAL to a physical test device")
+		return fmt.Errorf("set BITMEADOW_TEST_ANDROID_SERIAL to a physical test device")
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()

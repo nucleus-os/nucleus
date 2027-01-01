@@ -18,9 +18,9 @@ import (
 // job that ran the tests ended well, and a reader accepts only protected
 // main's proof, so what a pull request ran stands for nothing.
 const (
-	testedType       = "application/vnd.nucleus.collider-tests"
-	testedMedia      = "application/vnd.nucleus.collider-tests+json"
-	systemAnnotation = "dev.nucleus.system"
+	testedType       = "application/vnd.bitmeadow.collider-tests"
+	testedMedia      = "application/vnd.bitmeadow.collider-tests+json"
+	systemAnnotation = "cloud.bitmeadow.system"
 )
 
 var systemName = regexp.MustCompile(`^[a-z]{1,32}$`)

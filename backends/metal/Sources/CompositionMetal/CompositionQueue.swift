@@ -1,6 +1,6 @@
 internal import Dispatch
 package import Metal
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// A drawable its window has given to a frame. The commit presents it unless
 /// `presents` is false, and then the window does once the commit has signaled

@@ -39,7 +39,7 @@ extension WaylandWireTests {
                 }
             }
         }
-        let supplied = ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEED"]
+        let supplied = ProcessInfo.processInfo.environment["BITMEADOW_TEST_SEED"]
         if let supplied {
             stream.seed = try #require(UInt64(supplied.dropFirst(2), radix: 16))
             try #require(stream.seed != 0)

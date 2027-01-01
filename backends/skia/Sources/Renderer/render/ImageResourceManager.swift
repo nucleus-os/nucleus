@@ -1,5 +1,5 @@
 internal import FrameExecution
-internal import NucleusRendering
+internal import BitmeadowRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -25,7 +25,7 @@ package enum RenderImageResidency: Sendable, Equatable {
 /// cannot make, fails.
 @safe final class ImageResourceManager {
     typealias UploadOperation =
-        (nucleus.skia.RasterImage) -> MadeImage<SampledImage>
+        (bitmeadow.skia.RasterImage) -> MadeImage<SampledImage>
 
     /// Owns a resident image until replacement or renderer teardown.
     private struct Record {

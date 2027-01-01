@@ -26,8 +26,8 @@ type edit struct {
 }
 
 const (
-	viewSource     = "frameworks/ui/Sources/NucleusUI/View.swift"
-	geometrySource = "frameworks/foundation/Sources/NucleusGeometry/Geometry.swift"
+	viewSource     = "frameworks/ui/Sources/BitmeadowUI/View.swift"
+	geometrySource = "frameworks/foundation/Sources/BitmeadowGeometry/Geometry.swift"
 	testSource     = "frameworks/ui/Tests/UITests/LayoutSolverTests.swift"
 	// Generated from a protocol description and committed.
 	headerSource = "bindings/wayland/Sources/WaylandClientC/alpha_modifier_v1-client-protocol.h"
@@ -39,20 +39,20 @@ func appended(declaration string) func(string, int) string {
 	}
 }
 
-// edits start with none, which must execute nothing. NucleusUI is the
-// slowest library and near the top of the graph, NucleusGeometry a fast one
+// edits start with none, which must execute nothing. BitmeadowUI is the
+// slowest library and near the top of the graph, BitmeadowGeometry a fast one
 // that nearly every other library reads.
 var edits = []edit{
 	{name: "none"},
-	{name: "private body, NucleusUI", source: viewSource, apply: appended("private func editTrial() -> Int { %d }")},
+	{name: "private body, BitmeadowUI", source: viewSource, apply: appended("private func editTrial() -> Int { %d }")},
 	// The optimizer drops an unused private function, so only a public one
 	// reaches what is made of the library: its links and the SDK's package.
-	{name: "public interface, NucleusUI", source: viewSource, apply: appended("public func editTrial%d() -> Int { 0 }")},
-	{name: "private body, NucleusGeometry", source: geometrySource, apply: appended("private func editTrial() -> Int { %d }")},
-	{name: "serialized body, NucleusGeometry", source: geometrySource, apply: func(source string, trial int) string {
+	{name: "public interface, BitmeadowUI", source: viewSource, apply: appended("public func editTrial%d() -> Int { 0 }")},
+	{name: "private body, BitmeadowGeometry", source: geometrySource, apply: appended("private func editTrial() -> Int { %d }")},
+	{name: "serialized body, BitmeadowGeometry", source: geometrySource, apply: func(source string, trial int) string {
 		return strings.Replace(source, "        self.x = x\n", fmt.Sprintf("        self.x = x + %d - %[1]d\n", trial), 1)
 	}},
-	{name: "public interface, NucleusGeometry", source: geometrySource, apply: appended("public func editTrial%d() -> Int { 0 }")},
+	{name: "public interface, BitmeadowGeometry", source: geometrySource, apply: appended("public func editTrial%d() -> Int { 0 }")},
 	{name: "test, UITests", source: testSource, apply: appended("private func editTrial() -> Int { %d }")},
 	{name: "generated header, WaylandClientC", source: headerSource, apply: appended("static inline int edit_trial_%d(void) { return 0; }")},
 }

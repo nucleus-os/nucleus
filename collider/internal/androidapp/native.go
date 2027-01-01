@@ -7,9 +7,9 @@ import (
 
 // Entry registers the application's Swift type in its own linked module.
 func Entry(name string) []byte {
-	return fmt.Appendf(nil, `import Nucleus
-@MainActor @c(nucleus_application_main)
-func nucleusApplicationMain() { %s.main() }
+	return fmt.Appendf(nil, `import Bitmeadow
+@MainActor @c(bitmeadow_application_main)
+func bitmeadowApplicationMain() { %s.main() }
 `, name)
 }
 
@@ -26,6 +26,6 @@ func AppArchive(work, configuration, product string) string {
 
 // LinkInputs joins the app and SDK with the JNI roots and export restrictions.
 func LinkInputs(app, native string) []string {
-	return []string{app, "-L" + native, filepath.Join(native, "libNucleus.a"), "-Xlinker", filepath.Join(native, "JNI.ld"), "-Xlinker", "--version-script=" + filepath.Join(native, "JNI.exports"),
+	return []string{app, "-L" + native, filepath.Join(native, "libBitmeadow.a"), "-Xlinker", filepath.Join(native, "JNI.ld"), "-Xlinker", "--version-script=" + filepath.Join(native, "JNI.exports"),
 		"-lSwiftJava", "-landroid", "-lvulkan", "-llog", "-lm", "-lz", "-ldl", "-lc++_shared", "-Xlinker", "-z", "-Xlinker", "defs"}
 }

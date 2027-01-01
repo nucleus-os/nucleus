@@ -1,15 +1,15 @@
 [submodule "third-party/skia"]
 	path = third-party/skia
 	url = https://github.com/bitmeadowhq/skia.git
-	branch = nucleus
+	branch = bitmeadow
 [submodule "third-party/swift-java"]
 	path = third-party/swift-java
 	url = https://github.com/bitmeadowhq/swift-java.git
-	branch = nucleus-pr927
+	branch = bitmeadow-pr927
 [submodule "third-party/swift-java-jni-core"]
 	path = third-party/swift-java-jni-core
 	url = https://github.com/bitmeadowhq/swift-java-jni-core.git
-	branch = nucleus-pr25
+	branch = bitmeadow-pr25
 [submodule "third-party/tracy"]
 	path = third-party/tracy
 	url = https://github.com/bitmeadowhq/tracy.git

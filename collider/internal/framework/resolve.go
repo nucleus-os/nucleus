@@ -55,8 +55,8 @@ type Configuration struct {
 	Testing        string
 	DisableTesting bool
 	// PrivateNames puts the symbols of every Swift library outside the
-	// public frameworks under a module name of Nucleus's own. A program
-	// that links Nucleus can then hold a module or package of the same name.
+	// public frameworks under a module name of Bitmeadow's own. A program
+	// that links Bitmeadow can then hold a module or package of the same name.
 	PrivateNames bool
 	// Sanitizer is the sanitizer the configuration instruments with.
 	Sanitizer string

@@ -28,8 +28,8 @@ jobs:
       - name: Prepare a clean checkout on the system drive
         shell: bash
         run: |
-          git worktree add --quiet --detach C:/nucleus-relocation HEAD
-          git -C C:/nucleus-relocation submodule update --init -- third-party/tracy \
+          git worktree add --quiet --detach C:/bitmeadow-relocation HEAD
+          git -C C:/bitmeadow-relocation submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
       - name: Download Swift on a clean runner
         shell: pwsh
@@ -67,13 +67,13 @@ jobs:
           "LOCALAPPDATA=$local" >> $env:GITHUB_ENV
       - name: Require the installed role's exact file and content digests
         shell: bash
-        working-directory: C:/nucleus-relocation
+        working-directory: C:/bitmeadow-relocation
         run: |
           tools/collider --go-tool test -count=1 -v ./internal/winroot -run '^TestTheHostHoldsWhatTheRoleDeclares$'
           tools/collider setup
       - name: Compile, link and run Swift and C++ twice in AppContainers
         shell: bash
-        working-directory: C:/nucleus-relocation
+        working-directory: C:/bitmeadow-relocation
         run: tools/collider --go-tool test -count=1 -timeout=4m -v ./internal/winroot -run '^TestAnActionBuildsTheSameBytesWhereverItRuns$'
       - name: Diagnose a failed compiler launch
         if: failure()
@@ -95,7 +95,7 @@ jobs:
       - name: Reproduce native frameworks, public interfaces and Windows tests
         if: matrix.method == 'relocate'
         shell: bash
-        working-directory: C:/nucleus-relocation
+        working-directory: C:/bitmeadow-relocation
         env:
           COLLIDER_REGISTRY_USER: ${{ github.actor }}
           COLLIDER_REGISTRY_TOKEN: ${{ github.token }}
@@ -104,13 +104,13 @@ jobs:
       - name: Compare paths in mismatched objects
         if: failure()
         shell: bash
-        working-directory: C:/nucleus-relocation
+        working-directory: C:/bitmeadow-relocation
         run: |
           python -I - <<'PY'
           from pathlib import Path
           import re
           import tarfile
-          for saved in Path(".nucleus/runs").glob("*/differences/*/objects.stored"):
+          for saved in Path(".bitmeadow/runs").glob("*/differences/*/objects.stored"):
               with tarfile.open(saved) as a, tarfile.open(saved.with_suffix(".rebuilt")) as b:
                   for entry in a:
                       if not entry.isfile() or not entry.name.endswith(".o"):

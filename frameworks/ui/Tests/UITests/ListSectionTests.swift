@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A list of titled sections, whose headers float.
 @MainActor

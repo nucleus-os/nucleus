@@ -1,8 +1,8 @@
-import NucleusGeometry
+import BitmeadowGeometry
 import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Content is prepared beyond the visible area while nothing else happens,
 /// and ahead of a motion, so a fling outlasts a busy UI.

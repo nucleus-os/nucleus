@@ -1,4 +1,4 @@
-// Skia's own trace points, forwarded into Nucleus's trace bridge.
+// Skia's own trace points, forwarded into Bitmeadow's trace bridge.
 //
 // Skia marks its work, Graphite's snap, resource preparation, pipeline
 // lookups, and path rasterization among it, with TRACE_EVENT scopes that an
@@ -72,6 +72,6 @@ private:
   if (!swift_tracy_enabled()) return;
   // Skia owns an installed tracer for the process's life.
   if (!SkEventTracer::SetInstance(new BridgeEventTracer())) {
-    std::fputs("nucleus: Skia's trace points had a tracer already\n", stderr);
+    std::fputs("bitmeadow: Skia's trace points had a tracer already\n", stderr);
   }
 }

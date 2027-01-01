@@ -1,7 +1,7 @@
 import Testing
 import UITestSupport
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Gestures, driven through a scene with the event values hosts send.
 @MainActor
@@ -340,7 +340,7 @@ import UITestSupport
         #expect(log.entries == ["swipe ended"])
     }
 
-    // MARK: - Fingers on NucleusUI's own views
+    // MARK: - Fingers on BitmeadowUI's own views
 
     @Test func aFingerSelectsTheRowItTapsAndNotTheOneItDrags() {
         let (scene, list) = reorderableList()

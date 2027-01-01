@@ -9,12 +9,12 @@ import Tracy
 /// needed" from the retained tree's animation and presentation state.
 @MainActor
 package final class DisplayFrameDemand {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let store: RetainedTreeStore
     private var scenes: [UInt64: OutputSceneDemand] = [:]
 
     init(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         store: RetainedTreeStore
     ) {
         self.server = server

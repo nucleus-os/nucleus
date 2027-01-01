@@ -1,6 +1,6 @@
 #if os(Linux)
-internal import NucleusGraphics
-internal import NucleusWindowClientWayland
+internal import BitmeadowGraphics
+internal import BitmeadowWindowClientWayland
 internal import WaylandClientDispatch
 
 struct SurfaceRoutes: Sendable {
@@ -17,7 +17,7 @@ struct SurfaceConfiguration: Sendable {
     var width, height: Int32
     var x = 0.0, y = 0.0
     var logicalWidth, logicalHeight, scale: Double
-    var tranches: [NucleusDesktopDmaBufTranche]
+    var tranches: [BitmeadowDesktopDmaBufTranche]
     var opaque: (width: Int32, height: Int32)?
     var description: WaylandRenderReference<WpImageDescriptionV1Client>?
     var color: OutputColorState?

@@ -1,12 +1,12 @@
-// NucleusUI cursors as AppKit cursors. NucleusUI decides which cursor the
+// BitmeadowUI cursors as AppKit cursors. BitmeadowUI decides which cursor the
 // hovered view wants; the host shows the system cursor for it. The mapping is a
 // value so it is checked without loading cursor images.
 
 #if os(macOS)
 import AppKit
-package import NucleusUI
+package import BitmeadowUI
 
-/// The system cursor that shows one NucleusUI `Cursor`.
+/// The system cursor that shows one BitmeadowUI `Cursor`.
 package enum MacCursorShape: Sendable, Equatable {
     case arrow
     case pointingHand

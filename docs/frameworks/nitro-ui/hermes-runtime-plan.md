@@ -16,7 +16,7 @@ the browser's JavaScript engine and has no Hermes target.
 
 - **One source.** `third-party/hermes` is a gitlink to the `bitmeadowhq/hermes`
   fork, based on the revision NitroUI's `nitro-hermes` submodule pins. The
-  fork carries only what Nucleus needs and upstream does not yet have, each
+  fork carries only what Bitmeadow needs and upstream does not yet have, each
   change offered upstream. Moving NitroUI's pin moves this one in the same
   change.
 - **One native build per role and flavor.** A `hermes.<flavor>.<role>` task
@@ -55,7 +55,7 @@ platform. Hermes's own Unicode layer, which serves normalization, case
 conversion, and comparison when `Intl` is off, needs no ICU.
 
 Collider uses the release compiler packages only to reproduce the
-upstream layout bindings. No Nucleus target links Hermes. Compile every
+upstream layout bindings. No Bitmeadow target links Hermes. Compile every
 unit for a shipping runtime again with that runtime's own compiler.
 
 ## Decisions
@@ -103,7 +103,7 @@ Boost.Context off, and the deployment target the macOS role declares. It
 builds the VM, JSI, the internal Static Hermes unit, `hermesc`, and `shermes`,
 and writes one deterministic tree:
 
-- `lib/libNucleusHermes.a`, merged from the static libraries the VM and JSI
+- `lib/libBitmeadowHermes.a`, merged from the static libraries the VM and JSI
   link;
 - `include/`, Hermes's and JSI's public headers;
 - `bin/hermesc` and `bin/shermes`.
@@ -230,7 +230,7 @@ with it.
 
 `hermes.release.windows-x86_64` and `hermes.development.windows-x86_64` build
 the same tree with the Windows role's `clang-cl` against the MSVC STL, with
-the same options as the other roles, producing `NucleusHermes.lib`,
+the same options as the other roles, producing `BitmeadowHermes.lib`,
 `hermesc.exe`, and `shermes.exe`. `Intl` uses Phase 3's backend through a
 second loader: Windows 10 1903 and later carry ICU as `icu.dll`, whose C API
 is unversioned, so the loader opens it with `LoadLibraryExW` from the system

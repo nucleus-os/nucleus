@@ -20,7 +20,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
-const library = "NucleusWindows"
+const library = "BitmeadowWindows"
 
 // Swift Build discovers the .a and places the COFF library and ICU data
 // from DebugSymbolsPath beside the consumer executable. On Windows it links
@@ -51,13 +51,13 @@ var systemLibraries = []string{"vulkan", "dwrite", "user32", "gdi32", "ole32", "
 func section(products []string, binary string) string {
 	var declared []string
 	for _, product := range products {
-		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, \"NucleusLink\"])", product, library))
+		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, \"BitmeadowLink\"])", product, library))
 	}
 	var settings []string
 	for _, name := range systemLibraries {
 		settings = append(settings, fmt.Sprintf(".linkedLibrary(%q)", name))
 	}
-	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: \"NucleusLink\", linkerSettings: [%s])\n]\n",
+	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s,\n    .target(name: \"BitmeadowLink\", linkerSettings: [%s])\n]\n",
 		strings.Join(declared, ", "), binary, strings.Join(settings, ", "))
 }
 

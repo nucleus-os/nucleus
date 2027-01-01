@@ -55,7 +55,7 @@ var digest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 // The transport must authenticate the attempt and protected proof separately.
 func (i Index) Validate(now time.Time) error {
 	if i.Format != Format || i.Swift != Swift {
-		return fmt.Errorf("incompatible candidate format %d or Swift %s, update nucleus", i.Format, i.Swift)
+		return fmt.Errorf("incompatible candidate format %d or Swift %s, update bitmeadow", i.Format, i.Swift)
 	}
 	if i.Repository != Repository || i.Workflow != Workflow || !sha.MatchString(i.Revision) || i.Run <= 0 || i.Attempt < 1 || i.VerdictAttempt < 1 || i.VerdictAttempt > i.Attempt || !digest.MatchString(i.Assembly) {
 		return fmt.Errorf("invalid verification attempt")

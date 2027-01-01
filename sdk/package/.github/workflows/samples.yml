@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published Nucleus SDK version
+        description: Published Bitmeadow SDK version
         required: true
         type: string
 
@@ -61,7 +61,7 @@ jobs:
               if not url.startswith(prefix):
                   raise SystemExit(f"Unexpected binary URL {url}")
               add(url[len(prefix):], digest)
-          for descriptor in pathlib.Path(".").glob("Nucleus*.json"):
+          for descriptor in pathlib.Path(".").glob("Bitmeadow*.json"):
               item = json.loads(descriptor.read_text())
               add(item["asset"], item["sha256"])
 

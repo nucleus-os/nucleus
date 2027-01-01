@@ -17,7 +17,7 @@ Keep provider revocation, cross-window drop and OS eviction open.
 
 One Swift application and one UIKit host serve iOS 27 and iPadOS 27
 or later. Each connected session owns its window, input, presentation
-and cancellation. NucleusUI owns the view tree and interaction semantics.
+and cancellation. BitmeadowUI owns the view tree and interaction semantics.
 Share Metal execution with macOS. UIKit and AppKit each own their
 event loop, scene policy and native services.
 
@@ -69,7 +69,7 @@ serves eager and deferred hosts. The [UIKit host](../../../platforms/ios/Sources
 and AppKit now consume [one presentation module](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift).
 
 1. Split application construction from scene attachment in the
-   [application host](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift).
+   [application host](../../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift).
    Register reusable scene declarations once. Construct each root in
    its own UI and visual contexts when a session connects. Scope IDs
    to the host lifetime. Exercise eager desktop launch, Android's
@@ -121,7 +121,7 @@ navigation stack supplies an eligible operation. Keep that integration
 in the [navigation plan](../../frameworks/application-navigation-plan.md#phase-4--integrate-native-back-and-dismissal).
 
 Route stable touch identities, cancellation, coalesced samples, gesture
-arbitration, pointer and keyboard input through existing NucleusUI
+arbitration, pointer and keyboard input through existing BitmeadowUI
 events. Keep predicted Pencil samples separate from committed input.
 Map UIKit safe areas and keyboard occlusion into scene points. Exercise
 a floating keyboard before extending the inset contract. Resize and

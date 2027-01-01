@@ -1,6 +1,6 @@
-package import NucleusAnimation
-internal import NucleusComposition
-internal import NucleusGraphics
+package import BitmeadowAnimation
+internal import BitmeadowComposition
+internal import BitmeadowGraphics
 
 /// An existing layer changing from one painting to another. Keep the
 /// journal compact and share its buffer with the committed batch.

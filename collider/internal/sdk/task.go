@@ -28,15 +28,15 @@ var (
 	Slang = Platform{Name: "linux", OS: "Linux", Platform: framework.Linux, Target: "slangc", Bundle: slang.Bundle}
 	MacOS = Platform{
 		Name: "macos", OS: "macOS", Platform: framework.MacOS,
-		Target: "NucleusMacOS", Bundle: "NucleusMacOS.xcframework",
+		Target: "BitmeadowMacOS", Bundle: "BitmeadowMacOS.xcframework",
 	}
 	Windows = Platform{
 		Name: "windows", OS: "Windows", Platform: framework.Windows,
-		Target: "NucleusWindows", Bundle: "NucleusWindows.xcframework",
+		Target: "BitmeadowWindows", Bundle: "BitmeadowWindows.xcframework",
 	}
 	Linux = Platform{
 		Name: "linux", OS: "Linux", Platform: framework.Linux,
-		Target: "NucleusLinux", Bundle: "NucleusLinux.xcframework",
+		Target: "BitmeadowLinux", Bundle: "BitmeadowLinux.xcframework",
 	}
 )
 

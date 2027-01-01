@@ -94,7 +94,7 @@ private let maxDisplay: UInt8 = 32
 /// process, recovering from stale locks (ICCCM "%10d\n" PID format).
 @unsafe private func tryCreateLock(_ path: String) -> Int32 {
     while true {
-        let fd = unsafe nucleus_open3(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o444)
+        let fd = unsafe bitmeadow_open3(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o444)
         if fd >= 0 {
             // ICCCM lock format: 10-byte right-justified decimal PID + '\n'.
             let pidStr = String(getpid())
@@ -109,7 +109,7 @@ private let maxDisplay: UInt8 = 32
             return fd
         }
         // EEXIST: probe the holder.
-        let existing = unsafe nucleus_open2(path, O_RDONLY | O_CLOEXEC)
+        let existing = unsafe bitmeadow_open2(path, O_RDONLY | O_CLOEXEC)
         if existing < 0 { return -1 }
         var buf = [UInt8](repeating: 0, count: 16)
         let n = buf.withUnsafeMutableBytes { unsafe read(existing, $0.baseAddress, $0.count) }

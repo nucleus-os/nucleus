@@ -47,7 +47,7 @@ func TestAPreviewComesFromTheRunThatJoinedAPullRequest(t *testing.T) {
 	}
 	for want, refused := range map[string][3]string{
 		"is closed":             {strings.Replace(pull, "open", "closed", 1), run, job},
-		"from a fork":           {strings.Replace(pull, Repository, "someone/nucleus", 1), run, job},
+		"from a fork":           {strings.Replace(pull, Repository, "someone/bitmeadow", 1), run, job},
 		"comes from":            {`{"state": "open", "head": {"sha": "` + head + `", "repo": null}}`, run, job},
 		"no run tested":         {pull, `{"workflow_runs": []}`, job},
 		"has not finished":      {pull, strings.Replace(run, "completed", "in_progress", 1), job},

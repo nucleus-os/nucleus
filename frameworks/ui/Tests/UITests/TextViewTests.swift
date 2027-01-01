@@ -2,13 +2,13 @@ import TextBackend
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext, .serialized)
 /// Release editor gate. Cache and paragraph bounds depend on viewport and
 /// document structure, never machine speed.
-struct NucleusTextEditorStressTests {
+struct BitmeadowTextEditorStressTests {
     private final class DelayedReadAdapter: PasteboardAdapter {
         private var continuation:
             CheckedContinuation<

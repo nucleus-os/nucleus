@@ -1,5 +1,5 @@
-package import NucleusComposition
-package import NucleusGraphics
+package import BitmeadowComposition
+package import BitmeadowGraphics
 package import Layers
 package import RenderModel
 
@@ -7,7 +7,7 @@ package import RenderModel
 /// compositor, shell, Android host, or fixture owns this value and passes its
 /// `layersHost` to every context it creates. Nothing is installed process-wide.
 @MainActor
-package final class NucleusAppHostBundle: ~Sendable {
+package final class BitmeadowAppHostBundle: ~Sendable {
     package let resourceHost: SwiftResourceHost
     package let imageRegistrar: any ImageRegistrar
     package let imageLifecycle: any ImageLifecycle

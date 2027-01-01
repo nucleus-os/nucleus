@@ -12,7 +12,7 @@
 // `RenderPresentationState.swift`; this file reuses it. `M44` rotate/translate/
 // scale/concat come from `RenderM44Math.swift`.
 
-package import NucleusAnimation
+package import BitmeadowAnimation
 
 #if canImport(Glibc)
 import Glibc

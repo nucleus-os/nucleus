@@ -1,5 +1,5 @@
 import CompositorDisplayPlanning
-import NucleusGraphics
+import BitmeadowGraphics
 import Foundation
 import CompositorColorProfile
 import CompositorLcmsC
@@ -11,7 +11,7 @@ import CompositorWaylandRuntime
 import CompositorWindowManager
 import CompositorWindowScene
 import FrameExecution
-import NucleusConfig
+import BitmeadowConfig
 import Layers
 import RenderModel
 import Testing
@@ -24,7 +24,7 @@ import Testing
 @MainActor
 private final class Topology {
     let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     let windowManager: WindowManager
     let wayland: WaylandRuntime
     let backend: VirtualOutputBackend
@@ -660,7 +660,7 @@ private let panel = VirtualOutputBackend.Output(
         let profile = unsafe cmsCreate_sRGBProfile()!
         defer { unsafe _ = cmsCloseProfile(profile) }
         let path = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-output-\(UUID().uuidString).icc").path
+            .appendingPathComponent("bitmeadow-output-\(UUID().uuidString).icc").path
         defer { try? FileManager.default.removeItem(atPath: path) }
         try #require(unsafe cmsSaveProfileToFile(profile, path) != 0)
         try await body(path)
@@ -781,7 +781,7 @@ private let panel = VirtualOutputBackend.Output(
     @Test func aProfileThatFailsLeavesTheEDIDAndNamesWhy() async {
         let topology = Topology()
         topology.backend.connect(Self.studio)
-        let missing = "/nonexistent/nucleus-display.icc"
+        let missing = "/nonexistent/bitmeadow-display.icc"
         #expect(
             await topology.owner.adoptConfiguration([
                 OutputConfig(name: "DP-2", colorProfile: missing)

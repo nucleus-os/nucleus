@@ -4,12 +4,12 @@ import Glibc
 import CompositorInput
 import CompositorRenderRuntime
 import CompositorServer
-import NucleusConfig
-import NucleusInput
+import BitmeadowConfig
+import BitmeadowInput
 import RenderServerTestSupport
 import SessionTestSupport
-import NucleusApplicationEvents
-import NucleusWindowClientWayland
+import BitmeadowApplicationEvents
+import BitmeadowWindowClientWayland
 import Testing
 
 /// Input on the test seat reaches the compositor as a physical keyboard's
@@ -21,16 +21,16 @@ struct TestSeatInputTests {
     private static let keyA: UInt16 = 30
 
     @MainActor
-    private final class Keys: NucleusDesktopSeatDelegate {
+    private final class Keys: BitmeadowDesktopSeatDelegate {
         var pressed: [PhysicalKey] = []
-        func seat(_ seat: NucleusDesktopSeat, didProduce event: ApplicationInputEvent) {
+        func seat(_ seat: BitmeadowDesktopSeat, didProduce event: ApplicationInputEvent) {
             if event.kind == .keyDown { pressed.append(event.key) }
         }
     }
 
     @Test func gpuDRM_aKeyStruckOnTheTestSeatReachesTheFocusedClientAndNotTheDesktop() throws {
-        guard let seatName = ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEAT"],
-            let displayNode = ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"]
+        guard let seatName = ProcessInfo.processInfo.environment["BITMEADOW_TEST_SEAT"],
+            let displayNode = ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"]
         else {
             try Test.cancel("the lane provisions no test seat")
         }
@@ -51,7 +51,7 @@ struct TestSeatInputTests {
             width: 200, height: 100, logicalWidth: 200, logicalHeight: 100,
             color: [0x30, 0x90, 0xE0, 0xFF])
         let keys = Keys()
-        let seat = try #require(NucleusDesktopSeat(client: client.connection))
+        let seat = try #require(BitmeadowDesktopSeat(client: client.connection))
         seat.delegate = keys
         for _ in 0..<8 {
             client.pump(fixture)
@@ -91,9 +91,9 @@ struct TestSeatInputTests {
     }
 
     @MainActor
-    private final class PointerEvents: NucleusDesktopSeatDelegate {
+    private final class PointerEvents: BitmeadowDesktopSeatDelegate {
         var received: [ApplicationInputEvent] = []
-        func seat(_ seat: NucleusDesktopSeat, didProduce event: ApplicationInputEvent) {
+        func seat(_ seat: BitmeadowDesktopSeat, didProduce event: ApplicationInputEvent) {
             switch event.kind {
             case .pointerEnter, .pointerMotion, .pointerButtonDown, .pointerButtonUp:
                 received.append(event)
@@ -108,8 +108,8 @@ struct TestSeatInputTests {
     /// libinput holds the rest, so none is merged or lost.
     @Test func gpuDRM_aMotionBurstReachesTheClientWholeThroughATinyQueue() throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let seatName = environment["NUCLEUS_TEST_SEAT"],
-            let renderNode = environment["NUCLEUS_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
+        guard let seatName = environment["BITMEADOW_TEST_SEAT"],
+            let renderNode = environment["BITMEADOW_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
         else {
             try Test.cancel("the lane provisions no test seat or render node")
         }
@@ -134,7 +134,7 @@ struct TestSeatInputTests {
             width: 300, height: 100, logicalWidth: 300, logicalHeight: 100,
             color: [0x30, 0x90, 0xE0, 0xFF])
         let events = PointerEvents()
-        let seat = try #require(NucleusDesktopSeat(client: client.connection))
+        let seat = try #require(BitmeadowDesktopSeat(client: client.connection))
         seat.delegate = events
         // Run a second of frames, serving the client between them, so the
         // window has opened at its size.

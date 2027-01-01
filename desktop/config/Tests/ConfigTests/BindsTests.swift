@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 @testable import ConfigIO
 
 @Suite struct KeyChordTests {
@@ -334,7 +334,7 @@ import Testing
     // MARK: export
 
     @Test func theDefaultTableSurvivesAnExportAndReload() throws {
-        let exported = try ConfigExport.json(NucleusConfiguration.defaults)
+        let exported = try ConfigExport.json(BitmeadowConfiguration.defaults)
         #expect(try binds(exported) == DefaultBinds.table)
     }
 }

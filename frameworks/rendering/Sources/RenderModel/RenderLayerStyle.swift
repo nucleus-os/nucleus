@@ -1,13 +1,13 @@
 // Retained-layer visual-style and backdrop value types.
 
-package import NucleusComposition
-package import NucleusGraphics
+package import BitmeadowComposition
+package import BitmeadowGraphics
 
 // MARK: - Visual style
 
 /// Border edges retain the same width and normalized color authored by the
 /// producer, so the shared value remains canonical in renderer state.
-package typealias BorderEdge = NucleusComposition.BorderEdge
+package typealias BorderEdge = BitmeadowComposition.BorderEdge
 
 /// A layer drop shadow. Mirrors `RenderLayer.LayerShadow`, including the
 /// per-shadow `cornerRadius` override.
@@ -20,7 +20,7 @@ package struct LayerShadow: Equatable, Sendable {
     /// common case); when > 0 the rasterizer uses this instead of the layer's
     /// `cornerRadii`.
     package var cornerRadius: Float = 0
-    package var color: NucleusGraphics.Color = NucleusGraphics.Color()
+    package var color: BitmeadowGraphics.Color = BitmeadowGraphics.Color()
 
     package init(
         offsetX: Float = 0,
@@ -28,7 +28,7 @@ package struct LayerShadow: Equatable, Sendable {
         blurRadius: Float = 0,
         spreadRadius: Float = 0,
         cornerRadius: Float = 0,
-        color: NucleusGraphics.Color = NucleusGraphics.Color()
+        color: BitmeadowGraphics.Color = BitmeadowGraphics.Color()
     ) {
         self.offsetX = offsetX
         self.offsetY = offsetY
@@ -48,7 +48,7 @@ package struct LayerShadow: Equatable, Sendable {
 /// A layer's rasterizable visual style: background fill, four border edges, four
 /// corner radii, and an optional shadow. Mirrors `RenderLayer.VisualStyle`.
 package struct VisualStyle: Equatable, Sendable {
-    package var backgroundColor: NucleusGraphics.Color = NucleusGraphics.Color()
+    package var backgroundColor: BitmeadowGraphics.Color = BitmeadowGraphics.Color()
     package var borderTop = BorderEdge()
     package var borderRight = BorderEdge()
     package var borderBottom = BorderEdge()
@@ -58,7 +58,7 @@ package struct VisualStyle: Equatable, Sendable {
     package var shadow: LayerShadow?
 
     package init(
-        backgroundColor: NucleusGraphics.Color = NucleusGraphics.Color(),
+        backgroundColor: BitmeadowGraphics.Color = BitmeadowGraphics.Color(),
         borderTop: BorderEdge = BorderEdge(),
         borderRight: BorderEdge = BorderEdge(),
         borderBottom: BorderEdge = BorderEdge(),
@@ -102,7 +102,7 @@ package enum ShadowDelta: Equatable, Sendable {
 // MARK: - Backdrop vocabulary
 
 /// macOS-shaped material identity (the `NSVisualEffectView.Material` mirror plus
-/// the Nucleus `default`/`shellOverlay` rows). Raw values are dense catalog and
+/// the Bitmeadow `default`/`shellOverlay` rows). Raw values are dense catalog and
 /// visual-signature indices.
 package enum BackdropMaterialRole: UInt8, Sendable, CaseIterable {
     case `default`
@@ -123,7 +123,7 @@ package enum BackdropMaterialRole: UInt8, Sendable, CaseIterable {
     case shellOverlay
 }
 
-package typealias BackdropAppearance = NucleusComposition.BackdropAppearance
-package typealias BackdropState = NucleusComposition.BackdropState
-package typealias ForegroundVibrancyMode = NucleusComposition.ForegroundVibrancyMode
-package typealias BackdropBlendingMode = NucleusComposition.BackdropBlendingMode
+package typealias BackdropAppearance = BitmeadowComposition.BackdropAppearance
+package typealias BackdropState = BitmeadowComposition.BackdropState
+package typealias ForegroundVibrancyMode = BitmeadowComposition.ForegroundVibrancyMode
+package typealias BackdropBlendingMode = BitmeadowComposition.BackdropBlendingMode

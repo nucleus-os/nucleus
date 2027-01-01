@@ -1,25 +1,25 @@
 import Foundation
 import AppHostBundle
-import NucleusConfig
-import NucleusDiagnostics
+import BitmeadowConfig
+import BitmeadowDiagnostics
 import LinuxAccessibility
 import LinuxEnvironment
 import LinuxReactor
 import RenderModel
 import Renderer
-package import NucleusSessionProtocol
+package import BitmeadowSessionProtocol
 import ShellAuth
 internal import ShellProduct
 internal import ShellServices
 import WindowClientProcessC
-package import NucleusUI
+package import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientHost
+internal import BitmeadowWindowClientHost
 package import WindowClientInput
 import WindowClientPasteboard
 internal import WindowClientRender
 import WindowClientRuntime
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 import Tracy
 
 #if canImport(FoundationInternationalization)
@@ -35,10 +35,10 @@ import Glibc
 //   Wayland client  ──connect──▶ compositor
 //        │ binds layer-shell, foreign-toplevel, …
 //        ▼
-//   native NucleusUI product  ──WindowScene publication──▶ retained store
+//   native BitmeadowUI product  ──WindowScene publication──▶ retained store
 //        │                                                   │
 //        ▼                                                   ▼
-//   layer/lock Wayland surfaces ──NativeSurfaceRegistry──▶ NucleusWindowClientRenderEngine
+//   layer/lock Wayland surfaces ──NativeSurfaceRegistry──▶ BitmeadowWindowClientRenderEngine
 //                                                           │ DMA-BUF + syncobj
 //                                                           ▼
 //                                                     compositor
@@ -73,14 +73,14 @@ package final class ShellHost {
         return (kind.rawValue << reactorKindShift) | instance
     }
 
-    let client: NucleusDesktopConnection
-    let engine: NucleusWindowClientRenderEngine
-    let desktopHost: NucleusDesktopHost
-    let renderWake: NucleusDesktopRenderWakeSink
+    let client: BitmeadowDesktopConnection
+    let engine: BitmeadowWindowClientRenderEngine
+    let desktopHost: BitmeadowDesktopHost
+    let renderWake: BitmeadowDesktopRenderWakeSink
     let reactor: LinuxHostReactor
     let resourceHost: SwiftResourceHost
     let retainedStore: RetainedTreeStore
-    let hostBundle: NucleusAppHostBundle
+    let hostBundle: BitmeadowAppHostBundle
     let textSystem: TextSystem
     let iconSourceResolver = ShellIconSourceResolver()
     let actionDispatcher: ShellActionDispatcher
@@ -99,11 +99,11 @@ package final class ShellHost {
     /// The seat and the scene its input is routed into.
     ///
     /// The authoritative native scene and its Wayland input adapter.
-    var seat: NucleusDesktopSeat?
-    var pasteboardAdapter: NucleusDesktopPasteboardAdapter?
-    var dragDropAdapter: NucleusDesktopDragDropAdapter?
+    var seat: BitmeadowDesktopSeat?
+    var pasteboardAdapter: BitmeadowDesktopPasteboardAdapter?
+    var dragDropAdapter: BitmeadowDesktopDragDropAdapter?
     package internal(set) var inputScene: WindowScene?
-    package internal(set) var inputRouter: NucleusDesktopInputRouter?
+    package internal(set) var inputRouter: BitmeadowDesktopInputRouter?
     var accessibilityAdapter: AtSPIService?
     var accessibilityBridge: AtSPIBridge?
     var environmentAdapter: PortalEnvironmentAdapter?
@@ -116,8 +116,8 @@ package final class ShellHost {
     var authenticator: PamAuthenticator?
 
     let power = ShellPowerMonitor(nowNanoseconds: monotonicNowNs)
-    var toplevels: NucleusDesktopForeignToplevelManager?
-    var idleNotification: NucleusDesktopIdleNotification?
+    var toplevels: BitmeadowDesktopForeignToplevelManager?
+    var idleNotification: BitmeadowDesktopIdleNotification?
     var running = false
     let exitSignalFD: Int32
     var renderWorkDue = true
@@ -132,7 +132,7 @@ package final class ShellHost {
     var policyReady = false
     /// The session was locked when this shell replaced one that died.
     var startsLocked = false
-    var startupReadiness = NucleusWindowClientStartupReadinessTracker()
+    var startupReadiness = BitmeadowWindowClientStartupReadinessTracker()
     let clockFormatStyle: Date.FormatStyle
 
     /// Bar height in logical px (reserved as work area via the layer-shell exclusive zone).
@@ -143,7 +143,7 @@ package final class ShellHost {
         waylandDescriptor: Int32? = nil,
         configuration: SessionConfiguration = .defaults,
         liveConfiguration: ShellConfiguration =
-            NucleusConfiguration.defaults.shellProjection,
+            BitmeadowConfiguration.defaults.shellProjection,
         configurationEpoch: ConfigurationServiceEpoch =
             ConfigurationServiceEpoch(high: 0, low: 0),
         configurationGeneration: ConfigurationGeneration =
@@ -154,15 +154,15 @@ package final class ShellHost {
         // Block process-exit signals before Vulkan/Wayland initialization can
         // create worker threads; they inherit the mask and signalfd remains the
         // sole delivery path.
-        let exitSignalFD = nucleus_window_client_create_exit_signal_fd()
+        let exitSignalFD = bitmeadow_window_client_create_exit_signal_fd()
         guard exitSignalFD >= 0 else { return nil }
         var closeLocalSignalFD = true
         defer { if closeLocalSignalFD { close(exitSignalFD) } }
         let clockFormatStyle = ShellFormatting.clockStyle()
         let actionDispatcher = ShellActionDispatcher()
-        guard let renderWake = NucleusDesktopRenderWakeSink() else { return nil }
+        guard let renderWake = BitmeadowDesktopRenderWakeSink() else { return nil }
         guard
-            let desktopHost = await NucleusDesktopHost(
+            let desktopHost = await BitmeadowDesktopHost(
                 configuration: .init(
                     waylandSocketName: socketName,
                     connectedWaylandFileDescriptor:

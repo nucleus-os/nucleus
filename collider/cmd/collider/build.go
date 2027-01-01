@@ -86,7 +86,7 @@ func resolveCommand(mode mode) *cobra.Command {
 			"reads a pending task's outputs waits on it, since its key is not known yet."
 	}
 	command.RunE = func(cmd *cobra.Command, args []string) error {
-		options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+		options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 		options.Log = cmd.ErrOrStderr()
 		options.DryRun = mode == modePlan
 		requested := make(map[string]string, len(outputs))
@@ -165,7 +165,7 @@ func resolveCommand(mode mode) *cobra.Command {
 			return err
 		}
 		if trace.enabled {
-			options.Test.Trace = filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405.000Z"))
+			options.Test.Trace = filepath.Join(options.Workspace, ".bitmeadow", "traces", time.Now().UTC().Format("20060102T150405.000Z"))
 			options.Test.Sources = trace.sources
 		}
 		patterns := args
@@ -278,13 +278,13 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.BoolVar(&downstream, "downstream", false, "With --changed, also run the lanes that only link the change")
 	}
 	if mode != modeBuild {
-		flags.Uint64Var(&options.Test.Seed, "seed", 0, "Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)")
+		flags.Uint64Var(&options.Test.Seed, "seed", 0, "Set BITMEADOW_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)")
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
 		flags.IntVar(&options.Test.Repetitions, "repeat", 0, "Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter")
-		trace.bind(command, "Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs")
-		flags.StringVar(&renderDoc, "renderdoc", "", "Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory")
-		flags.StringVar(&nsight, "nsight", "", "Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter")
+		trace.bind(command, "Record a Perfetto system trace of each lane under .bitmeadow/traces. A traced lane always runs")
+		flags.StringVar(&renderDoc, "renderdoc", "", "Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .bitmeadow/renderdoc using this unpacked RenderDoc directory")
+		flags.StringVar(&nsight, "nsight", "", "Capture one named Vulkan frame under .bitmeadow/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter")
 		command.MarkFlagsMutuallyExclusive("renderdoc", "nsight", "trace")
 	}
 	return command

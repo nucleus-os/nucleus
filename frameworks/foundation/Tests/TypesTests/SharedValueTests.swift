@@ -1,6 +1,6 @@
-import NucleusGeometry
-import NucleusComposition
-import NucleusGraphics
+import BitmeadowGeometry
+import BitmeadowComposition
+import BitmeadowGraphics
 import Testing
 
 @Suite struct SharedValueTests {

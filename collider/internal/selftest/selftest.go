@@ -50,17 +50,17 @@ var harness = []string{
 // reads are the repository paths, beyond the harness and the packages a
 // test is built from, that a package's tests open or run.
 var reads = map[string][]string{
-	"cmd/collider":       {".agents/skills/collider"},
-	"cmd/nucleuspackage": {"tools/publish-nucleus-cli.py"},
+	"cmd/collider":         {".agents/skills/collider"},
+	"cmd/bitmeadowpackage": {"tools/publish-bitmeadow-cli.py"},
 	// Its fixture is a checkout that holds every recipe.
 	"internal/framework": {module},
-	"internal/release":   {"tools/publish-nucleus-sdk.py"},
+	"internal/release":   {"tools/publish-bitmeadow-sdk.py"},
 }
 
 // builds are the packages a package's tests compile and run as programs,
 // which no import shows.
 var builds = map[string][]string{
-	"internal/nucleusinstall": {"cmd/nucleus"},
+	"internal/bitmeadowinstall": {"cmd/bitmeadow"},
 }
 
 // portable are the tests, of packages that also have tests of the system,

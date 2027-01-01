@@ -12,7 +12,7 @@ import Testing
     ) throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(
-                path: "nucleus-watcher-tests-\(UInt64.random(in: 0..<UInt64.max))")
+                path: "bitmeadow-watcher-tests-\(UInt64.random(in: 0..<UInt64.max))")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -39,7 +39,7 @@ import Testing
         // synthesizing a watch on a missing tree would buy nothing.
         #expect(
             LinuxFileWatcher(
-                path: "/nonexistent-nucleus-tree/nucleus/config.json") == nil)
+                path: "/nonexistent-bitmeadow-tree/bitmeadow/config.json") == nil)
     }
 
     @Test func watchesAFileThatDoesNotExistYet() throws {

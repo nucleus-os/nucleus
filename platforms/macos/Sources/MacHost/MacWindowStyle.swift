@@ -6,8 +6,8 @@
 
 #if os(macOS)
 package import AppKit
-package import NucleusApp
-package import NucleusUI
+package import BitmeadowApp
+package import BitmeadowUI
 
 package struct MacWindowStyle: Equatable {
     package enum Kind: Equatable {

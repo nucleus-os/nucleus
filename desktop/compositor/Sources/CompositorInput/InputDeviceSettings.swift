@@ -11,7 +11,7 @@
 
 import Glibc
 import CompositorInputC
-package import NucleusConfig
+package import BitmeadowConfig
 
 /// How libinput's own defaults classify a pointing device.
 ///

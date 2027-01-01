@@ -6,7 +6,7 @@ import CompositorServerTypes
 // policy — which client holds keyboard focus, and the drag grab/hit-testing — is a
 // delegate seam wired to RouterDataDeviceDriver.
 //
-// Ported from the legacy NucleusWaylandRouter/DataDevice.swift policy. The
+// Ported from the legacy BitmeadowWaylandRouter/DataDevice.swift policy. The
 // selection is delivered to a device when set (for the focused client) and when a
 // client gains focus through the live seat driver.
 

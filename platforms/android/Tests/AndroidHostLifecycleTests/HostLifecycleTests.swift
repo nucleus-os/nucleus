@@ -1,5 +1,5 @@
 import Dispatch
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 
 @testable import AndroidHostLifecycle

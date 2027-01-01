@@ -38,7 +38,7 @@ extension WaylandProtocolConformanceTests {
         let owner: WaylandShmBuffer
         let reference: WaylandResourceReference<WlBufferServer>
         let client: WaylandTestClient
-        let router: NucleusWaylandRouter
+        let router: BitmeadowWaylandRouter
         let compositor: WlCompositor
 
         init(_ suite: WaylandProtocolConformanceTests, height: Int32 = 2) throws {
@@ -59,7 +59,7 @@ extension WaylandProtocolConformanceTests {
 
             // Use the library peer for wire identity only. The retained
             // Swift owner above supplies the bytes, layout and worker stream.
-            let router = try #require(NucleusWaylandRouter())
+            let router = try #require(BitmeadowWaylandRouter())
             self.router = router
             let compositor = suite.graph.compositor()
             self.compositor = compositor

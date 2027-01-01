@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// What a battery indicator displays.
 ///

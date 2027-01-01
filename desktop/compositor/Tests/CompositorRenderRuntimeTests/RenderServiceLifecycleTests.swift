@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 import CompositorServer
 import RenderModel
 import Renderer
@@ -13,7 +13,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
 
 @MainActor
 @Test func failedRendererBringupClosesTheAdoptedNodeAndInstallsNothing() async {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     let runtime = DRMOutputBackend(server: server, wake: {})
     #expect(server.renderService == nil)
     @MainActor final class Closed { var descriptors: [Int32] = [] }

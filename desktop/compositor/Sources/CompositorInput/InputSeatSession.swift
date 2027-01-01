@@ -10,7 +10,7 @@
 // explicit teardown.
 
 #if canImport(Glibc)
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Glibc
 #endif
 import CompositorInputC
@@ -23,7 +23,9 @@ final class InputDescriptorRetirement {
     private let queue: DispatchQueue
     private let slots: DispatchSemaphore
 
-    init(queue: DispatchQueue = DispatchQueue(label: "org.nucleus.input.close"), limit: Int = 32) {
+    init(
+        queue: DispatchQueue = DispatchQueue(label: "cloud.bitmeadow.input.close"), limit: Int = 32
+    ) {
         self.queue = queue
         slots = DispatchSemaphore(value: limit)
     }
@@ -164,7 +166,7 @@ final class InputDescriptorRetirement {
         var fd: Int32 = -1
         let id = unsafe libseat_open_device(handle, path, &fd)
         guard id >= 0 else {
-            NucleusLogger(subsystem: "seat").warning(
+            BitmeadowLogger(subsystem: "seat").warning(
                 "the seat could not open \(unsafe String(cString: path)) errno=\(errno)")
             return -1
         }

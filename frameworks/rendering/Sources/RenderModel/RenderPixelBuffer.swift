@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// A raw image as it arrives from a sender: pixels, a layout, and a stride.
 ///

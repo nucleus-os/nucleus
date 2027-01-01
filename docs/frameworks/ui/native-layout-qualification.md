@@ -24,18 +24,18 @@ and virtual lanes judge correctness only.
 
 ### Run the controls
 
-The layout lanes compare NucleusUI with Taffy, Starlight and Yoga and
+The layout lanes compare BitmeadowUI with Taffy, Starlight and Yoga and
 need Bun, Cargo and Rust. On macOS omit the affinity.
 
 - Run with no other build or measurement in progress and discard a
-  trial that overlaps one. Use a fresh `NUCLEUS_LAYOUT_RUN` label: a
+  trial that overlaps one. Use a fresh `BITMEADOW_LAYOUT_RUN` label: a
   cache hit repeats a prior observation. Pin one performance core and
   record it. The Linux results use CPU 6.
 - The [reference recipes](../../../collider/internal/layoutbench/reference/reference.go)
   build [Taffy 0.17.0](../../../integration-tests/layout/taffy/Cargo.lock)
   and the two providers at the [NitroUI 0.6.1 platform pin](../nitro-ui/nitro-ui-upstream-compatibility-plan.md#phase-1--reproduce-the-dependency-set).
 - Every cross-engine timing lane requires the [binding check](../../../collider/internal/layoutbench/reference/bindings.go).
-- Export CSVs with `--output` below `.nucleus`. Never overwrite the
+- Export CSVs with `--output` below `.bitmeadow`. Never overwrite the
   [frozen targets](#swift-solver-targets).
 
 | Comparison | Lane | Report |
@@ -48,7 +48,7 @@ need Bun, Cargo and Rust. On macOS omit the affinity.
 Build a report with `taskset --cpu-list 6 collider build "$report"
 --results "$out-run.json" --output "$lane:summary=$out-summary.json"`,
 adding the lane's `samples` and `memory` and the report's `scorecard`.
-For a repeat, set `NUCLEUS_LAYOUT_REPEAT` to the first summary.
+For a repeat, set `BITMEADOW_LAYOUT_REPEAT` to the first summary.
 
 ### Workloads and timing
 
@@ -98,7 +98,7 @@ win needs the same operation to win twice. Collect [independent candidate pairs]
 before calling a gain. The retired standalone drivers missed the
 unrounded Taffy targets on both hosts.
 
-### Solver comparison inside NucleusUI
+### Solver comparison inside BitmeadowUI
 
 The `layout-solve` configuration adds only `-DLAYOUT_SOLVE` to the
 ranked build. `RetainedSolve` stamps the end of logical placement and
@@ -110,7 +110,7 @@ for 33 common and six grid operations. Rank removals under `native`.
 ### Reference engines on the same views
 
 In validation executables only, `LAYOUT_SUBSTITUTION` runs the same
-NucleusUI hierarchy, callbacks, scheduling and teardown with one engine
+BitmeadowUI hierarchy, callbacks, scheduling and teardown with one engine
 at a time. Charge each reference for building and synchronizing its
 tree, crossing the language boundary and finding changed views. Before
 timing, compare each delivery with a fresh native hierarchy.
@@ -167,7 +167,7 @@ among them, without the samples checkout.
 
 Check the [public authoring client](../../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 and [browser fixture](../../../integration-tests/wasm-app/main.swift)
-on Linux through `import Nucleus`. Build `test.UITests.$host`,
+on Linux through `import Bitmeadow`. Build `test.UITests.$host`,
 `test.wasm-app.$host`, `test.PublicSourceContractTests.$host` and
 `sdk.release-check.$host`. Use the [baseline procedure](../../architecture/system-architecture-qualification.md#baseline-review)
 for any public change.
@@ -176,8 +176,8 @@ for any public change.
 
 Run [Collider's invalidation matrix](../../collider/collider-build-qualification.md#invalidation-matrix)
 before and after a module change. An internal solver edit rebuilds
-NucleusUI and relinks its clients. A reference engine or report edit
-reruns only its comparisons. An application using `Nucleus` holds one
+BitmeadowUI and relinks its clients. A reference engine or report edit
+reruns only its comparisons. An application using `Bitmeadow` holds one
 solver and no reference engine or NitroUI. Run the [application lifetime cases](../../architecture/system-architecture-qualification.md#application-lifetime-and-native-layout)
 and the [browser replay](../../platforms/web/web-platform-qualification.md#browser-application-host),
 and verify [staged consumers](../../collider/collider-build-qualification.md#native-sdk-delivery).
@@ -287,8 +287,8 @@ Run `collider test session-seat.linux-x86_64 --filter aTableChanges
 --trace --interrupt-desktop`. Add `--trace-markers=false` for a
 kernel-only control and `--trace-stacks` for attribution, reading
 proportions and not times. A turn runs from the first main-thread run
-after sleep before `nucleus.window_scene.publish` through the first
-sleep after `nucleus.accessibility.publish`. Query
+after sleep before `bitmeadow.window_scene.publish` through the first
+sleep after `bitmeadow.accessibility.publish`. Query
 `GetRegisteredEvents` on the fixture's session bus before motion.
 
 ## Current results

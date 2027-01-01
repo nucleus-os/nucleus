@@ -26,7 +26,7 @@ extension RenderCore {
         awaitingAnswer.removeAll()
         scannedOutBuffers.removeAll()
         snapshots.releaseAll()
-        Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
+        Trace.plot("swift.bitmeadow.renderer.live_snapshots", UInt64(0))
         pipelineWarmup = nil
         // What this run compiled, warm-up and frames alike, is there for the
         // next run.

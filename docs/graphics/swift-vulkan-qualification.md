@@ -188,7 +188,7 @@ Run the [borrow checks](#dispatch-and-borrowing) and add
 `sanitize.thread.vulkan-ownership.linux-x86_64`,
 `test.CompositorRendererLinuxTests.linux-x86_64` and
 `test.LinuxHostIntegrationTests.linux-x86_64`. For an external application
-of the platform products, such as a sample, set `NUCLEUS_TEST_DRM_RENDER_NODE` to the qualified render node and
+of the platform products, such as a sample, set `BITMEADOW_TEST_DRM_RENDER_NODE` to the qualified render node and
 `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`. Inspect validation
 messages as well as the exit status. Without the node the consumer
 checks shader packaging and invalid inputs only. With it, submit seven

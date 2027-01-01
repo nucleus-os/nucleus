@@ -13,7 +13,7 @@ import (
 // media and tag separate from qualification so even a valid candidate proof
 // cannot authorize delivery.
 const (
-	candidateType  = "application/vnd.nucleus.tested-candidate"
+	candidateType  = "application/vnd.bitmeadow.tested-candidate"
 	candidateMedia = candidateType + "+json"
 )
 

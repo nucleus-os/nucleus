@@ -1,8 +1,8 @@
 import FrameExecution
 import GPUViewTestSupport
-import NucleusGraphics
-import NucleusRendering
-import NucleusUI
+import BitmeadowGraphics
+import BitmeadowRendering
+import BitmeadowUI
 import PaintingVulkan
 import RenderModel
 import Renderer

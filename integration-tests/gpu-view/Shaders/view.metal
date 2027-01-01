@@ -1,6 +1,6 @@
 // The Metal form of view.slang.
 
-#include "NucleusGPUView.h"
+#include "BitmeadowGPUView.h"
 
 struct Fill {
     /// Straight, linear color and coverage.

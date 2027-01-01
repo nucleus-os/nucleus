@@ -1,8 +1,8 @@
 import Foundation
 import Glibc
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
-/// The session's cgroup, `nucleus-session-<id>` under the delegated cgroup
+/// The session's cgroup, `bitmeadow-session-<id>` under the delegated cgroup
 /// the session started in, with a subtree for each role.
 ///
 /// cgroup v2 keeps processes only in leaves of a subtree with controllers, so
@@ -74,7 +74,7 @@ final class SessionCgroup {
     /// `supervisor`.
     init(sessionID: String, under parentPath: String) throws {
         self.parentPath = parentPath
-        path = (parentPath == "/" ? "" : parentPath) + "/nucleus-session-\(sessionID)"
+        path = (parentPath == "/" ? "" : parentPath) + "/bitmeadow-session-\(sessionID)"
         let root = Self.mount + path
         guard unsafe mkdir(root, 0o755) == 0 else {
             throw SessionCgroupFailure("creating the session cgroup \(root) failed: errno \(errno)")

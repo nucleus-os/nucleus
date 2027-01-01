@@ -4,7 +4,7 @@
 // each retaining its parent.
 
 import CompositorDrmC
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Drm
 
 /// Owns a `gbm_device` over a DRM descriptor it retains. Every buffer object

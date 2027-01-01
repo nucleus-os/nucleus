@@ -40,7 +40,7 @@ func TestSDKLicenses(t *testing.T) {
 	if protected["desktop/compositor/"] == 0 || protected["desktop/shell/"] == 0 {
 		t.Fatalf("a product declares no module under its root: %v", protected)
 	}
-	for _, name := range []string{"CompositorPolicy", "ShellProduct", "NucleusShellPamHelper"} {
+	for _, name := range []string{"CompositorPolicy", "ShellProduct", "BitmeadowShellPamHelper"} {
 		err := notices.CheckSDK(root, graph, framework.Linux, []string{name})
 		if err == nil || !strings.Contains(err.Error(), "GPL-3.0-only") {
 			t.Errorf("expected %s to be excluded from the SDK: %v", name, err)

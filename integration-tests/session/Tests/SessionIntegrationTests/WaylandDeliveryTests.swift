@@ -11,7 +11,7 @@ import WaylandTestSupport
 @MainActor
 func reportCompositorUsage(_ session: TestSession) throws {
     guard TestSession.measures else { return }
-    let pid = try #require(session.processID(of: "NucleusCompositor"))
+    let pid = try #require(session.processID(of: "BitmeadowCompositor"))
     let status = try String(contentsOfFile: "/proc/\(pid)/status", encoding: .utf8)
     let peak = try #require(status.split(separator: "\n").first { $0.hasPrefix("VmHWM:") })
     var clock = clockid_t()
@@ -286,7 +286,7 @@ final class DeliveryClient {
     private func makeBuffer(pool: UInt32, width: Int, height: Int, stride: Int, format: UInt32)
         throws -> OwnedTestFD
     {
-        let fd = unsafe nucleus_ipc_memfd("nucleus-session-delivery")
+        let fd = unsafe bitmeadow_ipc_memfd("bitmeadow-session-delivery")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         let memory = OwnedTestFD(fd)
         let size = stride * height
@@ -639,7 +639,7 @@ final class DeliveryPressure {
         path = session.runtimeDirectory + "/wayland-0"
         writer = try WaylandSocketPeer(path: path)
         blocked = try WaylandSocketPeer(path: path)
-        let fd = unsafe nucleus_ipc_memfd("nucleus-delayed-pool")
+        let fd = unsafe bitmeadow_ipc_memfd("bitmeadow-delayed-pool")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         storage = OwnedTestFD(fd)
         guard ftruncate(fd, 4096) == 0 else {
@@ -802,7 +802,7 @@ extension SessionTests {
                     $0.newId(3)
                 }
                 try #require(peer.send(bind))
-                let fd = unsafe nucleus_ipc_memfd("profile")
+                let fd = unsafe bitmeadow_ipc_memfd("profile")
                 try #require(fd >= 0)
                 let file = OwnedTestFD(fd)
                 let size: UInt32 = 32 << 20
@@ -873,7 +873,7 @@ extension SessionTests {
         @Test(.kmsTier)
         func connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed() async throws {
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-limit-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-limit-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             /// Whether the display answers `peer`'s sync, or closed it.
             func served(_ peer: WaylandSocketPeer) -> Bool {
@@ -901,18 +901,18 @@ extension SessionTests {
                     refused && (200..<256).contains(peers.count),
                     "the display served \(peers.count) further connections, refused=\(refused)")
 
-                // The letters of "nucleus", then Enter.
+                // The letters of "bitmeadow", then Enter.
                 for key in [49, 22, 46, 38, 18, 22, 31, 28] as [UInt16] {
                     session.keyboard.strike(key)
                 }
                 var deadline = Date().addingTimeInterval(10)
                 var typed = ""
-                while typed != "nucleus\n", Date() < deadline {
+                while typed != "bitmeadow\n", Date() < deadline {
                     try await Task.sleep(for: .milliseconds(20))
                     typed = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
                 }
                 #expect(
-                    typed == "nucleus\n",
+                    typed == "bitmeadow\n",
                     "at the limit kitty's shell read \(typed.debugDescription)")
                 #expect(peers.allSatisfy { !$0.serverClosedConnection() })
 

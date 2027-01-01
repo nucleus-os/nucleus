@@ -1,7 +1,7 @@
 import TextBackend
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A text system's measurer lays text out off the main actor exactly as the
 /// system lays it out on it.

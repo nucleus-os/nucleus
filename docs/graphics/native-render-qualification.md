@@ -17,7 +17,7 @@ driver, clock state and background load.
 ## Maintained checks
 
 Run the lanes an edit reaches. Select the display GPU's render node with
-`NUCLEUS_TEST_DRM_RENDER_NODE` for the Linux GPU lanes. The renderer
+`BITMEADOW_TEST_DRM_RENDER_NODE` for the Linux GPU lanes. The renderer
 tests require zero validation errors. Headless and virtual runs judge
 correctness only. Coordinate the seat before a physical lane runs.
 
@@ -85,7 +85,7 @@ shares no formula with the shaders.
 | Check | Run | Must show |
 | --- | --- | --- |
 | Composition shaders | `collider generate composition-shaders` and `collider generate browser-composition-shaders` | The [Slang program](../../backends/vulkan/Shaders/composition.slang) serves the Vulkan [composer](../../backends/vulkan/Sources/CompositionVulkan/Composer.swift) and, compiled to WGSL, the browser's. Regenerate both after an edit |
-| Frame attribution, [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameControlTests.swift) | `collider test gpu-drm.linux-x86_64 --trace --filter gpuDRM_frameControls` on virtual KMS, then the [frame inspector](../../tools/frame-inspector.sql) | One paint per frame, exact writeback RGB at four points, full output and then 1,024 pixels of damage. `nucleus_render_evidence` names the stage each input overloads: producer, GPU execution, client acquire or ready by target. A missing acquire timestamp or a large residual stays unresolved. Its durations say nothing of the desktop's cost |
+| Frame attribution, [test](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameControlTests.swift) | `collider test gpu-drm.linux-x86_64 --trace --filter gpuDRM_frameControls` on virtual KMS, then the [frame inspector](../../tools/frame-inspector.sql) | One paint per frame, exact writeback RGB at four points, full output and then 1,024 pixels of damage. `bitmeadow_render_evidence` names the stage each input overloads: producer, GPU execution, client acquire or ready by target. A missing acquire timestamp or a large residual stays unresolved. Its durations say nothing of the desktop's cost |
 | [Encoder comparison](../../desktop/compositor/Tests/CompositorRendererLinuxTests/CompositionEncoderTests.swift) with Graphite's [drawing of a plan](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FramePlanRenderer.swift) | `gpu-headless.linux-x86_64` | Whole-pixel work within one level, or two where several layers round. Fractional, rounded and turned shapes no further from the sampled reference than Graphite. A repair in two pieces equals the whole frame inside and the earlier image outside, byte for byte. A repeated frame makes no pipeline, allocation or descriptor write. A refused frame leaves images, uploads and counts as they were |
 | [Native frames](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FrameRendererTests.swift) | `gpu-headless.linux-x86_64 --filter FrameRendererTests` | One submission per frame. Random edits, fractional scales, masks, pointers, refused frames and evicted images leave every display image and both copies byte-equal to a control that lowers the scene again and draws each operation whole. A retained stack is drawn once. A frame waits for its clients' acquires. A lost device fails the frame |
 | [Lent buffers](../../desktop/compositor/Tests/CompositorRendererLinuxTests/NativeTargetTests.swift) | `gpu-drm.linux-x86_64 --filter NativeTargetTests` | The control's pixels through a second import, across a refused frame and buffers of another size, and the exact number of ownership transfers in every frame |
@@ -94,7 +94,7 @@ shares no formula with the shaders.
 | [Scanout repair](../../desktop/compositor/Tests/CompositorRendererLinuxTests/ScanoutBufferTests.swift) and its [history](../../desktop/compositor/Tests/CompositorRendererLinuxTests/FinalPassTests.swift) | `gpu-drm.linux-x86_64`, `gpu-headless.linux-x86_64` | A rewrapped image repaired since its own last draw equals a full draw, across skipped slots, abandoned recordings, pipeline changes and full invalidation |
 | Ready images on Metal, [suite](../../backends/metal/Tests/CompositionMetalTests/CompositionTests.swift) and [encoder](../../backends/metal/Sources/CompositionMetal/Composer.swift) | `collider test apple-gpu.CompositionMetalTests.macos-arm64` | Partial repairs match the whole redraw inside and keep marker pixels elsewhere. Rounded masks, batches and large quads match exactly however they are cut, in 32 random arrangements too. All six output encodings lie within two code values of the scalar reference. A refused conversion changes neither image. Seven queued frames keep their own records. A declined drawable stays usable |
 | Painted frames on Metal, [painting](../../backends/metal/Tests/RendererMetalTests/MetalPaintingTests.swift) and [external images](../../backends/metal/Tests/RendererMetalTests/MetalExternalImageTests.swift) | `collider test apple-gpu.RendererMetalTests.macos-arm64` | Painted layers equal a new renderer's whole frames within two code values. An edited label leaves its neighbor and moves without another Graphite submission. A retained stack is read and not rewritten. Queued edits each reach their own target. A refused recording repaints on retry. A replaced import stays held until its producer's gate opens. Finish pipeline warmup before holding the queue |
-| Mac windows on Metal, [pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) through the production [services](../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) and [tick gate](../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift) | `collider test apple-gpu.MacPresentationTests.macos-arm64` | A first and a repaired frame equal a newly opened window exactly. The window admits each frame once and serials run without a gap. A resize during recording spends no serial. Late completions finish at the sizes they were drawn for. Detaching does not wait. A failed frame is drawn again through a replacement renderer, by the frame's [outcome](../../frameworks/rendering/Sources/NucleusRendering/OutputRenderOutcome.swift). A color beyond sRGB moves the window to half-float drawables |
+| Mac windows on Metal, [pixels](../../platforms/macos/Tests/MacPresentationTests/NativeWindowTests.swift) through the production [services](../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) and [tick gate](../../platforms/apple/Sources/ApplePresentation/AppleOutput.swift) | `collider test apple-gpu.MacPresentationTests.macos-arm64` | A first and a repaired frame equal a newly opened window exactly. The window admits each frame once and serials run without a gap. A resize during recording spends no serial. Late completions finish at the sizes they were drawn for. Detaching does not wait. A failed frame is drawn again through a replacement renderer, by the frame's [outcome](../../frameworks/rendering/Sources/BitmeadowRendering/OutputRenderOutcome.swift). A color beyond sRGB moves the window to half-float drawables |
 | Clients' colors against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/ColorReference.swift) | `NativeWindowTests` in `gpu-drm.linux-x86_64`, `MetalExternalImageTests` in `apple-gpu.RendererMetalTests.macos-arm64` | Eight colors at eight alphas differ by at most two steps of 255 under every alpha mode and declared space, enlarged, shrunk and declared anew without another buffer. A declared ICC profile looks as the space it describes |
 | Clients' video | `gpuDRM_aClientsVideoLooksAsItDeclares` in `gpu-drm.linux-x86_64` | NV12 and P010 under every matrix, range and chroma location, and PQ and HLG over BT.2020, lie within two steps of 255. Each declaration changes some pixel. Three further frames of one encoding make no pipeline and write no descriptor |
 | Gain map | `gpuDRM_aGainMapIsAsBrightAsTheDisplayCanShow`, and `aGainMapIsAsBrightAsTheDisplayCanShow` in `apple-gpu.RendererMetalTests.macos-arm64` | With headroom one, two, eight and one again, the brighter half gets as much more light as the headroom allows, within two steps of 255, without painting anew |
@@ -134,7 +134,7 @@ collider test gpu-drm.linux-x86_64 --renderdoc "$RENDERDOC" --filter 'gpuDRM_buf
 python3 tools/renderdoc-report.py "$CAPTURES" --passes --bindings --history
 ```
 
-Each invocation prints a fresh directory below `.nucleus/renderdoc`, and
+Each invocation prints a fresh directory below `.bitmeadow/renderdoc`, and
 a filter that records nothing fails. The [report](../../tools/renderdoc-report.py)
 checks each replay against the pixels the test read. `--passes` requires
 one label around each pass. `--bindings` fails a draw that samples its
@@ -196,7 +196,7 @@ Inject loss before recording, between submissions and after commit.
 
 The [display timeline](rendering-architecture.md#one-display-timeline)
 needs separate measurements of the timing source and the scheduler.
-Check the plumbing on virtual KMS first and group `nucleus_refresh` by
+Check the plumbing on virtual KMS first and group `bitmeadow_refresh` by
 phase source, timing, evidence and terminal. On the physical display
 keep kernel, driver, vblank setting, mode, refresh policy, devices,
 clocks and load the same across a pair. Separate the first three
@@ -392,7 +392,7 @@ before the one that shows it. On the RTX 4090 at fixed 4K and 120 Hz
 the image observation followed the date by exactly one refresh in 4,443
 of 4,451 frames. Kernel dates fit the period to about 7 µs. Network
 time was adjusting `CLOCK_MONOTONIC` by 94 parts per million, so a
-prediction from a date a second old is off by up to 94 µs. Nucleus
+prediction from a date a second old is off by up to 94 µs. Bitmeadow
 predicts for a second. A commit of the cursor plane alone is dated on
 the same refreshes and takes no refresh from a frame. At variable
 refresh a date tells nothing of the next refresh.

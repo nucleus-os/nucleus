@@ -1,15 +1,15 @@
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxAccessibility
 import LinuxReactor
-internal import NucleusSessionProtocol
+internal import BitmeadowSessionProtocol
 internal import ShellProduct
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
 internal import WindowClientInput
 import WindowClientPasteboard
 internal import WindowClientRender
 import WindowClientRuntime
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 extension ShellHost {
@@ -38,7 +38,7 @@ extension ShellHost {
                     interests: waitPlan.interests,
                     timeoutNanoseconds: waitPlan.timeoutNanoseconds)
             } catch {
-                Self.log.error("nucleus-shell: host reactor failed: \(error)")
+                Self.log.error("bitmeadow-shell: host reactor failed: \(error)")
                 break
             }
             counters.record(batch)
@@ -115,13 +115,13 @@ extension ShellHost {
                 engine.noteFrameInput(frame.inputTimestampsNanoseconds, forSurface: surface)
                 if startupFrameDiagnosticsRemaining > 0 {
                     Self.log.info(
-                        "nucleus-shell: scene published windows="
+                        "bitmeadow-shell: scene published windows="
                             + "\(inputScene.windows.count) "
                             + "roots=\(frame.published.visualContent.count)")
                 }
             } catch {
                 Self.log.error(
-                    "nucleus-shell: native scene publication failed: \(error)")
+                    "bitmeadow-shell: native scene publication failed: \(error)")
             }
         }
 
@@ -144,7 +144,7 @@ extension ShellHost {
         }
         if engine.deviceLost {
             Self.log.error(
-                "nucleus-shell: renderer device lost; terminating client")
+                "bitmeadow-shell: renderer device lost; terminating client")
             running = false
             return
         }
@@ -175,7 +175,7 @@ extension ShellHost {
         }
 
         let wallpapers = wallpaperSurfaces.values.map { record in
-            NucleusWindowClientStartupSurface(
+            BitmeadowWindowClientStartupSurface(
                 outputID: record.outputID,
                 surfaceID: UInt64(record.surfaceID),
                 renderOutputID: surfaceRegistry.renderOutputID(
@@ -185,7 +185,7 @@ extension ShellHost {
                 } ?? false)
         }
         let bars = barSurfaces.values.map { record in
-            NucleusWindowClientStartupSurface(
+            BitmeadowWindowClientStartupSurface(
                 outputID: record.outputID,
                 surfaceID: UInt64(record.surfaceID),
                 renderOutputID: surfaceRegistry.renderOutputID(
@@ -210,16 +210,16 @@ extension ShellHost {
             try reporter.report(.shellReady)
             readinessReporter = nil
             Self.log.info(
-                "nucleus-shell: rendered shell ready outputs="
+                "bitmeadow-shell: rendered shell ready outputs="
                     + "\(client.outputs.count) locked=\(startsLocked)")
         } catch {
             Self.log.error(
-                "nucleus-shell: session supervisor readiness failed: \(error)")
+                "bitmeadow-shell: session supervisor readiness failed: \(error)")
             readinessReporter = nil
             running = false
         }
     }
 
     /// The shell's log.
-    static let log = NucleusLogger(subsystem: "shell")
+    static let log = BitmeadowLogger(subsystem: "shell")
 }

@@ -11,7 +11,7 @@ import (
 // Modules compile together, so each has to wait for all that it reads.
 func TestAModuleWaitsForEverythingItReads(t *testing.T) {
 	m := webframework.Resolve(modules.Declared())
-	names := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App, m.GPU)
+	names := slices.Concat(m.Frame, m.UI, []string{"BitmeadowUI"}, m.App, m.GPU)
 	for _, name := range names {
 		before := m.Before(name, names)
 		if slices.Contains(before, name) {
@@ -23,15 +23,15 @@ func TestAModuleWaitsForEverythingItReads(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Contains(m.Before("NucleusUI", names), "NucleusGeometry") {
-		t.Error("NucleusUI does not wait for NucleusGeometry")
+	if !slices.Contains(m.Before("BitmeadowUI", names), "BitmeadowGeometry") {
+		t.Error("BitmeadowUI does not wait for BitmeadowGeometry")
 	}
 }
 
 func TestBrowserModules(t *testing.T) {
 	m := webframework.Resolve(modules.Declared())
 	built := map[string]bool{"SecureMemoryC": true, "ObjectLivenessC": true, "TracyBridge": true}
-	for _, name := range slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App,
+	for _, name := range slices.Concat(m.Frame, m.UI, []string{"BitmeadowUI"}, m.App,
 		[]string{"JavaScriptKit", "JavaScriptEventLoop", "WebHost"}) {
 		if built[name] {
 			t.Fatal("duplicate compilation", name)

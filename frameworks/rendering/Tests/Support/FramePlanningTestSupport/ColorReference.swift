@@ -1,5 +1,5 @@
 import Foundation
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// A client's square image of 64 patches, whose columns differ in alpha and
 /// whose rows in color. Every value is one that its alpha allows.

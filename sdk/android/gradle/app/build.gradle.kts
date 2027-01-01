@@ -6,17 +6,17 @@ plugins {
 }
 
 check(GradleVersion.current() == GradleVersion.version(libs.versions.gradle.get())) {
-    "Nucleus requires Gradle " + libs.versions.gradle.get()
+    "Bitmeadow requires Gradle " + libs.versions.gradle.get()
 }
 check(JavaVersion.current() == JavaVersion.toVersion(libs.versions.jvm.get())) {
-    "Nucleus requires Java " + libs.versions.jvm.get()
+    "Bitmeadow requires Java " + libs.versions.jvm.get()
 }
 
-layout.buildDirectory.set(file(providers.gradleProperty("nucleus.buildRoot").get() + "/app"))
+layout.buildDirectory.set(file(providers.gradleProperty("bitmeadow.buildRoot").get() + "/app"))
 val application = JsonSlurper().parse(file("application.json")) as Map<*, *>
 val appId = application["applicationId"] as String
-val nativeLibraries = file(providers.gradleProperty("nucleus.nativeLibraries").get())
-val runtimeAssets = file(providers.gradleProperty("nucleus.runtimeAssets").get())
+val nativeLibraries = file(providers.gradleProperty("bitmeadow.nativeLibraries").get())
+val runtimeAssets = file(providers.gradleProperty("bitmeadow.runtimeAssets").get())
 val minSdkVersion = libs.versions.minSdk
 val targetSdkVersion = libs.versions.targetSdkApi
 
@@ -28,7 +28,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     }
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
-    providers.gradleProperty("nucleus.androidNdk").orNull?.let { ndkPath = it }
+    providers.gradleProperty("bitmeadow.androidNdk").orNull?.let { ndkPath = it }
 
     compileSdk {
         version = release(libs.versions.compileSdkApi.get().toInt()) {
@@ -59,5 +59,5 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
 }
 
 dependencies {
-    implementation(files(rootProject.file("nucleus.aar")))
+    implementation(files(rootProject.file("bitmeadow.aar")))
 }

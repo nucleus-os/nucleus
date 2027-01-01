@@ -37,11 +37,11 @@ func WithEmulator(ctx context.Context, spec Emulator, use func(context.Context, 
 		return err
 	}
 	defer func() { result = errors.Join(result, os.RemoveAll(home)) }()
-	avd := filepath.Join(home, "avd", "Nucleus.avd")
+	avd := filepath.Join(home, "avd", "Bitmeadow.avd")
 	if err := os.MkdirAll(avd, 0700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(home, "avd", "Nucleus.ini"), []byte("path="+avd+"\ntarget="+spec.Target+"\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "avd", "Bitmeadow.ini"), []byte("path="+avd+"\ntarget="+spec.Target+"\n"), 0600); err != nil {
 		return err
 	}
 	config := "abi.type=x86_64\nhw.cpu.arch=x86_64\nhw.cpu.ncore=4\nhw.ramSize=4096\nhw.lcd.width=720\nhw.lcd.height=1280\nhw.lcd.density=320\nhw.gpu.enabled=yes\ndisk.dataPartition.size=4G\nimage.sysdir.1=" + spec.ImageDir + "/x86_64/\n"
@@ -70,7 +70,7 @@ func WithEmulator(ctx context.Context, spec Emulator, use func(context.Context, 
 	if _, err := g.Run(ctx, "start-server"); err != nil {
 		return err
 	}
-	args := append([]string{"-avd", "Nucleus", "-port", console}, spec.Options...)
+	args := append([]string{"-avd", "Bitmeadow", "-port", console}, spec.Options...)
 	emu := exec.CommandContext(ctx, filepath.Join(sdk, "emulator/emulator"), args...)
 	emu.Env = append(slices.Clone(g.Env), spec.Env...)
 	log, err := os.Create(filepath.Join(dir, "guest.log"))

@@ -10,21 +10,21 @@ using TextLayoutBorrow =
         void *bodyContext,
         TextLayoutBorrowBody body);
 
-extern "C" bool nucleus_text_borrow_paragraph(
+extern "C" bool bitmeadow_text_borrow_paragraph(
     uint64_t handle,
     void *bodyContext,
     TextLayoutBorrowBody body) noexcept;
-extern "C" bool nucleus_skia_install_text_layout_borrow(
+extern "C" bool bitmeadow_skia_install_text_layout_borrow(
     TextLayoutBorrow borrow) noexcept;
 
 } // namespace
 
-namespace nucleus::text {
+namespace bitmeadow::text {
 
 TextRenderingBridgeInstallStatus installTextRenderingBridge() noexcept {
   try {
-    return nucleus_skia_install_text_layout_borrow(
-        &nucleus_text_borrow_paragraph)
+    return bitmeadow_skia_install_text_layout_borrow(
+        &bitmeadow_text_borrow_paragraph)
         ? TextRenderingBridgeInstallStatus::ready
         : TextRenderingBridgeInstallStatus::conflictingProvider;
   } catch (...) {
@@ -32,4 +32,4 @@ TextRenderingBridgeInstallStatus installTextRenderingBridge() noexcept {
   }
 }
 
-} // namespace nucleus::text
+} // namespace bitmeadow::text

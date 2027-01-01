@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 // Client images that reach their textures in a submission of their own.
 // Graphite copies an upload into a transfer buffer it chooses while it
 // records, on the renderer's thread, and takes complete images only. Here a
@@ -8,8 +8,8 @@ internal import NucleusRendering
 
 #if os(Linux)
 import Glibc
-import NucleusDiagnostics
-import NucleusSynchronization
+import BitmeadowDiagnostics
+import BitmeadowSynchronization
 internal import Renderer
 import Vulkan
 import VulkanC

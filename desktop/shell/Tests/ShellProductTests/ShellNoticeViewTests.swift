@@ -1,4 +1,4 @@
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
@@ -6,7 +6,7 @@ import Testing
 
 /// The layout acceptance test for the external-client tier.
 ///
-/// These run outside package `Nucleus` against views built from NucleusUI's
+/// These run outside package `Bitmeadow` against views built from BitmeadowUI's
 /// public layout API alone. Unlike the drawing tests next door, nothing here
 /// needs `UIEmbedder` — layout state is product-tier, readable through
 /// `frame` and `measure(_:)`.

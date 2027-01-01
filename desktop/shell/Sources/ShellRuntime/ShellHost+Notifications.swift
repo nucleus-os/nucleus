@@ -1,12 +1,12 @@
 internal import ShellProduct
 internal import ShellServices
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 struct NativeNotificationSurface {
-    let layerSurface: NucleusDesktopLayerSurface
+    let layerSurface: BitmeadowDesktopLayerSurface
     let surfaceID: UInt
     let outputID: UInt32
     let logicalOrigin: Point
@@ -58,7 +58,7 @@ extension ShellHost {
                         actionID: actionID)
                 }
                 let window = Window(
-                    title: "Nucleus Notifications",
+                    title: "Bitmeadow Notifications",
                     role: .layer,
                     level: .criticalOverlay)
                 window.setContentView(view)
@@ -66,12 +66,12 @@ extension ShellHost {
             }
         _ = view
         guard
-            let layerSurface = NucleusDesktopLayerSurface(
+            let layerSurface = BitmeadowDesktopLayerSurface(
                 client: client,
                 config: .shellNotifications(
                     width: width,
                     height: height,
-                    namespace: "nucleus-shell.notifications"),
+                    namespace: "bitmeadow-shell.notifications"),
                 output: output)
         else { return }
         let surfaceID = surfaceRegistry.register(

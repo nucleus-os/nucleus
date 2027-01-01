@@ -68,7 +68,7 @@ func (in *Inputs) expose(ctx context.Context, env *task.Env) (string, error) {
 
 // check fails a public framework whose public interface, at path, imports an
 // implementation module, naming both: that module would become part of
-// Nucleus's ABI by accident. It returns the modules the interface imports.
+// Bitmeadow's ABI by accident. It returns the modules the interface imports.
 func (exposure Exposure) check(path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

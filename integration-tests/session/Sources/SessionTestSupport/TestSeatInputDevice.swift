@@ -8,10 +8,10 @@ import Glibc
 @safe package final class TestSeatInputDevice {
     /// The prefix of every name the udev rule of this process's test seat
     /// matches.
-    package static let namePrefix = "nucleus-test-\(TestSession.seatNumber)-"
+    package static let namePrefix = "bitmeadow-test-\(TestSession.seatNumber)-"
     /// The prefix of a device for a session on the machine's own seat,
     /// which the test seat's rule leaves on `seat0`.
-    package static let ownSeatNamePrefix = "nucleus-seat-test-"
+    package static let ownSeatNamePrefix = "bitmeadow-seat-test-"
 
     /// Linux evdev codes from linux/input-event-codes.h.
     package enum Code {

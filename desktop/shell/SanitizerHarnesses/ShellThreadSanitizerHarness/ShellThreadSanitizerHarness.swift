@@ -1,7 +1,7 @@
-import NucleusWindowClientHost
+import BitmeadowWindowClientHost
 
 @main
-struct NucleusShellThreadSanitizerHarness {
+struct BitmeadowShellThreadSanitizerHarness {
     static func main() {
         runDesktopRenderWakeThreadSanitizerHarness()
     }

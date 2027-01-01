@@ -19,7 +19,7 @@ enum RenderBridge {
     /// show changed. A frame that turns out to show nothing new does not
     /// present, and the reply to it paces the clients waiting for one.
     static func requestFrame(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         outputId: UInt64,
         reason: RedrawReasons = .surfaceDamage
     ) {
@@ -33,7 +33,7 @@ enum RenderBridge {
     /// the vacated pixels while avoiding an all-output redraw for moves, maps,
     /// unmaps, stacking changes, and Xwayland ConfigureNotify traffic.
     static func requestFrame(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         forWindowID windowID: UInt64,
         includingPreviousRect previousRect: WindowRect? = nil,
         reason: RedrawReasons = .surfaceDamage
@@ -76,7 +76,7 @@ enum RenderBridge {
     /// scanout format (capture converts at copy time if needed); the Swift render
     /// runtime owns scanout, so there is no separate display registry to consult.
     static func screencopyParams(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         outputId: UInt64
     ) -> ScreencopyParams? {
         guard let display = server.layout.display(id: outputId) else { return nil }

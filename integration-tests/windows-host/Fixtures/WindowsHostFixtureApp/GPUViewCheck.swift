@@ -1,6 +1,6 @@
 import GPUViewScenes
-import Nucleus
-import NucleusGPUView
+import Bitmeadow
+import BitmeadowGPUView
 
 /// A view the application draws once on each device it gets.
 @MainActor

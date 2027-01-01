@@ -1,8 +1,8 @@
 import Foundation
 import Metal
-import NucleusPresentation
-import NucleusRendering
-import NucleusSynchronization
+import BitmeadowPresentation
+import BitmeadowRendering
+import BitmeadowSynchronization
 import QuartzCore
 import Renderer
 import RendererMetal
@@ -125,7 +125,7 @@ final class AppleRenderExecutor: AsyncRenderWakeSink {
             ) -> (any FrameComposer<MetalFrameTarget>)?
     ) {
         Thread.detachNewThread { [self] in
-            Thread.current.name = "Nucleus Metal"
+            Thread.current.name = "Bitmeadow Metal"
             autoreleasepool {
                 guard let gpu = MetalRenderGPU(device: device),
                     let core = RenderCore(

@@ -363,8 +363,8 @@ package protocol CompositorPolicy: AnyObject {
         capabilities: UInt32)
 }
 
-/// The compositor session-control seam: the input host (`.nucleus_compositor_substrate`)
-/// reaches the composition root's session lifecycle (`.nucleus_compositor_runtime`) — VT
+/// The compositor session-control seam: the input host (`.bitmeadow_compositor_substrate`)
+/// reaches the composition root's session lifecycle (`.bitmeadow_compositor_runtime`) — VT
 /// switch resume/pause and process-exit — without importing it (the area DAG
 /// forbids substrate → runtime). The runtime conforms + installs the instance.
 @MainActor
@@ -387,7 +387,7 @@ package protocol CompositorInputControl: AnyObject {
     func displayWillRemove()
     /// Run a window-menu verb (close/minimize/maximize/fullscreen/move/resize) the
     /// overlay reported back to the shell, against the router window model. The shell
-    /// (`.shell`) reaches the input dispatch (`.nucleus_compositor_substrate`) through this seam
+    /// (`.shell`) reaches the input dispatch (`.bitmeadow_compositor_substrate`) through this seam
     /// since the build stage forbids the reverse import.
     func windowMenuSelected(windowID: UInt64, verb: Int32)
 
@@ -399,7 +399,7 @@ package protocol CompositorInputControl: AnyObject {
 }
 
 @MainActor
-package final class NucleusCompositorServer {
+package final class BitmeadowCompositorServer {
     package weak var policy: (any CompositorPolicy)?
     package weak var inputControl: (any CompositorInputControl)?
     /// The composition root's session lifecycle, injected at bring-up (the input
@@ -667,7 +667,7 @@ package final class NucleusCompositorServer {
 // MARK: - Fullscreen occlusion (the authoritative predicate the renderer, input
 // dispatch, and scanout planning query).
 
-extension NucleusCompositorServer {
+extension BitmeadowCompositorServer {
     /// The front-most managed, fullscreen, visible window whose policy output is
     /// `output`, or nil.
     package func fullscreenOwner(onOutput output: DisplayID) -> Window? {

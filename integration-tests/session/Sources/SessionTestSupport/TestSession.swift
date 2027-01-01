@@ -2,10 +2,10 @@ import Foundation
 import Glibc
 import LinuxSessionC
 import VulkanDeviceLossLayer
-package import NucleusConfig
+package import BitmeadowConfig
 package import DesktopControlClient
 package import ControlProtocol
-package import NucleusPresentation
+package import BitmeadowPresentation
 
 /// Why a test session could not start or stop cleanly.
 package struct TestSessionFailure: Error, CustomStringConvertible {
@@ -25,7 +25,7 @@ package enum RenderDeviceStall: String, Sendable {
 }
 
 /// Where a test session runs, as the lane names it in
-/// `NUCLEUS_TEST_SESSION_TIER`.
+/// `BITMEADOW_TEST_SESSION_TIER`.
 package enum TestSessionTier: String, Sendable {
     /// vkms displays and uinput devices on the test seat, which the desktop
     /// on `seat0` never sees.
@@ -35,14 +35,14 @@ package enum TestSessionTier: String, Sendable {
     case seat
 }
 
-/// A Nucleus session as it ships: `nucomp session` from the runtime
+/// A Bitmeadow session as it ships: `nucomp session` from the runtime
 /// `collider run` assembles, rendering on the GPU's render node and reading a
 /// uinput keyboard and pointer. A test drives it through those devices and
 /// observes it through its control socket.
 ///
 /// In the KMS tier it displays on one or two vkms devices built for it, and
 /// it and its devices belong to the test seat. In the seat tier it runs from a free VT
-/// through `nucleus-test-session@.service`, with a logind session on `seat0`,
+/// through `bitmeadow-test-session@.service`, with a logind session on `seat0`,
 /// displaying on the machine's own connectors; its devices exist only while
 /// it is the seat's active session.
 ///
@@ -53,15 +53,15 @@ package final class TestSession {
     /// The test seat this process has, which the KMS tier's session and
     /// devices belong to. A lane runs one process on each.
     nonisolated package static let seat =
-        ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEAT"] ?? "seat-nucleus-test-1"
+        ProcessInfo.processInfo.environment["BITMEADOW_TEST_SEAT"] ?? "seat-bitmeadow-test-1"
 
     /// The seat's number, which starts the names of its devices.
-    nonisolated static var seatNumber: Substring { seat.dropFirst("seat-nucleus-test-".count) }
+    nonisolated static var seatNumber: Substring { seat.dropFirst("seat-bitmeadow-test-".count) }
 
     /// The tier the lane runs.
     nonisolated package static var tier: TestSessionTier {
         TestSessionTier(
-            rawValue: ProcessInfo.processInfo.environment["NUCLEUS_TEST_SESSION_TIER"] ?? "")
+            rawValue: ProcessInfo.processInfo.environment["BITMEADOW_TEST_SESSION_TIER"] ?? "")
             ?? .kms
     }
 
@@ -80,7 +80,7 @@ package final class TestSession {
     /// Whether the user confirmed the run at the machine and can act on a
     /// test's request, such as unplugging a display.
     nonisolated package static var attended: Bool {
-        ProcessInfo.processInfo.environment["NUCLEUS_TEST_ATTENDED"] == "1"
+        ProcessInfo.processInfo.environment["BITMEADOW_TEST_ATTENDED"] == "1"
     }
 
     /// The session's keyboard and pointer.
@@ -119,11 +119,11 @@ package final class TestSession {
     /// ready. They live in the temporary directory, so the first session
     /// after a restart of the machine starts without them.
     private static let keptPipelineCaches = FileManager.default.temporaryDirectory
-        .appendingPathComponent("nucleus-session-pipelines")
+        .appendingPathComponent("bitmeadow-session-pipelines")
 
     /// Where a session whose state is in `directory` keeps its pipeline caches.
     private static func pipelineCaches(in directory: URL) -> URL {
-        directory.appendingPathComponent("state/cache/nucleus/pipelines")
+        directory.appendingPathComponent("state/cache/bitmeadow/pipelines")
     }
 
     /// Copy every pipeline cache in `source` into `destination`, each
@@ -221,11 +221,11 @@ package final class TestSession {
                 "a session's vkms devices each have a connector count of their own: \(devices)")
         }
         let environment = ProcessInfo.processInfo.environment
-        guard let runtime = environment["NUCLEUS_TEST_SESSION_RUNTIME"],
-            let renderNode = environment["NUCLEUS_TEST_DRM_RENDER_NODE"]
+        guard let runtime = environment["BITMEADOW_TEST_SESSION_RUNTIME"],
+            let renderNode = environment["BITMEADOW_TEST_DRM_RENDER_NODE"]
         else {
             throw TestSessionFailure(
-                "NUCLEUS_TEST_SESSION_RUNTIME and NUCLEUS_TEST_DRM_RENDER_NODE are not set; "
+                "BITMEADOW_TEST_SESSION_RUNTIME and BITMEADOW_TEST_DRM_RENDER_NODE are not set; "
                     + "session tests run in Collider's session-kms and session-seat lanes")
         }
         let tier = Self.tier
@@ -247,7 +247,7 @@ package final class TestSession {
         Self.copyPipelineCaches(
             from: Self.keptPipelineCaches, to: Self.pipelineCaches(in: directory), as: sessionID)
         client = ControlClient(
-            path: directory.appendingPathComponent("nucleus-\(sessionID)/control.sock").path)
+            path: directory.appendingPathComponent("bitmeadow-\(sessionID)/control.sock").path)
 
         // A wallpaper of the harness's own, so nothing in the developer's home
         // reaches the session and captures have a known background.
@@ -268,7 +268,7 @@ package final class TestSession {
         }
         if let shell {
             arguments += ["--shell", shell]
-            variables["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
+            variables["BITMEADOW_SESSION_FIXTURE_DIRECTORY"] = directory.path
         }
 
         switch tier {
@@ -320,7 +320,7 @@ package final class TestSession {
             arguments += ["--render-device", renderNode, "--seat", Self.seat]
             variables["LIBSEAT_BACKEND"] = "noop"
             arguments += [
-                "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+                "--startup-timeout-seconds", "60", "--", runtime + "/bin/BitmeadowCompositor",
             ]
             supervisor = .child(
                 try TestProcess(
@@ -330,7 +330,7 @@ package final class TestSession {
         case .seat:
             if let configuration { try Self.write(configuration, naming: [], in: directory) }
             arguments += [
-                "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+                "--startup-timeout-seconds", "60", "--", runtime + "/bin/BitmeadowCompositor",
             ]
             let own = try await OwnSeatSession.start(
                 executable: runtime + "/bin/nucomp", arguments: arguments,
@@ -368,7 +368,7 @@ package final class TestSession {
     private static func makeSessionDirectory() throws -> (id: String, directory: URL) {
         let id = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-test-session-\(id)")
+            .appendingPathComponent("bitmeadow-test-session-\(id)")
         for path in ["", "home", "state"] {
             try FileManager.default.createDirectory(
                 at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
@@ -386,10 +386,11 @@ package final class TestSession {
         var variables = environment
         variables["XDG_RUNTIME_DIR"] = directory.path
         variables["HOME"] = directory.appendingPathComponent("home").path
-        variables["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
-        variables["NUCLEUS_SESSION_ID"] = sessionID
+        variables["BITMEADOW_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
+        variables["BITMEADOW_SESSION_ID"] = sessionID
         for name in [
-            "WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_RUNTIME_DIR", "NUCLEUS_CONTROL_SOCKET",
+            "WAYLAND_DISPLAY", "DISPLAY", "BITMEADOW_SESSION_RUNTIME_DIR",
+            "BITMEADOW_CONTROL_SOCKET",
         ] {
             variables[name] = nil
         }
@@ -450,9 +451,9 @@ package final class TestSession {
         renderDevice: (_ displayNode: String) -> String
     ) async throws -> RefusedStart {
         let environment = ProcessInfo.processInfo.environment
-        guard let runtime = environment["NUCLEUS_TEST_SESSION_RUNTIME"] else {
+        guard let runtime = environment["BITMEADOW_TEST_SESSION_RUNTIME"] else {
             throw TestSessionFailure(
-                "NUCLEUS_TEST_SESSION_RUNTIME is not set; session tests run in Collider's "
+                "BITMEADOW_TEST_SESSION_RUNTIME is not set; session tests run in Collider's "
                     + "session-kms lane")
         }
         let (sessionID, directory) = try makeSessionDirectory()
@@ -468,7 +469,7 @@ package final class TestSession {
                 arguments: [
                     "session", "--display-device", displayNode,
                     "--render-device", renderDevice(displayNode), "--seat", seat,
-                    "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+                    "--startup-timeout-seconds", "60", "--", runtime + "/bin/BitmeadowCompositor",
                 ],
                 environment: variables, log: log)
         } catch {
@@ -595,7 +596,7 @@ package final class TestSession {
         // The session's log outlives it, for a test that failed after the
         // session itself stopped cleanly.
         let kept = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-session-logs")
+            .appendingPathComponent("bitmeadow-session-logs")
         try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
         let keptLog = kept.appendingPathComponent("\(sessionID).log")
         try? FileManager.default.removeItem(at: keptLog)
@@ -713,7 +714,7 @@ package final class TestSession {
 
     /// The session's runtime directory, where its Wayland socket is.
     package var runtimeDirectory: String {
-        directory.appendingPathComponent("nucleus-\(sessionID)").path
+        directory.appendingPathComponent("bitmeadow-\(sessionID)").path
     }
 
     /// Where the session looks for its user's icon and cursor themes.
@@ -734,7 +735,7 @@ package final class TestSession {
             configuration = configuration.replacingOccurrences(
                 of: "@CONNECTOR-\(index + 1)@", with: name)
         }
-        let file = directory.appendingPathComponent("state/config/nucleus/config.json")
+        let file = directory.appendingPathComponent("state/config/bitmeadow/config.json")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(configuration.utf8).write(to: file, options: .atomic)
@@ -842,7 +843,7 @@ package final class TestSession {
         guard let deviceLossRequests else {
             throw TestSessionFailure("the session was started without the device-loss layer")
         }
-        let request = deviceLossRequests.appendingPathComponent("NucleusCompositor").path
+        let request = deviceLossRequests.appendingPathComponent("BitmeadowCompositor").path
         guard FileManager.default.createFile(atPath: request, contents: nil) else {
             throw TestSessionFailure("could not ask for a device loss at \(request)")
         }
@@ -863,7 +864,7 @@ package final class TestSession {
             throw TestSessionFailure("the session was started without the device-loss layer")
         }
         let request = deviceLossRequests.appendingPathComponent(
-            "NucleusCompositor" + VULKAN_DEVICE_LOSS_STALL_SUFFIX
+            "BitmeadowCompositor" + VULKAN_DEVICE_LOSS_STALL_SUFFIX
         ).path
         guard
             FileManager.default.createFile(atPath: request, contents: Data(stall.rawValue.utf8))
@@ -883,7 +884,7 @@ package final class TestSession {
             throw TestSessionFailure("the session was started without the device-loss layer")
         }
         let request = deviceLossRequests.appendingPathComponent(
-            "NucleusCompositor" + VULKAN_DEVICE_LOSS_REFUSAL_SUFFIX
+            "BitmeadowCompositor" + VULKAN_DEVICE_LOSS_REFUSAL_SUFFIX
         ).path
         guard
             FileManager.default.createFile(
@@ -956,8 +957,8 @@ package final class TestSession {
         cgroup.map { Self.processes(inCgroup: $0 + "/" + role) } ?? []
     }
 
-    /// The process ID of the session's `role` (`NucleusCompositor`,
-    /// `NucleusShell`), from the processes in the session's cgroup.
+    /// The process ID of the session's `role` (`BitmeadowCompositor`,
+    /// `BitmeadowShell`), from the processes in the session's cgroup.
     package func processID(of executable: String) -> pid_t? {
         sessionProcesses.first {
             (try? String(contentsOfFile: "/proc/\($0)/comm", encoding: .utf8))?
@@ -965,8 +966,8 @@ package final class TestSession {
         }
     }
 
-    /// Send `signal` to the session's `executable` (`NucleusCompositor`,
-    /// `NucleusShell`) and return its process ID. The harness signals only
+    /// Send `signal` to the session's `executable` (`BitmeadowCompositor`,
+    /// `BitmeadowShell`) and return its process ID. The harness signals only
     /// through a pidfd whose process it verified, after opening it, runs in
     /// the session's cgroup, so a stale or mistaken process ID can never
     /// reach a process the session does not own.
@@ -975,7 +976,7 @@ package final class TestSession {
         guard let cgroup, let processID = processID(of: executable) else {
             throw TestSessionFailure("the session runs no \(executable)")
         }
-        let descriptor = nucleus_session_pidfd_open(processID)
+        let descriptor = bitmeadow_session_pidfd_open(processID)
         guard descriptor >= 0 else {
             throw TestSessionFailure("opening \(executable)'s pidfd failed: errno \(errno)")
         }
@@ -986,7 +987,7 @@ package final class TestSession {
             throw TestSessionFailure(
                 "process \(processID) is not the session's: its cgroup is \(membership)")
         }
-        guard nucleus_session_pidfd_send_signal(descriptor, signal) == 0 else {
+        guard bitmeadow_session_pidfd_send_signal(descriptor, signal) == 0 else {
             throw TestSessionFailure("signalling \(executable) failed: errno \(errno)")
         }
         return processID
@@ -1104,13 +1105,13 @@ package final class TestSession {
     // MARK: The virtual display
 
     private static func unit(_ connectors: Int) -> String {
-        "nucleus-vkms@\(seatNumber)-\(connectors).service"
+        "bitmeadow-vkms@\(seatNumber)-\(connectors).service"
     }
 
     /// The configfs device the unit builds.
     package static func virtualDisplayExists(connectors: Int) -> Bool {
         FileManager.default.fileExists(
-            atPath: "/sys/kernel/config/vkms/nucleus-test-\(seatNumber)-\(connectors)")
+            atPath: "/sys/kernel/config/vkms/bitmeadow-test-\(seatNumber)-\(connectors)")
     }
 
     /// The connectors of the device at `node`, but its writeback ones, in
@@ -1129,7 +1130,7 @@ package final class TestSession {
 
     private static func startVirtualDisplay(connectors: Int) async throws -> String {
         try await systemctl("start", unit(connectors))
-        let pattern = "/sys/devices/faux/nucleus-test-\(seatNumber)-\(connectors)/drm"
+        let pattern = "/sys/devices/faux/bitmeadow-test-\(seatNumber)-\(connectors)/drm"
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
             if let card = (try? FileManager.default.contentsOfDirectory(atPath: pattern))?
@@ -1153,18 +1154,18 @@ package final class TestSession {
         // An unplugged connector's unit outlives the device it unplugged.
         for index in 0..<connectors {
             try await systemctl(
-                "stop", "nucleus-vkms-unplug@\(seatNumber)-\(connectors)-\(index).service")
+                "stop", "bitmeadow-vkms-unplug@\(seatNumber)-\(connectors)-\(index).service")
         }
         try await systemctl("stop", unit(connectors))
         if virtualDisplayExists(connectors: connectors) {
             throw TestSessionFailure(
-                "the vkms device nucleus-test-\(seatNumber)-\(connectors) remains")
+                "the vkms device bitmeadow-test-\(seatNumber)-\(connectors) remains")
         }
     }
 
     private static func systemctl(_ verb: String, _ unit: String) async throws {
         let log = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-test-systemctl-\(UUID().uuidString)")
+            .appendingPathComponent("bitmeadow-test-systemctl-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: log) }
         let process = try TestProcess(
             executable: "/usr/bin/systemctl", arguments: ["--no-ask-password", verb, unit],
@@ -1199,7 +1200,7 @@ package final class TestSession {
         var local = index
         for connectors in devices {
             if local < connectors {
-                return "nucleus-vkms-unplug@\(seatNumber)-\(connectors)-\(local).service"
+                return "bitmeadow-vkms-unplug@\(seatNumber)-\(connectors)-\(local).service"
             }
             local -= connectors
         }

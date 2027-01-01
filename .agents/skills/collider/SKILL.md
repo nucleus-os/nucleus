@@ -1,13 +1,13 @@
 ---
 name: collider
-description: Build, test, inspect, and operate the Nucleus repository with its Collider CLI. Use for Nucleus setup, builds and tests, task planning, run logs, generated sources, and cache maintenance.
+description: Build, test, inspect, and operate the Bitmeadow repository with its Collider CLI. Use for Bitmeadow setup, builds and tests, task planning, run logs, generated sources, and cache maintenance.
 ---
 
 # Use Collider
 
 Read the repository `AGENTS.md` before changing code or running a workflow.
 
-1. On a fresh clone, run `tools/collider setup --install` once. It checks the host against its declared role in `collider/roles.json`, checks out the submodules builds read, installs the `collider` command in `~/.local/bin`, and on Linux installs bubblewrap and the host packages that are missing. A Linux host installs no Swift toolchain, compiler or SDK: every Linux build runs in a root of pinned trees, which Collider assembles in the account from the files `collider/toolchain/linux-environment.lock.json` pins when a task first reads one. Afterwards run `collider` from anywhere inside the clone; it builds Collider from the checkout through Go's build cache. Never run the built executable under `.nucleus/bin` directly.
+1. On a fresh clone, run `tools/collider setup --install` once. It checks the host against its declared role in `collider/roles.json`, checks out the submodules builds read, installs the `collider` command in `~/.local/bin`, and on Linux installs bubblewrap and the host packages that are missing. A Linux host installs no Swift toolchain, compiler or SDK: every Linux build runs in a root of pinned trees, which Collider assembles in the account from the files `collider/toolchain/linux-environment.lock.json` pins when a task first reads one. Afterwards run `collider` from anywhere inside the clone; it builds Collider from the checkout through Go's build cache. Never run the built executable under `.bitmeadow/bin` directly.
 2. Each host builds its own role: macOS builds the macOS role, and Linux x86_64 builds the Linux and Android role. Tasks without a role run on either. A task another role owns is fetched by key from the attested product store that protected-main CI publishes; when no product exists yet, Collider waits for it with `--await` or says it is missing.
 3. A Mac whose Xcode differs from its declared role builds under its own toolchain's keys and keeps those results in its local cache. A Linux host has no such difference in what it builds: the distribution and its packages are outside every root, and only a lane that runs on the host itself keys on the host packages it loads. `collider setup` shows each difference and each capability a host lacks. `collider toolchain PROGRAM` runs a program of the Swift toolchain the host builds with, such as `swift-format`.
 4. Use `collider plan` before an expensive build: it shows what would be fetched, reused, and executed, and why, without doing any of it.

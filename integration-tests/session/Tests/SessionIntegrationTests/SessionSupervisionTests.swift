@@ -31,17 +31,17 @@ extension SessionTests {
                 #expect(units.count == 2 && Set(units).count == 2, "units: \(units)")
                 #expect(
                     units.allSatisfy {
-                        $0.hasPrefix("app-nucleus-kitty@") && $0.hasSuffix(".service")
+                        $0.hasPrefix("app-bitmeadow-kitty@") && $0.hasSuffix(".service")
                     },
                     "units: \(units)")
                 processes = [window.processId, fromShell.processId].compactMap { $0 }
                 #expect(processes.count == 2)
-                let shell = try session.signal("NucleusShell", SIGKILL)
+                let shell = try session.signal("BitmeadowShell", SIGKILL)
 
                 let deadline = Date().addingTimeInterval(30)
                 var relaunched: pid_t?
                 while Date() < deadline {
-                    if let current = session.processID(of: "NucleusShell"), current != shell {
+                    if let current = session.processID(of: "BitmeadowShell"), current != shell {
                         relaunched = current
                         break
                     }
@@ -62,7 +62,7 @@ extension SessionTests {
         /// A locked session whose shell or compositor dies shows its lock
         /// screen again while someone types, which keeps the idle timer from
         /// locking it anew. Until then its displays show nothing.
-        @Test(arguments: ["NucleusShell", "NucleusCompositor"])
+        @Test(arguments: ["BitmeadowShell", "BitmeadowCompositor"])
         func aLockedSessionLocksAgainWhenItsProcessIsReplaced(_ name: String) async throws {
             try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
@@ -139,14 +139,14 @@ extension SessionTests {
         /// Ctrl+Alt+Backspace ends the session the first time it is pressed.
         @Test func theQuitKeysEndTheSession() async throws {
             try await TestSession.run { session in
-                let compositor = session.processID(of: "NucleusCompositor")
+                let compositor = session.processID(of: "BitmeadowCompositor")
                 let chord: [UInt16] = [29, 56, 14]
                 for key in chord { session.keyboard.press(key) }
                 for key in chord.reversed() { session.keyboard.release(key) }
                 try await session.awaitMilestone("terminating")
                 let exited = Date().addingTimeInterval(20)
                 while session.isRunning, Date() < exited {
-                    let current = session.processID(of: "NucleusCompositor")
+                    let current = session.processID(of: "BitmeadowCompositor")
                     #expect(current == nil || current == compositor, "a compositor replaced it")
                     try await Task.sleep(for: .milliseconds(20))
                 }
@@ -187,12 +187,13 @@ extension SessionTests {
         @Test func aCompositorExitingAgainWithinItsWindowEndsTheSession() async throws {
             try await TestSession.run { session in
                 let firstGeneration = session.processes(inLeaf: "compositor")
-                let first = try session.signal("NucleusCompositor", SIGKILL)
+                let first = try session.signal("BitmeadowCompositor", SIGKILL)
                 #expect(firstGeneration.contains(first))
                 let deadline = Date().addingTimeInterval(30)
                 var second: pid_t?
                 while Date() < deadline, second == nil {
-                    if let current = session.processID(of: "NucleusCompositor"), current != first {
+                    if let current = session.processID(of: "BitmeadowCompositor"), current != first
+                    {
                         second = current
                     } else {
                         try await Task.sleep(for: .milliseconds(20))
@@ -216,7 +217,7 @@ extension SessionTests {
                     }
                 }
                 #expect(presenting, "the relaunched compositor presents on the display")
-                #expect(try session.signal("NucleusCompositor", SIGKILL) == relaunched)
+                #expect(try session.signal("BitmeadowCompositor", SIGKILL) == relaunched)
                 try await session.awaitMilestone("failed")
                 #expect(
                     session.failureReason == "compositor exited again within its relaunch window")

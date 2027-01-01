@@ -14,11 +14,11 @@ import (
 // borrows nothing else, so a test states the kind and edges it exercises.
 func owned(t *testing.T, name string, imports ...Import) Module {
 	t.Helper()
-	index := slices.IndexFunc(Nucleus, func(m Module) bool { return m.Name == name })
+	index := slices.IndexFunc(Bitmeadow, func(m Module) bool { return m.Name == name })
 	if index < 0 {
 		t.Fatalf("%s is not declared", name)
 	}
-	real := Nucleus[index]
+	real := Bitmeadow[index]
 	return Module{Name: name, Domain: real.Domain, Targets: real.Targets, Public: real.Public, Imports: imports}
 }
 
@@ -38,12 +38,12 @@ func TestModuleIdentities(t *testing.T) {
 		modules []Module
 		want    string
 	}{
-		{"private", []Module{{Name: "NucleusWidgetTests", Kind: TestSuite}}, "NucleusWidgetTests"},
-		{"SDK", []Module{{Name: "NucleusGraphics", Kind: Library, Public: true}}, ""},
-		{"Swift collision", []Module{{Name: "NucleusSynchronization", Domain: "foundation", Kind: Library}}, ""},
-		{"Swift collision elsewhere", []Module{{Name: "NucleusSynchronization", Domain: "model", Kind: Library}}, "NucleusSynchronization"},
-		{"installed helper", []Module{{Name: "NucleusShellPamHelper", Kind: Executable}}, ""},
-		{"redirected helper", []Module{{Name: "NucleusShellPamHelper", Kind: Executable, Product: "other"}}, "NucleusShellPamHelper"},
+		{"private", []Module{{Name: "BitmeadowWidgetTests", Kind: TestSuite}}, "BitmeadowWidgetTests"},
+		{"SDK", []Module{{Name: "BitmeadowGraphics", Kind: Library, Public: true}}, ""},
+		{"Swift collision", []Module{{Name: "BitmeadowSynchronization", Domain: "foundation", Kind: Library}}, ""},
+		{"Swift collision elsewhere", []Module{{Name: "BitmeadowSynchronization", Domain: "model", Kind: Library}}, "BitmeadowSynchronization"},
+		{"installed helper", []Module{{Name: "BitmeadowShellPamHelper", Kind: Executable}}, ""},
+		{"redirected helper", []Module{{Name: "BitmeadowShellPamHelper", Kind: Executable, Product: "other"}}, "BitmeadowShellPamHelper"},
 		{"case collision", []Module{{Name: "Widget"}, {Name: "widget"}}, "collide"},
 		{"output collision", []Module{{Name: "Entry", Kind: Executable, Product: "run"}, {Name: "Run", Kind: Executable}}, "both produce"},
 	} {
@@ -90,7 +90,7 @@ func TestDeclaredOwners(t *testing.T) {
 			wants(t, Validate(g), tc.want)
 		})
 	}
-	for _, m := range Nucleus {
+	for _, m := range Bitmeadow {
 		if m.Package != "" {
 			t.Errorf("%s: a first-party declaration names package %s", m.Name, m.Package)
 		}
@@ -115,46 +115,46 @@ var boundaries = []struct{ from, to string }{
 	{"CompositorPolicy", "CompositorRendererLinux"},
 	{"CompositorRendererLinux", "CompositorWindowManager"},
 	{"CompositorDisplayPlanning", "Drm"},
-	{"ShellServices", "NucleusUI"},
+	{"ShellServices", "BitmeadowUI"},
 	{"ShellProduct", "LinuxDBus"},
 	{"DesktopControlClient", "ControlService"},
-	{"NucleusConfig", "ConfigIO"},
-	{"NucleusSessionMessages", "IPCTransport"},
+	{"BitmeadowConfig", "ConfigIO"},
+	{"BitmeadowSessionMessages", "IPCTransport"},
 	{"ControlProtocol", "ControlTransport"},
-	{"CompositorPolicy", "NucleusSessionProtocol"},
+	{"CompositorPolicy", "BitmeadowSessionProtocol"},
 	{"LinuxHost", "RendererVulkan"},
-	{"NucleusWindowClientHost", "TextBackend"},
+	{"BitmeadowWindowClientHost", "TextBackend"},
 	{"MacHost", "RendererMetal"},
 	{"AndroidCore", "VulkanC"},
 	{"RenderModel", "FrameExecution"},
 	{"FrameExecution", "Renderer"},
 	{"FrameExecution", "SkiaGraphiteBridge"},
-	{"NucleusFoundation", "Renderer"},
-	{"NucleusFoundation", "FrameExecution"},
-	{"NucleusFoundation", "NucleusGraphics"},
-	{"NucleusFoundation", "NucleusApplicationEvents"},
-	{"NucleusFoundation", "NucleusRendering"},
-	{"NucleusFoundation", "NucleusPresentation"},
-	{"NucleusFoundation", "NucleusWindowing"},
-	{"NucleusFoundation", "NucleusUI"},
-	{"NucleusFoundation", "LinuxHost"},
+	{"BitmeadowFoundation", "Renderer"},
+	{"BitmeadowFoundation", "FrameExecution"},
+	{"BitmeadowFoundation", "BitmeadowGraphics"},
+	{"BitmeadowFoundation", "BitmeadowApplicationEvents"},
+	{"BitmeadowFoundation", "BitmeadowRendering"},
+	{"BitmeadowFoundation", "BitmeadowPresentation"},
+	{"BitmeadowFoundation", "BitmeadowWindowing"},
+	{"BitmeadowFoundation", "BitmeadowUI"},
+	{"BitmeadowFoundation", "LinuxHost"},
 }
 
 func TestDomainBoundaries(t *testing.T) {
 	base := []Module{
-		owned(t, "Nucleus", Imports("NucleusUI", "WindowClientRender")...),
-		owned(t, "NucleusUI", Imports("RenderModel")...),
+		owned(t, "Bitmeadow", Imports("BitmeadowUI", "WindowClientRender")...),
+		owned(t, "BitmeadowUI", Imports("RenderModel")...),
 		owned(t, "RenderModel"),
 		owned(t, "WindowClientRender", Imports("RendererVulkan", "WaylandClientDispatch")...),
 		owned(t, "RendererVulkan", Imports("Vulkan")...),
 		owned(t, "Vulkan"),
 		owned(t, "WaylandClientDispatch"),
-		owned(t, "RendererTests", Imports("NucleusUI", "Vulkan")...),
+		owned(t, "RendererTests", Imports("BitmeadowUI", "Vulkan")...),
 	}
 	base[7].Kind = TestSuite
 	check := func(t *testing.T, mods []Module, want string) {
 		t.Helper()
-		g, err := NewGraph(Declarations{Modules: mods, Products: []Import{Only("Nucleus", Linux)}})
+		g, err := NewGraph(Declarations{Modules: mods, Products: []Import{Only("Bitmeadow", Linux)}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,12 +200,12 @@ func TestProductRejectsIndirectPlatformReach(t *testing.T) {
 		name, owner, through, leaf string
 		use                        Use
 	}{
-		{"client", "NucleusCompositor", "RenderServerRuntime", "WaylandClientDispatch", LinkOnly},
-		{"foreign host", "NucleusDesktop", "Nucleus", "MacHost", ""},
+		{"client", "BitmeadowCompositor", "RenderServerRuntime", "WaylandClientDispatch", LinkOnly},
+		{"foreign host", "BitmeadowDesktop", "Bitmeadow", "MacHost", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := owned(t, tc.owner, Import{Name: tc.through})
-			if tc.owner == "NucleusCompositor" {
+			if tc.owner == "BitmeadowCompositor" {
 				root.Kind, root.Platforms = Executable, []Platform{Linux}
 			}
 			g, err := NewGraph(Declarations{
@@ -230,7 +230,7 @@ func TestValidationReachesBeyondShippingTargets(t *testing.T) {
 		platform      Platform
 		suite, target string
 	}{
-		{MacOS, "UITests", "NucleusDmaBuf"},
+		{MacOS, "UITests", "BitmeadowDmaBuf"},
 		{Linux, "AndroidHostLifecycleTests", "AndroidHostLifecycle"},
 	} {
 		if supports(g.Module(tc.target), tc.platform) {
@@ -242,7 +242,7 @@ func TestValidationReachesBeyondShippingTargets(t *testing.T) {
 	}
 	// Shared values ship with every product that imports them, whichever
 	// adapter their sources sit beside.
-	for _, name := range []string{"ThemeAssetIO", "NucleusWindowClientContracts"} {
+	for _, name := range []string{"ThemeAssetIO", "BitmeadowWindowClientContracts"} {
 		if len(g.Module(name).Targets) != 0 {
 			t.Errorf("%s is restricted to %v", name, g.Module(name).Targets)
 		}
@@ -306,8 +306,8 @@ func TestPolicyIsIndependentOfLocation(t *testing.T) {
 		edge Import
 	}{
 		{"RenderServerRuntime", Import{Name: "WaylandClientDispatch", Use: LinkOnly}},
-		{"NucleusDesktop", Import{Name: "MacHost"}},
-		{"NucleusUI", Import{Name: "UITestSupport"}},
+		{"BitmeadowDesktop", Import{Name: "MacHost"}},
+		{"BitmeadowUI", Import{Name: "UITestSupport"}},
 	}
 	for _, boundary := range boundaries {
 		edges = append(edges, struct {
@@ -338,7 +338,7 @@ func TestReportSeparatesProductsAndTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(r.Products, "NucleusCompositor") || !slices.Contains(r.Products, "NucleusShell") || !slices.Contains(r.Validation, "WaylandClientTests") {
+	if slices.Contains(r.Products, "BitmeadowCompositor") || !slices.Contains(r.Products, "BitmeadowShell") || !slices.Contains(r.Validation, "WaylandClientTests") {
 		t.Fatalf("dispatch reach %v %v", r.Products, r.Validation)
 	}
 	if slices.Contains(r.Compile, "WaylandProtocolsC") || !slices.Contains(r.Link, "WaylandProtocolsC") {

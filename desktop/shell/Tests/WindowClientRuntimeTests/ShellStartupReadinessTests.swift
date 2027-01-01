@@ -6,8 +6,8 @@ private func startupSurface(
     surface: UInt64,
     renderOutput: UInt64,
     ready: Bool = true
-) -> NucleusWindowClientStartupSurface {
-    NucleusWindowClientStartupSurface(
+) -> BitmeadowWindowClientStartupSurface {
+    BitmeadowWindowClientStartupSurface(
         outputID: output,
         surfaceID: surface,
         renderOutputID: renderOutput,
@@ -16,7 +16,7 @@ private func startupSurface(
 
 @Suite struct ShellStartupReadinessTests {
     @Test func configurationWithoutAcceptedFramesIsNotReady() {
-        var tracker = NucleusWindowClientStartupReadinessTracker()
+        var tracker = BitmeadowWindowClientStartupReadinessTracker()
         let ready = tracker.observe(
             postedRenderOutputIDs: [],
             liveOutputIDs: [1],
@@ -28,7 +28,7 @@ private func startupSurface(
     }
 
     @Test func wallpaperMustPresentAfterItBecomesResident() {
-        var tracker = NucleusWindowClientStartupReadinessTracker()
+        var tracker = BitmeadowWindowClientStartupReadinessTracker()
         let pendingWallpaper = startupSurface(
             output: 1, surface: 10, renderOutput: 100, ready: false)
         let residentWallpaper = startupSurface(
@@ -54,7 +54,7 @@ private func startupSurface(
     }
 
     @Test func everyLiveOutputRequiresWallpaperAndBarAcceptance() {
-        var tracker = NucleusWindowClientStartupReadinessTracker()
+        var tracker = BitmeadowWindowClientStartupReadinessTracker()
         let wallpapers = [
             startupSurface(output: 1, surface: 10, renderOutput: 100),
             startupSurface(output: 2, surface: 20, renderOutput: 200),

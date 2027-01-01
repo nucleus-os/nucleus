@@ -1,4 +1,4 @@
-package import NucleusConfig
+package import BitmeadowConfig
 package import ConfigSyntax
 
 /// One problem found while loading configuration, in a form suitable for both a

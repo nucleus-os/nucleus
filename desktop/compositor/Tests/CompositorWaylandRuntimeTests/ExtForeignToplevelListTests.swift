@@ -27,12 +27,12 @@ import WaylandTestSupport
     @MainActor
     private struct Fixture {
         let graph: WaylandTestGraph
-        let router: NucleusWaylandRouter
+        let router: BitmeadowWaylandRouter
         let list: ExtForeignToplevelList
 
         init() throws {
             graph = WaylandTestGraph()
-            router = try #require(NucleusWaylandRouter())
+            router = try #require(BitmeadowWaylandRouter())
             graph.compositor().register(in: router)
             list = ExtForeignToplevelList(server: graph.server)
             list.register(in: router)

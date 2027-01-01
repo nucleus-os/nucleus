@@ -77,8 +77,8 @@ func (inv inventory) check(root string) error {
 				return err
 			}
 			for _, pin := range lock.Pins {
-				if pin.Identity == "nucleus-sdk" {
-					return fmt.Errorf("%s pins nucleus-sdk: resolve SDK fixtures only in staging", path)
+				if pin.Identity == "bitmeadow-sdk" {
+					return fmt.Errorf("%s pins bitmeadow-sdk: resolve SDK fixtures only in staging", path)
 				}
 				if inv.Packages[pin.Identity] == "" {
 					return fmt.Errorf("unreviewed package %s in %s", pin.Identity, path)

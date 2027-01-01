@@ -20,7 +20,7 @@ import (
 
 // containerName is the profile the system keeps of the container, which it
 // starts no process without.
-const containerName = "nucleus"
+const containerName = "bitmeadow"
 
 const (
 	// A file's rights for one who reads and runs it, and for one who also
@@ -36,7 +36,7 @@ const (
 // locating is the capability every container holds. It lists the directories
 // above a bound path, which LLVM's programs do to spell their own path, and
 // opens the devices.
-const locating = "nucleusLocate"
+const locating = "bitmeadowLocate"
 
 // containerDevices are what every program opens: the mount manager, without which the
 // system gives no path for an open file, and the null device, which a program
@@ -245,7 +245,7 @@ func admit(binds []Bind) ([]string, error) {
 	// declare one path take turns.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	turn, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\nucleus.container`))
+	turn, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\bitmeadow.container`))
 	if turn == 0 {
 		return nil, fmt.Errorf("take turns on access lists: %w", err)
 	}
@@ -294,7 +294,7 @@ func capabilityName(bind Bind) string {
 	if bind.Writable {
 		kind = "Write"
 	}
-	return fmt.Sprintf("nucleus%s%x", kind, sha256.Sum256([]byte(strings.ToLower(bind.Source))))
+	return fmt.Sprintf("bitmeadow%s%x", kind, sha256.Sum256([]byte(strings.ToLower(bind.Source))))
 }
 
 // permit adds name's rights to the access list of path, unless it holds them.
@@ -439,7 +439,7 @@ func specific(mask windows.ACCESS_MASK) windows.ACCESS_MASK {
 func profile() (*windows.SID, error) {
 	// A process that opens the mutex another created holds a handle to it
 	// and reads ERROR_ALREADY_EXISTS.
-	guard, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\nucleus-container-profile`))
+	guard, err := windows.CreateMutex(nil, false, windows.StringToUTF16Ptr(`Local\bitmeadow-container-profile`))
 	if guard == 0 {
 		return nil, fmt.Errorf("guard the container's registration: %w", err)
 	}

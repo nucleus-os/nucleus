@@ -10,7 +10,7 @@ import WaylandTestSupport
 
 extension WaylandProtocolConformanceTests {
     @Test func withheldFrameCallbacksExhaustOnlyTheirClient() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -87,7 +87,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func coreGlobalBindingsDeliverInitialStateInOrder() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.preferredBufferScale = 2
         compositor.register(in: router)
@@ -122,7 +122,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func bindInFlightAtOutputRemovalCreatesAnInertResource() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let output = WlOutput(
             state: testOutput(
                 id: 703, physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 2560,
@@ -152,7 +152,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func withdrawnOutputLifetimeTracksOnlyEarlierClients() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let first = try #require(WaylandTestClient(display: router.display))
         let second = try #require(WaylandTestClient(display: router.display))
         weak var retired: WlOutput?
@@ -176,7 +176,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func retiredHistoryHasAFiniteLifetimeEvenForAnIdlePeer() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let client = try #require(WaylandTestClient(display: router.display))
         defer { client.destroy() }
         _ = client.globals()
@@ -268,7 +268,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func opaqueContentFollowsTheAttachedShmFormat() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -301,7 +301,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func descriptorsCanPrecedeBothPoolRequests() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -403,7 +403,7 @@ extension WaylandProtocolConformanceTests {
 
     @Test(arguments: BadRequest.allCases)
     func invalidRequestTerminatesOnlyItsSender(_ invalid: BadRequest) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let shell = XdgShell(display: router.display)

@@ -11,9 +11,9 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define NUCLEUS_IPC_MAX_FDS 64
+#define BITMEADOW_IPC_MAX_FDS 64
 
-static int nucleus_ipc_set_cloexec(int fd) {
+static int bitmeadow_ipc_set_cloexec(int fd) {
     int flags = fcntl(fd, F_GETFD);
     if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
         int saved = errno;
@@ -24,7 +24,7 @@ static int nucleus_ipc_set_cloexec(int fd) {
     return fd;
 }
 
-static int nucleus_ipc_socket_address(
+static int bitmeadow_ipc_socket_address(
     const char *path,
     struct sockaddr_un *address,
     socklen_t *length) {
@@ -44,7 +44,7 @@ static int nucleus_ipc_socket_address(
     return 0;
 }
 
-int nucleus_ipc_socket_pair(int output_fds[2]) {
+int bitmeadow_ipc_socket_pair(int output_fds[2]) {
     if (!output_fds) {
         errno = EINVAL;
         return -1;
@@ -52,10 +52,10 @@ int nucleus_ipc_socket_pair(int output_fds[2]) {
     return socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, output_fds);
 }
 
-int nucleus_ipc_listen(const char *path, uint32_t mode) {
+int bitmeadow_ipc_listen(const char *path, uint32_t mode) {
     struct sockaddr_un address;
     socklen_t length = 0;
-    if (nucleus_ipc_socket_address(path, &address, &length) < 0) return -1;
+    if (bitmeadow_ipc_socket_address(path, &address, &length) < 0) return -1;
 
     struct stat existing;
     if (lstat(path, &existing) == 0) {
@@ -81,17 +81,17 @@ int nucleus_ipc_listen(const char *path, uint32_t mode) {
     return fd;
 }
 
-int nucleus_ipc_accept(int listener_fd) {
+int bitmeadow_ipc_accept(int listener_fd) {
     int fd = accept4(listener_fd, NULL, NULL, SOCK_CLOEXEC);
     if (fd >= 0 || errno != ENOSYS) return fd;
     fd = accept(listener_fd, NULL, NULL);
-    return fd < 0 ? -1 : nucleus_ipc_set_cloexec(fd);
+    return fd < 0 ? -1 : bitmeadow_ipc_set_cloexec(fd);
 }
 
-int nucleus_ipc_connect(const char *path) {
+int bitmeadow_ipc_connect(const char *path) {
     struct sockaddr_un address;
     socklen_t length = 0;
-    if (nucleus_ipc_socket_address(path, &address, &length) < 0) return -1;
+    if (bitmeadow_ipc_socket_address(path, &address, &length) < 0) return -1;
     int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     if (connect(fd, (const struct sockaddr *)&address, length) < 0) {
@@ -103,9 +103,9 @@ int nucleus_ipc_connect(const char *path) {
     return fd;
 }
 
-int nucleus_ipc_peer_credentials(
+int bitmeadow_ipc_peer_credentials(
     int socket_fd,
-    struct nucleus_ipc_peer_credentials *output) {
+    struct bitmeadow_ipc_peer_credentials *output) {
     if (!output) {
         errno = EINVAL;
         return -1;
@@ -119,19 +119,19 @@ int nucleus_ipc_peer_credentials(
     return 0;
 }
 
-int nucleus_ipc_send(
+int bitmeadow_ipc_send(
     int socket_fd,
     const void *bytes,
     size_t byte_count,
     const int *fds,
     size_t fd_count) {
-    if (!bytes || byte_count == 0 || fd_count > NUCLEUS_IPC_MAX_FDS ||
+    if (!bytes || byte_count == 0 || fd_count > BITMEADOW_IPC_MAX_FDS ||
         (fd_count > 0 && !fds)) {
         errno = EINVAL;
         return -1;
     }
     struct iovec iov = {.iov_base = (void *)bytes, .iov_len = byte_count};
-    char control[CMSG_SPACE(sizeof(int) * NUCLEUS_IPC_MAX_FDS)];
+    char control[CMSG_SPACE(sizeof(int) * BITMEADOW_IPC_MAX_FDS)];
     struct msghdr message;
     memset(&message, 0, sizeof(message));
     message.msg_iov = &iov;
@@ -158,7 +158,7 @@ int nucleus_ipc_send(
     return 0;
 }
 
-int nucleus_ipc_receive(
+int bitmeadow_ipc_receive(
     int socket_fd,
     void *bytes,
     size_t byte_capacity,
@@ -166,13 +166,13 @@ int nucleus_ipc_receive(
     size_t fd_capacity,
     size_t *output_fd_count) {
     if (!bytes || byte_capacity == 0 || !output_fd_count ||
-        fd_capacity > NUCLEUS_IPC_MAX_FDS || (fd_capacity > 0 && !fds)) {
+        fd_capacity > BITMEADOW_IPC_MAX_FDS || (fd_capacity > 0 && !fds)) {
         errno = EINVAL;
         return -1;
     }
     *output_fd_count = 0;
     struct iovec iov = {.iov_base = bytes, .iov_len = byte_capacity};
-    char control[CMSG_SPACE(sizeof(int) * NUCLEUS_IPC_MAX_FDS)];
+    char control[CMSG_SPACE(sizeof(int) * BITMEADOW_IPC_MAX_FDS)];
     struct msghdr message;
     memset(&message, 0, sizeof(message));
     message.msg_iov = &iov;
@@ -215,21 +215,21 @@ int nucleus_ipc_receive(
     return (int)received;
 }
 
-uint32_t nucleus_ipc_load_acquire_u32(const uint32_t *address) {
+uint32_t bitmeadow_ipc_load_acquire_u32(const uint32_t *address) {
     return __atomic_load_n(address, __ATOMIC_ACQUIRE);
 }
 
-void nucleus_ipc_store_release_u32(uint32_t *address, uint32_t value) {
+void bitmeadow_ipc_store_release_u32(uint32_t *address, uint32_t value) {
     __atomic_store_n(address, value, __ATOMIC_RELEASE);
 }
 
-int nucleus_ipc_memfd(const char *name) {
+int bitmeadow_ipc_memfd(const char *name) {
     return memfd_create(name, MFD_CLOEXEC);
 }
 
 static const int size_seals = F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
 
-int nucleus_ipc_fixed_memfd(const char *name, int64_t bytes) {
+int bitmeadow_ipc_fixed_memfd(const char *name, int64_t bytes) {
     int fd = memfd_create(name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
     if (fd < 0) return -1;
     if (ftruncate(fd, bytes) || fcntl(fd, F_ADD_SEALS, size_seals)) {
@@ -241,7 +241,7 @@ int nucleus_ipc_fixed_memfd(const char *name, int64_t bytes) {
     return fd;
 }
 
-int nucleus_ipc_has_fixed_size(int fd) {
+int bitmeadow_ipc_has_fixed_size(int fd) {
     int seals = fcntl(fd, F_GET_SEALS);
     return seals >= 0 && (seals & size_seals) == size_seals;
 }

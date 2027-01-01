@@ -83,7 +83,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
         let graph = WaylandTestGraph()
         let service = RenderServiceSpy()
         let publisher = TestScenePublisher()
-        let router: NucleusWaylandRouter
+        let router: BitmeadowWaylandRouter
         let frameCopies: FrameCopyScheduler
         let driver: RouterRenderDriver
         let manager: ExtImageCopyCaptureManager
@@ -99,7 +99,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
         private var nextSubmission: UInt64 = 1
 
         init() throws {
-            router = try #require(NucleusWaylandRouter())
+            router = try #require(BitmeadowWaylandRouter())
             graph.server.renderService = service
             graph.server.renderDevices = [0: RenderServiceSpy.deviceFacts]
             graph.server.scenePublisher = publisher

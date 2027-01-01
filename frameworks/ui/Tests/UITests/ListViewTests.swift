@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Variable row heights, and rows that follow their item rather than their slot.
 @MainActor

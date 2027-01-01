@@ -33,7 +33,7 @@
 #include "include/private/SkGainmapShader.h"
 #include "include/private/SkTPin.h"
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 namespace {
 
 std::atomic<TextLayoutBorrow> g_textLayoutBorrow{nullptr};
@@ -1039,7 +1039,7 @@ bool hasTextLayoutBorrow() noexcept {
     return g_textLayoutBorrow.load(std::memory_order_acquire) != nullptr;
 }
 
-extern "C" bool nucleus_skia_install_text_layout_borrow(
+extern "C" bool bitmeadow_skia_install_text_layout_borrow(
     TextLayoutBorrow borrow) noexcept {
     const TextLayoutBorrowInstallStatus status =
         installTextLayoutBorrow(borrow);
@@ -1049,13 +1049,13 @@ extern "C" bool nucleus_skia_install_text_layout_borrow(
 }
 
 extern "C" uint8_t
-nucleus_skia_install_text_layout_borrow_status(
+bitmeadow_skia_install_text_layout_borrow_status(
     TextLayoutBorrow borrow) noexcept {
     return static_cast<uint8_t>(
         installTextLayoutBorrow(borrow));
 }
 
-extern "C" bool nucleus_skia_borrow_text_layout(
+extern "C" bool bitmeadow_skia_borrow_text_layout(
     uint64_t handle,
     void *bodyContext,
     TextLayoutBorrowBody body) noexcept {
@@ -1148,7 +1148,7 @@ LabelRun::LabelRun(uint64_t layout, float width, float scale) noexcept {
         auto result = std::make_shared<Impl>();
         result->width = width;
         result->scale = scale;
-        if (nucleus_skia_borrow_text_layout(layout, result.get(), &readLabel) &&
+        if (bitmeadow_skia_borrow_text_layout(layout, result.get(), &readLabel) &&
             !result->glyphs.empty()) impl_ = std::move(result);
     });
 }
@@ -1305,7 +1305,7 @@ void Canvas::drawTextLayout(
             return;
         }
         TextLayoutPaintContext context{impl_->canvas, dst, color, overrideForeground, groupOpacity};
-        (void)nucleus_skia_borrow_text_layout(
+        (void)bitmeadow_skia_borrow_text_layout(
             handle,
             &context,
             &paintBorrowedTextLayout);
@@ -1585,4 +1585,4 @@ Canvas Surface::getCanvas() const noexcept {
     });
 }
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia

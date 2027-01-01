@@ -48,7 +48,7 @@ func TestNsightCapturesOneFrameAfterTheCompleteTest(t *testing.T) {
 	}
 	if !slices.Equal(action.After, []string{test.Name}) || action.Command.Path != launcher ||
 		!slices.Contains(action.Command.Args, `--filter "one frame" --no-parallel`) ||
-		!slices.Contains(action.Command.Env, "GPU=chosen") || !slices.Contains(action.Command.Env, "NUCLEUS_NSIGHT_FRAME=frame") ||
+		!slices.Contains(action.Command.Env, "GPU=chosen") || !slices.Contains(action.Command.Env, "BITMEADOW_NSIGHT_FRAME=frame") ||
 		test.Command.Args[1] != "one frame" || len(test.Command.Env) != 1 {
 		t.Fatalf("test %+v, capture %+v", test, action)
 	}

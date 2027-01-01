@@ -9,12 +9,12 @@ An application compiles only its own code. Every platform's SDK is one
 XCFramework holding one static archive and the textual interfaces of the
 public modules. A stock swift.org or Xcode toolchain builds, links and runs
 a client with plain `swift run`: no compiler or linker arguments, no
-`unsafeFlags` in its manifest and no Nucleus sources compiled.
+`unsafeFlags` in its manifest and no Bitmeadow sources compiled.
 
 - One shape serves macOS arm64, Linux x86_64 and Windows x86_64. Each
   platform downloads only its own archive, under the existing `#if os()`
   manifest sections.
-- A program holds the Nucleus code of one SDK version and loads no Nucleus
+- A program holds the Bitmeadow code of one SDK version and loads no Bitmeadow
   library. Upgrading means resolving a version and rebuilding the client.
   No SDK replaces the code inside a built program.
 - The archive holds implementation modules, Skia and native bridges.
@@ -54,13 +54,13 @@ a client with plain `swift run`: no compiler or linker arguments, no
   to the supported toolchain. End the use where upstream makes it unnecessary.
   - Linux: an auxiliary linker script names a `GROUP` of the real archive
     and the Swift libraries it uses, because the default gold linker resolves
-    archives in order. `NucleusLink` links the script. The declared library
+    archives in order. `BitmeadowLink` links the script. The declared library
     is an empty archive: SwiftPM unpacks it into every static library a
     client's package builds, and cannot unpack a script.
   - Windows: the declared library must end in `.a`, and the linker then asks
     for `.lib`. The declared library is an empty archive and the real
     `.lib` is the auxiliary file. Swift Build strips no `lib` prefix on
-    Windows, so both are named `NucleusWindows`.
+    Windows, so both are named `BitmeadowWindows`.
 - **No source fallback.** The source slice is deleted when the prebuilt one
   ships. The source stays public in the monorepo.
 
@@ -75,12 +75,12 @@ with Xcode 27.3, on 2026-12-19, before Phase 1 froze any layout.
 | Linux, no flags | The GPU, Foundation, layout and desktop clients build and pass in debug and release. A clean build of the whole consumer takes 9 to 10 s, against 22 s debug and 42 s release from source. |
 | Linux, Swift 6.4.3 client | The same four pass in release against an archive built by 6.4.4. |
 | Linux, public API benchmark | 0.96 of the source build's time overall, with the [Phase 1](#phase-1--build-the-sdks-objects-once-on-every-role) layouts. |
-| macOS static, no linker settings | The GPU, Foundation and layout clients build and pass in debug and release. Xcode builds the windowed client, which was not launched. A hardened, ad hoc signed bundle of the layout client runs. LLDB prints Nucleus values and stops in NucleusUI with file and line. |
+| macOS static, no linker settings | The GPU, Foundation and layout clients build and pass in debug and release. Xcode builds the windowed client, which was not launched. A hardened, ad hoc signed bundle of the layout client runs. LLDB prints Bitmeadow values and stops in BitmeadowUI with file and line. |
 | macOS static against dynamic, public API benchmark | 0.97 over 20 alternating rounds. Frame reads take 0.89, and the other four operations 0.98 to 1.00. |
 | macOS static against dynamic, launch of the layout client | 5.4 against 15.7 ms warm, and 98 against 1,107 ms for the first launch of a fresh copy. |
 | macOS static against dynamic, stripped size | 3.5 against 28.6 MB for the layout client. The windowed client's program is 23.4 MB. |
 | macOS static against dynamic, costs | A clean consumer build takes 8.7 against 7 s, and the download is 39 against 22 MB. |
-| Windows under Proton, no flags | The Windows toolchain builds a client of the portable stack, NucleusUI included, in debug and release. The client lays out views and exits cleanly in repeated runs, with one unexplained stall. |
+| Windows under Proton, no flags | The Windows toolchain builds a client of the portable stack, BitmeadowUI included, in debug and release. The client lays out views and exits cleanly in repeated runs, with one unexplained stall. |
 | Windows, static Swift runtime | Links, then stalls in a client that uses concurrency. |
 
 Proton needed local replacements for functions it lacks, so its result
@@ -129,11 +129,11 @@ bundle and the development packages a client had to install. The
 assembles it and fails if any symbol in it stays undefined.
 
 The archive keeps its debug information, about 10 MB of the download, for
-crash traces that name Nucleus files. Of the 3,056 Skia objects it holds the 1,128
-that Nucleus can reach. The static Swift runtime requires LLD.
+crash traces that name Bitmeadow files. Of the 3,056 Skia objects it holds the 1,128
+that Bitmeadow can reach. The static Swift runtime requires LLD.
 
-Two names would otherwise clash in an application: a package Nucleus also
-uses, such as `swift-system`, and a module named as one of Nucleus's internal
+Two names would otherwise clash in an application: a package Bitmeadow also
+uses, such as `swift-system`, and a module named as one of Bitmeadow's internal
 ones. [Private names](swift-sdk-distribution.md#linux-sdk) keep them apart.
 
 **Gate evidence.** In an Ubuntu 26.04 container without network access,
@@ -147,7 +147,7 @@ libraries:
 | Application with its own `swift-system`, `Renderer` module, libpng, HarfBuzz and FreeType functions and `xdg_wm_base_interface` | Links and runs in debug and release. |
 | Emulated processor below x86-64-v3 | Both builds name the requirement and exit. Both run on an emulated Haswell. |
 | Windowed client, static release build | Opens and draws its shader and blur in a headless compositor on an RTX 4090. This ran outside the container. |
-| Crash through NucleusUI | The trace names Nucleus files and lines. LLDB prints Nucleus values. |
+| Crash through BitmeadowUI | The trace names Bitmeadow files and lines. LLDB prints Bitmeadow values. |
 | Sanitizers, only the client instrumented | The four headless clients run clean under the address, undefined behavior and thread sanitizers, measured before the archive was trimmed. |
 | Download | 33 MB, and 20 MB for the Slang compiler. |
 
@@ -164,7 +164,7 @@ executables beside newer frameworks. The
 assembles it and fails if any symbol in it stays undefined.
 
 The trial's larger download came from carrying all of Skia. The archive holds
-only the Skia objects Nucleus can reach.
+only the Skia objects Bitmeadow can reach.
 
 **Gate evidence.** On an M2 Ultra with Xcode 27.3, on 2026-12-19, against the
 dynamic SDK of the revision before:
@@ -177,7 +177,7 @@ dynamic SDK of the revision before:
 | Windowed launch to the first window on screen, medians | 224 against 242 ms over four warm launches. First launches of three fresh copies take 471 to 501 ms against 490 to 520 ms, and one dynamic launch took 4.6 s. |
 | Public API benchmark | 0.97 of the dynamic SDK's time over 20 alternating rounds. No operation is slower. |
 | Application with its own `Renderer` module and libpng, FreeType, HarfBuzz, zlib and expat functions | Links and runs in debug and release. |
-| Crash through NucleusUI in a stripped release program | Its dSYM names Nucleus files and lines in the system's crash report. |
+| Crash through BitmeadowUI in a stripped release program | Its dSYM names Bitmeadow files and lines in the system's crash report. |
 | Download | 22 MB, as before. |
 
 Both forms ended at launch on a display link's frame-rate range until
@@ -187,7 +187,7 @@ both. No hosted job opens a window, so no check had shown it.
 ## Phase 4 — Release it for one Swift version
 
 Complete. Swift 6.4.4 is the one supported version, so no check builds a
-client with another. The README, the `nucleus-sdk` skill and the package's
+client with another. The README, the `bitmeadow-sdk` skill and the package's
 tools version state it.
 
 **Gate evidence.** Version 0.0.1, replaced on 2026-12-20, passed in fresh

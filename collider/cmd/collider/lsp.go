@@ -31,7 +31,7 @@ func lspCommand() *cobra.Command {
 			"again; swift.org's has no workspace trust.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			host, err := role.Host()
 			if err != nil {
 				return err

@@ -1,7 +1,7 @@
 import JavaScriptEventLoop
 import JavaScriptKit
-import Nucleus
-internal import NucleusGPUView
+import Bitmeadow
+internal import BitmeadowGPUView
 
 // `GPUViewChecks` for a browser, whose SDK has neither Swift Testing nor
 // Foundation, and whose frames only the page can run.

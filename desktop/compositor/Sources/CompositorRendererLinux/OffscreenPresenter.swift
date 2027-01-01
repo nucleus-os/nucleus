@@ -1,6 +1,6 @@
 internal import DmaBufLayout
-package import NucleusGraphics
-package import NucleusRendering
+package import BitmeadowGraphics
+package import BitmeadowRendering
 // The offscreen presenter: puts a `CompositorRenderer`'s frames on virtual
 // outputs. Each output is one GBM buffer on the renderer's node, imported as a
 // Vulkan render target; the core composites into it exactly as it composites

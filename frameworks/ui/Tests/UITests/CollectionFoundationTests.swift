@@ -1,13 +1,13 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext, .serialized)
 /// Release collection gate. Materialization, cache, and layer limits are
 /// functions of the viewport, not elapsed time.
-struct NucleusCollectionStressTests {
+struct BitmeadowCollectionStressTests {
     private func makeList(
         count: Int = 100,
         height: Double = 100

@@ -1,5 +1,5 @@
-package import NucleusRendering
-package import NucleusGraphics
+package import BitmeadowRendering
+package import BitmeadowGraphics
 package import RenderModel
 
 package struct RenderDmabufFormat: Equatable, Sendable {
@@ -312,7 +312,7 @@ package protocol CompositorRenderService: AnyObject {
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change. The
     /// reply to that frame's request names the copy.
-    /// `id` names this copy; see `NucleusCompositorServer.makeRenderRequestID`.
+    /// `id` names this copy; see `BitmeadowCompositorServer.makeRenderRequestID`.
     func requestFrameCopy(
         _ id: UInt64, _ copy: RenderFrameCopy,
         completion: @escaping @MainActor (RenderFrameCopyOutcome) -> Void)

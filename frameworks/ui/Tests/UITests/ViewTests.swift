@@ -10,7 +10,7 @@ import class Layers.InMemoryCommitSink
 import class Layers.LayerRuntimeHost
 import struct Layers.LayerTransaction
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct ViewTests {

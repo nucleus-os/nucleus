@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NucleusAndroid"
+rootProject.name = "BitmeadowAndroid"
 
-include(":nucleus", ":smoke-app")
+include(":bitmeadow", ":smoke-app")

@@ -1,4 +1,4 @@
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Charge retained buffers by capacity. Counts exclude allocator headers,
 /// hash-table slack, backend paragraph caches and GPU allocations.

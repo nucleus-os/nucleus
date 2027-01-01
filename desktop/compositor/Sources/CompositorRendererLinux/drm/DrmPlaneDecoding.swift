@@ -1,6 +1,6 @@
 internal import DmaBufLayout
 import Glibc
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 
 /// How a plane turns a YCbCr buffer into the R'G'B' its color pipeline takes.
 /// Either way the plane places chroma itself, whatever its client declares.

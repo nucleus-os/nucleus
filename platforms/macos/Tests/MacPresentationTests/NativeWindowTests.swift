@@ -4,10 +4,10 @@ import FrameExecution
 import Layers
 import ApplePresentation
 import Metal
-import NucleusGraphics
-import NucleusPresentation
-import NucleusRendering
-import NucleusSynchronization
+import BitmeadowGraphics
+import BitmeadowPresentation
+import BitmeadowRendering
+import BitmeadowSynchronization
 import PaintingMetal
 import QuartzCore
 import Renderer
@@ -148,7 +148,7 @@ import Testing
             composer.makeKept(format)
         }
         func warmup() -> @Sendable () -> Int { composer.warmup() }
-        func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+        func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
             composer.upload(raster)
         }
         func finished(through graphite: UInt64) -> UInt64 { composer.finished(through: graphite) }

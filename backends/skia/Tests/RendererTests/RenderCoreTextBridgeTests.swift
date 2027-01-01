@@ -1,17 +1,17 @@
 import RenderModel
 import SkiaGraphiteBridge
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import Renderer
 
 @Test
 func rendererTreatsTextAsAnOptionalInstalledCapability() {
-    #expect(!nucleus.skia.hasTextLayoutBorrow())
-    let surface = unsafe nucleus.skia.makeRasterSurface(2, 2)
+    #expect(!bitmeadow.skia.hasTextLayoutBorrow())
+    let surface = unsafe bitmeadow.skia.makeRasterSurface(2, 2)
     #expect(unsafe surface.isValid())
     let canvas = unsafe surface.getCanvas()
-    let background = nucleus.skia.Color(
+    let background = bitmeadow.skia.Color(
         r: 0.25, g: 0.5, b: 0.75, a: 1)
     unsafe canvas.clear(background)
 

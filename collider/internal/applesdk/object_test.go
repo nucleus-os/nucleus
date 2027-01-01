@@ -65,7 +65,7 @@ func TestRenameKeepsEverySymbolInPlace(t *testing.T) {
 	if want := []string{"inflate"}; !slices.Equal(before.Undefined, want) {
 		t.Errorf("needs %v, want %v", before.Undefined, want)
 	}
-	renamed, err := rename(data, map[string]string{"png_read": "nucleus_sdk_png_read", "inflate": "nucleus_sdk_inflate"})
+	renamed, err := rename(data, map[string]string{"png_read": "bitmeadow_sdk_png_read", "inflate": "bitmeadow_sdk_inflate"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestRenameKeepsEverySymbolInPlace(t *testing.T) {
 	for _, s := range file.Symtab.Syms {
 		names = append(names, s.Name)
 	}
-	if want := []string{"_png_read", "_nucleus_sdk_png_read", "_nucleus_sdk_inflate", "__ZN4SkiaC1Ev", "_inline", "_common"}; !slices.Equal(names, want) {
+	if want := []string{"_png_read", "_bitmeadow_sdk_png_read", "_bitmeadow_sdk_inflate", "__ZN4SkiaC1Ev", "_inline", "_common"}; !slices.Equal(names, want) {
 		t.Errorf("the symbols are %v, want %v", names, want)
 	}
 }

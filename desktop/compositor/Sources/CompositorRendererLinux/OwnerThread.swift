@@ -1,6 +1,6 @@
 import CompositorDrmC
 import Glibc
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Tracy
 
 /// The thread a renderer or a display device lives on, as the executor of the

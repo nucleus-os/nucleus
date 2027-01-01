@@ -18,7 +18,7 @@ func runsCommand() *cobra.Command {
 		Short: "List recent Collider runs, with each run's failed and blocked tasks",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			runs, err := execution.History(os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
+			runs, err := execution.History(os.Getenv("BITMEADOW_WORKSPACE_ROOT"))
 			if err != nil {
 				return err
 			}
@@ -48,7 +48,7 @@ func logsCommand() *cobra.Command {
 		Short: "Print a recorded task log",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			log, err := execution.OpenLog(os.Getenv("NUCLEUS_WORKSPACE_ROOT"), args[0], args[1])
+			log, err := execution.OpenLog(os.Getenv("BITMEADOW_WORKSPACE_ROOT"), args[0], args[1])
 			if err != nil {
 				return err
 			}

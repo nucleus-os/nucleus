@@ -11,11 +11,11 @@
 // through the seat; the DRM connector-hotplug udev monitor is Swift-owned too,
 // sharing libinput's udev context (the reactor borrows its fd and drives the drain).
 
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Glibc
 import CompositorInputC
 package import CompositorServerTypes
-package import NucleusConfig
+package import BitmeadowConfig
 
 /// The host owns native device lifetimes. Only values and ordered session
 /// transitions cross into the interaction router.

@@ -291,7 +291,7 @@ release. The compositor suite runs independently of the library matrix.
 | 1.25 | 7 | 1 |
 | 1.26 | 7 | 2 |
 
-The compositor executable, shell and Nucleus applications load
+The compositor executable, shell and Bitmeadow applications load
 `WaylandClientDispatch` through the application frameworks. Its
 [interface reference](../../../bindings/wayland/Sources/WaylandClientC/WaylandClientC.h)
 to `wl_fixes_interface` requires a client library exporting the 1.24 ABI

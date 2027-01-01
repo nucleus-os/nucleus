@@ -2,7 +2,7 @@
 // protocol, served as a thin projection of the authoritative Swift window model.
 //
 // The manager is the only global. Each bind creates a per-client projection that
-// registers as a `DesktopModelObserver` on `NucleusCompositorServer`; registration replays
+// registers as a `DesktopModelObserver` on `BitmeadowCompositorServer`; registration replays
 // the current windows as synthetic windowAdded/focusChanged changes through the same
 // `desktopModelDidChange` path the live stream uses, so bind-time enumeration and
 // streaming are one code path. For each qualifying window the projection mints a
@@ -12,7 +12,7 @@
 // The handle holds no window state: its control requests (activate/close/maximize/
 // minimize/fullscreen) funnel through the `ForeignToplevelActions` delegate (the
 // router window driver), the same window-id-keyed path the compositor's own chrome
-// uses. Ported from the legacy NucleusWaylandRouter/ForeignToplevel.swift.
+// uses. Ported from the legacy BitmeadowWaylandRouter/ForeignToplevel.swift.
 //
 // Isolation: the router dispatches on the compositor main actor. The handwritten bind
 // callback enters that actor through the shared boundary, and generated request
@@ -239,7 +239,7 @@ extension ForeignToplevelClient: ZwlrForeignToplevelManagerV1Requests {
         resource.sendState(state: states)
     }
 
-    // No deinit observer removal: NucleusCompositorServer holds observers weakly and compacts
+    // No deinit observer removal: BitmeadowCompositorServer holds observers weakly and compacts
     // nil entries on the next drain, so a destroyed projection self-unregisters.
 }
 

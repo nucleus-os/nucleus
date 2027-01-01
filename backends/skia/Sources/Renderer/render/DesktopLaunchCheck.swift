@@ -16,10 +16,12 @@ final class DesktopLaunch: Sendable {
 
     static func requested() -> DesktopLaunch? {
         let environment = ProcessInfo.processInfo.environment
-        guard let path = environment["NUCLEUS_LAUNCH_DIRECTORY"], !path.isEmpty else { return nil }
+        guard let path = environment["BITMEADOW_LAUNCH_DIRECTORY"], !path.isEmpty else {
+            return nil
+        }
         return DesktopLaunch(
             directory: URL(fileURLWithPath: path, isDirectory: true),
-            capture: environment["NUCLEUS_LAUNCH_CAPTURE"] == "1")
+            capture: environment["BITMEADOW_LAUNCH_CAPTURE"] == "1")
     }
 }
 

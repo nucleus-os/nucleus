@@ -24,7 +24,7 @@ import WaylandServerDispatch
 @MainActor
 package final class WaylandRouterRuntime {
     let model: RouterModel
-    let router: NucleusWaylandRouter
+    let router: BitmeadowWaylandRouter
     let feeder: SceneFeeder
     /// Resolves the surface under a point against the window model.
     let hitTester: RouterHitTester
@@ -87,7 +87,7 @@ package final class WaylandRouterRuntime {
         allowsGlobal: @escaping @MainActor (WaylandClientID, String) -> Bool,
         actsAsUser: @escaping @MainActor (WaylandClientID) -> Bool
     ) {
-        guard let router = NucleusWaylandRouter() else { return nil }
+        guard let router = BitmeadowWaylandRouter() else { return nil }
         router.display.setGlobalFilter(allowsGlobal)
         let server = model.server
         // Client images are copied into the renderer's staging, which it
@@ -581,7 +581,7 @@ package final class WaylandRouterRuntime {
 
 @MainActor
 extension WlCompositor {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             // Version 7 adds get_release. Registration clamps to the loaded library.
             WlCompositorServer.global(
@@ -591,7 +591,7 @@ extension WlCompositor {
 
 @MainActor
 extension WlSeat {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             WlSeatServer.global(
                 implementation: self,
@@ -616,7 +616,7 @@ extension WlSeat {
 
 @MainActor
 extension ScreencopyManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZwlrScreencopyManagerV1Server.global(
                 implementation: self, advertisedVersion: 3,
@@ -627,7 +627,7 @@ extension ScreencopyManager {
 @MainActor
 extension WlOutput {
     @discardableResult
-    func register(in router: NucleusWaylandRouter) -> Bool {
+    func register(in router: BitmeadowWaylandRouter) -> Bool {
         installGlobal(
             router.addGlobal(
                 WlOutputServer.global(

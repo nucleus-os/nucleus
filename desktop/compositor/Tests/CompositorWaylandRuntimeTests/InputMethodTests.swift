@@ -126,7 +126,7 @@ import WaylandTestSupport
             $0.uint(1)
             $0.uint(4096)
         }
-        let fd = unsafe memfd_create("nucleus-keymap", 0)
+        let fd = unsafe memfd_create("bitmeadow-keymap", 0)
         try #require(fd >= 0)
         try client.wire.send(request, fds: OwnedTestFD(fd))
         client.wire.pump()
@@ -347,7 +347,7 @@ import WaylandTestSupport
         let (wire, popup) = (method.object(), method.object())
         let (pool, buffer) = (method.object(), method.object())
         let earlier = Set(runtime.compositor.liveSurfaceIDs)
-        let fd = unsafe memfd_create("nucleus-candidates", 0)
+        let fd = unsafe memfd_create("bitmeadow-candidates", 0)
         try #require(fd >= 0)
         try #require(ftruncate(fd, 120 * 60 * 4) == 0)
         var request = WireBuilder()

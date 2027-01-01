@@ -1,8 +1,8 @@
 package import Layers
 import RenderHost
 
-internal import NucleusComposition
-internal import NucleusGraphics
+internal import BitmeadowComposition
+internal import BitmeadowGraphics
 
 /// Failure type for the scene author's rich-throwing entry points. One case: the
 /// caller maps any thrown layer/transaction error to this single tag.
@@ -1320,7 +1320,7 @@ package final class WindowSceneAuthor {
             // close/minimize/maximize circles. Position is leading-fixed (independent of
             // window width), so it is laid out once and only repainted when key-window focus
             // flips — never per resize frame. Circle positions mirror
-            // `NucleusCompositorServer.WindowFrameView.ButtonLayout`, the canonical button geometry.
+            // `BitmeadowCompositorServer.WindowFrameView.ButtonLayout`, the canonical button geometry.
             let clusterFrame = GeometryRect(
                 x: 0, y: 0, width: Self.trafficLightClusterWidth, height: chromeInsets.top)
             let buttonLayer: Layer
@@ -1369,7 +1369,7 @@ package final class WindowSceneAuthor {
         }
     }
 
-    // Traffic-light geometry — mirrors `NucleusCompositorServer.WindowFrameView.ButtonLayout`, which is
+    // Traffic-light geometry — mirrors `BitmeadowCompositorServer.WindowFrameView.ButtonLayout`, which is
     // the canonical owner of button hit geometry; keep these in sync.
     private static let trafficLightDiameter: Double = 12
     private static let trafficLightSpacing: Double = 20

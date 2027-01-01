@@ -10,16 +10,16 @@ pass. It proceeds independently of native Phases 5 through 8.
 ## Invariant
 
 A third-party NitroUI application builds on macOS and Linux from one SwiftPM
-package that depends on the published `nucleus-sdk` and one `package.json`
-that depends on the published `@nucleus-os` npm packages, with nothing else
-from Nucleus. `swift build` produces an executable whose windows run the
+package that depends on the published `bitmeadow-sdk` and one `package.json`
+that depends on the published `@bitmeadow` npm packages, with nothing else
+from Bitmeadow. `swift build` produces an executable whose windows run the
 application's TypeScript. The same TypeScript runs on NitroUI's iOS and
 Android platforms from the application's `ios/` and `android/` projects; the
-Swift package is its `nucleus/` project.
+Swift package is its `bitmeadow/` project.
 
-- `NucleusNitroUI` is a public product of the published SDK on both
+- `BitmeadowNitroUI` is a public product of the published SDK on both
   platforms, beside `NitroModules`. Its public surface is an application type
-  that launches a NitroUI application, a NucleusUI view that hosts a NitroUI
+  that launches a NitroUI application, a BitmeadowUI view that hosts a NitroUI
   root inside a scene composed in Swift, the bundle source either loads, and
   the registration of the Nitro classes an application links.
 - Hermes and Nitro ship as binary targets using the
@@ -27,11 +27,11 @@ Swift package is its `nucleus/` project.
   Add the Worklets package with platform Phase 8. The SDK carries
   `hermesc` and `shermes` built from the same Hermes source as the runtime,
   so bytecode, compiled framework, and runtime cannot disagree.
-- An application extends Nucleus natively through Nitro. It declares modules
+- An application extends Bitmeadow natively through Nitro. It declares modules
   and views as Nitro specs implemented in its own Swift or C++, and installs
-  libraries whose specs carry `@Nucleus` implementations, in development and
+  libraries whose specs carry `@Bitmeadow` implementations, in development and
   shipped builds alike.
-- Publish the supported `@nucleus-os` npm packages, including forks,
+- Publish the supported `@bitmeadow` npm packages, including forks,
   from the SDK revision at its version. Record each upstream version and
   revision separately. One manifest identifies the compatible native
   artifacts, JavaScript packages, generators and compiler inputs.
@@ -45,11 +45,11 @@ Swift package is its `nucleus/` project.
   from npm. An application aliases each upstream name
   to its fork (`nitro-ui-renderer`, `nitro-core`, `react-native-worklets`,
   and the rest), so libraries that import upstream names resolve the forks.
-  The aliases go away for each package whose Nucleus platform upstream
+  The aliases go away for each package whose Bitmeadow platform upstream
   adopts.
 - **Bundling is a SwiftPM build-tool plugin.** `swift build` remains the only
   build command on both platforms. The plugin runs `nitro-ui bundle
-  --platform nucleus` with the SDK's compilers; SwiftPM gives build-tool
+  --platform bitmeadow` with the SDK's compilers; SwiftPM gives build-tool
   plugins no network, so the application's JavaScript dependencies are
   installed before the build, and the plugin fails clearly when they are
   absent. Bundling runs on Bun, as NitroUI's CLI does; Bun is a consumer
@@ -65,7 +65,7 @@ Swift package is its `nucleus/` project.
   the same tools and registration path as applications. Keep external
   samples and their checks in their own repository.
 - **Implementations live in local packages.** An application's own modules
-  and views live in a SwiftPM package inside its `nucleus/` project, whose
+  and views live in a SwiftPM package inside its `bitmeadow/` project, whose
   targets Nitrogen generates with the C++ interoperability Nitro's Swift
   bridge needs. The application target depends on that package and never
   enables C++ interoperability itself.
@@ -78,12 +78,12 @@ Swift package is its `nucleus/` project.
   registration tables. The embedding host selects the entries allowed
   in each runtime before loading a bundle. Test a linked class excluded
   from one runtime. JavaScript cannot add native implementations.
-- **Libraries reach Nucleus through Nitro.** A library supports Nucleus by
-  declaring `@Nucleus` implementations in its specs and, where its
+- **Libraries reach Bitmeadow through Nitro.** A library supports Bitmeadow by
+  declaring `@Bitmeadow` implementations in its specs and, where its
   JavaScript differs, a `nitro-ui` export. Its npm package carries the
   SwiftPM package Nitrogen generates, and the application depends on it by
   path, `.package(path: "../node_modules/<library>")`. Libraries without a
-  Nucleus implementation do not run on Nucleus.
+  Bitmeadow implementation do not run on Bitmeadow.
 
 ## Phase 1 — Export the NitroUI platform
 
@@ -101,7 +101,7 @@ Keep raw layout identities and unchecked entry points private. Document
 capability discovery and unsupported operations. Include matching layout
 bindings and generator inputs in the [compatibility set](nitro-ui-upstream-compatibility-plan.md).
 
-`NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
+`BitmeadowNitroUI` and `NitroModules` join the SDK's products and the supported
 public products in `AGENTS.md`. The export carries Hermes and Nitro
 as binary targets, their public headers in the header tree, and
 `hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
@@ -110,11 +110,11 @@ application type's shows a NitroUI application launched from `@main`.
 
 Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
 SDK alone, launches a NitroUI application from a bytecode resource, and hosts
-a second NitroUI root inside a NucleusUI scene composed in Swift.
-Verify both roots use the [NucleusUI layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model).
+a second NitroUI root inside a BitmeadowUI scene composed in Swift.
+Verify both roots use the [BitmeadowUI layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model).
 Check the [linked modules](../ui/native-layout-qualification.md#module-and-consumer-checks)
 for one solver and no standalone layout dependency.
-Exclude the reference provider from the Nucleus link and SDK payload.
+Exclude the reference provider from the Bitmeadow link and SDK payload.
 
 ## Phase 2 — Bundle in the consumer's build
 
@@ -158,9 +158,9 @@ consumer checks. Verify the core consumer still builds independently.
 Teach custom views and library distribution in the SDK skill.
 
 After platform Phase 9, expand the example in `bitmeadowhq/samples` with
-`ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
+`ios/`, `android/`, and `bitmeadow/` projects. Its `bitmeadow/` local package
 declares a Nitro module and a Nitro view in its own Swift, and it installs a
-packed library that ships a Swift and a C++ hybrid object for Nucleus.
+packed library that ships a Swift and a C++ hybrid object for Bitmeadow.
 
 Mount a Swift-authored view inside React and a React root inside a
 Swift-owned scene. Resize, close and recreate them independently. Verify
@@ -177,22 +177,22 @@ check passes on macOS and Linux x86_64 after the next publication.
 
 ## Phase 5 — WebGPU
 
-This phase serves JavaScript applications embedded in native Nucleus.
+This phase serves JavaScript applications embedded in native Bitmeadow.
 The Web host uses browser WebGPU. Keep native Dawn outside the Web
 dependency graph. Qualify device ownership and loss on each host.
 
 Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
-and three.js's `WebGPURenderer` run on Nucleus.
+and three.js's `WebGPURenderer` run on Bitmeadow.
 
 - **Bindings.** `react-native-wgpu`'s C++ WebGPU bindings, plain JSI over
   Dawn, install into a runtime through `bitmeadowhq/react-native-wgpu`, which
   adds a `nitro-ui` export whose canvas is a NitroUI view, implemented for
-  Nucleus.
+  Bitmeadow.
 - **One Dawn device per application.** Collider builds Dawn at a pinned
   commit for macOS arm64 on Metal and Linux x86_64 on Vulkan, and the SDK
   exports it. The canvas renders into a texture the platform shares with
-  NucleusUI's renderer, an IOSurface on macOS and a DMA-BUF on Linux, and
-  NucleusUI composites it as an external image in the view's frame,
+  BitmeadowUI's renderer, an IOSurface on macOS and a DMA-BUF on Linux, and
+  BitmeadowUI composites it as an external image in the view's frame,
   synchronized with the frame it belongs to.
 
 WebGPU complements the native [GPU and Slang toolkit](../../graphics/bitmeadow-gpu-plan.md).
@@ -204,15 +204,15 @@ a canvas updates in the same presented frame as the views around it.
 ## Phase 6 — Web Audio through nitro-audio-api
 
 `nitro-audio-api`, Software Mansion's Web Audio implementation as a Nitro
-package for NitroUI, is the audio of every Nucleus application and game: its
-audio graph plays, processes, and records sound, and nothing else in Nucleus
+package for NitroUI, is the audio of every Bitmeadow application and game: its
+audio graph plays, processes, and records sound, and nothing else in Bitmeadow
 or the engine mixes audio.
 
 - **Fork.** `bitmeadowhq/react-native-audio-api` carries the package's open
-  host-independent core and Nitro package, and adds `@Nucleus`
+  host-independent core and Nitro package, and adds `@Bitmeadow`
   implementations of its `AudioAPIInstaller` and `AudioSystem` specs. The
   installer reuses the package's C++ installer unchanged.
-- **Devices.** Nucleus implements the package's player and recorder over
+- **Devices.** Bitmeadow implements the package's player and recorder over
   Core Audio on macOS and PipeWire on Linux. Output follows the system's
   default device across changes and hot-plug, input opens the selected
   microphone, and the device list reports both. On macOS the first recording
@@ -243,9 +243,9 @@ an MP4 audio file fails with an error naming its format.
 ## Phase 7 — three.js and React Three Fiber applications
 
 A three.js or React Three Fiber application written for the web runs on
-Nucleus with its scene code unchanged, on Phase 5's `WebGPURenderer`.
+Bitmeadow with its scene code unchanged, on Phase 5's `WebGPURenderer`.
 
-- **`@nucleus-os/three`** mounts a React Three Fiber root through its core
+- **`@bitmeadow/three`** mounts a React Three Fiber root through its core
   `createRoot` on a WebGPU canvas, presents each rendered frame, and drives
   React Three Fiber's pointer events from the canvas's pointer and gesture
   events, so `onClick`, `onPointerOver`, and raycasting work with a mouse, a
@@ -255,7 +255,7 @@ Nucleus with its scene code unchanged, on Phase 5's `WebGPURenderer`.
   load with `fetch`, from the dev server in development and from the
   application in release.
 - **Textures decode natively.** `createImageBitmap` on encoded bytes, which
-  three.js's texture and glTF loaders call, decodes through NucleusUI's image
+  three.js's texture and glTF loaders call, decodes through BitmeadowUI's image
   pipeline with the same formats and color handling as `ImageView`.
 - **Compressed assets decode natively.** Draco geometry, KTX2 textures with
   Basis Universal transcoding, and meshopt-compressed buffers decode in C++
@@ -275,11 +275,11 @@ scene code through Fast Refresh.
 
 ## Phase 8 — Store data with nitro-mmkv
 
-NitroUI's `nitro-mmkv` runs on Nucleus, so applications and games store data
-with it. Nucleus prescribes no save format or location beyond the package's
+NitroUI's `nitro-mmkv` runs on Bitmeadow, so applications and games store data
+with it. Bitmeadow prescribes no save format or location beyond the package's
 directory.
 
-- **Platform.** The NitroUI fork adds `@Nucleus` to `nitro-mmkv`'s spec,
+- **Platform.** The NitroUI fork adds `@Bitmeadow` to `nitro-mmkv`'s spec,
   naming the same C++ `HybridMMKV` that iOS and Android use, and builds
   MMKV's C++ core from source for macOS and Linux.
 - **Directory.** The host initializes MMKV before the bundle runs with `mmkv`
@@ -319,7 +319,7 @@ Phase 6 supplies the loader, browser host and versioned SDK inputs.
    and verify cleanup independently of garbage collection. Exercise
    suspension, reload, device loss and debugger pause and resume. Verify
    a release error maps back to its TypeScript source.
-3. Build a clean external consumer with `nucleus build --platform web`
+3. Build a clean external consumer with `bitmeadow build --platform web`
    from versioned SDK inputs. Test mismatched assets, a missing binding
    and rollback. Document supported APIs, browser requirements and
    diagnostics. Compare the Swift-only consumer's build graph, linked

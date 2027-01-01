@@ -10,7 +10,7 @@
 // exclusive-zone publication, and the layer Window model use LayerShellDelegate.
 
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import RenderModel
 import WaylandProtocolTypes
 import WaylandServer
@@ -324,7 +324,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     }
 
     private func diagnostic(_ message: String) {
-        NucleusLogger(subsystem: "layer-shell").info(message)
+        BitmeadowLogger(subsystem: "layer-shell").info(message)
     }
 
     /// The pinned output disappeared. Close the role and release its shell-policy

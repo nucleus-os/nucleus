@@ -1,9 +1,9 @@
 internal import Android
 internal import AndroidC
 internal import AndroidPresentation
-internal import NucleusPresentation
-internal import NucleusRendering
-internal import NucleusSynchronization
+internal import BitmeadowPresentation
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 internal import RenderModel
 
 /// ANativeWindow references may cross threads. Configuration is immutable.
@@ -19,7 +19,7 @@ internal import RenderModel
 
     init(_ surface: SurfaceBinding, scale: Double, cache: String?, reference: Bool) {
         unsafe window = surface.window!
-        unsafe nucleus_android_window_acquire(window)
+        unsafe bitmeadow_android_window_acquire(window)
         self.scale = scale
         width = surface.width
         height = surface.height
@@ -27,7 +27,7 @@ internal import RenderModel
         self.reference = reference
     }
 
-    deinit { unsafe nucleus_android_window_release(window) }
+    deinit { unsafe bitmeadow_android_window_release(window) }
 }
 
 enum ReferenceHold: Int32, Sendable {
@@ -125,7 +125,7 @@ package final class AndroidRenderChannel: Sendable {
     }
 
     let state = Lock(State())
-    let uiThread = nucleus_android_current_thread_id()
+    let uiThread = bitmeadow_android_current_thread_id()
     package var generation: Int64 { state.withLock { $0.lease == nil ? 0 : $0.generation } }
     package var postedGeneration: Int64 {
         state.withLock { $0.lease != nil && $0.report.submitted ? $0.generation : 0 }
@@ -140,7 +140,7 @@ package final class AndroidRenderChannel: Sendable {
         _ surface: SurfaceBinding, scale: Double, cache: String?,
         initial: (Bool) -> ScenePublication?
     ) {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         guard unsafe surface.window != nil, surface.width > 0, surface.height > 0 else {
             revoke()
             state.withLock { $0.report.status = .no_surface }
@@ -152,7 +152,7 @@ package final class AndroidRenderChannel: Sendable {
     }
 
     func delivered(_ target: FrameTarget) -> Int64 {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         return state.withLock {
             $0.report.uiTarget = target
             if $0.report.target == target { $0.report.matched = true }
@@ -161,7 +161,7 @@ package final class AndroidRenderChannel: Sendable {
     }
 
     func publish(_ publication: ScenePublication, generation: Int64, transitioning: Bool) {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         // Keep the displaced snapshot alive until the lock has been released.
         let displaced = state.withLock {
             state -> (ScenePublication?, AndroidDisplacedImages, AndroidRenderWakeSink)? in
@@ -190,7 +190,7 @@ package final class AndroidRenderChannel: Sendable {
     func revoke() { replace(nil, nil) }
 
     private func replace(_ lease: WindowLease?, _ publication: ScenePublication?) {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         let (previous, barrier) = state.withLock {
             let old = ($0.lease, $0.publication)
             let held = $0.barrier
@@ -288,7 +288,7 @@ package final class AndroidRenderChannel: Sendable {
 
 /// One serial render looper, with a bounded retry after a device failure.
 package final class AndroidRenderOwner {
-    private let thread = nucleus_android_current_thread_id()
+    private let thread = bitmeadow_android_current_thread_id()
     private let channel: AndroidRenderChannel
     private let generation: Int64
     private let wake: AndroidRenderWakeSink
@@ -311,12 +311,12 @@ package final class AndroidRenderOwner {
     }
 
     deinit {
-        precondition(thread == nucleus_android_current_thread_id())
+        precondition(thread == bitmeadow_android_current_thread_id())
         AndroidRenderEngine.retire(&engine)
     }
 
     package func tick(_ presentation: Int64, _ deadline: Int64, _ interval: Int64) -> Bool {
-        precondition(thread == nucleus_android_current_thread_id())
+        precondition(thread == bitmeadow_android_current_thread_id())
         let target = FrameTarget(
             presentationNanoseconds: UInt64(clamping: presentation),
             deadlineNanoseconds: UInt64(clamping: deadline),

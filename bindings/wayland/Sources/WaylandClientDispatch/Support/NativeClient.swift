@@ -1,6 +1,6 @@
 #if os(Linux)
 import Glibc
-import NucleusSynchronization
+import BitmeadowSynchronization
 import WaylandClientC
 
 /// The private actor has exactly one entry job. It runs the reactor to

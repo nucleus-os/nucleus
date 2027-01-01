@@ -1,14 +1,14 @@
-internal import NucleusGeometry
-package import NucleusAnimation
-package import NucleusComposition
+internal import BitmeadowGeometry
+package import BitmeadowAnimation
+package import BitmeadowComposition
 
 // Authored animation properties pass unchanged through the commit stage.
-package typealias LayerAnimationKeyPath = NucleusComposition.LayerAnimationKeyPath
+package typealias LayerAnimationKeyPath = BitmeadowComposition.LayerAnimationKeyPath
 
 /// Animation timing descriptor. Carries one of: linear (no
 /// params), cubic-bezier control points, or spring physics parameters —
 /// the consumer evaluator switches exhaustively over the enum.
-package typealias AnimationCurve = NucleusAnimation.AnimationCurve
+package typealias AnimationCurve = BitmeadowAnimation.AnimationCurve
 
 /// Producer-owned animation value. Associated values prevent a scalar
 /// animation from carrying unused geometry and transform storage.

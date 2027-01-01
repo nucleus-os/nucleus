@@ -2,16 +2,16 @@
 // It continues dispatching messages until the renderer releases the last HWND.
 #if os(Windows)
 import Layers
-package import NucleusApp
-import NucleusDiagnostics
-import NucleusUI
+package import BitmeadowApp
+import BitmeadowDiagnostics
+import BitmeadowUI
 import WindowsHostC
 package import WindowsPresentation
 import WindowsTranslation
 import WinSDK
 
 @MainActor
-@safe final class NucleusWindowsHost: PlatformAppHost {
+@safe final class BitmeadowWindowsHost: PlatformAppHost {
     let services: WindowsApplicationServices
     private var retiring: [UInt64: WindowsSceneController] = [:]
     private var started = false
@@ -30,12 +30,12 @@ import WinSDK
         // Drag and drop needs OLE, which makes this a single-threaded
         // apartment whose window procedures OLE calls.
         if OleInitialize(nil) < 0 {
-            NucleusLogger(subsystem: "windows-host").error(
+            BitmeadowLogger(subsystem: "windows-host").error(
                 "OLE did not start: windows take no drops")
         }
         colorScheme = SystemColorScheme(WindowsSystemSettings.appearance())
         unsafe lowMemory = unsafe CreateMemoryResourceNotification(LowMemoryResourceNotification)
-        unsafe clipboardOwner = unsafe nucleus_windows_instance().flatMap {
+        unsafe clipboardOwner = unsafe bitmeadow_windows_instance().flatMap {
             unsafe WindowsClipboard.makeOwner($0)
         }
     }
@@ -99,7 +99,7 @@ import WinSDK
     /// closes.
     func run() {
         guard services.start() else {
-            NucleusLogger(subsystem: "windows-host").error("cannot start render thread")
+            BitmeadowLogger(subsystem: "windows-host").error("cannot start render thread")
             detach()
             return
         }
@@ -188,7 +188,7 @@ package enum WindowsApplicationAssembly {
         // scales its content by the monitor's DPI.
         _ = unsafe SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
         guard let services = WindowsApplicationServices(probe: probe) else { return nil }
-        return NucleusWindowsHost(services: services)
+        return BitmeadowWindowsHost(services: services)
     }
 }
 #endif

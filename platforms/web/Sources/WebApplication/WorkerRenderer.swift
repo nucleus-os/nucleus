@@ -1,5 +1,5 @@
 import CompositionWebGPU
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 internal import RenderModel
 import SkiaGraphiteBridge
 import WebImages

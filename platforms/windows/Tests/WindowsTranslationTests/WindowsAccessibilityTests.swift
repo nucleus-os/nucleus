@@ -2,7 +2,7 @@
 // the patterns a node's actions and state carry, properties, navigation
 // between fragments, hit testing and screen geometry.
 
-import NucleusUI
+import BitmeadowUI
 import Testing
 import WindowsTranslation
 

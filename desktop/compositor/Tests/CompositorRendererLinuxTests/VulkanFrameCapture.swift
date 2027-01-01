@@ -8,7 +8,8 @@ import VulkanC
 /// selected fixtures. Each scope owns the only live instance and queue.
 enum VulkanFrameCapture {
     static var enabled: Bool {
-        unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") != nil || getenv("NUCLEUS_NSIGHT_FRAME") != nil
+        unsafe getenv("BITMEADOW_RENDERDOC_DIRECTORY") != nil
+            || getenv("BITMEADOW_NSIGHT_FRAME") != nil
     }
 
     private static func nsight<Result>(_ body: () throws -> Result) throws -> Result {
@@ -52,7 +53,7 @@ enum VulkanFrameCapture {
             let written: [[Int32]]?
             let work: [String: Int]
         }
-        guard let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else { return }
+        guard let directory = unsafe getenv("BITMEADOW_RENDERDOC_DIRECTORY") else { return }
         let root = URL(fileURLWithPath: unsafe String(cString: directory))
         func boxes(_ region: Region) -> [[Int32]] {
             region.rectangles.map { [$0.x, $0.y, $0.width, $0.height] }
@@ -71,7 +72,7 @@ enum VulkanFrameCapture {
         _ body: () throws -> Result
     ) throws -> Result {
         guard let name, enabled else { return try body() }
-        let frame = unsafe getenv("NUCLEUS_NSIGHT_FRAME").map { unsafe String(cString: $0) }
+        let frame = unsafe getenv("BITMEADOW_NSIGHT_FRAME").map { unsafe String(cString: $0) }
         if let frame, frame != name { return try body() }
         // The validation instance enables VK_EXT_debug_utils. Resolve only
         // the test's commands, leaving the renderer's dispatch unchanged.
@@ -114,11 +115,11 @@ enum VulkanFrameCapture {
             return try body()
         }
         if frame != nil { return try nsight(labeled) }
-        guard let directory = unsafe getenv("NUCLEUS_RENDERDOC_DIRECTORY") else {
+        guard let directory = unsafe getenv("BITMEADOW_RENDERDOC_DIRECTORY") else {
             throw VulkanLaneTestFailure.requirement("missing RenderDoc directory")
         }
         let path = unsafe String(cString: directory) + "/" + name
-        guard let library = unsafe getenv("NUCLEUS_RENDERDOC_LIBRARY"),
+        guard let library = unsafe getenv("BITMEADOW_RENDERDOC_LIBRARY"),
             let handle = unsafe dlopen(library, RTLD_NOW | RTLD_NOLOAD)
         else {
             throw VulkanLaneTestFailure.requirement("RenderDoc capture layer is not loaded")

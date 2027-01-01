@@ -13,8 +13,8 @@ Use the shared host assembly and typed service projections established in
 feature must handle service loss without making views own protocol objects.
 Exercise permission failures and recovery through the product surface.
 
-`nucleus-shell` is the installed first-party shell. It runs Swift and
-NucleusUI out of process and owns shell policy only. The compositor remains shell-agnostic. Typed
+`bitmeadow-shell` is the installed first-party shell. It runs Swift and
+BitmeadowUI out of process and owns shell policy only. The compositor remains shell-agnostic. Typed
 service projections own system integration; views never own D-Bus, process, or
 privileged clients. There is no Noctalia runtime, fallback, launcher, asset, or
 compatibility path.

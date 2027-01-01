@@ -2,8 +2,8 @@ internal import DmaBufLayout
 import Drm
 import Gbm
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 @testable import RenderModel
 import SkiaGraphiteBridge
 import Testing

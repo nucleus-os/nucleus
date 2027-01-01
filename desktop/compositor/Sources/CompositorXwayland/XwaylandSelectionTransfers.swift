@@ -285,7 +285,7 @@ struct XwaylandOfferedContent {
             self.createWindow(id)
             unsafe self.io.write { [atoms = self.atoms] conn in
                 _ = unsafe xcb_convert_selection(
-                    conn, id, selection, target, atoms[._NUCLEUS_SELECTION], time)
+                    conn, id, selection, target, atoms[._BITMEADOW_SELECTION], time)
             }
         }
     }
@@ -347,14 +347,14 @@ struct XwaylandOfferedContent {
                 return
             case .delete:
                 unsafe io.write { [window = transfer.window, atoms] in
-                    _ = unsafe xcb_delete_property($0, window, atoms[._NUCLEUS_SELECTION])
+                    _ = unsafe xcb_delete_property($0, window, atoms[._BITMEADOW_SELECTION])
                 }
             case .read(let offsetWords):
                 let window = transfer.window
                 let words = transfer.content.pieceWords
                 unsafe io.request({ [atoms] conn in
                     unsafe XSelectionPiece.read(
-                        conn, window: window, property: atoms[._NUCLEUS_SELECTION],
+                        conn, window: window, property: atoms[._BITMEADOW_SELECTION],
                         offset: offsetWords, words: words)
                 }) { [weak self, weak transfer] piece in
                     guard let self, let transfer,
@@ -399,7 +399,7 @@ struct XwaylandOfferedContent {
             transfer.content.propertyTaken()
             transfer.lastProgressNs = Self.nowNs()
             advance(transfer)
-        } else if event.atom == atoms[._NUCLEUS_SELECTION],
+        } else if event.atom == atoms[._BITMEADOW_SELECTION],
             let transfer = incoming.first(where: { $0.window == event.window }),
             transfer.content.isIncremental
         {

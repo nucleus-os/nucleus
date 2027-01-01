@@ -1,6 +1,6 @@
 /// Composition-plan rect (`composition_plan.Rect`): f32 target-physical space.
 
-internal import struct NucleusGeometry.Rect
+internal import struct BitmeadowGeometry.Rect
 
 package struct PlanRect: Equatable, Sendable {
     package var x: Float = 0

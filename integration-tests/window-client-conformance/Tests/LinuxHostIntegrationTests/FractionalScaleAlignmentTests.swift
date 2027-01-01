@@ -2,11 +2,11 @@
 import Glibc
 import CompositorRenderRuntime
 import CompositorServer
-import NucleusConfig
+import BitmeadowConfig
 import RenderServerTestSupport
 import Renderer
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClientDispatch
 
@@ -114,13 +114,13 @@ struct FractionalScaleAlignmentTests {
         // A popup and a subsurface are drawn at their window's scale.
         let popup = try client.connection.createPopup(
             parent: client.window,
-            configuration: NucleusDesktopPopupConfiguration(
+            configuration: BitmeadowDesktopPopupConfiguration(
                 width: 120, height: 80, anchorX: 10, anchorY: 10, anchorWidth: 1,
                 anchorHeight: 1))
         defer { popup.close() }
         let subsurface = try client.connection.createSubsurface(
             parent: client.window,
-            configuration: NucleusDesktopSubsurfaceConfiguration(x: 20, y: 20))
+            configuration: BitmeadowDesktopSubsurfaceConfiguration(x: 20, y: 20))
         let manager = try #require(client.connection.fractionalScale)
         let popupScale = ScaleRecorder()
         let popupFractional = try manager.getFractionalScale(surface: popup.surface)
@@ -161,9 +161,9 @@ struct FractionalScaleAlignmentTests {
         defer { client.close(fixture: fixture) }
         let output = try #require(client.connection.outputs.values.first)
         let panel = try #require(
-            NucleusDesktopLayerSurface(
+            BitmeadowDesktopLayerSurface(
                 client: client.connection,
-                config: NucleusDesktopLayerSurfaceConfiguration(
+                config: BitmeadowDesktopLayerSurfaceConfiguration(
                     layer: .top, anchor: [.top, .left, .right], width: 0, height: 40,
                     exclusiveZone: 40, namespace: "checkerboard-panel"),
                 output: output))
@@ -417,11 +417,11 @@ struct FractionalScaleAlignmentTests {
     }
 
     private func requireRenderNode() throws -> String {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         return node

@@ -1,7 +1,7 @@
 package import CompositorServer
 package import CompositorServerTypes
-package import NucleusConfig
-package import NucleusSessionMessages
+package import BitmeadowConfig
+package import BitmeadowSessionMessages
 
 /// Server-owned physical-input policy and the narrow publication seam to the
 /// supervisor-provisioned out-of-process shell.

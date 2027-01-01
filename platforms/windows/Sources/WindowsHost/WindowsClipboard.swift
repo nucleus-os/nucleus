@@ -4,7 +4,7 @@
 // opening waits a little for it before failing.
 
 #if os(Windows)
-import NucleusUI
+import BitmeadowUI
 import WindowsTranslation
 import WinSDK
 

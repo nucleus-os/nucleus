@@ -42,7 +42,7 @@ generates, and `wayland.generated-check` then accepts it. It runs on Linux and o
 a Mac, and both write the same files.
 
 `SwiftWaylandGen` is its own package, [`generator`](generator). Collider stages it beside the
-swift-syntax revision its task pins, so building it reads no network, none of Nucleus's modules
+swift-syntax revision its task pins, so building it reads no network, none of Bitmeadow's modules
 and no system libraries. Its tests run there too.
 
 ## Consumers

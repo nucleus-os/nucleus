@@ -5,15 +5,15 @@ import SkiaGraphiteBridge
 /// The steps that `FinalPassParameters` describes, as a program of Skia's: what
 /// the native composer's conversion is compared with.
 @safe struct FinalPass {
-    private let recorder: nucleus.skia.Recorder
-    private let effect: nucleus.skia.RuntimeEffect
+    private let recorder: bitmeadow.skia.Recorder
+    private let effect: bitmeadow.skia.RuntimeEffect
     private let parameters: FinalPassParameters
 
     /// Nil when Skia cannot make the program.
-    init?(recorder: nucleus.skia.Recorder, pipeline: OutputColorPipeline) {
+    init?(recorder: bitmeadow.skia.Recorder, pipeline: OutputColorPipeline) {
         unsafe self.recorder = recorder
         let source = Array(Self.source.utf8)
-        effect = nucleus.skia.makeRuntimeEffect(source.span)
+        effect = bitmeadow.skia.makeRuntimeEffect(source.span)
         parameters = FinalPassParameters(pipeline)
         guard effect.isValid() else { return nil }
     }
@@ -21,11 +21,11 @@ import SkiaGraphiteBridge
     /// Draw in absolute output coordinates so both sampling and dither
     /// stay aligned on partial repairs. A nil repair covers the entire target.
     func draw(
-        _ source: nucleus.skia.Image, onto target: nucleus.skia.Surface, repair: Region? = nil
+        _ source: bitmeadow.skia.Image, onto target: bitmeadow.skia.Surface, repair: Region? = nil
     ) -> Bool {
         let canvas = unsafe target.getCanvas()
         guard unsafe source.isValid(), unsafe canvas.isValid() else { return false }
-        var children = nucleus.skia.RuntimeChildren()
+        var children = bitmeadow.skia.RuntimeChildren()
         unsafe children.addImage(source, false, false)
         let tables = parameters.makeTables()
         for (table, isSmooth, repeats) in [
@@ -48,11 +48,11 @@ import SkiaGraphiteBridge
         let areas =
             unsafe repair?.rectangles
             ?? [RegionRect(x: 0, y: 0, width: target.width(), height: target.height())]
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.alpha = 1
-        paint.blend = nucleus.skia.BlendMode.src
+        paint.blend = bitmeadow.skia.BlendMode.src
         for area in areas {
-            var rect = nucleus.skia.RectF()
+            var rect = bitmeadow.skia.RectF()
             rect.x = Float(area.x)
             rect.y = Float(area.y)
             rect.width = Float(area.width)
@@ -64,10 +64,10 @@ import SkiaGraphiteBridge
 
     /// Upload `table` with the recording being made.
     static func image(
-        of table: FinalPassParameters.Table, on recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Image {
+        of table: FinalPassParameters.Table, on recorder: bitmeadow.skia.Recorder
+    ) -> bitmeadow.skia.Image {
         unsafe recorder.makeTextureImage(
-            nucleus.skia.makeRasterImageRGBAHalf(
+            bitmeadow.skia.makeRasterImageRGBAHalf(
                 Int32(table.width), Int32(table.height), table.halves.span))
     }
 

@@ -34,15 +34,15 @@ func Resolve(declared framework.Declarations) Modules {
 		framework.Module{Name: "GPUWebGPU", Path: "backends/webgpu/Sources/GPUWebGPU", Imports: framework.Imports("GPUCore"),
 			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}, Experimental: []string{"Lifetimes"}},
 		framework.Module{Name: "CompositionWebGPU", Path: "backends/webgpu/Sources/CompositionWebGPU",
-			Imports:  framework.Imports("FrameExecution", "NucleusGraphics", "RenderModel"),
+			Imports:  framework.Imports("FrameExecution", "BitmeadowGraphics", "RenderModel"),
 			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}},
-		framework.Module{Name: "WebImages", Path: "platforms/web/Sources/WebImages", Imports: framework.Imports("NucleusUI"),
+		framework.Module{Name: "WebImages", Path: "platforms/web/Sources/WebImages", Imports: framework.Imports("BitmeadowUI"),
 			Upcoming: []string{"InternalImportsByDefault"}},
 		framework.Module{Name: "JavaScriptKit"},
 		framework.Module{Name: "JavaScriptEventLoop", Imports: framework.Imports("JavaScriptKit")},
 		framework.Module{Name: "WebHost", Path: "platforms/web/Sources/WebHost",
-			Imports: framework.Imports("JavaScriptKit", "JavaScriptEventLoop", "NucleusApp",
-				"AppHostBundle", "RenderModel", "Layers", "RenderHost", "NucleusUI")})
+			Imports: framework.Imports("JavaScriptKit", "JavaScriptEventLoop", "BitmeadowApp",
+				"AppHostBundle", "RenderModel", "Layers", "RenderHost", "BitmeadowUI")})
 	graph, err := framework.NewGraph(declared)
 	if err != nil {
 		panic(err)
@@ -53,36 +53,36 @@ func Resolve(declared framework.Declarations) Modules {
 			return graph.Module(name).Kind == framework.CLibrary
 		})
 	}
-	m := Modules{Graph: graph, Frame: swift("CompositionWebGPU", "NucleusRendering", "NucleusTextMetrics")}
-	built := append(slices.Clone(m.Frame), "NucleusUI", "Nucleus")
+	m := Modules{Graph: graph, Frame: swift("CompositionWebGPU", "BitmeadowRendering", "BitmeadowTextMetrics")}
+	built := append(slices.Clone(m.Frame), "BitmeadowUI", "Bitmeadow")
 	add := func(roots ...string) []string {
 		added := slices.DeleteFunc(swift(roots...), func(name string) bool { return slices.Contains(built, name) })
 		built = append(built, added...)
 		return added
 	}
-	m.UI = add("NucleusUI", "RenderHost", "AppHostBundle")
-	m.App = add("NucleusApp")
-	m.GPU = add("NucleusGPUView")
+	m.UI = add("BitmeadowUI", "RenderHost", "AppHostBundle")
+	m.App = add("BitmeadowApp")
+	m.GPU = add("BitmeadowGPUView")
 	return m
 }
 
 // browserImports are what modules import in a browser beside what they declare:
-// what the public GPU modules stand on, and Tracy, which NucleusUI imports
+// what the public GPU modules stand on, and Tracy, which BitmeadowUI imports
 // wherever it finds it.
 var browserImports = map[string][]string{
-	"NucleusUI":      {"Tracy"},
-	"NucleusGPU":     {"GPUWebGPU"},
-	"NucleusGPUView": {"WebImages"},
+	"BitmeadowUI":      {"Tracy"},
+	"BitmeadowGPU":     {"GPUWebGPU"},
+	"BitmeadowGPUView": {"WebImages"},
 }
 
 // cxxDeclared modules enable C++ interoperability for a native dependency
 // the browser build replaces, and compile without it here.
-var cxxDeclared = []string{"GPUProfile", "NucleusGPU", "NucleusGPUView"}
+var cxxDeclared = []string{"GPUProfile", "BitmeadowGPU", "BitmeadowGPUView"}
 
-// The C modules NucleusUI imports, through one module map.
+// The C modules BitmeadowUI imports, through one module map.
 var cModules = []string{"SecureMemoryC", "ObjectLivenessC"}
 
-// Headers are the include directories a browser consumer of NucleusUI reads.
+// Headers are the include directories a browser consumer of BitmeadowUI reads.
 func (m Modules) Headers() []string {
 	dirs := []string{m.Trace() + "/include"}
 	for _, name := range cModules {

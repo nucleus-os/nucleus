@@ -11,7 +11,7 @@ package final class WindowList {
     private var bySurfaceObjectId: [UInt32: Window] = [:]
     private var focusedWindowID: WindowID?
     /// Records lifecycle/focus changes for the observation stream. Set by the
-    /// owning `NucleusCompositorServer`; nil leaves the list silent.
+    /// owning `BitmeadowCompositorServer`; nil leaves the list silent.
     package var onChange: ((DesktopChange) -> Void)?
     /// Hears that windows already listed changed their order.
     package var onReorder: (() -> Void)?

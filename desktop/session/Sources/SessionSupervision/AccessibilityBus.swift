@@ -1,5 +1,5 @@
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxDBus
 import LinuxReactor
 
@@ -126,7 +126,7 @@ final class AccessibilityBus {
             // Applications lose their accessibility trees, not their session.
             if daemon.reap() {
                 daemonExited = true
-                NucleusLogger(subsystem: "session").error("the accessibility bus exited")
+                BitmeadowLogger(subsystem: "session").error("the accessibility bus exited")
             }
         default:
             return false
@@ -145,7 +145,7 @@ final class AccessibilityBus {
             connectionLost = true
             registration = nil
             connection.close(flush: false)
-            NucleusLogger(subsystem: "session").warning(
+            BitmeadowLogger(subsystem: "session").warning(
                 "the accessibility bus's session connection failed: \(error)")
         }
     }

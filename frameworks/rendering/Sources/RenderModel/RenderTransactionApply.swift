@@ -10,8 +10,8 @@
 
 // MARK: - Well-known context ids
 
-internal import NucleusComposition
-package import NucleusGraphics
+internal import BitmeadowComposition
+package import BitmeadowGraphics
 #if PUBLICATION_PHASES
 internal import Dispatch
 #endif
@@ -132,7 +132,7 @@ package struct LayerPropertyUpdate: Sendable {
     package var framesClient: Bool?
     package var foregroundVibrancy: ForegroundVibrancyMode?
     package var visualStyle: VisualStyleDelta = .unchanged
-    package var backgroundColor: NucleusGraphics.Color?
+    package var backgroundColor: BitmeadowGraphics.Color?
     package var cornerRadii: Float4?
     package var borderTop: BorderEdge?
     package var borderRight: BorderEdge?

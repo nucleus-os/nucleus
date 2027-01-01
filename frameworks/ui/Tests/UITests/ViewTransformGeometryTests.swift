@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Transforms in hit testing and coordinate conversion.
 ///

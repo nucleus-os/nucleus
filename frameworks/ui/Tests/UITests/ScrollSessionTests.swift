@@ -1,7 +1,7 @@
-import NucleusAnimation
+import BitmeadowAnimation
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A scroll that input moves on one thread and the renderer reads on another.
 @Suite struct ScrollSessionTests {

@@ -10,7 +10,7 @@
 static _Atomic uint64_t calls;
 
 #ifdef PUBLICATION_PHASES
-uint64_t nucleus_benchmark_allocation_count(void) {
+uint64_t bitmeadow_benchmark_allocation_count(void) {
     return atomic_load_explicit(&calls, memory_order_relaxed);
 }
 #endif

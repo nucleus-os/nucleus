@@ -60,7 +60,7 @@ private final class TimingScene {
     let fifoManagerObject: UInt32 = 6
     private let timingManagerObject: UInt32 = 7
 
-    var server: NucleusCompositorServer { graph.server }
+    var server: BitmeadowCompositorServer { graph.server }
     var compositor: WlCompositor { runtime.compositor }
 
     init() throws {

@@ -1,4 +1,4 @@
-# Nucleus desktop vision
+# Bitmeadow desktop vision
 
 ## Invariant
 
@@ -8,7 +8,7 @@ connected to the hand. The window stays attached to the pointer. Text rests
 on crisp pixels. Input goes where the user expects. Sharing respects the
 user's choice, and locking the desktop protects it everywhere.
 
-This is the experience Nucleus aims to deliver. The
+This is the experience Bitmeadow aims to deliver. The
 [runtime architecture](../architecture/bitmeadow-runtime-architecture.md) describes what runs
 today. The [execution order](../README.md#active-execution-plans) describes
 how to close the gaps. A target here becomes a supported claim only with
@@ -35,7 +35,7 @@ Each comparison asks a specific question.
 | Choosing a different workflow | Can a user change bindings, layout or shell while keeping the same application behavior, accessibility and protection of privileged operations? |
 
 References guide the desired outcome. Platform APIs, visual identity and
-implementation choices remain Nucleus's own. Windows compatibility here
+implementation choices remain Bitmeadow's own. Windows compatibility here
 means reliable use of supported Linux software and peripherals, including
 applications running through Wine or Proton. It carries no promise of a
 Windows driver or application ABI.
@@ -96,7 +96,7 @@ text with an IME, sharing a window in a call and returning from fullscreen.
 Check that permissions and selection ownership survive the intended
 transitions. Publish the versions, protocols and limitations actually seen.
 
-NucleusUI, NitroUI, the native shell and NucleusGPU should agree on
+BitmeadowUI, NitroUI, the native shell and BitmeadowGPU should agree on
 presentation time, scale, input ordering and the lifetime of shared images.
 Give developers one explanation of when a frame may be drawn, when it was
 shown and when a producer may reuse its storage. Preserve the independence

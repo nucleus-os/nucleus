@@ -1,11 +1,11 @@
 internal import Android
 internal import AndroidC
-internal import NucleusUI
-internal import NucleusPresentation
-internal import NucleusRendering
+internal import BitmeadowUI
+internal import BitmeadowPresentation
+internal import BitmeadowRendering
 internal import RenderModel
 internal import AndroidPresentation
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Render-loop eventfd. A wake survives while the UI is busy.
 final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {

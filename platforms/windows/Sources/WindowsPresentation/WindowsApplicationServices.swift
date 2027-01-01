@@ -1,21 +1,21 @@
 // UI-side scene publication. All native GPU objects live on the render thread.
 #if os(Windows)
-package import NucleusApp
+package import BitmeadowApp
 import AppHostBundle
 import FrameExecution
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 package import Layers
 import RenderHost
 import RenderModel
 import TextBackend
-package import NucleusUI
+package import BitmeadowUI
 package import WinSDK
 
 @MainActor
 package final class WindowsApplicationServices {
     private let resourceHost = SwiftResourceHost()
     private let store: RetainedTreeStore
-    private let hostBundle: NucleusAppHostBundle
+    private let hostBundle: BitmeadowAppHostBundle
     private let textSystem = TextSystem()
     let bridge: WindowsRenderBridge
     private let externalImages: WindowsExternalImages
@@ -32,7 +32,7 @@ package final class WindowsApplicationServices {
         externalImages = WindowsExternalImages(bridge: bridge)
         store = RetainedTreeStore(resourceHost: resourceHost)
         store.publicationWake = { bridge.signalRenderWork() }
-        hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
+        hostBundle = BitmeadowAppHostBundle(resourceHost: resourceHost)
     }
 
     package func accepts(_ id: UInt64, tick: WindowsTick) -> Bool {
@@ -122,7 +122,7 @@ package final class WindowsApplicationServices {
             imageSourceResolver: .directResourcesOnly,
             externalImages: externalImages,
             diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "windows-host").error(
+                BitmeadowLogger(subsystem: "windows-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
     }

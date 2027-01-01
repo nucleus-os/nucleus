@@ -39,7 +39,7 @@ package final class Spaces {
     /// as on an empty workspace, the next choice is for it too.
     package private(set) var lastSwitchedDisplayID: DisplayID?
     /// Records space changes for the observation stream. Set by the owning
-    /// `NucleusCompositorServer`; nil leaves the model silent.
+    /// `BitmeadowCompositorServer`; nil leaves the model silent.
     package var onChange: ((DesktopChange) -> Void)?
 
     // Workspaces are created per-output on `ensureDisplay`, not eagerly, so the

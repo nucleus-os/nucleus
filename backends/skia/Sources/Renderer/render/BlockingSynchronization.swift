@@ -9,7 +9,7 @@ import BlockingSynchronizationC
     private let handle: OpaquePointer
 
     init() {
-        guard let handle = unsafe nucleus_blocking_synchronization_create() else {
+        guard let handle = unsafe bitmeadow_blocking_synchronization_create() else {
             preconditionFailure(
                 "failed to create blocking synchronization state")
         }
@@ -17,7 +17,7 @@ import BlockingSynchronizationC
     }
 
     deinit {
-        unsafe nucleus_blocking_synchronization_destroy(handle)
+        unsafe bitmeadow_blocking_synchronization_destroy(handle)
     }
 
     @inline(__always)
@@ -29,7 +29,7 @@ import BlockingSynchronizationC
 
     @inline(__always)
     func lock() {
-        let result = unsafe nucleus_blocking_synchronization_lock(handle)
+        let result = unsafe bitmeadow_blocking_synchronization_lock(handle)
         precondition(
             result == 0,
             "failed to lock blocking synchronization state")
@@ -37,7 +37,7 @@ import BlockingSynchronizationC
 
     @inline(__always)
     func wait() {
-        let result = unsafe nucleus_blocking_synchronization_wait(handle)
+        let result = unsafe bitmeadow_blocking_synchronization_wait(handle)
         precondition(
             result == 0,
             "failed to wait on blocking synchronization state")
@@ -45,7 +45,7 @@ import BlockingSynchronizationC
 
     @inline(__always)
     func signal() {
-        let result = unsafe nucleus_blocking_synchronization_signal(handle)
+        let result = unsafe bitmeadow_blocking_synchronization_signal(handle)
         precondition(
             result == 0,
             "failed to signal blocking synchronization state")
@@ -53,7 +53,7 @@ import BlockingSynchronizationC
 
     @inline(__always)
     func broadcast() {
-        let result = unsafe nucleus_blocking_synchronization_broadcast(handle)
+        let result = unsafe bitmeadow_blocking_synchronization_broadcast(handle)
         precondition(
             result == 0,
             "failed to broadcast blocking synchronization state")
@@ -61,7 +61,7 @@ import BlockingSynchronizationC
 
     @inline(__always)
     func unlock() {
-        let result = unsafe nucleus_blocking_synchronization_unlock(handle)
+        let result = unsafe bitmeadow_blocking_synchronization_unlock(handle)
         precondition(
             result == 0,
             "failed to unlock blocking synchronization state")

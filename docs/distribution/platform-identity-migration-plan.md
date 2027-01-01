@@ -1,9 +1,11 @@
 # Platform identity migration plan
 
-Status: deferred until the owner records an approved public name and
-identifier map in the [brand architecture](../strategy/bitmeadow-brand-architecture.md).
-The current [product identity](../architecture/bitmeadow-runtime-architecture.md#product-identity)
-governs existing installations.
+Status: active. Phases 1 to 3 are complete for the
+[approved identifier map](../strategy/bitmeadow-brand-architecture.md#identifier-map).
+Phase 4 is under way: the source coordinates and the product store have
+moved, and the first SDK and command-line tool versions under the new
+identity remain. The [product identity](../architecture/bitmeadow-runtime-architecture.md#product-identity)
+contract governs the names.
 
 Change each identity with every consumer of that contract. Preserve
 user work, attribution, verifiable history and the ability to reproduce
@@ -30,6 +32,11 @@ synthetic populated profile. Restore the original versions from backups
 and compare records, permissions and checksums. Map every writable path
 before changing it.
 
+**State.** The inventory found three spellings of the previous name and no
+binary or vendored file that held it outside the compressed SDK baselines.
+No desktop installation or populated profile had been distributed, so
+there was no profile to capture.
+
 ## Phase 2 — Establish source and artifact identities
 
 Change the definitions first and regenerate derived files. Land each
@@ -54,6 +61,14 @@ with the new imports on each supported destination, including the verified
 Web archive. Reject a mismatched descriptor or binary. Never rewrite an
 existing package version.
 
+**State.** One change renamed every module, product, symbol prefix, path,
+environment variable and reverse-DNS name. The Linux and macOS roles
+accepted the break in their [interface baselines](../architecture/system-architecture-qualification.md#baseline-review),
+and the Windows role accepts it from its first hosted interface reports.
+Collider's Go tests and the Linux and macOS suites pass on the renamed
+tree. The external-client gate waits for the first SDK version under the
+new identity, in phase 4.
+
 ## Phase 3 — Migrate the installed system
 
 Update the [session contract](../desktop/session/bitmeadow-session-contract.md),
@@ -75,6 +90,10 @@ paths, uninstall and restoration of the previous build with its matching
 profile. Compare data, login, lock, launch, session selection, permissions
 and configuration. A failed migration must preserve the backup.
 
+**State.** The installed names changed with the sources. No version had
+been distributed, so nothing migrates: a development machine reinstalls
+the session-test support and resets its caches and checkout state.
+
 ## Phase 4 — Verify independent distribution
 
 Update source coordinates, fork references and documentation hosts in
@@ -91,3 +110,11 @@ and a browser deployment. Verify the old evidence against its original
 identity. Run `tools/check-hygiene.sh docs` and repeat the inventory.
 Resolve every unexpected match. Record explicit exceptions and restore
 the last verified artifacts and profile if distribution checks fail.
+
+**State.** The organization, the platform and SDK repositories, the
+workflow identities and the product store carry the new coordinates, and
+the store holds only products proven under them. The one exception in the
+tree is the display driver fork, whose branch and directory keep their
+names until that fork changes. Remaining: the first SDK version and
+command-line tool version under the new identity, with the samples and
+each installer's signer check moving to them.

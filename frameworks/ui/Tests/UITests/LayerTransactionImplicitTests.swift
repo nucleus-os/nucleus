@@ -2,7 +2,7 @@ import UITestSupport
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct LayerTransactionImplicitTests {

@@ -12,19 +12,19 @@ import Testing
         width: 64, height: 32, gray: 128, boostStops: 2)
 
     @Test func anUltraHDRImageDecodesWithItsGainMap() throws {
-        let decoded = nucleus.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 64, 32)
+        let decoded = bitmeadow.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 64, 32)
         try #require(decoded.status == .success)
         #expect(decoded.image.hasGainmap())
         #expect(decoded.image.pixelStorageBytes() > 64 * 32 * 4)
         #expect(decoded.image.isExtendedRange())
 
         let plain = TestJPEG.encode(width: 16, height: 16, value: { _, _ in 128 })
-        let sdr = nucleus.skia.decodeEncodedImageMemory(plain.span, 16, 16)
+        let sdr = bitmeadow.skia.decodeEncodedImageMemory(plain.span, 16, 16)
         try #require(sdr.status == .success)
         #expect(!sdr.image.hasGainmap())
         #expect(sdr.image.pixelStorageBytes() == 16 * 16 * 4)
 
-        let scaled = nucleus.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 32, 16)
+        let scaled = bitmeadow.skia.decodeEncodedImageMemory(Self.ultraHDR.span, 32, 16)
         try #require(scaled.status == .success)
         #expect(
             scaled.image.width() == 32 && scaled.image.hasGainmap(), "a downscaled decode keeps it")
@@ -56,18 +56,18 @@ import Testing
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless, applicationName: "GainmapImageTests"
         ) { _, context, recorder in
-            let decoded = nucleus.skia.decodeEncodedImageMemory(ultraHDR.span, 64, 32)
+            let decoded = bitmeadow.skia.decodeEncodedImageMemory(ultraHDR.span, 64, 32)
             let image = unsafe recorder.makeTextureImage(decoded.image)
             try requireTrue(
                 unsafe image.isValid() && image.hasGainmap(), "the image did not upload")
             let target = unsafe recorder.makeOffscreenSurface(
-                64, 32, nucleus.skia.SurfaceRange.extended)
+                64, 32, bitmeadow.skia.SurfaceRange.extended)
             let canvas = unsafe target.getCanvas()
             unsafe canvas.setHeadroom(headroom)
-            var dst = nucleus.skia.RectF()
+            var dst = bitmeadow.skia.RectF()
             dst.width = 64
             dst.height = 32
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.blend = .src
             unsafe canvas.drawImage(image, dst, paint)
             try requireTrue(

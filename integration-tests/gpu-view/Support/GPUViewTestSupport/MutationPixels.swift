@@ -1,7 +1,7 @@
 import AppHostBundle
 import Layers
 import MutationScenes
-import NucleusUI
+import BitmeadowUI
 import RenderHost
 import RenderModel
 import Testing
@@ -65,7 +65,7 @@ package enum MutationPixels {
         let store = renderer.store
         let resources = store.resourceHost
         let baseline = resources.paintContents.count
-        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let bundle = BitmeadowAppHostBundle(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
         let context = try Layers.Context(id: .compositor, commitSink: sink)

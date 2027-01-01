@@ -1,4 +1,4 @@
-@testable import NucleusUI
+@testable import BitmeadowUI
 import UITestSupport
 import Testing
 

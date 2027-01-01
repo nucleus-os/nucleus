@@ -1,5 +1,5 @@
 import Glibc
-package import NucleusRendering
+package import BitmeadowRendering
 package import CompositorRendererLinux
 package import CompositorServer
 internal import Layers
@@ -14,7 +14,7 @@ internal import Renderer
 /// input.
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     package let time = DesktopTimeSource()
     private var presenter: DRMScanoutPresenter?
     /// The server's render service, once brought up. The session's loop has it
@@ -38,7 +38,7 @@ package final class DRMOutputBackend: OutputBackend {
     ///   - server: The server whose render service a brought-up backend is.
     ///   - wake: Gets the session's loop to turn once an answer waits. Any
     ///     thread calls it.
-    package init(server: NucleusCompositorServer, wake: @escaping @Sendable () -> Void) {
+    package init(server: BitmeadowCompositorServer, wake: @escaping @Sendable () -> Void) {
         self.server = server
         self.wake = wake
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, as root, what Nucleus session tests need on a developer machine:
+# Install, as root, what Bitmeadow session tests need on a developer machine:
 # vkms loaded with its default device, the one whose planes carry the
 # kernel's color pipeline, which devices made through configfs lack; the
 # test seats' udev rule, which keeps every vkms device off seat0; the vkms
@@ -12,27 +12,27 @@ user=${1:?usage: install USER}
 here=$(cd "$(dirname "$0")" && pwd)
 
 # The seat rule first, so no vkms device ever appears on seat0.
-rm -f /etc/udev/rules.d/70-nucleus-test-seat.rules
-sed "s/@USER@/$user/g" "$here/72-nucleus-test-seat.rules" > /etc/udev/rules.d/72-nucleus-test-seat.rules
+rm -f /etc/udev/rules.d/70-bitmeadow-test-seat.rules
+sed "s/@USER@/$user/g" "$here/72-bitmeadow-test-seat.rules" > /etc/udev/rules.d/72-bitmeadow-test-seat.rules
 udevadm control --reload
 
-printf 'vkms\n' > /etc/modules-load.d/nucleus-vkms.conf
+printf 'vkms\n' > /etc/modules-load.d/bitmeadow-vkms.conf
 printf 'options vkms create_default_dev=1 enable_writeback=1 enable_overlay=1 enable_cursor=1 enable_plane_pipeline=1\n' \
-	> /etc/modprobe.d/nucleus-vkms.conf
+	> /etc/modprobe.d/bitmeadow-vkms.conf
 modprobe vkms
 
-install -D -m 755 "$here/nucleus-vkms-device" /usr/local/libexec/nucleus-vkms-device
-install -m 644 "$here/nucleus-vkms@.service" /etc/systemd/system/nucleus-vkms@.service
-install -m 644 "$here/nucleus-vkms-unplug@.service" /etc/systemd/system/nucleus-vkms-unplug@.service
-install -m 755 "$here/nucleus-test-session" /usr/local/libexec/nucleus-test-session
-sed "s/@USER@/$user/g" "$here/nucleus-test-session@.service" > /etc/systemd/system/nucleus-test-session@.service
+install -D -m 755 "$here/bitmeadow-vkms-device" /usr/local/libexec/bitmeadow-vkms-device
+install -m 644 "$here/bitmeadow-vkms@.service" /etc/systemd/system/bitmeadow-vkms@.service
+install -m 644 "$here/bitmeadow-vkms-unplug@.service" /etc/systemd/system/bitmeadow-vkms-unplug@.service
+install -m 755 "$here/bitmeadow-test-session" /usr/local/libexec/bitmeadow-test-session
+sed "s/@USER@/$user/g" "$here/bitmeadow-test-session@.service" > /etc/systemd/system/bitmeadow-test-session@.service
 systemctl daemon-reload
 
 mkdir -p /etc/polkit-1/rules.d
-sed "s/@USER@/$user/g" "$here/50-nucleus-vkms.rules" > /etc/polkit-1/rules.d/50-nucleus-vkms.rules
+sed "s/@USER@/$user/g" "$here/50-bitmeadow-vkms.rules" > /etc/polkit-1/rules.d/50-bitmeadow-vkms.rules
 
 # What was installed, so Collider can tell an installation older than these
 # sources: sha256sum's lines for every file here, in byte order of name.
-mkdir -p /usr/local/share/nucleus
+mkdir -p /usr/local/share/bitmeadow
 (cd "$here" && LC_ALL=C find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum) \
-	> /usr/local/share/nucleus/test-seat.sha256
+	> /usr/local/share/bitmeadow/test-seat.sha256

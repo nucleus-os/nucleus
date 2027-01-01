@@ -1,7 +1,7 @@
 import FrameExecution
-import NucleusGraphics
-internal import NucleusRendering
-internal import NucleusSynchronization
+import BitmeadowGraphics
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 import RenderModel
 import SkiaGraphiteBridge
 import Testing

@@ -1,4 +1,4 @@
-import NucleusTextEditing
+import BitmeadowTextEditing
 import Testing
 
 /// The editing contract, tested without a view or a window. The model is a

@@ -18,7 +18,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
 )
 
-const app = "dev.nucleus.android.smoke"
+const app = "cloud.bitmeadow.android.smoke"
 
 var (
 	initialScene  = color.RGBA{255, 188, 121, 255}
@@ -170,7 +170,7 @@ func (g guest) await(ctx context.Context, pid, pattern string) error {
 func (g guest) awaitLog(ctx context.Context, pid, want string, ready func(string) bool) error {
 	until := time.Now().Add(30 * time.Second)
 	for time.Now().Before(until) {
-		logs, err := g.Logs(ctx, pid, "NucleusSmoke:I")
+		logs, err := g.Logs(ctx, pid, "BitmeadowSmoke:I")
 		if err != nil {
 			return err
 		}
@@ -193,7 +193,7 @@ func (g guest) failure(ctx context.Context, want string) error {
 	if !strings.HasPrefix(g.Serial, "emulator-") {
 		return fmt.Errorf("missing %s on physical device", want)
 	}
-	logs, _ := g.Run(ctx, "logcat", "-d", "-t", "3000", "NucleusSmoke:I", "AndroidRuntime:E", "SwiftRuntime:F", "DEBUG:E", "libc:F", "*:S")
+	logs, _ := g.Run(ctx, "logcat", "-d", "-t", "3000", "BitmeadowSmoke:I", "AndroidRuntime:E", "SwiftRuntime:F", "DEBUG:E", "libc:F", "*:S")
 	// Keep the Swift failure and the top of the native stack ahead of memory dumps.
 	if start := strings.LastIndex(logs, "F SwiftRuntime"); start >= 0 {
 		logs = logs[start:]

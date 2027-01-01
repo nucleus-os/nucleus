@@ -1,5 +1,5 @@
 // The scene feeder: the bridge from the authoritative Swift window model
-// (`NucleusCompositorServer`) to the scene author (`WindowSceneAuthor` in
+// (`BitmeadowCompositorServer`) to the scene author (`WindowSceneAuthor` in
 // `CompositorWindowScene`). This is the live, sole scene authority for
 // managed windows.
 //
@@ -18,13 +18,13 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowScene
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import Layers
 internal import LinuxPrimitives
 import Tracy
 
 import struct RenderModel.TextureHandle
-import struct NucleusGraphics.BufferPixelSize
+import struct BitmeadowGraphics.BufferPixelSize
 
 @MainActor
 final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
@@ -46,7 +46,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// geometry, content, and order.
     private let author: WindowSceneAuthor
     private let model: RouterModel
-    private var server: NucleusCompositorServer { model.server }
+    private var server: BitmeadowCompositorServer { model.server }
     private let injectedRenderService: (any CompositorRenderService)?
     private var reportedAuthorFailures: Set<String> = []
 
@@ -131,7 +131,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         } catch {
             let key = "\(operation):\(surfaceID.map(String.init) ?? "global"): \(error)"
             if reportedAuthorFailures.insert(key).inserted {
-                NucleusLogger(subsystem: "scene-feeder").error(key)
+                BitmeadowLogger(subsystem: "scene-feeder").error(key)
             }
             return false
         }
@@ -427,7 +427,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// presentations report on.
     private static func logResize(_ surfaceID: UInt32, _ step: String) {
         let ms = Double(LinuxMonotonicClock.nowNanoseconds()) / 1_000_000
-        NucleusLogger(subsystem: "scene-feeder").info(
+        BitmeadowLogger(subsystem: "scene-feeder").info(
             "surface \(surfaceID): resize snapshot \(step) at \(String(format: "%.1f", ms)) ms")
     }
 
@@ -683,7 +683,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     }
 
     /// Publish a surface's freshly-uploaded GPU content (an client surface id) as its
-    /// backing-layer content. Replaces option-b's `nucleus_render_layer_set_content`
+    /// backing-layer content. Replaces option-b's `bitmeadow_render_layer_set_content`
     /// `@c` round-trip with a direct author call — the author resolves the surface's
     /// backing layer from its scene map.
     func surfaceContent(

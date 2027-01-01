@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// The same list for the display fixtures and the independent pixel oracle.
 /// Extra views subdivide one static square at fixed depth. Extra rows move

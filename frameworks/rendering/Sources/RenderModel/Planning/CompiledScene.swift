@@ -1,4 +1,4 @@
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 
 /// One scene as a frame's walk reads it. It shares the publication's pages
 /// and never changes, so frames of different displays walk it on any thread

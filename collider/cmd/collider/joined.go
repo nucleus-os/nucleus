@@ -27,14 +27,14 @@ func joinedCommand() *cobra.Command {
 			"look in the product store for the release of the packages it tested, with " +
 			"the check that SwiftPM resolves it. An earlier push kept both when nothing " +
 			"they are made from has changed since. INDEX then receives the index the " +
-			"Nucleus CLI finds this run's packages by, and nothing is left to join. " +
+			"Bitmeadow CLI finds this run's packages by, and nothing is left to join. " +
 			"Otherwise write no file: collider ci assemble --rehearse joins them. A " +
 			"push that lacks a platform is always joined, since what it leaves out is " +
 			"told with the newest version that carries it. Nothing is built.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			revisions, err := firstParents(ctx, os.Getenv("NUCLEUS_WORKSPACE_ROOT"), 1)
+			revisions, err := firstParents(ctx, os.Getenv("BITMEADOW_WORKSPACE_ROOT"), 1)
 			if err != nil {
 				return err
 			}

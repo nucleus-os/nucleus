@@ -2,7 +2,7 @@ import Foundation  // FileHandle.standardError reports benchmark failures.
 import BenchmarkSupport
 
 @main
-struct NucleusHeadlessBenchmarks {
+struct BitmeadowHeadlessBenchmarks {
     @MainActor
     static func main() async {
         do {
@@ -19,7 +19,7 @@ struct NucleusHeadlessBenchmarks {
             try await BenchmarkProgram.run(
                 workloads: workloads,
                 arguments: Array(CommandLine.arguments.dropFirst()),
-                productName: "NucleusHeadlessBenchmarks")
+                productName: "BitmeadowHeadlessBenchmarks")
         } catch {
             FileHandle.standardError.write(Data("benchmark error: \(error)\n".utf8))
             exit(1)

@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Wheel detents, and the two different things scrolling has to serve.
 ///

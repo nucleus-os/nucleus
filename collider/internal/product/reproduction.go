@@ -17,8 +17,8 @@ import (
 // repetition. The record's type sets its signed subject apart from the
 // product's own, so neither proof stands in for the other.
 const (
-	reproductionType     = "application/vnd.nucleus.task-reproduction"
-	reproducedAnnotation = "dev.nucleus.reproduced"
+	reproductionType     = "application/vnd.bitmeadow.task-reproduction"
+	reproducedAnnotation = "cloud.bitmeadow.reproduced"
 )
 
 func reproductionTag(key string) (string, error) {

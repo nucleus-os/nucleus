@@ -5,12 +5,12 @@ Experimental once from an absolute path to the restored Linux installation
 (Steam app 1493710, public build 27263902, Experimental 11.0-20261209).
 The [fixture](../../windows_proton_linux_test.go) copies the launcher,
 Wine, default prefix, DXVK and VKD3D-Proton into
-`.nucleus/windows-proton/<tree SHA-256>`. It excludes local settings,
+`.bitmeadow/windows-proton/<tree SHA-256>`. It excludes local settings,
 locks and the Steam fixup timestamp. Inspect the new depot and update
 the build and digest together when advancing Experimental.
 
 ```sh
-NUCLEUS_WINDOWS_PROTON_SOURCE="/absolute/path/to/Proton - Experimental" collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProton$'
+BITMEADOW_WINDOWS_PROTON_SOURCE="/absolute/path/to/Proton - Experimental" collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProton$'
 ```
 
 Execution rechecks the cached tree on each lease and fails if it is
@@ -20,7 +20,7 @@ Python, display tools and the GPU driver still come from the host.
 Select only build steps to work without the runner.
 
 ```sh
-NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run TestWindowsProbe
+BITMEADOW_WINDOWS_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run TestWindowsProbe
 ```
 
 ## Provisioning record
@@ -32,12 +32,12 @@ comparison executables private. On Linux x86_64 use Swiftly with Swift
 Microsoft license, run from `collider/`.
 
 ```sh
-NUCLEUS_WINDOWS_PROVISION=1 XWIN_ACCEPT_LICENSE=1 collider --go-tool test -timeout 1h -count=1 -v ./internal/fixture -run '^TestWindowsProvision$'
+BITMEADOW_WINDOWS_PROVISION=1 XWIN_ACCEPT_LICENSE=1 collider --go-tool test -timeout 1h -count=1 -v ./internal/fixture -run '^TestWindowsProvision$'
 ```
 
 [Provisioning](../../windows_provision_linux_test.go) stages
 the SDK under a temporary directory and renames it to
-`.nucleus/windows-cross` after extraction. A repeat checks the expected
+`.bitmeadow/windows-cross` after extraction. A repeat checks the expected
 paths. Collider verifies downloads by SHA-256. xwin uses a fixed package
 manifest and its own payload cache. The extraction tools are pinned Ubuntu
 packages unpacked locally. No host installation is required for them.
@@ -62,7 +62,7 @@ packages unpacked locally. No host installation is required for them.
   `OCIdl.h`, `LZExpand.h` and `Imm32.lib` to the lowercase files.
 - Emit COFF objects with Swift and link with `lld-link` explicitly.
   The Linux Swift driver selected gold for the executable. Use a separate
-  NucleusInput DLL and its import library to exercise the module boundary.
+  BitmeadowInput DLL and its import library to exercise the module boundary.
 
 ## Execution evidence
 
@@ -86,8 +86,8 @@ observes the capture's release after clearing the callback. The Swift
 WinSDK fixture checks window creation, client resize, minimize, restore
 and destruction on the private display.
 
-Enable the separate C++ Vulkan probe with `NUCLEUS_WINDOWS_VULKAN=1` and
-`NUCLEUS_TEST_DRM_RENDER_NODE` set to the designated NVIDIA render node.
+Enable the separate C++ Vulkan probe with `BITMEADOW_WINDOWS_VULKAN=1` and
+`BITMEADOW_TEST_DRM_RENDER_NODE` set to the designated NVIDIA render node.
 The test restricts device mounts and selects the NVIDIA ICD. With GLX
 disabled, Proton raised an exception in the Unix call for
 `vkGetPhysicalDeviceSurfaceSupportKHR`. Enable GLX and select Mesa EGL
@@ -96,7 +96,7 @@ submits a solid clear to a FIFO swapchain and checks presentation status.
 It verifies a timeline semaphore signal and 64 KiB of shared data after
 export and import through opaque Win32 handles in one process.
 
-Set `NUCLEUS_WINDOWS_ARTIFACTS` to a fresh absolute output directory to
+Set `BITMEADOW_WINDOWS_ARTIFACTS` to a fresh absolute output directory to
 retain each executable and its fixture DLL alongside the run's logged
 SHA-256 values. Use the same bytes with the matching Swift and MSVC
 runtimes for a native Windows comparison. The control returns 37.
@@ -120,7 +120,7 @@ After a change to Dispatch or the runner, repeat the three controls in
 fresh private prefixes and require every nested Proton check to run.
 
 ```sh
-NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=3 -failfast -v ./internal/fixture -run '^TestWindowsProbe$/^(DispatchMain|AsyncControl|Foundation)$'
+BITMEADOW_WINDOWS_PROBE=1 collider --go-tool test -count=3 -failfast -v ./internal/fixture -run '^TestWindowsProbe$/^(DispatchMain|AsyncControl|Foundation)$'
 ```
 
 [DispatchMain](DispatchMain.cpp) sends work to the global queue and
@@ -131,7 +131,7 @@ thread handoff even when the lock cycle does not occur. The Swift checks
 require the detached result and the Foundation JSON round trip.
 
 WineDbg's break-in thread also blocked on the loader lock. With
-`NUCLEUS_WINDOWS_WATCH=stacks`, a [desktop parent](SchedulingStacks.cpp)
+`BITMEADOW_WINDOWS_WATCH=stacks`, a [desktop parent](SchedulingStacks.cpp)
 launches the child in the same disposable sandbox, waits eight seconds
 and on timeout walks its threads with DbgHelp before failing. Use this
 diagnostic separately from normal execution. Resolve Wine offsets against

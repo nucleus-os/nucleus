@@ -1,9 +1,9 @@
 import Glibc
 import CompositorWaylandRuntime
 import RenderServerTestSupport
-import NucleusUI
+import BitmeadowUI
 import WindowClientRuntime
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 
 @testable import WindowClientPasteboard
@@ -13,13 +13,13 @@ import Testing
 struct DataControlClientServerTests {
     @MainActor
     private final class Peer {
-        let client: NucleusDesktopConnection
-        let seat: NucleusDesktopSeat
-        var pasteboard: NucleusDesktopPasteboardAdapter
+        let client: BitmeadowDesktopConnection
+        let seat: BitmeadowDesktopSeat
+        var pasteboard: BitmeadowDesktopPasteboardAdapter
 
         init(
             runtime: WaylandRouterRuntime,
-            limits: NucleusDesktopTransferLimits = NucleusDesktopTransferLimits()
+            limits: BitmeadowDesktopTransferLimits = BitmeadowDesktopTransferLimits()
         ) throws {
             var sockets = [Int32](repeating: -1, count: 2)
             let socketResult = unsafe socketpair(
@@ -36,23 +36,23 @@ struct DataControlClientServerTests {
                     "server could not adopt fixture client")
             }
             client = try #require(
-                NucleusDesktopConnection(
+                BitmeadowDesktopConnection(
                     connectedFileDescriptor: sockets[1]))
             try synchronizeFixture(client, runtime)
-            seat = try #require(NucleusDesktopSeat(client: client))
+            seat = try #require(BitmeadowDesktopSeat(client: client))
             pasteboard = try #require(
-                NucleusDesktopPasteboardAdapter(
+                BitmeadowDesktopPasteboardAdapter(
                     client: client,
                     seat: seat,
                     limits: limits))
         }
 
         func rebindPasteboard(
-            limits: NucleusDesktopTransferLimits = NucleusDesktopTransferLimits()
+            limits: BitmeadowDesktopTransferLimits = BitmeadowDesktopTransferLimits()
         ) throws {
             pasteboard.shutdown()
             pasteboard = try #require(
-                NucleusDesktopPasteboardAdapter(
+                BitmeadowDesktopPasteboardAdapter(
                     client: client,
                     seat: seat,
                     limits: limits))
@@ -95,11 +95,11 @@ struct DataControlClientServerTests {
         destination.pasteboard.shutdown()
         #expect(
             source.pasteboard.resourceCounts
-                == NucleusDesktopPasteboardResourceCounts(
+                == BitmeadowDesktopPasteboardResourceCounts(
                     offers: 0, sources: 0, devices: 0, transfers: 0))
         #expect(
             destination.pasteboard.resourceCounts
-                == NucleusDesktopPasteboardResourceCounts(
+                == BitmeadowDesktopPasteboardResourceCounts(
                     offers: 0, sources: 0, devices: 0, transfers: 0))
     }
 
@@ -110,7 +110,7 @@ struct DataControlClientServerTests {
         let source = try Peer(runtime: runtime)
         let destination = try Peer(
             runtime: runtime,
-            limits: NucleusDesktopTransferLimits(maximumBytes: 32))
+            limits: BitmeadowDesktopTransferLimits(maximumBytes: 32))
         pump(runtime, peers: [source, destination])
 
         try await source.pasteboard.writeString(String(repeating: "x", count: 64))
@@ -234,7 +234,7 @@ struct DataControlClientServerTests {
     }
 
     private func readResult(
-        from pasteboard: NucleusDesktopPasteboardAdapter
+        from pasteboard: BitmeadowDesktopPasteboardAdapter
     ) async -> Result<String?, PasteboardFailure> {
         do {
             return .success(try await pasteboard.readString())
@@ -244,7 +244,7 @@ struct DataControlClientServerTests {
     }
 
     private func processReadyTransfers(
-        _ pasteboard: NucleusDesktopPasteboardAdapter
+        _ pasteboard: BitmeadowDesktopPasteboardAdapter
     ) {
         for descriptor in pasteboard.pollDescriptors {
             var pollDescriptor = pollfd(
@@ -255,7 +255,7 @@ struct DataControlClientServerTests {
             guard ready > 0 else { continue }
             pasteboard.processPollResult(
                 token: descriptor.token,
-                result: NucleusWindowClientPollResult(
+                result: BitmeadowWindowClientPollResult(
                     revents: pollDescriptor.revents),
                 nowNanoseconds: 1)
         }

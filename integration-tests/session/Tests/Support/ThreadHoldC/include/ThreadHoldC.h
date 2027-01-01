@@ -14,10 +14,10 @@ extern "C" {
 // The calling thread traces the stopped one. It alone can let it go, and the
 // kernel does so when the calling thread ends. The kernel allows this for a
 // descendant of the calling process.
-int nucleus_hold_idle_thread(pid_t process, pid_t thread);
+int bitmeadow_hold_idle_thread(pid_t process, pid_t thread);
 
 // Lets a thread go that this thread holds.
-void nucleus_release_thread(pid_t thread);
+void bitmeadow_release_thread(pid_t thread);
 
 #ifdef __cplusplus
 }

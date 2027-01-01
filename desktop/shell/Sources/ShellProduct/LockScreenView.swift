@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// What a password attempt produced. The view never decides this itself — it
 /// hands the attempt to an authenticator and renders the answer.
@@ -33,7 +33,7 @@ package protocol LockAuthenticator: AnyObject {
 
 /// The session lock screen: a prompt, a secure password field, and a status line.
 ///
-/// Authored entirely against NucleusUI's public API, in the product tier. It
+/// Authored entirely against BitmeadowUI's public API, in the product tier. It
 /// owns no Wayland, render, or authentication vocabulary — the lock *protocol*
 /// is the runtime's job and the credential check is the authenticator's. This
 /// view's whole responsibility is presenting the prompt and reporting attempts.

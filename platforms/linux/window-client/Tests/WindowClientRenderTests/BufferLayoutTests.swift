@@ -1,4 +1,4 @@
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 
 @testable import WindowClientRender
@@ -13,14 +13,14 @@ private let format: UInt32 = 0x3432_5241
 
 private func tranche(
     _ device: UInt64, _ modifiers: [UInt64], scanout: Bool = false
-) -> NucleusDesktopDmaBufTranche {
-    NucleusDesktopDmaBufTranche(
-        formats: modifiers.map { NucleusDesktopDmaBufFormat(format: format, modifier: $0) },
+) -> BitmeadowDesktopDmaBufTranche {
+    BitmeadowDesktopDmaBufTranche(
+        formats: modifiers.map { BitmeadowDesktopDmaBufFormat(format: format, modifier: $0) },
         targetDevice: device, isScanout: scanout)
 }
 
 private func layout(
-    _ tranches: [NucleusDesktopDmaBufTranche], renderable: [UInt64] = [0x10, 0x11],
+    _ tranches: [BitmeadowDesktopDmaBufTranche], renderable: [UInt64] = [0x10, 0x11],
     copiesToLinear: Bool = true
 ) -> WaylandBufferPresenter.Layout? {
     WaylandBufferPresenter.layout(

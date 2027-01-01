@@ -8,7 +8,7 @@ on:
         default: false
 
 concurrency:
-  group: nucleus-cli-delivery
+  group: bitmeadow-cli-delivery
   cancel-in-progress: false
 
 permissions:
@@ -43,16 +43,16 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/publish-nucleus-cli.py plan
+        run: python3 tools/publish-bitmeadow-cli.py plan
       - name: Test and package the selected revision
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
           # The offline CLI dependency check also loads modules exclusive to other hosts.
           tools/collider --go-tool mod download
-          tools/collider --go-tool test ./cmd/nucleus ./cmd/nucleuspackage ./internal/nucleusbuild ./internal/nucleusdoctor ./internal/nucleusinstall ./internal/nucleusrun ./internal/sdkcandidate ./internal/winprovision
-          tools/collider --go-tool run ./cmd/nucleuspackage -version "$VERSION"
-          cd ".nucleus/cli/$VERSION"
+          tools/collider --go-tool test ./cmd/bitmeadow ./cmd/bitmeadowpackage ./internal/bitmeadowbuild ./internal/bitmeadowdoctor ./internal/bitmeadowinstall ./internal/bitmeadowrun ./internal/sdkcandidate ./internal/winprovision
+          tools/collider --go-tool run ./cmd/bitmeadowpackage -version "$VERSION"
+          cd ".bitmeadow/cli/$VERSION"
           jq -e --arg sha "$GITHUB_SHA" '.revision == $sha' manifest.json
           jq -r '.artifacts[] | "\(.sha256)  \(.file)"' manifest.json | sha256sum --check
           echo "CANDIDATE=$PWD" >> "$GITHUB_ENV"
@@ -62,21 +62,21 @@ jobs:
         with:
           subject-path: |
             ${{ env.CANDIDATE }}/manifest.json
-            ${{ env.CANDIDATE }}/nucleus-*
+            ${{ env.CANDIDATE }}/bitmeadow-*
       - name: Check the detached bundle before staging
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           cd "$CANDIDATE"
           cp "$BUNDLE" provenance.json
-          for file in manifest.json nucleus-*; do
+          for file in manifest.json bitmeadow-*; do
             gh attestation verify "$file" --bundle provenance.json --repo bitmeadowhq/bitmeadow \
               --signer-workflow bitmeadowhq/bitmeadow/.github/workflows/cli-candidate.yml \
               --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: nucleus-cli-${{ steps.plan.outputs.version }}
+          name: bitmeadow-cli-${{ steps.plan.outputs.version }}
           path: ${{ env.CANDIDATE }}
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -89,17 +89,17 @@ jobs:
     needs: candidate
     if: github.run_attempt == 1
     runs-on: ubuntu-26.04
-    environment: nucleus-sdk
+    environment: bitmeadow-sdk
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          sparse-checkout: tools/publish-nucleus-cli.py
+          sparse-checkout: tools/publish-bitmeadow-cli.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: nucleus-cli-${{ needs.candidate.outputs.version }}
+          name: bitmeadow-cli-${{ needs.candidate.outputs.version }}
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -108,8 +108,8 @@ jobs:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         with:
-          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
-          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
+          client-id: ${{ vars.BITMEADOW_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.BITMEADOW_SDK_PUBLISHER_PRIVATE_KEY }}
           repositories: cli
           permission-contents: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && 'write' || 'read' }}
       - name: Verify the candidate and publish only an approved change
@@ -118,7 +118,7 @@ jobs:
           PREVIOUS: ${{ needs.candidate.outputs.previous }}
           APPROVED: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' }}
           INSTALLER: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
-        run: python3 tools/publish-nucleus-cli.py publish
+        run: python3 tools/publish-bitmeadow-cli.py publish
 
   verify:
     needs: [candidate, publish]

@@ -97,7 +97,7 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if report == nil {
 		report = NewReport(nil, false)
 	}
-	runs := filepath.Join(workspace, ".nucleus", "runs")
+	runs := filepath.Join(workspace, ".bitmeadow", "runs")
 	if err := os.MkdirAll(runs, 0700); err != nil {
 		return nil, err
 	}

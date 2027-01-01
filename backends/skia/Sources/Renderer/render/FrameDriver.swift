@@ -1,6 +1,6 @@
 package import FrameExecution
-package import NucleusGraphics
-internal import NucleusRendering
+package import BitmeadowGraphics
+internal import BitmeadowRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -23,13 +23,13 @@ import Glibc
 /// it and fills another. The composer does so for the paintings.
 @safe package final class FrameDriver {
     let resourceHost: SwiftResourceHost
-    let context: nucleus.skia.GraphiteContext
+    let context: bitmeadow.skia.GraphiteContext
     /// Whether each pass of a timed submission is timed too.
     package let timesPasses: Bool
     /// Only a window timing probe pays for a clock read around every paint.
     package internal(set) var timesPaintings = false
     /// Records paintings and uploads. Only the driver snaps it.
-    package let recorder: nucleus.skia.Recorder
+    package let recorder: bitmeadow.skia.Recorder
     /// The bound on all that is kept for frames, by the composer too. What
     /// Graphite keeps for its own use has a budget of its own.
     package let storage: ImageStorage
@@ -52,7 +52,7 @@ import Glibc
     /// `limits` bound the images made for frames. A device of unknown memory
     /// is taken for a small one.
     init?(
-        context: nucleus.skia.GraphiteContext,
+        context: bitmeadow.skia.GraphiteContext,
         clients: ClientImages,
         resourceHost: SwiftResourceHost,
         wakeSink: any AsyncRenderWakeSink,
@@ -74,7 +74,7 @@ import Glibc
         // Pass timestamps change the command stream. Ordinary system traces
         // and Tracy captures leave it alone, including after device recovery.
         #if canImport(Glibc)
-        if Trace.enabled, let requested = unsafe getenv("NUCLEUS_TRACE_PASSES"),
+        if Trace.enabled, let requested = unsafe getenv("BITMEADOW_TRACE_PASSES"),
             unsafe String(cString: requested) == "1"
         {
             timesPasses = unsafe context.timeRenderPasses()
@@ -122,9 +122,9 @@ import Glibc
     /// could not make a recording of it. Settling `storage` is left to the
     /// composer.
     package func submitContent(
-        _ submit: (nucleus.skia.GraphiteContext, nucleus.skia.Recording) ->
-            nucleus.skia.SubmissionResult
-    ) -> nucleus.skia.SubmissionResult? {
+        _ submit: (bitmeadow.skia.GraphiteContext, bitmeadow.skia.Recording) ->
+            bitmeadow.skia.SubmissionResult
+    ) -> bitmeadow.skia.SubmissionResult? {
         let recording = unsafe recorder.snapRecording()
         guard unsafe recording.isValid() else {
             settleContent(isSubmitted: false)
@@ -178,7 +178,7 @@ import Glibc
         var time = SubmissionTime()
         if timesPasses {
             // The bridge times no submission of more passes than this.
-            var passes = [nucleus.skia.RenderPassTime](repeating: .init(), count: 64)
+            var passes = [bitmeadow.skia.RenderPassTime](repeating: .init(), count: 64)
             var destination = passes.mutableSpan
             let count = unsafe context.completedSubmissionPassTimes(serial, &destination)
             time.passes = passes.prefix(Int(count)).map {

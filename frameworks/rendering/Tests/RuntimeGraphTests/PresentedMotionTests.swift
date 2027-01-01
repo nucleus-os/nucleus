@@ -1,8 +1,8 @@
 @testable import RenderModel
-import NucleusGeometry
+import BitmeadowGeometry
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A desktop's own motions, drawn from what the UI last published while it is
 /// busy for half a second.

@@ -33,7 +33,7 @@ func fakeDRM(t *testing.T, nodes map[string][2]string) string {
 }
 
 func TestExternalDisplayIsExplicitAndOnlyOnTheOwnSeat(t *testing.T) {
-	const name = "NUCLEUS_TEST_WAYLAND_DISPLAY"
+	const name = "BITMEADOW_TEST_WAYLAND_DISPLAY"
 	seat := Lane{OwnSeat: true}
 	t.Setenv("WAYLAND_DISPLAY", "wayland-1")
 	t.Setenv(name, "wayland-1")

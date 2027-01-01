@@ -7,14 +7,14 @@ import FoundationInternationalization
 
 /// For synchronous benchmark drivers that run to process exit on this thread.
 package func pinBenchmarkThread() throws -> Int32 {
-    let cpu = nucleus_benchmark_pin_thread()
+    let cpu = bitmeadow_benchmark_pin_thread()
     guard cpu >= 0 else { throw BenchmarkFailure.semantic("could not pin benchmark thread") }
     return cpu
 }
 
 #if PUBLICATION_PHASES
 package func benchmarkAllocationCount() -> UInt64 {
-    nucleus_benchmark_allocation_count()
+    bitmeadow_benchmark_allocation_count()
 }
 #endif
 
@@ -25,8 +25,8 @@ package struct BenchmarkResourceSnapshot: Sendable, Equatable {
     package var openFileDescriptors: UInt64
 
     package static func capture() throws -> Self {
-        var raw = nucleus_benchmark_resource_snapshot()
-        guard unsafe nucleus_benchmark_capture_resources(&raw) == 0 else {
+        var raw = bitmeadow_benchmark_resource_snapshot()
+        guard unsafe bitmeadow_benchmark_capture_resources(&raw) == 0 else {
             throw BenchmarkFailure.semantic(
                 "could not capture Linux process resource counters")
         }
@@ -442,7 +442,7 @@ enum BenchmarkReportWriter {
 
     private static func humanSummary(_ report: BenchmarkReport) -> String {
         var lines = [
-            "Nucleus headless benchmarks",
+            "Bitmeadow headless benchmarks",
             "schema=\(report.metricSchema) architecture=\(report.environment.architecture) "
                 + "configuration=\(report.environment.buildConfiguration)",
         ]
@@ -513,7 +513,7 @@ package enum BenchmarkProgram {
             iterations: options.iterations
         ).run(workloads)
         let report = BenchmarkReport(
-            metricSchema: "nucleus.headless.v3",
+            metricSchema: "bitmeadow.headless.v3",
             deterministicSeedPolicy:
                 "Every workload uses the recorded fixed seed; repeated structural "
                 + "samples must be byte-for-byte equivalent.",
@@ -521,7 +521,7 @@ package enum BenchmarkProgram {
                 architecture: architecture,
                 buildConfiguration: buildConfiguration,
                 swiftToolchain: ProcessInfo.processInfo.environment[
-                    "NUCLEUS_BENCHMARK_SWIFT_VERSION"] ?? "unknown"),
+                    "BITMEADOW_BENCHMARK_SWIFT_VERSION"] ?? "unknown"),
             metricSemantics: .init(
                 resourceMeasurements:
                     "Per-iteration glibc allocator live/mapped bytes, process "

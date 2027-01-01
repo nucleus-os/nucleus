@@ -6,7 +6,7 @@ begin with the portable stack.
 
 ## Invariant
 
-A screen is an identifiable destination inside a Nucleus window. Nucleus
+A screen is an identifiable destination inside a Bitmeadow window. Bitmeadow
 owns the navigation history, retained content and transitions. The platform
 owns the window, system gestures, application lifecycle and system UI.
 Ordinary navigation keeps the window's rendering surface and presentation
@@ -14,9 +14,9 @@ clock. A push, pop or in-window sheet creates no activity, fragment, native
 view controller, swapchain or render thread.
 
 Use the existing [application ownership](application-framework-architecture.md)
-and [view model](ui/ui-authoring-model.md). A stack is a NucleusUI container
+and [view model](ui/ui-authoring-model.md). A stack is a BitmeadowUI container
 that can be a window root or a child of another view. Applications can
-continue to use a plain root. Start with Swift through `import Nucleus`.
+continue to use a plain root. Start with Swift through `import Bitmeadow`.
 Keep the implementation independent of NitroUI, the desktop shell and the
 compositor's workspace navigation.
 
@@ -24,7 +24,7 @@ compositor's workspace navigation.
 
 [Android SDK Phase 2](../distribution/android-sdk-and-samples-plan.md#phase-2--prove-an-isolated-android-sdk-build)
 uses a single app-owned entry with no platform handles.
-[WindowGroup](../../frameworks/application/Sources/NucleusApp/WindowGroup.swift)
+[WindowGroup](../../frameworks/application/Sources/BitmeadowApp/WindowGroup.swift)
 materializes a root inside the window's rendering context. The host starts
 the application once. A window normally owns one presentation surface.
 Recreating that surface can replace the render generation while the window,
@@ -54,7 +54,7 @@ A typed destination owns its occurrence in the path. Introducing another
 controller hierarchy would require a demonstrated containment need.
 
 After the isolated build, implement one typed Swift path and destination
-lookup in NucleusUI. Give every occurrence its own stable identity, even
+lookup in BitmeadowUI. Give every occurrence its own stable identity, even
 when two entries have equal route values. Build content on the main actor
 in the window's context. Push, pop and replace the path atomically.
 Resolve missing destinations before committing. Serialize reentrant requests
@@ -64,7 +64,7 @@ Retain covered state, including scroll position, selection and the prior
 focus target. Suspend covered input and accessibility actions. End pointer
 capture and resolve text composition through the existing responder path.
 Restore focus only if the target still belongs to the revealed subtree.
-Expose optional Nucleus-drawn titles and back controls. Applications can
+Expose optional Bitmeadow-drawn titles and back controls. Applications can
 draw their own chrome or omit it entirely.
 
 **Gate.** An external Swift consumer pushes the same route twice, edits

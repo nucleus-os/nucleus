@@ -1,5 +1,5 @@
 import Foundation
-import NucleusInput
+import BitmeadowInput
 
 @main
 struct AsyncInput {

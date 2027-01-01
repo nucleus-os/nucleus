@@ -49,7 +49,7 @@ type RunInfo struct {
 }
 
 func History(workspace string) ([]RunInfo, error) {
-	return history(filepath.Join(workspace, ".nucleus", "runs"))
+	return history(filepath.Join(workspace, ".bitmeadow", "runs"))
 }
 
 func history(root string) ([]RunInfo, error) {
@@ -177,7 +177,7 @@ func OpenLog(workspace, id, task string) (io.ReadCloser, error) {
 	if !filepath.IsLocal(id) || filepath.Base(id) != id || id == "." {
 		return nil, fmt.Errorf("invalid run ID %q", id)
 	}
-	dir := filepath.Join(workspace, ".nucleus", "runs", id)
+	dir := filepath.Join(workspace, ".bitmeadow", "runs", id)
 	var plan Plan
 	if err := readJSON(filepath.Join(dir, "plan.json"), &plan); err != nil {
 		return nil, err

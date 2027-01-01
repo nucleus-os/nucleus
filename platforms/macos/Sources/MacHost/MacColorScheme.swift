@@ -1,9 +1,9 @@
-// The Mac's appearance as a NucleusUI colour scheme. The host reads the
+// The Mac's appearance as a BitmeadowUI colour scheme. The host reads the
 // effective appearance, the accent colour, and the accessibility display options
 // whenever any of them changes.
 
 #if os(macOS)
-package import NucleusUI
+package import BitmeadowUI
 
 /// The system appearance values the colour scheme derives from.
 package struct MacAppearanceInput: Sendable, Equatable {

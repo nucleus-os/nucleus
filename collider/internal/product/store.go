@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	productType = "application/vnd.nucleus.task-product"
-	configType  = "application/vnd.nucleus.task-product.config.v1+json"
+	productType = "application/vnd.bitmeadow.task-product"
+	configType  = "application/vnd.bitmeadow.task-product.config.v1+json"
 )
 
 type Metadata struct {

@@ -47,7 +47,7 @@ func protonCommand() *cobra.Command {
 			if !slices.Contains(roots, executable) || graph.Module(executable).Kind != framework.Executable {
 				return fmt.Errorf("%s is no Windows executable the checkout declares", executable)
 			}
-			node, err := testlane.RenderNode(cmp.Or(renderNode, os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")))
+			node, err := testlane.RenderNode(cmp.Or(renderNode, os.Getenv("BITMEADOW_TEST_DRM_RENDER_NODE")))
 			if err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ func protonCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
 			if options.Repository, err = productRepository(repositoryName); err != nil {
 				return err
@@ -106,7 +106,7 @@ func protonCommand() *cobra.Command {
 		},
 	}
 	flags := command.Flags()
-	flags.StringVar(&renderNode, "render-node", "", "DRM render node of the GPU to render on (default: NUCLEUS_TEST_DRM_RENDER_NODE, else the GPU driving the console)")
+	flags.StringVar(&renderNode, "render-node", "", "DRM render node of the GPU to render on (default: BITMEADOW_TEST_DRM_RENDER_NODE, else the GPU driving the console)")
 	flags.IntVar(&dpi, "dpi", 0, "Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/bitmeadowhq/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")

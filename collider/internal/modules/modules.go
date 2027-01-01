@@ -1,4 +1,4 @@
-// Package modules declares what Nucleus is made of: its modules, the
+// Package modules declares what Bitmeadow is made of: its modules, the
 // third-party packages and modules it imports, and the libraries it ships.
 //
 // It holds declarations and nothing that runs a build. No recipe imports
@@ -13,18 +13,18 @@ import (
 	. "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
-// Products are the libraries Nucleus ships, the roots every platform builds
+// Products are the libraries Bitmeadow ships, the roots every platform builds
 // beside its tests and executables.
 var Products = []Import{
-	Only("Nucleus", Linux, MacOS, Android, Windows), Only("NucleusGPU", Linux, MacOS, Android, Windows), Only("NucleusFoundation", Linux, MacOS, Android, Windows),
-	Only("NucleusGPUView", Linux, MacOS, Android, Windows), Only("NucleusDesktop", Linux), Only("NucleusSessionProtocol", Linux),
+	Only("Bitmeadow", Linux, MacOS, Android, Windows), Only("BitmeadowGPU", Linux, MacOS, Android, Windows), Only("BitmeadowFoundation", Linux, MacOS, Android, Windows),
+	Only("BitmeadowGPUView", Linux, MacOS, Android, Windows), Only("BitmeadowDesktop", Linux), Only("BitmeadowSessionProtocol", Linux),
 }
 
-// Declared is everything declared: Nucleus's modules after the third-party
+// Declared is everything declared: Bitmeadow's modules after the third-party
 // modules they import.
 func Declared() Declarations {
 	return Declarations{
-		Modules:  append(slices.Clone(ThirdParty), Nucleus...),
+		Modules:  append(slices.Clone(ThirdParty), Bitmeadow...),
 		Products: slices.Clone(Products),
 		Packages: slices.Clone(Packages),
 	}

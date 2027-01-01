@@ -1,5 +1,5 @@
 package import FrameExecution
-package import NucleusRendering
+package import BitmeadowRendering
 package import RenderModel
 import SkiaGraphiteBridge
 
@@ -44,7 +44,7 @@ extension ImageDecodeQueue {
             case .success(let fileDescriptor):
                 defer { closeEncodedFile(fileDescriptor) }
                 return mapMetadata(
-                    nucleus.skia.probeEncodedImageFileDescriptor(
+                    bitmeadow.skia.probeEncodedImageFileDescriptor(
                         fileDescriptor))
             }
         case .encoded(let bytes):
@@ -55,7 +55,7 @@ extension ImageDecodeQueue {
                 return .failure(.limitExceeded)
             }
             return mapMetadata(
-                nucleus.skia.probeEncodedImageMemory(bytes.span))
+                bitmeadow.skia.probeEncodedImageMemory(bytes.span))
         }
     }
 
@@ -73,7 +73,7 @@ extension ImageDecodeQueue {
             case .success(let fileDescriptor):
                 defer { closeEncodedFile(fileDescriptor) }
                 return mapDecode(
-                    nucleus.skia.decodeEncodedImageFileDescriptor(
+                    bitmeadow.skia.decodeEncodedImageFileDescriptor(
                         fileDescriptor,
                         bounds.width,
                         bounds.height))
@@ -89,7 +89,7 @@ extension ImageDecodeQueue {
                 return .failure(targetFailure(source))
             }
             return mapDecode(
-                nucleus.skia.decodeEncodedImageMemory(
+                bitmeadow.skia.decodeEncodedImageMemory(
                     bytes.span,
                     bounds.width,
                     bounds.height))
@@ -166,7 +166,7 @@ extension ImageDecodeQueue {
     }
 
     private static func mapMetadata(
-        _ metadata: nucleus.skia.EncodedImageMetadata
+        _ metadata: bitmeadow.skia.EncodedImageMetadata
     ) -> Result<ImageMetadata, ImageDecodeFailure> {
         guard metadata.isSuccess() else {
             return .failure(mapFailure(metadata.status))
@@ -179,7 +179,7 @@ extension ImageDecodeQueue {
     }
 
     private static func mapDecode(
-        _ decoded: nucleus.skia.RasterDecodeResult
+        _ decoded: bitmeadow.skia.RasterDecodeResult
     ) -> Result<DecodedImage, ImageDecodeFailure> {
         guard decoded.isSuccess() else {
             return .failure(mapFailure(decoded.status))
@@ -188,7 +188,7 @@ extension ImageDecodeQueue {
     }
 
     private static func mapFailure(
-        _ status: nucleus.skia.RasterDecodeStatus
+        _ status: bitmeadow.skia.RasterDecodeStatus
     ) -> ImageDecodeFailure {
         switch status {
         case .unreadableInput:

@@ -43,7 +43,7 @@ preserves third-party terms and does not alter earlier distributions.
 
 Revision `d425d750` applied Apache-2.0 to all original sources.
 The owner subsequently specified GPL-3.0-only for both desktop products.
-This applies to NucleusCompositor, NucleusShell, the shell PAM helper
+This applies to BitmeadowCompositor, BitmeadowShell, the shell PAM helper
 and original code in `desktop/compositor/`, except its `tools/`, and
 `desktop/shell/`. Prior grants remain in place. Shared frameworks, client
 bindings and session infrastructure retain their separate terms.

@@ -1,7 +1,7 @@
 import Foundation
-import NucleusPresentation
-import NucleusSynchronization
-internal import NucleusUI
+import BitmeadowPresentation
+import BitmeadowSynchronization
+internal import BitmeadowUI
 
 /// Collect resize stages on the display lane. Each interval owns its own
 /// history so late presentation feedback never moves to the next interval.

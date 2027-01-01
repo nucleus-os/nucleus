@@ -1,5 +1,5 @@
-internal import NucleusConfig
-internal import NucleusSessionProtocol
+internal import BitmeadowConfig
+internal import BitmeadowSessionProtocol
 
 extension CompositorRuntime {
     func receiveConfigurationPublication() {

@@ -1,11 +1,11 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 import Glibc
 import SkiaGraphiteBridge
 import Testing
 import Vulkan
 import VulkanC
 
-import NucleusGraphics
+import BitmeadowGraphics
 @testable import Renderer
 @testable import RendererVulkan
 

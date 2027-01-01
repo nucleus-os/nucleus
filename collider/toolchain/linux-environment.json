@@ -41,7 +41,7 @@
       },
       "files": {
         "etc/group": "root:x:0:\nbuild:x:1000:\n",
-        "etc/hosts": "127.0.0.1 localhost nucleus\n",
+        "etc/hosts": "127.0.0.1 localhost bitmeadow\n",
         "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files dns\n",
         "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nbuild:x:1000:1000:build:/home/build:/bin/sh\n"
       }

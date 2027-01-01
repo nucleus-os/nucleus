@@ -31,7 +31,7 @@ import (
 // whatever an interrupted resolution left in a slot goes when the next one
 // claims it.
 func claimOutputs(workspace string) (string, func(), error) {
-	root := filepath.Join(workspace, ".nucleus", "outputs")
+	root := filepath.Join(workspace, ".bitmeadow", "outputs")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", nil, err
 	}

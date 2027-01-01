@@ -20,7 +20,7 @@ struct ThreadHold {
         /// its process.
         var threadName: String {
             switch self {
-            case .renderer, .desktop: "nucleus-render"
+            case .renderer, .desktop: "bitmeadow-render"
             case .display(let node):
                 // The kernel keeps 15 bytes of a thread's name.
                 String(("display-" + (node as NSString).lastPathComponent).prefix(15))
@@ -76,7 +76,7 @@ struct ThreadHold {
                 let deadline = monotonicNS() + 10_000_000_000
                 var result: Int32 = 0
                 while result == 0, monotonicNS() < deadline {
-                    result = nucleus_hold_idle_thread(process, thread)
+                    result = bitmeadow_hold_idle_thread(process, thread)
                     if result == 0 { usleep(200) }
                 }
                 guard result == 1 else {
@@ -90,7 +90,7 @@ struct ThreadHold {
                 let hold = ThreadHold(startNs: monotonicNS())
                 stopped.resume(returning: hold)
                 hold.end.wait()
-                nucleus_release_thread(thread)
+                bitmeadow_release_thread(thread)
             }
         }
     }

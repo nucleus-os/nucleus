@@ -1,8 +1,8 @@
 #if os(Windows)
-package import NucleusPresentation
-import NucleusRendering
-import NucleusDiagnostics
-import NucleusSynchronization
+package import BitmeadowPresentation
+import BitmeadowRendering
+import BitmeadowDiagnostics
+import BitmeadowSynchronization
 import RenderModel
 import WinSDK
 import WindowsGraphicsLoader
@@ -277,7 +277,7 @@ struct WindowsBatch: Sendable {
         /// swapchains form. Only an owner of the current ones consumes the
         /// bridge's pending work.
         func run() {
-            nucleus_windows_graphics_loader()
+            bitmeadow_windows_graphics_loader()
             while let windows = bridge.launchWindows() {
                 if let device = WindowsVulkanDevice(resourceHost: resources, wake: bridge),
                     let owner = WindowsRenderOwner(bridge: bridge, device: device),
@@ -287,7 +287,7 @@ struct WindowsBatch: Sendable {
                     return
                 }
                 if bridge.matches(windows) {
-                    NucleusLogger(subsystem: "windows-render").error(
+                    BitmeadowLogger(subsystem: "windows-render").error(
                         "no Vulkan device presents to every launch window")
                     return
                 }

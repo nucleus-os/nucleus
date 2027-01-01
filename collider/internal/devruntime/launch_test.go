@@ -19,13 +19,13 @@ func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"session", "--output-scale", "1.5", "--vulkan-validation",
-		"--xwayland", "/usr/bin/Xwayland", "--", "/prefix/bin/NucleusCompositor", "--extra"}
+		"--xwayland", "/usr/bin/Xwayland", "--", "/prefix/bin/BitmeadowCompositor", "--extra"}
 	if path != "/prefix/bin/nucomp" || !slices.Equal(args, want) {
 		t.Fatalf("got %s %q", path, args)
 	}
 	launch.Valgrind = "/logs/valgrind.log"
 	_, args, _ = launch.Command("/prefix")
-	if i := slices.Index(args, "--"); args[i+1] != "valgrind" || args[len(args)-2] != "/prefix/bin/NucleusCompositor" {
+	if i := slices.Index(args, "--"); args[i+1] != "valgrind" || args[len(args)-2] != "/prefix/bin/BitmeadowCompositor" {
 		t.Fatalf("valgrind does not wrap the compositor: %q", args)
 	}
 	if _, _, err := (Launch{Scale: 0}).Command("/prefix"); err == nil {

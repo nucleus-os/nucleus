@@ -1,9 +1,9 @@
 import Foundation
 internal import ShellProduct
 internal import ShellServices
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 #if canImport(FoundationInternationalization)
 import FoundationInternationalization
@@ -12,7 +12,7 @@ import FoundationInternationalization
 @MainActor
 struct NativeBarSurface {
     let outputID: UInt32
-    let layerSurface: NucleusDesktopLayerSurface
+    let layerSurface: BitmeadowDesktopLayerSurface
     let surfaceID: UInt
     let window: Window
     let product: ShellBarProduct
@@ -79,17 +79,17 @@ extension ShellHost {
                         forOutput: outputID)
                     barProduct.barView.thickness = Double(barHeight)
                     let window = Window(
-                        title: "Nucleus Bar",
+                        title: "Bitmeadow Bar",
                         role: .layer,
                         level: .shellChrome)
                     window.setContentView(barProduct.barView)
                     return (barProduct, window)
                 }
-            let config = NucleusDesktopLayerSurfaceConfiguration.shellBar(
+            let config = BitmeadowDesktopLayerSurfaceConfiguration.shellBar(
                 height: barHeight,
-                namespace: "nucleus-shell.bar.\(outputID)")
+                namespace: "bitmeadow-shell.bar.\(outputID)")
             guard
-                let layerSurface = NucleusDesktopLayerSurface(
+                let layerSurface = BitmeadowDesktopLayerSurface(
                     client: client,
                     config: config,
                     output: output)
@@ -228,7 +228,7 @@ extension ShellHost {
     // MARK: - Foreign toplevels
 
     func setupForeignToplevel() {
-        guard let manager = NucleusDesktopForeignToplevelManager(client: client) else {
+        guard let manager = BitmeadowDesktopForeignToplevelManager(client: client) else {
             productController?.updateWindows([])
             return
         }

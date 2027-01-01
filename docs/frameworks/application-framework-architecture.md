@@ -2,19 +2,19 @@
 
 ## Invariant
 
-Nucleus applications describe their controls and visual identity once.
-NucleusUI owns the native view hierarchy. Each host connects that hierarchy
+Bitmeadow applications describe their controls and visual identity once.
+BitmeadowUI owns the native view hierarchy. Each host connects that hierarchy
 to the operating system's windows, event loop, text input, accessibility
 and presentation. A Linux application is a Wayland client. It can run
-without the Nucleus compositor or its desktop shell.
+without the Bitmeadow compositor or its desktop shell.
 
 ## Ownership
 
 | Owner | Responsibility |
 | --- | --- |
-| Nucleus product | Select a platform host for application launch |
-| NucleusApp | Application vocabulary, launch sequence and scene lifecycle |
-| NucleusUI | View identity, layout, interaction, text editing and semantic state |
+| Bitmeadow product | Select a platform host for application launch |
+| BitmeadowApp | Application vocabulary, launch sequence and scene lifecycle |
+| BitmeadowUI | View identity, layout, interaction, text editing and semantic state |
 | Host | Native windows, platform events, input methods, clipboard, accessibility integration and frame targets |
 | Render infrastructure | Retained state, drawing, synchronization and presentation to the supplied target |
 
@@ -44,11 +44,11 @@ published SDK they exercise.
 
 ### Public surface review
 
-The baseline is [SDK 0.0.5](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.5).
+The baseline is [SDK 0.0.5](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.5).
 The table groups application-facing types by the decision an author makes.
 Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 
-| Nucleus surface | Apple reference | Decision and consumer check |
+| Bitmeadow surface | Apple reference | Decision and consumer check |
 | --- | --- | --- |
 | `App`, `Scene`, `SceneBuilder`, `WindowGroup` | SwiftUI scene declaration | Keep the small declarative entry point. Each window builds a retained root in its own context. Open two windows and verify independent focus and state. |
 | `Application`, `WindowScene`, `Window`, `Responder`, `Menu` | AppKit windows, first responder and command routing | Keep activation and key-window behavior with the host. Check the same action from a menu and keyboard through [desktop foundations](ui/bitmeadow-ui-desktop-foundations-plan.md). |
@@ -61,7 +61,7 @@ Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 | `View.animate`, `AnimationHandle`, `FrameRequest` | Core Animation model and presentation values, display links | Keep renderer interpolation separate from main-actor value updates. Value animations already have repeat and autoreverse. Check reduced motion, interruption and pause before expanding the retained API. |
 | `UIHostServices`, `WebResources`, package resources | Foundation bundles and application directories | Check a named image and a text file from one declared package. Preserve browser storage semantics and private directories. Do not expose a fictitious writable file URL. |
 
-Check the selected SDK before using new features. NucleusUI tracks model
+Check the selected SDK before using new features. BitmeadowUI tracks model
 reads with Swift Observation on native targets and today's single-threaded
 browser runtime. The [threaded application check](../platforms/web/web-platform-qualification.md#application-module-availability)
 uses the same registrar with pthread mutexes on wasm32.
@@ -88,11 +88,11 @@ shell. Android integrates the render core through its own lifecycle and
 surface host. These paths have different qualification coverage. Check
 the [execution index](../README.md#active-execution-plans) for outstanding
 capabilities and proposed platforms. The [NitroUI integration](nitro-ui/nitro-ui-native-integration-plan.md)
-describes future mixed authoring over NucleusUI.
+describes future mixed authoring over BitmeadowUI.
 
 ### Scene registration and attachment
 
-The [host lifetime](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
+The [host lifetime](../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift)
 owns one application, its ordered window group declarations and the next
 scene identity. Registration walks the body once and retains factories.
 Each attachment consumes an identity before invoking user code. The
@@ -109,7 +109,7 @@ when UIKit restores the same session.
 ### Returning application launch
 
 On Android the UI looper enters the consumer synchronously. The
-[launch scope](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
+[launch scope](../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift)
 belongs to one host and consumes it before constructing the app. A nested
 entry cannot take that host. Missing, repeated or failed launch tears
 down the attempted scenes and returns the error to the initiating host.
@@ -119,7 +119,7 @@ keeps the existing application and its root.
 ### Planned screen navigation
 
 The [application navigation plan](application-navigation-plan.md) places
-screen history and transitions inside the window's NucleusUI tree. Hosts
+screen history and transitions inside the window's BitmeadowUI tree. Hosts
 route system back, activation and native presentation to the window.
 Ordinary screen changes reuse its presentation surface. Surface replacement
 preserves the live hierarchy while window disconnect ends its lifetime.
@@ -127,7 +127,7 @@ preserves the live hierarchy while window disconnect ends its lifetime.
 ### Planned browser integration
 
 The [Web host](../platforms/web/bitmeadow-web-platform-plan.md#phase-3--return-control-to-the-host)
-uses the same NucleusApp lifecycle, NucleusUI tree and responder chain.
+uses the same BitmeadowApp lifecycle, BitmeadowUI tree and responder chain.
 Retain scene ownership when launch returns. A synchronous user activation
 can initiate an operation whose eventual success, denial or cancellation
 arrives after the scene changes. Revalidate identity on completion.

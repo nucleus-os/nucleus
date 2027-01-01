@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// The bar: three sections of widgets, with chrome drawn behind them.
 ///

@@ -49,7 +49,7 @@ func generateCommand() *cobra.Command {
 				}
 				selected = append(selected, catalog.Generators[index])
 			}
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			if skill {
 				if err := writeSkill(options.Workspace, renderSkill(cmd.Root())); err != nil {
 					return err

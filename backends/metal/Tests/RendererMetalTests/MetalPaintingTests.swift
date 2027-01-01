@@ -3,9 +3,9 @@ import EncodedImageTestSupport
 import Foundation
 import FrameExecution
 import Metal
-import NucleusGraphics
-import NucleusRendering
-import NucleusTypography
+import BitmeadowGraphics
+import BitmeadowRendering
+import BitmeadowTypography
 @testable import PaintingMetal
 import RenderModel
 @testable import Renderer

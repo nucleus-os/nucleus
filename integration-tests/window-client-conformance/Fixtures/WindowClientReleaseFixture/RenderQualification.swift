@@ -1,10 +1,10 @@
 #if os(Linux)
 import Dispatch
 import Glibc
-import NucleusApplicationEvents
-import NucleusSynchronization
-import NucleusWindowClientHost
-import NucleusWindowClientWayland
+import BitmeadowApplicationEvents
+import BitmeadowSynchronization
+import BitmeadowWindowClientHost
+import BitmeadowWindowClientWayland
 import RenderModel
 import WaylandClientDispatch
 import WindowClientRender
@@ -49,9 +49,9 @@ private final class Barriers: Sendable {
 }
 
 @MainActor
-private final class Receiver: NucleusDesktopSeatDelegate {
+private final class Receiver: BitmeadowDesktopSeatDelegate {
     var count = 0
-    func seat(_ seat: NucleusDesktopSeat, didProduce event: ApplicationInputEvent) {
+    func seat(_ seat: BitmeadowDesktopSeat, didProduce event: ApplicationInputEvent) {
         MainActor.preconditionIsolated()
         count += 1
     }
@@ -60,7 +60,7 @@ private final class Receiver: NucleusDesktopSeatDelegate {
 @MainActor
 func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
     guard let host = await makeHost(),
-        let seat = NucleusDesktopSeat(client: host.wayland)
+        let seat = BitmeadowDesktopSeat(client: host.wayland)
     else { fail("startup") }
     let renderer = host.renderer
     let receiver = Receiver()
@@ -70,10 +70,10 @@ func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
         layer
         ? nil
         : try? host.createWindow(
-            configuration: .init(title: "Render gate", applicationID: "org.nucleus.gate"))
+            configuration: .init(title: "Render gate", applicationID: "cloud.bitmeadow.gate"))
     let panel =
         layer
-        ? NucleusDesktopLayerSurface(
+        ? BitmeadowDesktopLayerSurface(
             client: client,
             config: .init(
                 layer: .top, anchor: [.top, .left, .right], width: 0, height: 64,
@@ -198,7 +198,7 @@ func qualifyRendering(layer: Bool, still: Bool) async -> Int32 {
 func presentSparseEdits() async -> Int32 {
     guard let host = await makeHost(),
         let window = try? host.createWindow(
-            configuration: .init(title: "Sparse edits", applicationID: "org.nucleus.sparse"))
+            configuration: .init(title: "Sparse edits", applicationID: "cloud.bitmeadow.sparse"))
     else { fail("startup") }
     let client = host.wayland
     let renderer = host.renderer

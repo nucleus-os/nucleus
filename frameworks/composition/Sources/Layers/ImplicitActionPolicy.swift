@@ -1,4 +1,4 @@
-package import NucleusComposition
+package import BitmeadowComposition
 
 package struct Settings: Sendable, Equatable {
     package var reduceMotion: Bool
@@ -28,7 +28,7 @@ package enum ImplicitActionTemplate: Sendable, Equatable {
 }
 
 package struct ImplicitActionEntry: Sendable, Equatable {
-    package typealias KeyPath = NucleusComposition.ImplicitActionKeyPath
+    package typealias KeyPath = BitmeadowComposition.ImplicitActionKeyPath
 
     package let role: LayerRole
     package let keyPath: KeyPath
@@ -86,11 +86,12 @@ package enum ImplicitActionPolicy {
         ]
     }
 
-    package static func rows(settings: Settings) -> [NucleusComposition.ImplicitActionRow] {
+    package static func rows(settings: Settings) -> [BitmeadowComposition.ImplicitActionRow] {
         entries(settings: settings).map(row)
     }
 
-    private static func row(_ entry: ImplicitActionEntry) -> NucleusComposition.ImplicitActionRow {
+    private static func row(_ entry: ImplicitActionEntry) -> BitmeadowComposition.ImplicitActionRow
+    {
         switch entry.template {
         case .spring(let mass, let stiffness, let damping):
             return .init(

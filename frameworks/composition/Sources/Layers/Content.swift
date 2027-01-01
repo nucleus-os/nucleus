@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// Each reference type below owns one host claim. The descriptor, cache
 /// and queued mutations share it until their last Swift reference drops.

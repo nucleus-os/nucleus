@@ -1,9 +1,9 @@
-import NucleusGraphics
+import BitmeadowGraphics
 import Layers
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// The producer seam: naming an image file from the view tier, and owning the
 /// registration that results.

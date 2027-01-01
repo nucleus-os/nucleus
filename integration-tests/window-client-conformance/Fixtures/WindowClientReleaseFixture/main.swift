@@ -1,7 +1,7 @@
 // Builds a window, a popup, a subsurface, a layer surface, and a session
 // lock with its lock surface, each surface with a
 // swapchain on a device with the Khronos validation layer, then releases
-// them and the desktop host in the order `NUCLEUS_RELEASE_ORDER` names. It
+// them and the desktop host in the order `BITMEADOW_RELEASE_ORDER` names. It
 // prints one `released` line with what the validation layer and the
 // compositor reported and exits 0 only when both reported nothing. A
 // release that reached a destroyed parent would crash instead.
@@ -11,27 +11,27 @@ import Foundation
 import Glibc
 import RendererVulkan
 import Vulkan
-import NucleusWindowClientContracts
-import NucleusWindowClientHost
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientHost
 import WindowClientRender
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import WaylandClient
 import WaylandClientDispatch
 
 @MainActor
 final class Held {
-    var host: NucleusDesktopHost?
-    var window: NucleusDesktopWindow?
-    var windowOutput: NucleusWindowClientRenderOutput?
-    var popup: NucleusDesktopPopup?
-    var popupOutput: NucleusWindowClientRenderOutput?
-    var subsurface: NucleusDesktopSubsurface?
-    var subsurfaceOutput: NucleusWindowClientRenderOutput?
-    var layer: NucleusDesktopLayerSurface?
-    var layerOutput: NucleusWindowClientRenderOutput?
-    var lock: NucleusDesktopSessionLock?
-    var lockSurface: NucleusDesktopSessionLockSurface?
-    var lockOutput: NucleusWindowClientRenderOutput?
+    var host: BitmeadowDesktopHost?
+    var window: BitmeadowDesktopWindow?
+    var windowOutput: BitmeadowWindowClientRenderOutput?
+    var popup: BitmeadowDesktopPopup?
+    var popupOutput: BitmeadowWindowClientRenderOutput?
+    var subsurface: BitmeadowDesktopSubsurface?
+    var subsurfaceOutput: BitmeadowWindowClientRenderOutput?
+    var layer: BitmeadowDesktopLayerSurface?
+    var layerOutput: BitmeadowWindowClientRenderOutput?
+    var lock: BitmeadowDesktopSessionLock?
+    var lockSurface: BitmeadowDesktopSessionLockSurface?
+    var lockOutput: BitmeadowWindowClientRenderOutput?
     /// The buffer that maps the window, which a popup's parent must be; it
     /// is not part of the release order.
     var mappingBuffer: WaylandProxy<WlBufferClient>?
@@ -64,16 +64,16 @@ func fail(_ message: String) -> Never {
 
 /// A host whose device the validation layer watches.
 @MainActor
-func makeHost() async -> NucleusDesktopHost? {
-    guard let wake = NucleusDesktopRenderWakeSink() else { return nil }
-    return await NucleusDesktopHost(
+func makeHost() async -> BitmeadowDesktopHost? {
+    guard let wake = BitmeadowDesktopRenderWakeSink() else { return nil }
+    return await BitmeadowDesktopHost(
         configuration: .init(enableVulkanValidation: true), asyncRenderWakeSink: wake)
 }
 
 /// Build every object into `Held`, so nothing else holds them once this
 /// returns.
 @MainActor
-func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
+func build() async -> (Held, BitmeadowDesktopConnection, VulkanValidationReport) {
     guard let host = await makeHost() else { fail("no desktop host") }
     let connection = host.wayland
     guard let validation = host.renderer.validation else {
@@ -81,7 +81,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
     }
     let renderer = host.renderer
     func output(_ surface: WaylandProxy<WlSurfaceClient>, _ width: Int32, _ height: Int32)
-        -> NucleusWindowClientRenderOutput
+        -> BitmeadowWindowClientRenderOutput
     {
         guard
             let output = renderer.addSurface(
@@ -94,7 +94,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
     let held = Held()
     do {
         let window = try host.createWindow(
-            configuration: .init(title: "Release", applicationID: "org.nucleus.release"))
+            configuration: .init(title: "Release", applicationID: "cloud.bitmeadow.release"))
         _ = roundtrip(connection)
         held.mappingBuffer = try map(window.surface, on: connection, width: 320, height: 240)
         try window.setContentGeometry(width: 320, height: 240)
@@ -106,7 +106,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
                 anchorHeight: 20))
         let subsurface = try host.createSubsurface(parent: window)
         guard
-            let layer = NucleusDesktopLayerSurface(
+            let layer = BitmeadowDesktopLayerSurface(
                 client: connection,
                 config: .init(
                     layer: .top, anchor: [.top, .left, .right], width: 0, height: 32,
@@ -116,7 +116,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
         _ = roundtrip(connection)
         // Releasing a held lock leaves the session locked; the compositor
         // keeps it until the client's connection ends.
-        guard let lock = NucleusDesktopSessionLock(client: connection) else {
+        guard let lock = BitmeadowDesktopSessionLock(client: connection) else {
             fail("no session lock manager")
         }
         var locked = false
@@ -155,7 +155,7 @@ func build() async -> (Held, NucleusDesktopConnection, VulkanValidationReport) {
 /// maps it.
 @MainActor
 func map(
-    _ surface: WaylandProxy<WlSurfaceClient>, on connection: NucleusDesktopConnection,
+    _ surface: WaylandProxy<WlSurfaceClient>, on connection: BitmeadowDesktopConnection,
     width: Int32, height: Int32
 ) throws -> WaylandProxy<WlBufferClient> {
     guard let shm = connection.shm else { fail("no wl_shm") }
@@ -197,7 +197,7 @@ final class FrameDone: WlCallbackEvents {
 /// Process everything sent so far and return the connection's protocol
 /// error, 0 when there is none.
 @MainActor
-func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
+func roundtrip(_ connection: BitmeadowDesktopConnection) -> Int32 {
     guard let barrier = try? connection.synchronize() else { return EIO }
     // This standalone fixture owns the pump. Bound its wait even if the
     // peer stops responding or keeps sending unrelated events.
@@ -225,12 +225,12 @@ func roundtrip(_ connection: NucleusDesktopConnection) -> Int32 {
 
 @MainActor
 func run() async -> Int32 {
-    if let role = ProcessInfo.processInfo.environment["NUCLEUS_RENDER_ROLE"] {
+    if let role = ProcessInfo.processInfo.environment["BITMEADOW_RENDER_ROLE"] {
         if role == "sparse" { return await presentSparseEdits() }
         return await qualifyRendering(layer: role == "layer", still: role == "still")
     }
-    guard let order = ProcessInfo.processInfo.environment["NUCLEUS_RELEASE_ORDER"] else {
-        fail("NUCLEUS_RELEASE_ORDER is not set")
+    guard let order = ProcessInfo.processInfo.environment["BITMEADOW_RELEASE_ORDER"] else {
+        fail("BITMEADOW_RELEASE_ORDER is not set")
     }
     let (held, connection, validation) = await build()
     guard roundtrip(connection) == 0 else { fail("the compositor rejected the setup") }
@@ -246,5 +246,5 @@ func run() async -> Int32 {
     return validation.errorCount == 0 && protocolError == 0 ? 0 : 1
 }
 
-NucleusDesktopHost.runMainLoop { await run() }
+BitmeadowDesktopHost.runMainLoop { await run() }
 #endif

@@ -1,4 +1,4 @@
-import NucleusGraphics
+import BitmeadowGraphics
 import RenderModel
 import Testing
 
@@ -11,7 +11,7 @@ import Testing
 @Suite struct ImageRegistrationBoundaryTests {
     private func makeBoundary() -> (host: SwiftResourceHost, registrar: any ImageRegistrar) {
         let host = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: host)
+        let bundle = BitmeadowAppHostBundle(resourceHost: host)
         return (host, bundle.imageRegistrar)
     }
 

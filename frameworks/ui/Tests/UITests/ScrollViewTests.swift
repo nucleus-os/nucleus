@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 extension ScrollView {
     /// Drag the content without a scene, as the scene delivers it to the

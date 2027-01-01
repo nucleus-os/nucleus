@@ -1,5 +1,5 @@
 package import FrameExecution
-package import NucleusRendering
+package import BitmeadowRendering
 package import RenderModel
 import SkiaGraphiteBridge
 
@@ -22,7 +22,7 @@ package protocol FrameComposer<Target>: AnyObject {
 
     /// Have the recording being made fill an image that paintings and frames
     /// both sample with `raster`.
-    func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage>
+    func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage>
 
     /// A new image with the pixels of `format`, which one copy fills and frames
     /// then sample. Its owner counts it.

@@ -1,10 +1,10 @@
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 
 @Suite struct ShellPreferencesTests {
     @Test func projectionsAssignPreferenceAndMechanismOwnership() {
-        var configuration = NucleusConfiguration.defaults
+        var configuration = BitmeadowConfiguration.defaults
         configuration.shell = ShellPreferences(
             cursorTheme: "Bibata-Modern-Ice",
             idleTimeoutSeconds: 90)
@@ -18,7 +18,7 @@ import Testing
     }
 
     @Test func invalidCursorAndIdlePreferencesAreRejected() {
-        var configuration = NucleusConfiguration.defaults
+        var configuration = BitmeadowConfiguration.defaults
         configuration.shell = ShellPreferences(
             cursorTheme: "",
             idleTimeoutSeconds: 0)
@@ -35,9 +35,9 @@ import Testing
     }
 
     @Test func partialShellPreferencesMergeOverDefaults() {
-        var part = NucleusConfigurationPart()
+        var part = BitmeadowConfigurationPart()
         part.shell = ShellPreferencesPart(cursorTheme: "Adwaita")
-        let resolved = NucleusConfiguration.defaults.applying(part)
+        let resolved = BitmeadowConfiguration.defaults.applying(part)
 
         #expect(resolved.shell.cursorTheme == "Adwaita")
         #expect(

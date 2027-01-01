@@ -7,7 +7,7 @@
 // (when a paint `.image` command references the handle). Registration therefore
 // works in a headless bring-up where no Graphite recorder exists.
 
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Where an image's bytes come from.
 package enum ImageContent: Equatable, Sendable {

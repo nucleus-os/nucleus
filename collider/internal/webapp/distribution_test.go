@@ -16,12 +16,12 @@ import PackageDescription
 let package = Package(name: "Client", dependencies: [
     .package(url: "` + sdkfixture.URL + `", exact: "` + sdkfixture.Version + `")
 ], targets: [
-    .executableTarget(name: "Client", dependencies: [.product(name: "Nucleus", package: "nucleus-sdk")])
+    .executableTarget(name: "Client", dependencies: [.product(name: "Bitmeadow", package: "bitmeadow-sdk")])
 ])
 `
 
 func TestWebDependencyMismatch(t *testing.T) {
-	dist := os.Getenv("NUCLEUS_WEB_PACKAGE")
+	dist := os.Getenv("BITMEADOW_WEB_PACKAGE")
 	if dist == "" {
 		t.Skip("requires extracted web.distribution")
 	}
@@ -39,7 +39,7 @@ func TestWebDependencyMismatch(t *testing.T) {
 		cmd := exec.CommandContext(t.Context(), "python3", filepath.Join(dist, "build.py"), "--offline", "--output", "site", "--sdk-version", sdkfixture.Version, "--sdk-revision", sdkfixture.Revision)
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "Expected nucleus-sdk "+sdkfixture.Version+" in Package.resolved") {
+		if err == nil || !strings.Contains(string(out), "Expected bitmeadow-sdk "+sdkfixture.Version+" in Package.resolved") {
 			t.Fatalf("unexpected result for conflicting pin: %s (%v)", out, err)
 		}
 	}

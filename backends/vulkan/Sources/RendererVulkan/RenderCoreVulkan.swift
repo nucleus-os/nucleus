@@ -4,15 +4,15 @@
 // `VulkanRenderGPU`.
 
 #if os(Linux) || os(Android) || os(Windows)
-package import NucleusRendering
-import NucleusDiagnostics
+package import BitmeadowRendering
+import BitmeadowDiagnostics
 package import RenderModel
 package import Renderer
 
 #if os(Linux)
 package import DmaBufLayout
 import Glibc
-package import NucleusGraphics
+package import BitmeadowGraphics
 #endif
 
 extension RenderCore where GPU == VulkanRenderGPU {
@@ -76,7 +76,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             planes: planes)
         guard clientSurfaceID != 0, allocation.hasValidLayout else {
             if acquireFenceFd >= 0 { close(acquireFenceFd) }
-            NucleusLogger(subsystem: "surface-texture").error(
+            BitmeadowLogger(subsystem: "surface-texture").error(
                 "failed stage=invalid-client-layout id=\(clientSurfaceID)")
             return false
         }
@@ -84,7 +84,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         if acquireFenceFd >= 0 {
             guard let imported = gpu.importClientAcquire(consumingSyncFd: acquireFenceFd)
             else {
-                NucleusLogger(subsystem: "surface-texture").error(
+                BitmeadowLogger(subsystem: "surface-texture").error(
                     "failed stage=acquire-semaphore-import id=\(clientSurfaceID)")
                 return false
             }

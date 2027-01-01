@@ -1,16 +1,16 @@
 package import Layers
-internal import NucleusGraphics
-package import NucleusUI
+internal import BitmeadowGraphics
+package import BitmeadowUI
 
-// The embedder-facing surface of NucleusUI.
+// The embedder-facing surface of BitmeadowUI.
 //
-// These are members NucleusUI declares `package` and this module re-exposes as
+// These are members BitmeadowUI declares `package` and this module re-exposes as
 // plain `public`. That indirection is the point: `package` access is scoped to
-// the `Nucleus` package by the compiler, so the only way to reach these from
+// the `Bitmeadow` package by the compiler, so the only way to reach these from
 // outside is to depend on *this* module — which is a line in Collider's
 // declarations that the build graph enforces and a reader can review.
 //
-// The alternative, marking them `@_spi` on NucleusUI directly, grants
+// The alternative, marking them `@_spi` on BitmeadowUI directly, grants
 // all-or-nothing access per group to anyone willing to write the import. That
 // is a speed bump, not a boundary.
 

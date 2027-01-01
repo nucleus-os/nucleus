@@ -68,7 +68,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func delayedConfigureAckReleasesOnlyTheSupersededPrefix() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let probe = ShellProbe(compositor: compositor)
@@ -126,7 +126,7 @@ extension WaylandProtocolConformanceTests {
 
     @Test(arguments: [UInt32(0), UInt32(2)])
     func onlyAnOutputFillingBackgroundSharesTheScreenEdges(layer: UInt32) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let probe = ShellProbe(compositor: compositor)
@@ -183,7 +183,7 @@ extension WaylandProtocolConformanceTests {
 
     @Test(arguments: [false, true])
     func configuredParentMapsAndPlacesPopup(layer: Bool) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let probe = ShellProbe(compositor: compositor)
@@ -389,7 +389,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func cursorAndActivationRequireTheSeatsOwnSerial() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let seat = graph.seat(display: router.display)
@@ -464,7 +464,7 @@ extension WaylandProtocolConformanceTests {
     }
 
     @Test func exportedParentConnectsDifferentClientsWithEqualWireIDs() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let probe = ShellAuxProbe()
@@ -516,7 +516,7 @@ extension WaylandProtocolConformanceTests {
 
     @Test(arguments: [UInt32(2), UInt32(3)])
     func outputNamesAndCompletionFollowBoundVersion(version: UInt32) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let output = WlOutput(
             state: testOutput(
                 id: 1, x: 50, y: 20, pixelWidth: 1920,

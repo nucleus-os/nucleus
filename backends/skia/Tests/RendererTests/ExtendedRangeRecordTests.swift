@@ -3,8 +3,8 @@ import Glibc
 #elseif canImport(Darwin)
 import Darwin
 #endif
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import EncodedImageTestSupport
 @testable import RenderModel
 import SkiaGraphiteBridge
@@ -82,7 +82,7 @@ import Testing
 
     @Test func aWideGamutImageIsRecordedAsExtendedRange() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
-        let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
+        let resident = unsafe bitmeadow.skia.makeRasterSurface(1, 1).snapshotImage()
         let manager = ImageResourceManager(
             decodeQueue: queue, uploadOperation: { _ in unsafe .made(SampledImage(resident)) })
         defer { manager.shutdown() }
@@ -115,7 +115,7 @@ import Testing
     /// so paint showing it needs an extended-range texture.
     @Test func aGainMappedImageIsRecordedAsExtendedRange() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
-        let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
+        let resident = unsafe bitmeadow.skia.makeRasterSurface(1, 1).snapshotImage()
         let manager = ImageResourceManager(
             decodeQueue: queue, uploadOperation: { _ in unsafe .made(SampledImage(resident)) })
         defer { manager.shutdown() }

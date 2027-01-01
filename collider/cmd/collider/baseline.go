@@ -52,7 +52,7 @@ func baselineCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
 			if options.Repository, err = productRepository(repositoryName); err != nil {
 				return err

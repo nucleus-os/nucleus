@@ -1,14 +1,14 @@
-import NucleusConfig
-internal import NucleusSessionProtocol
+import BitmeadowConfig
+internal import BitmeadowSessionProtocol
 internal import ShellProduct
 internal import ShellServices
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 struct NativeFeedbackSurface {
-    let layerSurface: NucleusDesktopLayerSurface
+    let layerSurface: BitmeadowDesktopLayerSurface
     let surfaceID: UInt
     let outputID: UInt32
     let logicalOrigin: Point
@@ -78,21 +78,21 @@ extension ShellHost {
                         })
                 }
                 let window = Window(
-                    title: "Nucleus Shell Feedback",
+                    title: "Bitmeadow Shell Feedback",
                     role: .layer,
                     level: .criticalOverlay)
                 window.setContentView(view)
                 return (view, window)
             }
         _ = view
-        let layerSurface = NucleusDesktopLayerSurface(
+        let layerSurface = BitmeadowDesktopLayerSurface(
             client: client,
             config: .shellFeedback(
                 width: width,
                 height: height,
                 marginTop: localY,
                 marginLeft: localX,
-                namespace: "nucleus-shell.feedback"),
+                namespace: "bitmeadow-shell.feedback"),
             output: output)
         guard let layerSurface else { return }
         let surfaceID = surfaceRegistry.register(
@@ -137,7 +137,7 @@ extension ShellHost {
 
     private func feedbackOutput(
         for state: ShellFeedbackState
-    ) -> NucleusDesktopOutput? {
+    ) -> BitmeadowDesktopOutput? {
         let ordered = client.outputs.values.sorted {
             $0.registryName < $1.registryName
         }

@@ -1,8 +1,8 @@
 // A single target walk resolves inherited properties and emits visible operations.
 // Standalone consumers can supply a tree directly for a one-shot evaluation.
 
-internal import struct NucleusGeometry.Rect
-internal import struct NucleusGraphics.Color
+internal import struct BitmeadowGeometry.Rect
+internal import struct BitmeadowGraphics.Color
 
 extension CompiledView {
     package func buildFramePlan(

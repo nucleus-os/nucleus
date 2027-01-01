@@ -1,10 +1,10 @@
-// Skia-backed text/font backend for Nucleus.
+// Skia-backed text/font backend for Bitmeadow.
 //
 // This file builds SkParagraphs for the transitional C text ABI. Retained
 // paragraph handles are owned by the shared substrate text registry.
 
-#include <nucleus/text/TextRegistry.hpp>
-#include <nucleus/text/TextLayoutBuilder.hpp>
+#include <bitmeadow/text/TextRegistry.hpp>
+#include <bitmeadow/text/TextLayoutBuilder.hpp>
 
 #include "include/core/SkColor.h"
 #include "include/core/SkCanvas.h"
@@ -56,7 +56,7 @@ void interopVoid(Body &&body) noexcept
 }
 
 static sk_sp<SkUnicode> getTextUnicode() {
-    return nucleus::text::sharedUnicode();
+    return bitmeadow::text::sharedUnicode();
 }
 
 static int skiaFontWeight(uint32_t weight) {
@@ -65,47 +65,47 @@ static int skiaFontWeight(uint32_t weight) {
 
 static int skiaFontWidth(uint32_t width) {
     switch (width) {
-        case nucleus::text::FontWidthCompressed: return SkFontStyle::kExtraCondensed_Width;
-        case nucleus::text::FontWidthCondensed: return SkFontStyle::kCondensed_Width;
-        case nucleus::text::FontWidthExpanded: return SkFontStyle::kExpanded_Width;
-        case nucleus::text::FontWidthStandard:
+        case bitmeadow::text::FontWidthCompressed: return SkFontStyle::kExtraCondensed_Width;
+        case bitmeadow::text::FontWidthCondensed: return SkFontStyle::kCondensed_Width;
+        case bitmeadow::text::FontWidthExpanded: return SkFontStyle::kExpanded_Width;
+        case bitmeadow::text::FontWidthStandard:
         default: return SkFontStyle::kNormal_Width;
     }
 }
 
 static SkFontStyle::Slant skiaFontSlant(uint32_t slant) {
     switch (slant) {
-        case nucleus::text::FontSlantItalic: return SkFontStyle::kItalic_Slant;
-        case nucleus::text::FontSlantOblique: return SkFontStyle::kOblique_Slant;
-        case nucleus::text::FontSlantUpright:
+        case bitmeadow::text::FontSlantItalic: return SkFontStyle::kItalic_Slant;
+        case bitmeadow::text::FontSlantOblique: return SkFontStyle::kOblique_Slant;
+        case bitmeadow::text::FontSlantUpright:
         default: return SkFontStyle::kUpright_Slant;
     }
 }
 
-static uint32_t nucleusFontWeight(const SkFontStyle& style) {
+static uint32_t bitmeadowFontWeight(const SkFontStyle& style) {
     return static_cast<uint32_t>(std::clamp(style.weight(), 1, 1000));
 }
 
-static uint32_t nucleusFontWidth(const SkFontStyle& style) {
+static uint32_t bitmeadowFontWidth(const SkFontStyle& style) {
     const int width = style.width();
-    if (width <= SkFontStyle::kExtraCondensed_Width) return nucleus::text::FontWidthCompressed;
-    if (width < SkFontStyle::kNormal_Width) return nucleus::text::FontWidthCondensed;
-    if (width > SkFontStyle::kNormal_Width) return nucleus::text::FontWidthExpanded;
-    return nucleus::text::FontWidthStandard;
+    if (width <= SkFontStyle::kExtraCondensed_Width) return bitmeadow::text::FontWidthCompressed;
+    if (width < SkFontStyle::kNormal_Width) return bitmeadow::text::FontWidthCondensed;
+    if (width > SkFontStyle::kNormal_Width) return bitmeadow::text::FontWidthExpanded;
+    return bitmeadow::text::FontWidthStandard;
 }
 
-static uint32_t nucleusFontSlant(const SkFontStyle& style) {
+static uint32_t bitmeadowFontSlant(const SkFontStyle& style) {
     switch (style.slant()) {
-        case SkFontStyle::kItalic_Slant: return nucleus::text::FontSlantItalic;
-        case SkFontStyle::kOblique_Slant: return nucleus::text::FontSlantOblique;
+        case SkFontStyle::kItalic_Slant: return bitmeadow::text::FontSlantItalic;
+        case SkFontStyle::kOblique_Slant: return bitmeadow::text::FontSlantOblique;
         case SkFontStyle::kUpright_Slant:
-        default: return nucleus::text::FontSlantUpright;
+        default: return bitmeadow::text::FontSlantUpright;
     }
 }
 
 static sk_sp<SkTypeface> matchTextTypeface(const std::string& family_name, uint32_t weight, uint32_t width, uint32_t slant) {
     const SkFontStyle style(skiaFontWeight(weight), skiaFontWidth(width), skiaFontSlant(slant));
-    auto collection = nucleus::text::sharedFontCollection();
+    auto collection = bitmeadow::text::sharedFontCollection();
     if (!collection) return nullptr;
     std::vector<SkString> families;
     if (!family_name.empty()) families.emplace_back(family_name.c_str());
@@ -127,13 +127,13 @@ static uint32_t copyFontName(uint8_t* dst, const SkString& name) {
     return static_cast<uint32_t>(len);
 }
 
-static skia::textlayout::TextAlign skiaTextAlign(nucleus::text::TextAlignment alignment) {
+static skia::textlayout::TextAlign skiaTextAlign(bitmeadow::text::TextAlignment alignment) {
     switch (alignment) {
-        case nucleus::text::TextAlignment::Center:
+        case bitmeadow::text::TextAlignment::Center:
             return skia::textlayout::TextAlign::kCenter;
-        case nucleus::text::TextAlignment::Trailing:
+        case bitmeadow::text::TextAlignment::Trailing:
             return skia::textlayout::TextAlign::kEnd;
-        case nucleus::text::TextAlignment::Leading:
+        case bitmeadow::text::TextAlignment::Leading:
         default:
             return skia::textlayout::TextAlign::kStart;
     }
@@ -147,11 +147,11 @@ static SkColor skiaColor(float red, float green, float blue, float alpha) {
         static_cast<U8CPU>(std::clamp(blue, 0.0f, 1.0f) * 255.0f + 0.5f));
 }
 
-static SkColor skiaColor(const nucleus::text::TextStyle& text_style) {
+static SkColor skiaColor(const bitmeadow::text::TextStyle& text_style) {
     return skiaColor(text_style.red, text_style.green, text_style.blue, text_style.alpha);
 }
 
-static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle& text_style)
+static skia::textlayout::TextStyle skiaTextStyle(const bitmeadow::text::TextStyle& text_style)
 {
     using namespace skia::textlayout;
 
@@ -204,7 +204,7 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
     if (!text_style.fontFamily.empty()) {
         families.emplace_back(text_style.fontFamily.c_str(), text_style.fontFamily.size());
     } else {
-        for (const char* family : nucleus::text::defaultFontFamilies()) {
+        for (const char* family : bitmeadow::text::defaultFontFamilies()) {
             families.emplace_back(family);
         }
     }
@@ -218,27 +218,27 @@ static skia::textlayout::TextStyle skiaTextStyle(const nucleus::text::TextStyle&
 }
 
 static skia::textlayout::ParagraphStyle skiaParagraphStyle(
-    const nucleus::text::ParagraphStyle& paragraph_style,
+    const bitmeadow::text::ParagraphStyle& paragraph_style,
     const skia::textlayout::TextStyle& default_text_style)
 {
     using namespace skia::textlayout;
 
     ParagraphStyle paragraph;
     paragraph.turnHintingOff();
-    paragraph.setTextDirection(paragraph_style.direction == nucleus::text::ParagraphDirection::Rtl
+    paragraph.setTextDirection(paragraph_style.direction == bitmeadow::text::ParagraphDirection::Rtl
         ? TextDirection::kRtl : TextDirection::kLtr);
     paragraph.setTextAlign(skiaTextAlign(paragraph_style.alignment));
     if (paragraph_style.maximumNumberOfLines > 0) {
         paragraph.setMaxLines(paragraph_style.maximumNumberOfLines);
     }
-    if (paragraph_style.ellipsizeTail || paragraph_style.ellipsisMode == nucleus::text::EllipsisMode::End) {
+    if (paragraph_style.ellipsizeTail || paragraph_style.ellipsisMode == bitmeadow::text::EllipsisMode::End) {
         paragraph.setEllipsis(u"\u2026");
     }
     paragraph.setTextStyle(default_text_style);
     return paragraph;
 }
 
-static bool firstStrongIsRtl(const std::vector<nucleus::text::TextRun>& runs) {
+static bool firstStrongIsRtl(const std::vector<bitmeadow::text::TextRun>& runs) {
     for (const auto& run : runs) {
         const char* cursor = run.text.data();
         const char* end = cursor + run.text.size();
@@ -272,18 +272,18 @@ static void appendParagraphText(
 }
 
 static std::unique_ptr<skia::textlayout::Paragraph> buildParagraphRuns(
-    const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style)
+    const std::vector<bitmeadow::text::TextRun>& runs,
+    const bitmeadow::text::ParagraphStyle& paragraph_style)
 {
     using namespace skia::textlayout;
 
-    nucleus::text::TextStyle fallback_style{};
-    const nucleus::text::TextStyle& first_style = runs.empty() ? fallback_style : runs.front().style;
+    bitmeadow::text::TextStyle fallback_style{};
+    const bitmeadow::text::TextStyle& first_style = runs.empty() ? fallback_style : runs.front().style;
     TextStyle default_style = skiaTextStyle(first_style);
     ParagraphStyle paragraph = skiaParagraphStyle(paragraph_style, default_style);
-    if (paragraph_style.direction == nucleus::text::ParagraphDirection::Automatic)
+    if (paragraph_style.direction == bitmeadow::text::ParagraphDirection::Automatic)
         paragraph.setTextDirection(firstStrongIsRtl(runs) ? TextDirection::kRtl : TextDirection::kLtr);
-    auto builder = ParagraphBuilder::make(paragraph, nucleus::text::sharedFontCollection(), getTextUnicode());
+    auto builder = ParagraphBuilder::make(paragraph, bitmeadow::text::sharedFontCollection(), getTextUnicode());
     if (!builder) return nullptr;
     for (const auto& run : runs) {
         TextStyle style = skiaTextStyle(run.style);
@@ -292,7 +292,7 @@ static std::unique_ptr<skia::textlayout::Paragraph> buildParagraphRuns(
     return builder->Build();
 }
 
-static bool sameTextStyle(const nucleus::text::TextStyle& lhs, const nucleus::text::TextStyle& rhs) {
+static bool sameTextStyle(const bitmeadow::text::TextStyle& lhs, const bitmeadow::text::TextStyle& rhs) {
     return lhs.fontFamily == rhs.fontFamily && lhs.locale == rhs.locale
         && lhs.pointSize == rhs.pointSize && lhs.lineHeight == rhs.lineHeight
         && lhs.baselineShift == rhs.baselineShift
@@ -305,7 +305,7 @@ static bool sameTextStyle(const nucleus::text::TextStyle& lhs, const nucleus::te
 }
 
 static void appendTextRun(
-    std::vector<nucleus::text::TextRun>* runs, nucleus::text::TextRun run)
+    std::vector<bitmeadow::text::TextRun>* runs, bitmeadow::text::TextRun run)
 {
     if (run.text.empty()) return;
     if (!runs->empty() && sameTextStyle(runs->back().style, run.style)) {
@@ -315,17 +315,17 @@ static void appendTextRun(
     }
 }
 
-static std::vector<nucleus::text::TextRun> sliceTextRuns(
-    const std::vector<nucleus::text::TextRun>& runs, size_t begin, size_t end)
+static std::vector<bitmeadow::text::TextRun> sliceTextRuns(
+    const std::vector<bitmeadow::text::TextRun>& runs, size_t begin, size_t end)
 {
-    std::vector<nucleus::text::TextRun> result;
+    std::vector<bitmeadow::text::TextRun> result;
     size_t offset = 0;
     for (const auto& run : runs) {
         const size_t run_end = offset + run.text.size();
         const size_t slice_begin = std::max(begin, offset);
         const size_t slice_end = std::min(end, run_end);
         if (slice_begin < slice_end) {
-            nucleus::text::TextRun slice = run;
+            bitmeadow::text::TextRun slice = run;
             slice.text = run.text.substr(slice_begin - offset, slice_end - slice_begin);
             appendTextRun(&result, std::move(slice));
         }
@@ -348,17 +348,17 @@ static std::vector<uint32_t> graphemeBreakOffsets(const std::string& text) {
     return offsets;
 }
 
-static std::vector<nucleus::text::TextRun> ellipsizedTextRuns(
-    const std::vector<nucleus::text::TextRun>& runs,
+static std::vector<bitmeadow::text::TextRun> ellipsizedTextRuns(
+    const std::vector<bitmeadow::text::TextRun>& runs,
     size_t text_size,
     const std::vector<uint32_t>& breaks,
     size_t keep,
-    nucleus::text::EllipsisMode mode)
+    bitmeadow::text::EllipsisMode mode)
 {
-    if (mode == nucleus::text::EllipsisMode::Start) {
+    if (mode == bitmeadow::text::EllipsisMode::Start) {
         auto result = sliceTextRuns(runs, breaks[breaks.size() - 1 - keep], text_size);
-        nucleus::text::TextRun ellipsis = result.empty()
-            ? (runs.empty() ? nucleus::text::TextRun{} : runs.back())
+        bitmeadow::text::TextRun ellipsis = result.empty()
+            ? (runs.empty() ? bitmeadow::text::TextRun{} : runs.back())
             : result.front();
         ellipsis.text = "\xE2\x80\xA6";
         result.insert(result.begin(), std::move(ellipsis));
@@ -369,9 +369,9 @@ static std::vector<nucleus::text::TextRun> ellipsizedTextRuns(
     const size_t right = keep / 2;
     auto result = sliceTextRuns(runs, 0, breaks[left]);
     auto suffix = sliceTextRuns(runs, breaks[breaks.size() - 1 - right], text_size);
-    nucleus::text::TextRun ellipsis = !result.empty()
+    bitmeadow::text::TextRun ellipsis = !result.empty()
         ? result.back()
-        : (!suffix.empty() ? suffix.front() : nucleus::text::TextRun{});
+        : (!suffix.empty() ? suffix.front() : bitmeadow::text::TextRun{});
     ellipsis.text = "\xE2\x80\xA6";
     appendTextRun(&result, std::move(ellipsis));
     for (auto& run : suffix) appendTextRun(&result, std::move(run));
@@ -380,14 +380,14 @@ static std::vector<nucleus::text::TextRun> ellipsizedTextRuns(
 
 /// The advance of the runs on one line, or infinite if they cannot be built.
 static float singleLineAdvance(
-    const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style)
+    const std::vector<bitmeadow::text::TextRun>& runs,
+    const bitmeadow::text::ParagraphStyle& paragraph_style)
 {
-    nucleus::text::ParagraphStyle probe_style = paragraph_style;
+    bitmeadow::text::ParagraphStyle probe_style = paragraph_style;
     probe_style.width = 0.0f;
     probe_style.maximumNumberOfLines = 0;
     probe_style.ellipsizeTail = false;
-    probe_style.ellipsisMode = nucleus::text::EllipsisMode::None;
+    probe_style.ellipsisMode = bitmeadow::text::EllipsisMode::None;
     auto paragraph = buildParagraphRuns(runs, probe_style);
     if (!paragraph) return std::numeric_limits<float>::infinity();
     paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
@@ -398,15 +398,15 @@ static float singleLineAdvance(
 /// the width, which are what the paragraph lays out within. `span` receives
 /// the whole widths that keep the same graphemes: every candidate that was
 /// tried fits or overflows each of them alike.
-static std::vector<nucleus::text::TextRun> truncateTextRuns(
-    const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style,
-    nucleus::text::WidthSpan* span)
+static std::vector<bitmeadow::text::TextRun> truncateTextRuns(
+    const std::vector<bitmeadow::text::TextRun>& runs,
+    const bitmeadow::text::ParagraphStyle& paragraph_style,
+    bitmeadow::text::WidthSpan* span)
 {
     const float limit = std::floor(paragraph_style.width);
     float widest_fit = 0.0f;
     float narrowest_overflow = std::numeric_limits<float>::infinity();
-    const auto fits = [&](const std::vector<nucleus::text::TextRun>& candidate) {
+    const auto fits = [&](const std::vector<bitmeadow::text::TextRun>& candidate) {
         const float advance = singleLineAdvance(candidate, paragraph_style);
         if (advance <= limit) {
             widest_fit = std::max(widest_fit, advance);
@@ -415,7 +415,7 @@ static std::vector<nucleus::text::TextRun> truncateTextRuns(
         narrowest_overflow = std::min(narrowest_overflow, advance);
         return false;
     };
-    const auto finish = [&](std::vector<nucleus::text::TextRun> result) {
+    const auto finish = [&](std::vector<bitmeadow::text::TextRun> result) {
         span->from = std::max(1.0f, std::ceil(widest_fit));
         span->below = std::ceil(narrowest_overflow);
         return result;
@@ -440,26 +440,26 @@ static std::vector<nucleus::text::TextRun> truncateTextRuns(
 
 /// `span` is left empty unless the runs were cut here for the width.
 static std::unique_ptr<skia::textlayout::Paragraph> makeParagraphRuns(
-    const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style,
-    nucleus::text::WidthSpan* span = nullptr)
+    const std::vector<bitmeadow::text::TextRun>& runs,
+    const bitmeadow::text::ParagraphStyle& paragraph_style,
+    bitmeadow::text::WidthSpan* span = nullptr)
 {
-    const bool custom_ellipsis = paragraph_style.ellipsisMode == nucleus::text::EllipsisMode::Start
-        || paragraph_style.ellipsisMode == nucleus::text::EllipsisMode::Middle;
+    const bool custom_ellipsis = paragraph_style.ellipsisMode == bitmeadow::text::EllipsisMode::Start
+        || paragraph_style.ellipsisMode == bitmeadow::text::EllipsisMode::Middle;
     if (!custom_ellipsis || paragraph_style.width <= 0.0f || paragraph_style.maximumNumberOfLines > 1) {
         return buildParagraphRuns(runs, paragraph_style);
     }
-    nucleus::text::WidthSpan cut{};
+    bitmeadow::text::WidthSpan cut{};
     auto truncated = truncateTextRuns(runs, paragraph_style, &cut);
     if (span) *span = cut;
-    nucleus::text::ParagraphStyle final_style = paragraph_style;
+    bitmeadow::text::ParagraphStyle final_style = paragraph_style;
     final_style.ellipsizeTail = false;
-    final_style.ellipsisMode = nucleus::text::EllipsisMode::None;
+    final_style.ellipsisMode = bitmeadow::text::EllipsisMode::None;
     return buildParagraphRuns(truncated, final_style);
 }
 
-using nucleus::text::LineBreaks;
-using nucleus::text::lineBreaks;
+using bitmeadow::text::LineBreaks;
+using bitmeadow::text::lineBreaks;
 
 /// A span of widths that break or cut text ends at a multiple of this
 /// many points at the latest, whichever of its widths asks.
@@ -481,7 +481,7 @@ constexpr float kWidthBlock = 64.0f;
 /// block and stop at the first that differs. Every width in that span was
 /// tried, and each of them finds the same span and its narrowest width.
 /// Leaves the paragraph laid out for some width that was tried.
-static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* paragraph, float width) {
+static bitmeadow::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* paragraph, float width) {
     if (paragraph->getMaxWidth() != width) paragraph->layout(width);
     // At a new truncation boundary the proposed width often already
     // is the canonical one. No second layout needs comparing.
@@ -525,7 +525,7 @@ static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* parag
         // From the longest line's width up, that width is the one made for.
         below = std::min(below, tight);
     }
-    nucleus::text::WidthSpan span{};
+    bitmeadow::text::WidthSpan span{};
     span.from = down(width, std::max(1.0f, block));
     span.made = span.from;
     span.below = width + 1.0f;
@@ -533,7 +533,7 @@ static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* parag
     return span;
 }
 
-static nucleus::text::ParagraphMetrics paragraphMetrics(
+static bitmeadow::text::ParagraphMetrics paragraphMetrics(
     skia::textlayout::Paragraph* paragraph,
     float layout_width)
 {
@@ -551,7 +551,7 @@ static nucleus::text::ParagraphMetrics paragraphMetrics(
 
 static bool fillLines(
     skia::textlayout::Paragraph* paragraph,
-    std::span<nucleus::text::TextLineMetrics> out_lines)
+    std::span<bitmeadow::text::TextLineMetrics> out_lines)
 {
     const size_t n = std::min(paragraph->lineNumber(), out_lines.size());
     for (size_t i = 0; i < n; i++) {
@@ -578,13 +578,13 @@ static bool fillLines(
 }
 
 static bool finishLayout(
-    nucleus::text::ParagraphPtr paragraph,
+    bitmeadow::text::ParagraphPtr paragraph,
     float width,
-    const nucleus::text::WidthSpan& span,
-    nucleus::text::CreatedLayout& out)
+    const bitmeadow::text::WidthSpan& span,
+    bitmeadow::text::CreatedLayout& out)
 {
     if (paragraph->getMaxWidth() != width) paragraph->layout(width);
-    nucleus::text::CreatedLayout created;
+    bitmeadow::text::CreatedLayout created;
     created.metrics = paragraphMetrics(paragraph.get(), width);
     if (created.metrics.lineCount == 1 &&
         !fillLines(paragraph.get(), std::span(&created.singleLine, 1))) return false;
@@ -597,7 +597,7 @@ static bool finishLayout(
     return true;
 }
 
-static float textLayoutWidth(skia::textlayout::Paragraph* paragraph, const nucleus::text::ParagraphStyle& paragraph_style) {
+static float textLayoutWidth(skia::textlayout::Paragraph* paragraph, const bitmeadow::text::ParagraphStyle& paragraph_style) {
     if (paragraph_style.width > 0.0f) return paragraph_style.width;
     paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
     return std::ceil(paragraph->getMaxIntrinsicWidth());
@@ -605,7 +605,7 @@ static float textLayoutWidth(skia::textlayout::Paragraph* paragraph, const nucle
 
 } // namespace
 
-namespace nucleus::text {
+namespace bitmeadow::text {
 
 TextRunList::TextRunList() noexcept = default;
 
@@ -713,9 +713,9 @@ bool TextLayoutService::resolveFont(
         descriptor.postScriptNameLength = copyFontName(reinterpret_cast<uint8_t *>(descriptor.postScriptName), postScriptName);
         descriptor.pointSize = size;
         const SkFontStyle resolvedStyle = typeface->fontStyle();
-        descriptor.weight = nucleusFontWeight(resolvedStyle);
-        descriptor.width = nucleusFontWidth(resolvedStyle);
-        descriptor.slant = nucleusFontSlant(resolvedStyle);
+        descriptor.weight = bitmeadowFontWeight(resolvedStyle);
+        descriptor.width = bitmeadowFontWidth(resolvedStyle);
+        descriptor.slant = bitmeadowFontSlant(resolvedStyle);
         outDescriptor = descriptor;
         return true;
     });
@@ -946,7 +946,7 @@ bool TextLayoutService::graphemeBreaks(
 void TextLayoutService::invalidateFontCollection() const noexcept
 {
     interopVoid([] {
-        nucleus::text::invalidateSharedFonts();
+        bitmeadow::text::invalidateSharedFonts();
     });
 }
 
@@ -984,14 +984,14 @@ ParagraphMetrics measureParagraph(
     });
 }
 
-} // namespace nucleus::text
+} // namespace bitmeadow::text
 
-extern "C" bool nucleus_text_borrow_paragraph(
+extern "C" bool bitmeadow_text_borrow_paragraph(
     uint64_t handle,
     void *bodyContext,
-    nucleus::text::ParagraphBorrowBody body) noexcept
+    bitmeadow::text::ParagraphBorrowBody body) noexcept
 {
-    return nucleus::text::borrowParagraph(
+    return bitmeadow::text::borrowParagraph(
         handle,
         bodyContext,
         body);

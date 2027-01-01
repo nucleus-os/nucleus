@@ -252,7 +252,7 @@ func TestClangReportsTheHeadersItReads(t *testing.T) {
 		b.write(filepath.Join(b.env.Workspace, "loader", "b", "b.cpp"), "")
 		b.write(filepath.Join(b.env.Workspace, "loader", "include", "Loader.h"), "")
 		header := func(producer string) string {
-			return strings.Join([]string{"C:", "nucleus build", plan.StagedImports, producer, "include", "bridge.h"}, separator)
+			return strings.Join([]string{"C:", "bitmeadow build", plan.StagedImports, producer, "include", "bridge.h"}, separator)
 		}
 		var ran [][]string
 		b.env.Execute = func(_ context.Context, actions []task.Action) error {

@@ -1,4 +1,4 @@
-/// The desktop settings consumed by both Nucleus Linux hosts.
+/// The desktop settings consumed by both Bitmeadow Linux hosts.
 
 #if os(Linux)
 package struct DesktopPortalSettings: Sendable, Equatable {

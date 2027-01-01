@@ -3,8 +3,8 @@ import Glibc
 import CompositorDrmC
 internal import FrameExecution
 internal import RenderModel
-internal import NucleusGraphics
-internal import NucleusRendering
+internal import BitmeadowGraphics
+internal import BitmeadowRendering
 internal import RendererVulkan
 internal import Vulkan
 internal import VulkanC
@@ -32,15 +32,15 @@ final class SyncFile: Sendable {
 
     /// Whether it signaled an error: the work it waited for failed.
     var signaledError: Bool {
-        var snapshot = nucleus_drm_sync_file_snapshot()
-        return unsafe nucleus_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0
+        var snapshot = bitmeadow_drm_sync_file_snapshot()
+        return unsafe bitmeadow_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0
             && snapshot.status < 0
     }
 
     /// When it signaled, on `CLOCK_MONOTONIC`; nil before then.
     func signalTimestampNs() -> UInt64? {
-        var snapshot = nucleus_drm_sync_file_snapshot()
-        guard unsafe nucleus_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0,
+        var snapshot = bitmeadow_drm_sync_file_snapshot()
+        guard unsafe bitmeadow_drm_get_sync_file_snapshot(fileDescriptor, &snapshot) == 0,
             snapshot.status > 0, snapshot.latest_timestamp_ns > 0
         else { return nil }
         return snapshot.latest_timestamp_ns

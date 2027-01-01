@@ -202,7 +202,7 @@ import Glibc
             decoding: buffer[..<count].map { UInt8(bitPattern: $0) },
             as: UTF8.self)
         guard let slash = executable.lastIndex(of: "/") else { return nil }
-        let candidate = String(executable[..<slash]) + "/NucleusShellPamHelper"
+        let candidate = String(executable[..<slash]) + "/BitmeadowShellPamHelper"
         return unsafe access(candidate, X_OK) == 0 ? candidate : nil
     }
 }

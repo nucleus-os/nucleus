@@ -1,3 +1,3 @@
-package import NucleusComposition
+package import BitmeadowComposition
 
-package typealias Shadow = NucleusComposition.Shadow
+package typealias Shadow = BitmeadowComposition.Shadow

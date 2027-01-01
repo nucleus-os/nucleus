@@ -1,0 +1,11 @@
+# A vkms device for Bitmeadow session tests, as instance SEAT-CONNECTORS: the
+# test seat it belongs to and how many connectors it has. Starting it builds
+# the device; stopping it removes it.
+[Unit]
+Description=vkms device for Bitmeadow session tests (%i)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/bitmeadow-vkms-device create %i
+ExecStop=/usr/local/libexec/bitmeadow-vkms-device remove %i

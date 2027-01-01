@@ -15,7 +15,7 @@ import WaylandServerDispatch
 /// destroy handlers reach is alive.
 @MainActor
 final class WaylandTestGraph {
-    let server: NucleusCompositorServer
+    let server: BitmeadowCompositorServer
     let windowManager: WindowManager
     let model: RouterModel
     let display: WaylandDisplay
@@ -23,7 +23,7 @@ final class WaylandTestGraph {
     private(set) var host: RouterHost!
 
     init() {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let windowManager = WindowManager(server: server)
         self.server = server
         self.windowManager = windowManager

@@ -2,8 +2,8 @@ import CompositorDisplayPlanning
 internal import DmaBufLayout
 import Drm
 import FrameExecution
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -222,7 +222,7 @@ import Testing
     private func attach(
         _ buffer: ScanoutBuffer, in lane: Lane, as object: AnyObject? = nil,
         to surface: UInt64 = ScanoutRendererTests.surfaceID,
-        color: nucleus.skia.Color = nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1),
+        color: bitmeadow.skia.Color = bitmeadow.skia.Color(r: 0, g: 1, b: 0, a: 1),
         content: UInt64 = 5, fenced: Bool = true,
         retired: @escaping @Sendable () -> Void = {}
     ) throws {
@@ -262,7 +262,7 @@ import Testing
     }
 
     /// `color` as a copied pixel's bytes.
-    private static func bgra(_ color: nucleus.skia.Color) -> [UInt8] {
+    private static func bgra(_ color: bitmeadow.skia.Color) -> [UInt8] {
         [color.b, color.g, color.r, color.a].map { UInt8(($0 * 255).rounded()) }
     }
 
@@ -337,8 +337,8 @@ import Testing
     @Test(arguments: [false, true])
     func gpuDRM_aFrameShowsTheCommitItWasAskedFor(isReadMeanwhile: Bool) throws {
         let lane = try makeLane()
-        let green = nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1)
-        let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
+        let green = bitmeadow.skia.Color(r: 0, g: 1, b: 0, a: 1)
+        let blue = bitmeadow.skia.Color(r: 0, g: 0, b: 1, a: 1)
         let buffers = try (0..<2).map { _ in try lane.makeBuffer() }
         try attach(buffers[0], in: lane, color: green, content: 5)
         try lane.commit()
@@ -672,8 +672,10 @@ import Testing
         let candidate = Self.candidate(laidOutAs: buffers[0])
         // A buffer's next round always paints it another color.
         let palette = [
-            nucleus.skia.Color(r: 1, g: 0, b: 0, a: 1), nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1),
-            nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), nucleus.skia.Color(r: 1, g: 1, b: 0, a: 1),
+            bitmeadow.skia.Color(r: 1, g: 0, b: 0, a: 1),
+            bitmeadow.skia.Color(r: 0, g: 0, b: 1, a: 1),
+            bitmeadow.skia.Color(r: 1, g: 1, b: 1, a: 1),
+            bitmeadow.skia.Color(r: 1, g: 1, b: 0, a: 1),
         ]
         let log = ReleaseLog()
         var outcomes: [UInt64: [Bool]] = [:]
@@ -803,7 +805,7 @@ import Testing
         #expect(renderer.clientImports.evictions - start.evictions == 1)
         #expect(renderer.core.gpu.clientImportResidency.idle == 16)
 
-        let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
+        let blue = bitmeadow.skia.Color(r: 0, g: 0, b: 1, a: 1)
         try attach(buffers[0], in: lane, color: blue)
         #expect(try composedPixel(in: lane, candidate, copy: 1) == Self.bgra(blue))
         let counts = renderer.clientImports
@@ -829,8 +831,9 @@ import Testing
         let (first, second) = (BufferObject(), BufferObject())
         let candidate = Self.candidate(laidOutAs: storage)
         let start = renderer.clientImports
-        let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
-        try attach(storage, in: lane, as: first, color: nucleus.skia.Color(r: 1, g: 0, b: 0, a: 1))
+        let blue = bitmeadow.skia.Color(r: 0, g: 0, b: 1, a: 1)
+        try attach(
+            storage, in: lane, as: first, color: bitmeadow.skia.Color(r: 1, g: 0, b: 0, a: 1))
         try attach(storage, in: lane, as: second, color: blue)
         #expect(try composedPixel(in: lane, candidate, copy: 1) == Self.bgra(blue))
         #expect(renderer.clientImports.imports - start.imports == 2)
@@ -843,7 +846,7 @@ import Testing
         #expect(lane.frames.keptFramebuffer(second) === kept)
 
         renderer.releaseSurfaceTexture(clientSurfaceID: Self.surfaceID)
-        let green = nucleus.skia.Color(r: 0, g: 1, b: 0, a: 1)
+        let green = bitmeadow.skia.Color(r: 0, g: 1, b: 0, a: 1)
         try attach(other, in: lane, color: green)
         #expect(try composedPixel(in: lane, candidate, copy: 2) == Self.bgra(green))
 
@@ -867,7 +870,7 @@ import Testing
         let validation = try #require(renderer.core.gpu.device.instance.validation)
         let buffer = try lane.makeBuffer()
         let candidate = Self.candidate(laidOutAs: buffer)
-        let gray = nucleus.skia.Color(r: 0.5, g: 0.5, b: 0.5, a: 1)
+        let gray = bitmeadow.skia.Color(r: 0.5, g: 0.5, b: 0.5, a: 1)
         try attach(buffer, in: lane, color: gray, content: 1)
         let encoded = try composedPixel(in: lane, candidate, copy: 1)
         let start = renderer.clientImports

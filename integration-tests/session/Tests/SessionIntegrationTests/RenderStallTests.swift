@@ -31,7 +31,7 @@ extension SessionTests {
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 let window = try DeliveryClient(
                     session, width: 240, height: 160, verifyPixels: false, fill: Self.firstColor)
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 try await session.awaitQuiet(output)
                 try session.stallRenderDevice(stall)
                 // A device that only hides its completions still shows the
@@ -41,7 +41,7 @@ extension SessionTests {
                 let deadline = ContinuousClock.now.advanced(by: .seconds(45))
                 var relaunched: pid_t?
                 while relaunched == nil, ContinuousClock.now < deadline {
-                    if let current = session.processID(of: "NucleusCompositor"),
+                    if let current = session.processID(of: "BitmeadowCompositor"),
                         current != compositor
                     {
                         relaunched = current

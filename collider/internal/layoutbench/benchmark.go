@@ -140,7 +140,7 @@ func lane(name string, build framework.Build, runners []runner, needs []string, 
 				return inputs, err
 			}
 			inputs.Sources = sources
-			inputs.Arguments = []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}
+			inputs.Arguments = []string{os.Getenv("BITMEADOW_LAYOUT_RUN")}
 			if err := framework.Consume(env, inputs.Consumed, "tree", bindings.Name); err != nil {
 				return inputs, err
 			}

@@ -5,7 +5,7 @@ import class Layers.Context
 import struct Layers.ContextID
 import class Layers.InMemoryCommitSink
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct WindowTests {

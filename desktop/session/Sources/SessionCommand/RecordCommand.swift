@@ -3,8 +3,8 @@ import Foundation
 import Glibc
 import DesktopControlClient
 import ControlProtocol
-import NucleusPresentation
-import NucleusSynchronization
+import BitmeadowPresentation
+import BitmeadowSynchronization
 import Synchronization
 
 /// What a recording directory's `timeline.json` holds: each recorded frame's

@@ -55,7 +55,7 @@ final class BusDaemon {
         unsafe posix_spawnattr_setsigmask(&attributes, &emptyMask)
         unsafe posix_spawnattr_setflags(
             &attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
-        guard unsafe nucleus_session_spawnattr_setcgroup(&attributes, cgroup) == 0 else {
+        guard unsafe bitmeadow_session_spawnattr_setcgroup(&attributes, cgroup) == 0 else {
             _ = close(addressPipe[1])
             throw BusDaemonFailure("placing dbus-daemon in its cgroup failed")
         }
@@ -70,7 +70,7 @@ final class BusDaemon {
         defer { unsafe storage.forEach { unsafe free($0) } }
         var exitDescriptor: Int32 = -1
         let spawned = storage.withUnsafeBufferPointer { buffer in
-            unsafe nucleus_session_pidfd_spawnp(
+            unsafe bitmeadow_session_pidfd_spawnp(
                 &exitDescriptor, buffer[0]!, &actions, &attributes,
                 UnsafeMutablePointer(mutating: buffer.baseAddress!), environ)
         }
@@ -78,7 +78,7 @@ final class BusDaemon {
         guard spawned == 0 else {
             throw BusDaemonFailure("starting dbus-daemon failed: errno \(spawned)")
         }
-        self.processID = nucleus_session_pidfd_getpid(exitDescriptor)
+        self.processID = bitmeadow_session_pidfd_getpid(exitDescriptor)
         self.exitDescriptor = exitDescriptor
         self.address = address
 
@@ -110,11 +110,11 @@ final class BusDaemon {
     /// Stop the daemon: terminate it, wait up to a second, then kill it.
     func terminate() {
         guard !reap() else { return }
-        _ = nucleus_session_pidfd_send_signal(exitDescriptor, SIGTERM)
+        _ = bitmeadow_session_pidfd_send_signal(exitDescriptor, SIGTERM)
         var poll = pollfd(fd: exitDescriptor, events: Int16(POLLIN), revents: 0)
         _ = unsafe Glibc.poll(&poll, 1, 1_000)
         guard !reap() else { return }
-        _ = nucleus_session_pidfd_send_signal(exitDescriptor, SIGKILL)
+        _ = bitmeadow_session_pidfd_send_signal(exitDescriptor, SIGKILL)
         while waitpid(processID, nil, 0) < 0, errno == EINTR {}
         exited = true
     }

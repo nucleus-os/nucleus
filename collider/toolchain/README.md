@@ -1,6 +1,6 @@
 # Swift Toolchain Inputs
 
-Nucleus builds with the official Swift toolchain of one release and carries no
+Bitmeadow builds with the official Swift toolchain of one release and carries no
 fork of the compiler, SwiftPM, or SwiftBuild.
 
 - `toolchain-inputs.json` pins that release and the other upstream archives

@@ -1,5 +1,5 @@
-package import NucleusSessionProtocol
-internal import NucleusUI
+package import BitmeadowSessionProtocol
+internal import BitmeadowUI
 
 @MainActor
 extension ShellHost {
@@ -29,7 +29,7 @@ extension ShellHost {
             surfaceRegistry != nil,
             productController != nil
         else {
-            Self.log.error("nucleus-shell: native runtime bring-up failed")
+            Self.log.error("bitmeadow-shell: native runtime bring-up failed")
             endScene()
             engine.stop()
             await engine.termination.wait()
@@ -37,7 +37,7 @@ extension ShellHost {
         }
 
         Self.log.info(
-            "nucleus-shell: entering reactor loop outputs=\(client.outputs.count)")
+            "bitmeadow-shell: entering reactor loop outputs=\(client.outputs.count)")
         self.readinessReporter = readinessReporter
         running = true
         await loop()
@@ -54,7 +54,7 @@ extension ShellHost {
         do {
             try inputScene?.disconnect()
         } catch {
-            Self.log.error("nucleus-shell: native scene teardown failed: \(error)")
+            Self.log.error("bitmeadow-shell: native scene teardown failed: \(error)")
         }
     }
 }

@@ -1,7 +1,7 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import CompositionVulkan
 package import FrameExecution
-package import NucleusGraphics
+package import BitmeadowGraphics
 package import RenderModel
 package import Renderer
 import RendererVulkan
@@ -27,15 +27,15 @@ import VulkanC
 
     /// What Graphite knows an image as that it filled.
     @safe private final class Known {
-        let view: nucleus.skia.Image
-        private let state: nucleus.skia.VulkanImageLayout
+        let view: bitmeadow.skia.Image
+        private let state: bitmeadow.skia.VulkanImageLayout
         /// Pages stay writable across recordings. A canvas retains its
         /// surface, which wraps the allocation, never the CompositionImage.
-        var canvas: nucleus.skia.Canvas?
+        var canvas: bitmeadow.skia.Canvas?
         var recording: UInt64 = 0
 
         /// Nil when Graphite cannot sample what it drew.
-        init?(_ surface: nucleus.skia.Surface) {
+        init?(_ surface: bitmeadow.skia.Surface) {
             unsafe view = unsafe surface.imageView()
             unsafe state = unsafe surface.vulkanLayout()
             guard unsafe view.isValid(), unsafe state.isValid() else { return nil }
@@ -137,7 +137,7 @@ import VulkanC
     /// Record what fills `image` with `raster`, which has its size and no gain
     /// map. Returns what paintings and frames draw of it.
     package func upload(
-        _ raster: nucleus.skia.RasterImage, into image: CompositionImage
+        _ raster: bitmeadow.skia.RasterImage, into image: CompositionImage
     ) throws(CompositionError) -> SampledImage {
         let known = try unsafe fill(image) { surface throws(CompositionError) in
             // Graphite copies the pixels into memory of its own here, and says
@@ -153,7 +153,7 @@ import VulkanC
     @discardableResult
     private func fill(
         _ image: CompositionImage,
-        _ draw: (nucleus.skia.Surface) throws(CompositionError) -> Void
+        _ draw: (bitmeadow.skia.Surface) throws(CompositionError) -> Void
     ) throws(CompositionError) -> Known {
         let surface = try unsafe open(image)
         try unsafe draw(surface)
@@ -165,7 +165,7 @@ import VulkanC
     /// orders the next write after the composer's reads.
     private func page(
         _ image: CompositionImage, isNew: Bool
-    ) throws(CompositionError) -> nucleus.skia.Canvas {
+    ) throws(CompositionError) -> bitmeadow.skia.Canvas {
         if let known = image.painterRecord as? Known, let canvas = unsafe known.canvas {
             if known.recording != recording {
                 known.recording = recording
@@ -177,7 +177,7 @@ import VulkanC
         let surface = try unsafe open(image)
         let canvas = unsafe surface.getCanvas()
         if isNew {
-            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe canvas.clear(bitmeadow.skia.Color(r: 0, g: 0, b: 0, a: 0))
         }
         let known = try unsafe willFill(image, surface)
         unsafe known.canvas = canvas
@@ -188,7 +188,7 @@ import VulkanC
     /// The recording being made fills `image` through `surface`.
     @discardableResult
     private func willFill(
-        _ image: CompositionImage, _ surface: nucleus.skia.Surface
+        _ image: CompositionImage, _ surface: bitmeadow.skia.Surface
     ) throws(CompositionError) -> Known {
         guard let known = unsafe Known(surface) else { throw .painterFailed }
         image.painterRecord = known
@@ -201,7 +201,7 @@ import VulkanC
     /// Graphite never submits.
     private func open(
         _ image: CompositionImage
-    ) throws(CompositionError) -> nucleus.skia.Surface {
+    ) throws(CompositionError) -> bitmeadow.skia.Surface {
         let surface = unsafe ScanoutSurface.wrap(
             recorder: driver.recorder,
             params: ScanoutImageParams(

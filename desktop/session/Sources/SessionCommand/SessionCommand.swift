@@ -2,16 +2,16 @@ import ArgumentParser
 import Foundation
 import Glibc
 import SessionSupervision
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 struct Session: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Run a Nucleus session.",
+        abstract: "Run a Bitmeadow session.",
         discussion: """
             Constructs the session's private environment, starts its D-Bus \
             daemon, the compositor, and the shell, and supervises them until \
-            the session ends. The compositor defaults to the NucleusCompositor \
-            beside this command, and the shell to the NucleusShell beside it.
+            the session ends. The compositor defaults to the BitmeadowCompositor \
+            beside this command, and the shell to the BitmeadowShell beside it.
 
             With --validate, checks the environment of the process that runs \
             it, a client the session launched, against the session contract \
@@ -60,7 +60,8 @@ struct Session: ParsableCommand {
     @Option(help: "How long the compositor and the shell may each take to start.")
     var startupTimeoutSeconds: Int32 = 30
 
-    @Option(help: "The shell executable. If missing, the installed NucleusShell handles recovery.")
+    @Option(
+        help: "The shell executable. If missing, the installed BitmeadowShell handles recovery.")
     var shell: String?
 
     @Flag(
@@ -113,8 +114,8 @@ struct Session: ParsableCommand {
         let options = SessionOptions(
             statusFile: statusFile,
             configuration: configuration,
-            nativeShell: directory + "/NucleusShell", selectedShell: shell,
-            compositor: compositor.isEmpty ? [directory + "/NucleusCompositor"] : compositor,
+            nativeShell: directory + "/BitmeadowShell", selectedShell: shell,
+            compositor: compositor.isEmpty ? [directory + "/BitmeadowCompositor"] : compositor,
             startupTimeoutMilliseconds: startupTimeoutSeconds * 1_000)
         MainActor.assumeIsolated {
             runSession(options, executableDirectory: directory)

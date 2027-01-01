@@ -9,10 +9,10 @@ import (
 )
 
 // BundleName is the root of the release archive and the asset name without .zip.
-const BundleName = "NucleusAndroid-arm64-v8a"
+const BundleName = "BitmeadowAndroid-arm64-v8a"
 
 // DescriptorName is the file in the SDK commit selected by SwiftPM.
-const DescriptorName = "NucleusAndroid.json"
+const DescriptorName = "BitmeadowAndroid.json"
 
 // Descriptor binds the version's single Android asset to its inner manifest.
 // The tag and commit come from SwiftPM, so the asset needs no self-reference.

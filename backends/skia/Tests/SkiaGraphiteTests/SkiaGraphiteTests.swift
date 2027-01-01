@@ -1,7 +1,7 @@
 import SkiaGraphiteBridge
 import Testing
 
-// Proves the renderer's Skia link end to end: the nucleus::skia Graphite façade
+// Proves the renderer's Skia link end to end: the bitmeadow::skia Graphite façade
 // imports under C++ interop and links against the full GN/Ninja-built Skia
 // archive set (Graphite/native Vulkan + codecs + text). A real raster Skia op runs
 // (no GPU/Vulkan context needed for the CPU raster path).
@@ -11,7 +11,7 @@ import Testing
         0, 0, 255, 255, 255, 255, 0, 255,
     ]
     let img = RasterFixtureImage(
-        nucleus.skia.makeRasterImageRGBA(2, 2, px.span))
+        bitmeadow.skia.makeRasterImageRGBA(2, 2, px.span))
     #expect(img.isValid)
     #expect(img.width == 2)
     #expect(img.height == 2)
@@ -63,26 +63,26 @@ import Testing
 }
 
 @Test func paintInteropEnumsAcceptEveryDeclaredValueAndRejectUnknownValues() {
-    var paint = nucleus.skia.Paint()
+    var paint = bitmeadow.skia.Paint()
 
     for raw in Int32(0)...7 {
-        #expect(nucleus.skia.setPaintBlend(&paint, raw))
+        #expect(bitmeadow.skia.setPaintBlend(&paint, raw))
         #expect(Int32(paint.blend.rawValue) == raw)
     }
-    #expect(!nucleus.skia.setPaintBlend(&paint, 8))
+    #expect(!bitmeadow.skia.setPaintBlend(&paint, 8))
     #expect(Int32(paint.blend.rawValue) == 7, "rejection leaves the paint unchanged")
 
     for raw in Int32(0)...2 {
-        #expect(nucleus.skia.setPaintStyle(&paint, raw))
+        #expect(bitmeadow.skia.setPaintStyle(&paint, raw))
         #expect(Int32(paint.style.rawValue) == raw)
-        #expect(nucleus.skia.setPaintStrokeCap(&paint, raw))
+        #expect(bitmeadow.skia.setPaintStrokeCap(&paint, raw))
         #expect(Int32(paint.strokeCap.rawValue) == raw)
-        #expect(nucleus.skia.setPaintStrokeJoin(&paint, raw))
+        #expect(bitmeadow.skia.setPaintStrokeJoin(&paint, raw))
         #expect(Int32(paint.strokeJoin.rawValue) == raw)
     }
-    #expect(!nucleus.skia.setPaintStyle(&paint, -1))
-    #expect(!nucleus.skia.setPaintStrokeCap(&paint, 3))
-    #expect(!nucleus.skia.setPaintStrokeJoin(&paint, 3))
+    #expect(!bitmeadow.skia.setPaintStyle(&paint, -1))
+    #expect(!bitmeadow.skia.setPaintStrokeCap(&paint, 3))
+    #expect(!bitmeadow.skia.setPaintStrokeJoin(&paint, 3))
     #expect(Int32(paint.style.rawValue) == 2)
     #expect(Int32(paint.strokeCap.rawValue) == 2)
     #expect(Int32(paint.strokeJoin.rawValue) == 2)
@@ -105,8 +105,8 @@ private func pixel(_ pixels: [UInt8], _ x: Int, _ y: Int, width: Int) -> (
     return (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3])
 }
 
-private func opaqueWhite() -> nucleus.skia.Color {
-    var c = nucleus.skia.Color()
+private func opaqueWhite() -> bitmeadow.skia.Color {
+    var c = bitmeadow.skia.Color()
     c.r = 1
     c.g = 1
     c.b = 1
@@ -120,9 +120,9 @@ private func makePath(
     makeRasterFixturePath(verbs, points, evenOdd: evenOdd)
 }
 
-private let move = UInt8(nucleus.skia.PathVerb.move.rawValue)
-private let line = UInt8(nucleus.skia.PathVerb.line.rawValue)
-private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
+private let move = UInt8(bitmeadow.skia.PathVerb.move.rawValue)
+private let line = UInt8(bitmeadow.skia.PathVerb.line.rawValue)
+private let closeVerb = UInt8(bitmeadow.skia.PathVerb.close.rawValue)
 
 // MARK: - Stroke vs fill
 
@@ -136,7 +136,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
         [10, 10, 30, 10, 30, 30, 10, 30])
 
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.style = .stroke
         paint.strokeWidth = 2
@@ -164,7 +164,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
         [10, 10, 30, 10, 30, 30, 10, 30])
 
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.style = .fill
         paint.antialias = false
@@ -186,7 +186,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
 }
 
 @Test func makePathAcceptsAnArcVerb() {
-    let arc = UInt8(nucleus.skia.PathVerb.arcTo.rawValue)
+    let arc = UInt8(bitmeadow.skia.PathVerb.arcTo.rawValue)
     // arcTo consumes six floats: oval origin, oval size, start/sweep angles.
     let path = makePath([move, arc], [50, 10, 10, 10, 80, 80, 0, 270])
     #expect(path.isValid(), "arc verb builds a path")
@@ -195,12 +195,12 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
 /// An arc is a path verb rather than a `drawArc` facade call, so a countdown
 /// ring is a stroked path with a round cap — one primitive, not a bespoke one.
 @Test func strokedArcPaintsAnOpenRing() {
-    let arc = UInt8(nucleus.skia.PathVerb.arcTo.rawValue)
+    let arc = UInt8(bitmeadow.skia.PathVerb.arcTo.rawValue)
     let path = makePath([move, arc], [50, 10, 10, 10, 40, 40, 0, 180])
     #expect(path.isValid())
 
     let pixels = render(width: 60, height: 60) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.style = .stroke
         paint.strokeWidth = 3
@@ -215,7 +215,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
 // MARK: - Gradients
 
 @Test func linearGradientVariesAlongItsAxis() {
-    var black = nucleus.skia.Color()
+    var black = bitmeadow.skia.Color()
     black.a = 1
     let colors = [black, opaqueWhite()]
 
@@ -227,7 +227,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
             [move, line, line, line, closeVerb],
             [0, 0, 40, 0, 40, 40, 0, 40])
         return render(width: 40, height: 40) { canvas in
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = opaqueWhite()
             canvas.drawPathWithShader(path, shader, paint)
         }
@@ -250,7 +250,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
 /// facade rejects the inverted range rather than returning a shader that
 /// silently draws nothing.
 @Test func sweepGradientRejectsInvertedAngleRange() {
-    var black = nucleus.skia.Color()
+    var black = bitmeadow.skia.Color()
     black.a = 1
     let colors = [black, opaqueWhite()]
     let shader = makeSweepGradientFixture(
@@ -266,7 +266,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
         [0, 0, 10, 0, 10, 10, 0, 10])
 
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.antialias = false
         // Row-major translate by (20, 20).
@@ -290,7 +290,7 @@ private let closeVerb = UInt8(nucleus.skia.PathVerb.close.rawValue)
         [0, 0, 40, 0, 40, 40, 0, 40])
 
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.antialias = false
         canvas.clipPath(clip, false)
@@ -352,7 +352,7 @@ private let uniformColor = """
         [move, line, line, line, closeVerb],
         [0, 0, 20, 0, 20, 20, 0, 20])
     let pixels = render(width: 20, height: 20) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.antialias = false
         canvas.drawPathWithShader(path, shader, paint)
@@ -370,17 +370,17 @@ private let uniformColor = """
 /// `drawRRect` ignored the style.
 @Test func aStrokedRoundedRectLeavesItsInteriorUnpainted() {
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.style = .stroke
         paint.strokeWidth = 2
         paint.antialias = false
-        var rect = nucleus.skia.RectF()
+        var rect = bitmeadow.skia.RectF()
         rect.x = 10
         rect.y = 10
         rect.width = 20
         rect.height = 20
-        let radii = nucleus.skia.RRectRadii(
+        let radii = bitmeadow.skia.RRectRadii(
             topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
         canvas.drawRRect(rect, radii, paint)
     }
@@ -394,16 +394,16 @@ private let uniformColor = """
 /// paints the whole shape. That is exactly what borders did before this work.
 @Test func aFilledRoundedRectPaintsItsInteriorEvenWithAStrokeWidth() {
     let pixels = render(width: 40, height: 40) { canvas in
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.color = opaqueWhite()
         paint.strokeWidth = 2  // set, but style stays .fill
         paint.antialias = false
-        var rect = nucleus.skia.RectF()
+        var rect = bitmeadow.skia.RectF()
         rect.x = 10
         rect.y = 10
         rect.width = 20
         rect.height = 20
-        let radii = nucleus.skia.RRectRadii(
+        let radii = bitmeadow.skia.RRectRadii(
             topLeft: 4, topRight: 4, bottomRight: 4, bottomLeft: 4)
         canvas.drawRRect(rect, radii, paint)
     }
@@ -413,8 +413,8 @@ private let uniformColor = """
         "a stroke width alone does not stroke — the style is what matters")
 }
 @Test func swiftCxxImporterPreservesGraphiteValueABI() {
-    #expect(MemoryLayout<nucleus.skia.Status>.size == 4)
-    #expect(MemoryLayout<nucleus.skia.Color>.size == 16)
-    #expect(MemoryLayout<nucleus.skia.RectF>.size == 16)
-    #expect(MemoryLayout<nucleus.skia.RRectRadii>.size == 16)
+    #expect(MemoryLayout<bitmeadow.skia.Status>.size == 4)
+    #expect(MemoryLayout<bitmeadow.skia.Color>.size == 16)
+    #expect(MemoryLayout<bitmeadow.skia.RectF>.size == 16)
+    #expect(MemoryLayout<bitmeadow.skia.RRectRadii>.size == 16)
 }

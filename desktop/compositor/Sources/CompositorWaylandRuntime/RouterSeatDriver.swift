@@ -1,7 +1,7 @@
 // The one owner of keyboard focus. Every focus change — a window mapping, a
 // click, an activation, a minimize, the session lock — goes through
 // `setKeyboardFocus(toSurfaceId:)`, which keeps the authoritative
-// `NucleusCompositorServer.seatFocus` (the only stored focus), the window model's focused
+// `BitmeadowCompositorServer.seatFocus` (the only stored focus), the window model's focused
 // window, the wire `wl_keyboard` leave/enter pair, and the xdg `activated` state
 // in step. Policy, the foreign-toplevel projection, and the
 // keyboard-shortcuts-inhibit gate all read that one focus.
@@ -28,7 +28,7 @@ final class RouterSeatDriver {
     /// it before, or what was given it since.
     private var focusBeneathLayer: UInt32 = 0
 
-    private var server: NucleusCompositorServer { model.server }
+    private var server: BitmeadowCompositorServer { model.server }
 
     init(
         seat: WlSeat,
@@ -78,7 +78,7 @@ final class RouterSeatDriver {
     /// surface holds the keyboard for itself, a lock surface takes focus from
     /// it and any other surface waits beneath it for it to leave. Sends
     /// wl_keyboard.leave then .enter, records the focus in
-    /// `NucleusCompositorServer.seatFocus`, focuses the owning window in the model, and
+    /// `BitmeadowCompositorServer.seatFocus`, focuses the owning window in the model, and
     /// reconfigures the toplevels whose `activated` state changed.
     func setKeyboardFocus(toSurfaceId newId: UInt32) {
         if newId != 0, model.sessionLockGate.blocksSurface(surfaceID: UInt64(newId)) { return }

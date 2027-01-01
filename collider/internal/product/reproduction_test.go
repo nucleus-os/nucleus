@@ -165,7 +165,7 @@ func TestAChangedOrUnsignedRecordLeavesTheReproductionOwed(t *testing.T) {
 		"no proof":       func(m *oci.Manifest) { delete(m.Annotations, bundleAnnotation) },
 		"another type":   func(m *oci.Manifest) { m.ArtifactType = signedType },
 		"an added layer": func(m *oci.Manifest) { m.Layers = append(m.Layers, product.Outputs["tree"]) },
-		"another note":   func(m *oci.Manifest) { m.Annotations["dev.nucleus.extra"] = "1" },
+		"another note":   func(m *oci.Manifest) { m.Annotations["cloud.bitmeadow.extra"] = "1" },
 	} {
 		var manifest oci.Manifest
 		if err := json.Unmarshal(signed, &manifest); err != nil {

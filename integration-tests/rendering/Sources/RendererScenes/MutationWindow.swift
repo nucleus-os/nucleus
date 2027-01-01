@@ -1,8 +1,8 @@
 import Foundation
 import MutationScenes
-package import NucleusUI
-import NucleusPresentation
-import NucleusSynchronization
+package import BitmeadowUI
+import BitmeadowPresentation
+import BitmeadowSynchronization
 
 /// A single window. Only the list changes during the measured span.
 @MainActor

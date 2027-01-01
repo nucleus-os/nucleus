@@ -10,7 +10,7 @@
 // end-to-end before the next, so the one ingress slot needs no synchronization.
 
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxPrimitives
 
 /// log2(ns) buckets: bucket b holds [2^b, 2^(b+1)) ns. 32 buckets reach ~4.3 s,
@@ -104,7 +104,7 @@ enum InputLatencyMetrics {
                 + " min=\(us(s.minNs))us mean=\(us(s.sumNs / s.count))us"
                 + " p50=\(us(s.quantileNs(0.50)))us p99=\(us(s.quantileNs(0.99)))us"
                 + " max=\(us(s.maxNs))us"
-            NucleusLogger(subsystem: "input-latency").info(line)
+            BitmeadowLogger(subsystem: "input-latency").info(line)
         }
     }
 

@@ -34,7 +34,7 @@ import VulkanC
 
     static func renderAndImport(
         _ drmFormat: UInt32, gbm: GbmDevice, device: VulkanDeviceLifetime,
-        context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
+        context: bitmeadow.skia.GraphiteContext, recorder: bitmeadow.skia.Recorder
     ) throws {
         do {
             let renderable = device.dmaBufFormats(.renderTarget)
@@ -69,7 +69,7 @@ import VulkanC
                 let surface = unsafe ScanoutSurface.wrap(
                     recorder: recorder, params: params)
                 try requireTrue(unsafe surface.isValid(), "Graphite rejected the exported image")
-                var color = nucleus.skia.Color()
+                var color = bitmeadow.skia.Color()
                 color.r = 0.25
                 color.g = 0.5
                 color.b = 0.75

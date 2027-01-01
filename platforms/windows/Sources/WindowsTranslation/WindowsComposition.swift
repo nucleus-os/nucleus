@@ -1,14 +1,14 @@
-// IMM32 composition as edits of a NucleusUI text client. One
+// IMM32 composition as edits of a BitmeadowUI text client. One
 // WM_IME_COMPOSITION may carry a result string, which commits, and the
 // composition that follows it, which becomes the client's marked text. The
 // edits apply in the order the text-input-v3 adapter applies a `done`:
 // abandon the old marked text, commit, then mark the new composition.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 /// What the host reads of one WM_IME_COMPOSITION, in UTF-16 units as IMM32
-/// and NucleusUI both index text.
+/// and BitmeadowUI both index text.
 package struct WindowsComposition: Sendable, Equatable {
     /// `GCS_RESULTSTR`: text the input method committed.
     package var result: String?

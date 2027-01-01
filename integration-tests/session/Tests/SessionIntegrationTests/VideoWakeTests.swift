@@ -18,7 +18,7 @@ extension SessionTests {
             arguments: Browser.installed)
         func aPlayingVideoKeepsTheSessionAwake(_ browser: Browser) async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-video-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-video-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             try await Self.encodeClip(at: scratch.appendingPathComponent("clip.webm"))

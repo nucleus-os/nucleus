@@ -22,9 +22,9 @@ import (
 
 // This local test package includes the non-rendering Simulator host. It
 // must not enter the release assembly or advertise the desktop GPU API.
-var MobileProducts = []string{"Nucleus", "NucleusFoundation"}
+var MobileProducts = []string{"Bitmeadow", "BitmeadowFoundation"}
 
-const mobileLibrary = "libNucleusMobile.a"
+const mobileLibrary = "libBitmeadowMobile.a"
 const mobilePrivacy = "sdk/ios/PrivacyInfo.xcprivacy"
 
 var mobileResources = []string{"PrivacyInfo.xcprivacy", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"}
@@ -99,7 +99,7 @@ func MobileArchive(build framework.Build, d macroot.Mobile) task.Task {
 }
 
 func MobilePackage(graph framework.Graph) task.Task {
-	platform := sdk.Platform{Target: "NucleusMobile", Bundle: "NucleusMobile.xcframework"}
+	platform := sdk.Platform{Target: "BitmeadowMobile", Bundle: "BitmeadowMobile.xcframework"}
 	destinations := []struct {
 		id     string
 		target macroot.Mobile
@@ -126,7 +126,7 @@ func MobilePackage(graph framework.Graph) task.Task {
 		}
 		return "// swift-tools-version: 6.4.4\nimport PackageDescription\n" +
 			section(MobileProducts, links, platform.Target, platform.LocalBinary(), mobileResources...) +
-			"let package = Package(name: \"NucleusSDK\", platforms: [.iOS(\"27\")], products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", nil
+			"let package = Package(name: \"BitmeadowSDK\", platforms: [.iOS(\"27\")], products: sdkProducts, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n", nil
 	}
 	return task.Task{
 		Name: "sdk.test-package.ios", Role: role.MacOS, Recipe: identity.Module + "/internal/applesdk",
@@ -136,7 +136,7 @@ func MobilePackage(graph framework.Graph) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			files, err := identity.GitSources(ctx, env.Workspace, append(notices.Inputs(notices.SDK), "sdk/package/Sources/NucleusLink", mobilePrivacy))
+			files, err := identity.GitSources(ctx, env.Workspace, append(notices.Inputs(notices.SDK), "sdk/package/Sources/BitmeadowLink", mobilePrivacy))
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -151,10 +151,10 @@ func MobilePackage(graph framework.Graph) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			if err := os.MkdirAll(filepath.Join(root, "Sources/NucleusLink"), 0755); err != nil {
+			if err := os.MkdirAll(filepath.Join(root, "Sources/BitmeadowLink"), 0755); err != nil {
 				return nil, err
 			}
-			if err := sdk.CopyFile(filepath.Join(env.Workspace, "sdk/package/Sources/NucleusLink/Link.swift"), filepath.Join(root, "Sources/NucleusLink/Link.swift")); err != nil {
+			if err := sdk.CopyFile(filepath.Join(env.Workspace, "sdk/package/Sources/BitmeadowLink/Link.swift"), filepath.Join(root, "Sources/BitmeadowLink/Link.swift")); err != nil {
 				return nil, err
 			}
 			if err := os.WriteFile(filepath.Join(root, "Package.swift"), []byte(text), 0644); err != nil {

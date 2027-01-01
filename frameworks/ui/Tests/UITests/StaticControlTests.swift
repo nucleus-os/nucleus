@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct StaticControlTests {
@@ -22,9 +22,9 @@ import Testing
     }
 
     @Test func labelIsGenericViewWithTextIntrinsicSize() throws {
-        let label = Label("Nucleus")
+        let label = Label("Bitmeadow")
         let layout = TextLayout(
-            text: "Nucleus",
+            text: "Bitmeadow",
             font: label.font,
             textSystem: testTextSystem())
 

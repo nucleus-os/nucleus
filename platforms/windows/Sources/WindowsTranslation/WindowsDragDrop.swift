@@ -1,9 +1,9 @@
-// What an OLE drag carries, as NucleusUI's drag lifecycle names it: the
+// What an OLE drag carries, as BitmeadowUI's drag lifecycle names it: the
 // content types its clipboard formats hold, the operations its effects
 // allow, and the bytes a drop transfers.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 package enum WindowsDragDrop {
     /// `CF_UNICODETEXT`.
@@ -29,7 +29,7 @@ package enum WindowsDragDrop {
         }
     }
 
-    /// The operations a `DROPEFFECT` mask allows. NucleusUI numbers its
+    /// The operations a `DROPEFFECT` mask allows. BitmeadowUI numbers its
     /// operations as OLE's effects do.
     package static func operations(effect: UInt32) -> Set<DragOperation> {
         Set(DragOperation.allCases.filter { effect & $0.rawValue != 0 })

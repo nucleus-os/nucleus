@@ -1,7 +1,7 @@
 // Hardware buffers for `ExternalImageView`. A producer draws to a buffer on the
 // GPU its window draws on, and lends it for one frame at a time.
 #if os(Android)
-package import NucleusUI
+package import BitmeadowUI
 
 /// One frame a producer lends its window. The window takes references of its
 /// own before `present` returns.

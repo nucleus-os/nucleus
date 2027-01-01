@@ -2,7 +2,7 @@
 // the shared render core, which lives on the render thread, so frames travel
 // there with everything else the UI sends.
 #if os(Windows)
-import NucleusUI
+import BitmeadowUI
 import WindowsImages
 
 @MainActor

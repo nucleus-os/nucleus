@@ -70,7 +70,7 @@ func TestEachPlatformFollowsTheLastVersionThatCarriedIt(t *testing.T) {
 	past := &history{repository: repository}
 	publish := func(version string, platforms map[string]string) {
 		t.Helper()
-		for _, entry := range []string{"abi", "NucleusAndroid.json", "NucleusWeb.json"} {
+		for _, entry := range []string{"abi", "BitmeadowAndroid.json", "BitmeadowWeb.json"} {
 			if err := os.RemoveAll(filepath.Join(work, entry)); err != nil {
 				t.Fatal(err)
 			}

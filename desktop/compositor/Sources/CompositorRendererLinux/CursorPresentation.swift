@@ -1,4 +1,4 @@
-package import NucleusRendering
+package import BitmeadowRendering
 
 /// The largest image a cursor plane takes.
 package struct CursorPlaneSize: Sendable, Equatable {

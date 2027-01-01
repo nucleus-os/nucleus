@@ -43,7 +43,7 @@ func Artifacts(tree, aar string) (map[string]string, error) {
 		sums[name] = fmt.Sprintf("%x", h.Sum(nil))
 		return nil
 	}
-	if err := hash("nucleus.aar", aar); err != nil {
+	if err := hash("bitmeadow.aar", aar); err != nil {
 		return nil, err
 	}
 	err := filepath.WalkDir(tree, func(path string, d os.DirEntry, err error) error {
@@ -65,7 +65,7 @@ func Artifacts(tree, aar string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, file := range []string{"libNucleus.a", "Modules/Nucleus.swiftinterface", "JNI.ld", "JNI.exports", BridgeSO} {
+	for _, file := range []string{"libBitmeadow.a", "Modules/Bitmeadow.swiftinterface", "JNI.ld", "JNI.exports", BridgeSO} {
 		if sums["arm64-v8a/"+file] == "" {
 			return nil, fmt.Errorf("missing ABI arm64-v8a file %s", file)
 		}

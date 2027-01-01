@@ -1,6 +1,6 @@
 #if os(Linux)
-internal import NucleusRendering
-internal import NucleusWindowClientWayland
+internal import BitmeadowRendering
+internal import BitmeadowWindowClientWayland
 internal import Tracy
 internal import WaylandClientDispatch
 
@@ -10,7 +10,7 @@ internal import WaylandClientDispatch
 extension SubmissionIdentity {
     /// The commit that attached the frame's buffer left, or never will. A
     /// buffer is attached once for each of its release points.
-    func trace(_ outcome: WaylandCommitOutcome, of use: NucleusSurfaceUse) {
+    func trace(_ outcome: WaylandCommitOutcome, of use: BitmeadowSurfaceUse) {
         let code: UInt64 =
             switch outcome {
             case .committed: 1
@@ -27,7 +27,7 @@ extension SubmissionIdentity {
     /// the compositor's, on its presentation clock, as is the `target` the
     /// frame was drawn for.
     func trace(
-        _ feedback: NucleusSurfaceUse.Feedback, presentedNanoseconds: UInt64?, target: UInt64
+        _ feedback: BitmeadowSurfaceUse.Feedback, presentedNanoseconds: UInt64?, target: UInt64
     ) {
         let code: UInt64 =
             switch feedback {

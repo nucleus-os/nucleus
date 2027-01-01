@@ -1,5 +1,5 @@
-import NucleusDiagnostics
-package import NucleusApp
+import BitmeadowDiagnostics
+package import BitmeadowApp
 package import UIKit
 
 /// UIApplicationMain constructs the delegate. Hand it the app type once,
@@ -9,8 +9,8 @@ package final class UIKitApplicationDelegate: UIResponder, UIKitApplication {
     private static var register: ((UIKitHost) throws -> Void)?
     package private(set) var host: UIKitHost?
 
-    package static func launch<A: NucleusApp.App>(_ app: A.Type) {
-        register = { try NucleusAppRuntime.register(app, on: $0) }
+    package static func launch<A: BitmeadowApp.App>(_ app: A.Type) {
+        register = { try BitmeadowAppRuntime.register(app, on: $0) }
         main()
     }
 
@@ -24,7 +24,7 @@ package final class UIKitApplicationDelegate: UIResponder, UIKitApplication {
             let host = try UIKitHost()
             try register(host)
             #if targetEnvironment(simulator)
-            NucleusLogger(subsystem: "uikit").info(
+            BitmeadowLogger(subsystem: "uikit").info(
                 "Simulator host test only. Metal presentation requires a physical device.")
             host.onActive = { connection in
                 connection.window.contentView?.layoutIfNeeded()
@@ -33,7 +33,7 @@ package final class UIKitApplicationDelegate: UIResponder, UIKitApplication {
             self.host = host
             return true
         } catch {
-            NucleusLogger(subsystem: "uikit").error("launch failed: \(error)")
+            BitmeadowLogger(subsystem: "uikit").error("launch failed: \(error)")
             return false
         }
     }

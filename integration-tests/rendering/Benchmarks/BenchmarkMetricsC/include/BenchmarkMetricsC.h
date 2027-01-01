@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-struct nucleus_benchmark_resource_snapshot {
+struct bitmeadow_benchmark_resource_snapshot {
     uint64_t heap_live_bytes;
     uint64_t allocator_mapped_bytes;
     uint64_t maximum_resident_bytes;
@@ -15,13 +15,13 @@ struct nucleus_benchmark_resource_snapshot {
 };
 
 // Pin only the calling benchmark thread within its inherited CPU set.
-int nucleus_benchmark_pin_thread(void);
+int bitmeadow_benchmark_pin_thread(void);
 
 // Linked only by the Linux publication diagnostic.
-uint64_t nucleus_benchmark_allocation_count(void);
+uint64_t bitmeadow_benchmark_allocation_count(void);
 
-int nucleus_benchmark_capture_resources(
-    struct nucleus_benchmark_resource_snapshot *snapshot);
+int bitmeadow_benchmark_capture_resources(
+    struct bitmeadow_benchmark_resource_snapshot *snapshot);
 
 #ifdef __cplusplus
 }

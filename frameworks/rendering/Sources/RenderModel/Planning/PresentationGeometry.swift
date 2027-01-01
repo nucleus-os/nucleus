@@ -3,8 +3,8 @@
 // `LogicalRect`, `PixelSize` — no protocol or backend dependency. Nothing
 // throughout the live presentation path.
 
-package import NucleusPresentation
-package import NucleusWindowing
+package import BitmeadowPresentation
+package import BitmeadowWindowing
 
 /// Stable per-output identity. Mirrors `Display.DisplayID` (`u64`).
 package typealias DisplayID = UInt64

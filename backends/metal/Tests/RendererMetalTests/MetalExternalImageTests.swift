@@ -1,8 +1,8 @@
 #if canImport(Metal)
 import FramePlanningTestSupport
 import Metal
-import NucleusGraphics
-import NucleusRendering
+import BitmeadowGraphics
+import BitmeadowRendering
 @testable import PaintingMetal
 import RenderModel
 @testable import Renderer

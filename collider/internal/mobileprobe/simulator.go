@@ -129,7 +129,7 @@ func runSimulator(ctx context.Context, x macroot.Xcode, model, version, tree, di
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	id, err := run(ctx, "create", "Nucleus MobileProbe", "com.apple.CoreSimulator.SimDeviceType."+model, runtimeID(version))
+	id, err := run(ctx, "create", "Bitmeadow MobileProbe", "com.apple.CoreSimulator.SimDeviceType."+model, runtimeID(version))
 	if err != nil {
 		return nil, err
 	}

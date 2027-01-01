@@ -1,9 +1,9 @@
 import Dispatch
 import Foundation
 import FrameExecution
-internal import NucleusRendering
+internal import BitmeadowRendering
 import RenderModel
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 
 @testable import Renderer
@@ -34,7 +34,7 @@ import Glibc
             self.width = width
             self.height = height
             path =
-                "\(NSTemporaryDirectory())nucleus-queue-"
+                "\(NSTemporaryDirectory())bitmeadow-queue-"
                 + "\(UInt32.random(in: 0...UInt32.max)).png"
             let rgba = [UInt8](
                 repeating: 0x80,
@@ -148,7 +148,7 @@ import Glibc
                 handle: 2,
                 generation: 1,
                 source: ImageSource(
-                    path: "/definitely/missing/nucleus.png",
+                    path: "/definitely/missing/bitmeadow.png",
                     maxWidth: 32,
                     maxHeight: 32)))
         let completion = try #require(waitForDrain(queue).first)

@@ -24,7 +24,7 @@ The shell locks when `ext-idle-notify` reports `shell.idle_timeout_seconds`
 of inactivity, and at no other time. There is no lock command, no reaction
 to logind, and nothing after the lock: the displays stay on. The lock view
 is a password field and a status line with hardcoded colors.
-`NucleusShellPamHelper` answers echo-on prompts with an empty string and
+`BitmeadowShellPamHelper` answers echo-on prompts with an empty string and
 drops informational messages. Correct the stale descriptions of automatic
 locking in `ShellHost` and `ShellLockController` in Phase 1.
 
@@ -89,7 +89,7 @@ clipboard command does.
 
 Use a separate helper process and PAM transaction for each concurrent
 method, as [pam_fprintd](https://manpages.debian.org/unstable/libpam-fprintd/pam_fprintd.8.en.html)
-requires. Keep the dedicated `nucleus` password service. Enable fingerprint
+requires. Keep the dedicated `bitmeadow` password service. Enable fingerprint
 only with a dedicated fingerprint PAM stack using `pam_fprintd` and the
 same account policy. Ship and qualify its service template with the
 distribution adapters. Both methods must pass authentication and the
@@ -135,7 +135,7 @@ count; a display turned off wakes on input with the lock still covering it.
 Present the session menu as a modal panel: lock, log out, suspend,
 hibernate where logind allows it, restart, restart to firmware setup, shut
 down, and configured commands. An action starts a countdown that a second
-activation skips and Escape cancels. Log out ends the Nucleus session
+activation skips and Escape cancels. Log out ends the Bitmeadow session
 through the session's control request. When an inhibitor blocks an action,
 name the application holding it. Reuse the confirmation on the trusted lock
 surface for suspend, restart and shut down. Keep the ordinary menu and

@@ -3,7 +3,7 @@
 // `Surface → ANativeWindow` and `AssetManager → AAssetManager`. Everything else is
 // generated from AndroidHost's `public` surface by swift-java.
 //
-// These bind to the small hand-written Kotlin `NucleusNative` class. Each takes the
+// These bind to the small hand-written Kotlin `BitmeadowNative` class. Each takes the
 // AndroidHost's monotonic opaque registry ID as a jlong. A lookup retains the weakly
 // registered host for the call, and the owner-thread check runs before any host state
 // is touched. No Java value is ever interpreted as a Swift pointer.
@@ -51,7 +51,7 @@ private func registeredOwner(
 // MARK: - Configure (AssetManager → AAssetManager)
 
 @c
-public func Java_dev_nucleus_android_NucleusNative_configureHost(
+public func Java_cloud_bitmeadow_android_BitmeadowNative_configureHost(
     _ env: UnsafeMutableRawPointer?,
     _ clazz: UnsafeMutableRawPointer?,
     _ hostID: Int64,
@@ -65,7 +65,7 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
     guard
         let host = registeredOwner(
             hostID,
-            operation: "NucleusNative.configureHost")
+            operation: "BitmeadowNative.configureHost")
     else { return JNI_FALSE }
 
     if unsafe assetManagerObject == nil
@@ -78,7 +78,7 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
     }
 
     guard
-        let assetManager = unsafe nucleus_android_asset_manager_from_java(
+        let assetManager = unsafe bitmeadow_android_asset_manager_from_java(
             env,
             assetManagerObject)
     else {
@@ -86,24 +86,24 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
         return JNI_FALSE
     }
 
-    guard let filesChars = unsafe nucleus_jni_get_string_utf_chars(env, filesDir) else {
+    guard let filesChars = unsafe bitmeadow_jni_get_string_utf_chars(env, filesDir) else {
         host.setError(JNIError.contextNull)
         return JNI_FALSE
     }
     defer {
-        unsafe nucleus_jni_release_string_utf_chars(env, filesDir, filesChars)
+        unsafe bitmeadow_jni_release_string_utf_chars(env, filesDir, filesChars)
     }
 
-    guard let cacheChars = unsafe nucleus_jni_get_string_utf_chars(env, cacheDir) else {
+    guard let cacheChars = unsafe bitmeadow_jni_get_string_utf_chars(env, cacheDir) else {
         host.setError(JNIError.contextNull)
         return JNI_FALSE
     }
     defer {
-        unsafe nucleus_jni_release_string_utf_chars(env, cacheDir, cacheChars)
+        unsafe bitmeadow_jni_release_string_utf_chars(env, cacheDir, cacheChars)
     }
 
     guard
-        let packageChars = unsafe nucleus_jni_get_string_utf_chars(
+        let packageChars = unsafe bitmeadow_jni_get_string_utf_chars(
             env,
             packageName)
     else {
@@ -111,7 +111,7 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
         return JNI_FALSE
     }
     defer {
-        unsafe nucleus_jni_release_string_utf_chars(
+        unsafe bitmeadow_jni_release_string_utf_chars(
             env,
             packageName,
             packageChars)
@@ -131,7 +131,7 @@ public func Java_dev_nucleus_android_NucleusNative_configureHost(
 // MARK: - Surface (Surface → ANativeWindow)
 
 @c
-public func Java_dev_nucleus_android_NucleusNative_surfaceCreated(
+public func Java_cloud_bitmeadow_android_BitmeadowNative_surfaceCreated(
     _ env: UnsafeMutableRawPointer?,
     _ clazz: UnsafeMutableRawPointer?,
     _ hostID: Int64,
@@ -140,7 +140,7 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceCreated(
     guard
         let host = registeredOwner(
             hostID,
-            operation: "NucleusNative.surfaceCreated")
+            operation: "BitmeadowNative.surfaceCreated")
     else { return JNI_FALSE }
 
     if unsafe surface == nil {
@@ -148,26 +148,26 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceCreated(
         return JNI_FALSE
     }
 
-    guard let window = unsafe nucleus_android_window_from_surface(env, surface) else {
+    guard let window = unsafe bitmeadow_android_window_from_surface(env, surface) else {
         host.setError(JNIError.surfaceAcquireFailed)
         return JNI_FALSE
     }
     // ANativeWindow_fromSurface returns one acquired reference. Ownership transfers
     // to the host only after attachSurface returns; every replaced reference is
     // released on this same owner thread.
-    let width = unsafe nucleus_android_window_get_width(window)
-    let height = unsafe nucleus_android_window_get_height(window)
-    let format = unsafe nucleus_android_window_get_format(window)
+    let width = unsafe bitmeadow_android_window_get_width(window)
+    let height = unsafe bitmeadow_android_window_get_height(window)
+    let format = unsafe bitmeadow_android_window_get_format(window)
 
     let oldWindow = unsafe host.attachSurface(window, width, height, format)
     if let old = unsafe oldWindow {
-        unsafe nucleus_android_window_release(old)
+        unsafe bitmeadow_android_window_release(old)
     }
     return JNI_TRUE
 }
 
 @c
-public func Java_dev_nucleus_android_NucleusNative_surfaceChanged(
+public func Java_cloud_bitmeadow_android_BitmeadowNative_surfaceChanged(
     _ env: UnsafeMutableRawPointer?,
     _ clazz: UnsafeMutableRawPointer?,
     _ hostID: Int64,
@@ -178,13 +178,13 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceChanged(
     guard
         let host = registeredOwner(
             hostID,
-            operation: "NucleusNative.surfaceChanged")
+            operation: "BitmeadowNative.surfaceChanged")
     else { return JNI_FALSE }
     return boolToJni(host.updateSurface(width, height, format))
 }
 
 @c
-public func Java_dev_nucleus_android_NucleusNative_surfaceDestroyed(
+public func Java_cloud_bitmeadow_android_BitmeadowNative_surfaceDestroyed(
     _ env: UnsafeMutableRawPointer?,
     _ clazz: UnsafeMutableRawPointer?,
     _ hostID: Int64
@@ -192,9 +192,9 @@ public func Java_dev_nucleus_android_NucleusNative_surfaceDestroyed(
     guard
         let host = registeredOwner(
             hostID,
-            operation: "NucleusNative.surfaceDestroyed")
+            operation: "BitmeadowNative.surfaceDestroyed")
     else { return JNI_FALSE }
     guard let window = unsafe host.detachSurface() else { return JNI_FALSE }
-    unsafe nucleus_android_window_release(window)
+    unsafe bitmeadow_android_window_release(window)
     return JNI_TRUE
 }

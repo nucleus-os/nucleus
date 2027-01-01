@@ -23,7 +23,7 @@ import (
 // hold that version at the commit the publisher named. Nothing is built:
 // the version's tag starts the samples, which build and run applications.
 func TestPublishedSDK(t *testing.T) {
-	version, commit := os.Getenv("NUCLEUS_SDK_VERSION"), os.Getenv("NUCLEUS_SDK_COMMIT")
+	version, commit := os.Getenv("BITMEADOW_SDK_VERSION"), os.Getenv("BITMEADOW_SDK_COMMIT")
 	if version == "" {
 		t.Skip("requires a published SDK version and the commit it names")
 	}
@@ -63,10 +63,10 @@ let package = Package(name: "Readback", dependencies: [
 		t.Fatal(err)
 	}
 	if pin.Version != version || pin.Revision != commit {
-		t.Fatalf("Package.resolved pins nucleus-sdk as %+v, want %s at %s", pin, version, commit)
+		t.Fatalf("Package.resolved pins bitmeadow-sdk as %+v, want %s at %s", pin, version, commit)
 	}
-	// The version's own descriptors name what the Nucleus CLI downloads.
-	descriptors, err := filepath.Glob(filepath.Join(sdkresolve.Checkout(state), "Nucleus*.json"))
+	// The version's own descriptors name what the Bitmeadow CLI downloads.
+	descriptors, err := filepath.Glob(filepath.Join(sdkresolve.Checkout(state), "Bitmeadow*.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

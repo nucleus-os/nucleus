@@ -2,14 +2,14 @@ import UITestSupport
 import Testing
 
 @testable import LinuxAccessibility
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 private final class RecordingAtSPIExport {
     private(set) var model: AtSPIExportModel
     private(set) var updates: [AtSPIExportUpdate] = []
 
-    init(applicationName: String = "Nucleus") {
+    init(applicationName: String = "Bitmeadow") {
         model = AtSPIExportModel(applicationName: applicationName)
     }
 

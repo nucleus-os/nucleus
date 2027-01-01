@@ -1,5 +1,5 @@
-import NucleusDiagnostics
-internal import NucleusRendering
+import BitmeadowDiagnostics
+internal import BitmeadowRendering
 internal import RenderModel
 import SkiaGraphiteBridge
 
@@ -17,7 +17,7 @@ extension RenderCore {
                 limits: .init(deviceBytes: gpu.memoryBytes, allocations: gpu.memoryAllocations))
         else { return nil }
         guard let composer = makeComposer(gpu, driver) else {
-            NucleusLogger(subsystem: "render-bringup").error("no composer for the render device")
+            BitmeadowLogger(subsystem: "render-bringup").error("no composer for the render device")
             driver.shutdown()
             return nil
         }
@@ -108,7 +108,7 @@ extension RenderCore {
             context: driver.context, after: composer.warmup())
         admission.oweEveryOutput()
         isDeviceLost = false
-        NucleusLogger(subsystem: "render-bringup").info("render device replaced")
+        BitmeadowLogger(subsystem: "render-bringup").info("render device replaced")
         return true
     }
 
@@ -128,7 +128,7 @@ extension RenderCore {
     func loseDevice() {
         guard !isDeviceLost else { return }
         isDeviceLost = true
-        NucleusLogger(subsystem: "render-bringup").error("render device lost")
+        BitmeadowLogger(subsystem: "render-bringup").error("render device lost")
         pipelineWarmup = nil
         // A wait on a lost device returns once the driver has finished or
         // abandoned what was submitted, so a failed copy's destination is

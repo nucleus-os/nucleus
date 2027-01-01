@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusRendering
+internal import BitmeadowRendering
 import Drm
 import PaintingVulkan
 import RenderModel
@@ -25,7 +25,7 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
                 "could not open required DRM render node \(renderPath)")
         }
         let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
-        var template = Array("/tmp/nucleus-pipeline-cache-XXXXXX".utf8CString)
+        var template = Array("/tmp/bitmeadow-pipeline-cache-XXXXXX".utf8CString)
         let directory = try requireValue(
             template.withUnsafeMutableBufferPointer { buffer in
                 unsafe buffer.baseAddress.flatMap { unsafe mkdtemp($0) }.map {

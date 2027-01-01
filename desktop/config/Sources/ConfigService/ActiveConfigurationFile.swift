@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 package import ConfigIO
-package import NucleusSessionProtocol
+package import BitmeadowSessionProtocol
 
 package enum ActiveConfigurationFileFailure:
     Error, CustomStringConvertible, Sendable

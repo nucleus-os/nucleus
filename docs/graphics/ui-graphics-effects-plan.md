@@ -1,4 +1,4 @@
-# NucleusUI graphics effects
+# BitmeadowUI graphics effects
 
 Status: active. Phase 6 is qualifying external delivery in [Web Phase 6](../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 The [browser comparison](../platforms/web/browser-graphite-qualification.md#normal-browser-acceptance)
@@ -8,7 +8,7 @@ owns material diffusion and composition independently of sample delivery.
 
 ## Invariant
 
-An external Swift application imports Nucleus and owns its art. The
+An external Swift application imports Bitmeadow and owns its art. The
 framework records immutable effects in local coordinates. The resource
 host resolves identity and lifetime. Each renderer owns compilation,
 caches and device recovery. Preserve the [graphics contract](../frameworks/ui/bitmeadow-ui-graphics-contract.md)

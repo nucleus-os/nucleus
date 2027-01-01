@@ -1,7 +1,7 @@
 # Native NitroUI qualification
 
 Compare an ordinary Swift application with the same application written
-in React. Both use NucleusUI, the same host and the same rendering path.
+in React. Both use BitmeadowUI, the same host and the same rendering path.
 Keep this comparison reproducible as the renderer, bindings and SDK change.
 The [platform plan](nitro-ui-platform-plan.md) owns the implementation.
 The [SDK plan](nitro-ui-sdk-plan.md) owns independent consumption.

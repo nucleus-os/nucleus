@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 
 #if canImport(Metal)
 internal import Dispatch
@@ -112,7 +112,7 @@ package final class MetalRenderGPU:
     package let device: any MTLDevice
     /// The queue Graphite submits what it paints on.
     package let graphiteQueue: any MTLCommandQueue
-    package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+    package private(set) var graphiteContext: bitmeadow.skia.GraphiteContext
 
     /// Reaches the serial of each painting that a composer reads on a queue of
     /// its own.
@@ -129,7 +129,7 @@ package final class MetalRenderGPU:
     private var retiredClientImages:
         [(serial: UInt64, releaseID: UInt64, image: MetalClientImage)] = []
 
-    /// Bring up Graphite on `device`. Nucleus requires an Apple7-family GPU
+    /// Bring up Graphite on `device`. Bitmeadow requires an Apple7-family GPU
     /// with Metal 4; bring-up fails on anything older.
     package init?(device: any MTLDevice) {
         guard device.supportsFamily(.apple7), device.supportsFamily(.metal4),
@@ -145,13 +145,13 @@ package final class MetalRenderGPU:
 
     private static func makeGraphiteContext(
         device: any MTLDevice, queue: any MTLCommandQueue
-    ) -> nucleus.skia.GraphiteContext {
-        var descriptor = unsafe nucleus.skia.MetalContextDescriptor()
+    ) -> bitmeadow.skia.GraphiteContext {
+        var descriptor = unsafe bitmeadow.skia.MetalContextDescriptor()
         unsafe descriptor.device = UnsafeRawPointer(
             Unmanaged.passUnretained(device as AnyObject).toOpaque())
         unsafe descriptor.queue = UnsafeRawPointer(
             Unmanaged.passUnretained(queue as AnyObject).toOpaque())
-        return unsafe nucleus.skia.makeGraphiteMetalContext(descriptor)
+        return unsafe bitmeadow.skia.makeGraphiteMetalContext(descriptor)
     }
 
     package func recreateGraphiteContext() -> Bool {
@@ -172,8 +172,8 @@ package final class MetalRenderGPU:
     /// the texture; the caller keeps it alive while a wrap is in use.
     private static func describe(
         _ texture: any MTLTexture
-    ) -> nucleus.skia.MetalTextureDescriptor {
-        var descriptor = unsafe nucleus.skia.MetalTextureDescriptor()
+    ) -> bitmeadow.skia.MetalTextureDescriptor {
+        var descriptor = unsafe bitmeadow.skia.MetalTextureDescriptor()
         unsafe descriptor.texture = UnsafeRawPointer(
             Unmanaged.passUnretained(texture as AnyObject).toOpaque())
         unsafe descriptor.width = Int32(clamping: texture.width)
@@ -187,16 +187,16 @@ package final class MetalRenderGPU:
     /// `texture` for Graphite to paint into; nil when it cannot. The caller
     /// keeps the texture until nothing painted into it runs any more.
     package func makeSurface(
-        for texture: any MTLTexture, recorder: nucleus.skia.Recorder
-    ) -> nucleus.skia.Surface? {
+        for texture: any MTLTexture, recorder: bitmeadow.skia.Recorder
+    ) -> bitmeadow.skia.Surface? {
         let surface = unsafe recorder.wrapBackendSurface(Self.describe(texture))
         return unsafe surface.isValid() ? surface : nil
     }
 
     private static func describe(
         _ event: any MTLSharedEvent, _ value: UInt64
-    ) -> nucleus.skia.MetalEventPoint {
-        var point = unsafe nucleus.skia.MetalEventPoint()
+    ) -> bitmeadow.skia.MetalEventPoint {
+        var point = unsafe bitmeadow.skia.MetalEventPoint()
         unsafe point.event = UnsafeRawPointer(
             Unmanaged.passUnretained(event as AnyObject).toOpaque())
         unsafe point.value = value
@@ -206,10 +206,10 @@ package final class MetalRenderGPU:
     /// Submit what Graphite painted for a composer to read. It starts after
     /// `composition`, whose frames can still read what this paints over.
     package func submitPainting(
-        _ recording: nucleus.skia.Recording, as serial: UInt64,
+        _ recording: bitmeadow.skia.Recording, as serial: UInt64,
         after composition: (event: any MTLSharedEvent, value: UInt64)?
-    ) -> nucleus.skia.SubmissionResult {
-        var waits: [nucleus.skia.MetalEventPoint] = unsafe []
+    ) -> bitmeadow.skia.SubmissionResult {
+        var waits: [bitmeadow.skia.MetalEventPoint] = unsafe []
         if let composition, composition.event.signaledValue < composition.value {
             unsafe waits.append(Self.describe(composition.event, composition.value))
         }

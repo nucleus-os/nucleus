@@ -1,6 +1,6 @@
 import JavaScriptEventLoop
 import JavaScriptKit
-import Nucleus
+import Bitmeadow
 
 // Each kind of thing a window composes, in a browser. A frame draws only what
 // changed since the one before, so after a change the canvas has to have the

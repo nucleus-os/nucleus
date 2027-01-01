@@ -1,6 +1,6 @@
 import Testing
 
-internal import NucleusRendering
+internal import BitmeadowRendering
 
 @Suite
 struct ClientResourceRetirementTests {

@@ -1,5 +1,5 @@
-import NucleusGraphics
-import NucleusUI
+import BitmeadowGraphics
+import BitmeadowUI
 import UIEmbedder
 import UITestSupport
 import Testing
@@ -8,13 +8,13 @@ import Testing
 
 /// The out-of-package authoring proof.
 ///
-/// These run in `shell`, outside package `Nucleus`, against a view built only
-/// from NucleusUI's public API. If any of this required layer, recording, or
-/// registrar access, the capability would belong in NucleusUI rather than being
+/// These run in `shell`, outside package `Bitmeadow`, against a view built only
+/// from BitmeadowUI's public API. If any of this required layer, recording, or
+/// registrar access, the capability would belong in BitmeadowUI rather than being
 /// reached around.
 ///
 /// The tests read what was drawn through `UIEmbedder`, a **test-only**
-/// dependency. `ShellProduct` itself depends on NucleusUI alone, and the
+/// dependency. `ShellProduct` itself depends on BitmeadowUI alone, and the
 /// build enforces that boundary.
 /// A product-tier inspection seam would be better than reaching for the
 /// embedder here, and is the honest gap these tests document.

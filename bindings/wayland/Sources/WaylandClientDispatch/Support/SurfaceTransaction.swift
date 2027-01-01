@@ -1,5 +1,5 @@
 #if os(Linux)
-import NucleusSynchronization
+import BitmeadowSynchronization
 
 /// Identity, including when the compositor wraps its 32-bit serial.
 final class SurfaceConfigure: Sendable {

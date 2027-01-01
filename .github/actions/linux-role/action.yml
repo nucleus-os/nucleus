@@ -36,12 +36,12 @@ runs:
         swift=$(jq -er '.linuxToolchain.sha256 | select(test("^[0-9a-f]{64}$"))' collider/toolchain/toolchain-inputs.json)
         echo "acquired=linux-inputs-${PINS:?}" >> "$GITHUB_OUTPUT"
         echo "swift=linux-swift-$swift" >> "$GITHUB_OUTPUT"
-        echo "downloads=$HOME/.cache/nucleus/collider/downloads" >> "$GITHUB_OUTPUT"
-        echo "archive=$HOME/.cache/nucleus/collider/downloads/$swift" >> "$GITHUB_OUTPUT"
+        echo "downloads=$HOME/.cache/bitmeadow/collider/downloads" >> "$GITHUB_OUTPUT"
+        echo "archive=$HOME/.cache/bitmeadow/collider/downloads/$swift" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       id: host
       with:
-        path: ~/.cache/nucleus/linux-role
+        path: ~/.cache/bitmeadow/linux-role
         key: ${{ steps.role.outputs.host }}
         lookup-only: ${{ inputs.prepare-only }}
     - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -66,16 +66,16 @@ runs:
     - name: Resolve the host's packages for this runner image
       if: steps.host.outputs.cache-hit != 'true'
       shell: bash
-      run: tools/install-linux-role-packages.sh prepare "$HOME/.cache/nucleus/linux-role/packages"
+      run: tools/install-linux-role-packages.sh prepare "$HOME/.cache/bitmeadow/linux-role/packages"
     - name: Install the host's packages offline
       if: inputs.prepare-only != 'true' || steps.host.outputs.cache-hit != 'true'
       shell: bash
-      run: tools/install-linux-role-packages.sh activate "$HOME/.cache/nucleus/linux-role/packages"
+      run: tools/install-linux-role-packages.sh activate "$HOME/.cache/bitmeadow/linux-role/packages"
     - name: Save the host's packages for this image
       if: steps.host.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: ~/.cache/nucleus/linux-role
+        path: ~/.cache/bitmeadow/linux-role
         key: ${{ steps.role.outputs.host }}
     # Only the preparing job fills the cache of fetched files. It assembles
     # every tree once and keeps none, so each reaches the digest the lock

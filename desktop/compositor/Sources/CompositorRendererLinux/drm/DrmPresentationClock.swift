@@ -3,7 +3,7 @@ import CompositorDrmC
 import Glibc
 
 /// Converts kernel DRM event timestamps to `CLOCK_MONOTONIC`, the one clock
-/// domain Nucleus advertises to Wayland clients.
+/// domain Bitmeadow advertises to Wayland clients.
 struct DrmPresentationClock: Sendable, Equatable {
     let kernelUsesMonotonic: Bool
 

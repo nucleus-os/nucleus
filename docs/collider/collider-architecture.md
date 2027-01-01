@@ -2,10 +2,10 @@
 
 ## Invariant
 
-Collider builds, tests, and ships Nucleus. It owns what no single build system
+Collider builds, tests, and ships Bitmeadow. It owns what no single build system
 owns: the order of work across build systems, the keys that name every
 product, the attested product store every machine shares, offline execution,
-and the jobs hosted CI runs. It builds Nucleus's own Swift, C, and C++
+and the jobs hosted CI runs. It builds Bitmeadow's own Swift, C, and C++
 modules itself, with `swiftc` and `clang`; SwiftPM, CMake, Ninja, Gradle, and
 Bun keep their own source graphs, incremental state, and output layouts for
 the products Collider delegates to them.
@@ -322,7 +322,7 @@ runtime tree names. The recipe binds what the action declares: the sources
 it reads, read-only, and the task's directory, writable. A compiler reads
 the checkout at its own path and maps that prefix out of what it writes; a
 tool that records the paths it reads and cannot map them reads the checkout
-at `/mnt/nucleus`. Only an acquisition step, a pinned tool fetching what its
+at `/mnt/bitmeadow`. Only an acquisition step, a pinned tool fetching what its
 own pins verify, is given the host's network, resolver and certificate
 authorities.
 
@@ -447,7 +447,7 @@ entry and packages the runtime alongside its Wasm output. The comparison
 reads both digests and the app-only driver. Editing the driver reruns
 just the app comparison. The other eight consumers run to exit.
 
-All first-party modules compile with the `Nucleus` package identity.
+All first-party modules compile with the `Bitmeadow` package identity.
 Public libraries such as diagnostics need this to use package-only
 dependencies. Only the internal time, synchronization, frame, app and resource fixtures share
 that identity. Public fixtures and the shared `FoundationClient` library
@@ -525,7 +525,7 @@ An optional [RenderDoc capture](../graphics/native-render-qualification.md#rende
 adds a unique output directory and local library path to the selected
 Linux GPU lane's key. Only the compositor renderer test process loads
 the explicit Vulkan layer. The host supplies RenderDoc at execution,
-outside every build root. Capture files stay under `.nucleus/renderdoc`
+outside every build root. Capture files stay under `.bitmeadow/renderdoc`
 and no product consumes them.
 
 The [Windows Dispatch experiment](../../collider/internal/fixture/testdata/windows/README.md#scheduling-controls)
@@ -655,7 +655,7 @@ the actual shader inputs. Check [configuration changes](collider-build-qualifica
 
 ## Frameworks
 
-[Module declarations](../../collider/internal/modules/nucleus.go) are grouped
+[Module declarations](../../collider/internal/modules/bitmeadow.go) are grouped
 by the directory that owns each module. One graph orders them by
 prerequisite, rejects cycles with an edge path and supplies the SDK,
 editor, development runtime, tests and packaging. The order belongs to
@@ -699,7 +699,7 @@ between modules or between executable outputs.
 Each first-party module declares its domain beside its path. The
 [policy](../../collider/internal/modules/policy.go) holds the closed set
 of domains and the imports each one permits. A package supplies the
-provenance of the modules Nucleus imports from it. Reject a missing or
+provenance of the modules Bitmeadow imports from it. Reject a missing or
 unknown domain. Tests, clients, fixtures, benchmarks, test support,
 smoke programs and harnesses declare `validation`. A module that serves
 only some targets declares the targets whose shipping products can reach
@@ -710,7 +710,7 @@ product ships it. A module's directory and spelling grant no access and
 determine no target support. No task reads either declaration: an
 ownership edit changes no key.
 
-Each [owner](../../collider/internal/modules/nucleus.go) names a
+Each [owner](../../collider/internal/modules/bitmeadow.go) names a
 directory and declares the modules it holds. Catalog construction checks
 [placement](../../collider/internal/modules/layout.go) from the
 declarations. A module lives under the most specific owner that declares
@@ -819,7 +819,7 @@ tracks the transition from interface keys and cross-compiler reuse to
 matching compiler and module inputs. The current rules follow.
 
 A Swift framework compiles with library evolution and
-`-package-name Nucleus`. First-party compiles also write the normalized
+`-package-name Bitmeadow`. First-party compiles also write the normalized
 `imports` evidence. Its clients' compiles key on its
 `interface`, which library evolution makes a complete description of what
 they may depend on, and load its binary `module`. On macOS, first-party release
@@ -853,7 +853,7 @@ tests whether or not a program's bytes changed.
 The [layout comparison](../frameworks/ui/native-layout-qualification.md)
 uses a local release task selected by exact name. It reads the Swift
 validation executable and its runtime libraries alongside three standalone
-reference executables. The live and [solver comparisons](../frameworks/ui/native-layout-qualification.md#solver-comparison-inside-nucleusui)
+reference executables. The live and [solver comparisons](../frameworks/ui/native-layout-qualification.md#solver-comparison-inside-bitmeadowui)
 run independent matched trials. Only the split Swift driver and its
 libraries take placement timestamps during timing. Each report consumes
 its own summary and samples. Only the local tasks require Cargo, Rust
@@ -865,7 +865,7 @@ as lanes. The execution recipe in `internal/testlane` imports the build
 model in `internal/framework`. Compiler and linker recipes never import
 lane execution or session installation. Edits to either preserve build
 keys. The development runtime installs executables, and the libraries of a debug or sanitizer build. Every Linux lane renders on one GPU: the render node
-`NUCLEUS_TEST_DRM_RENDER_NODE` names, directly or by a link such as those
+`BITMEADOW_TEST_DRM_RENDER_NODE` names, directly or by a link such as those
 under `/dev/dri/by-path`, or else the GPU that drives the
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
@@ -928,9 +928,9 @@ runtime with the Android Swift SDK. It reads no source of ours, so a JNI
 edit reuses it. Only Android artifacts and generated sources enter the
 bindings tree.
 
-`android.sdk` builds a static SwiftPM product from Nucleus and AndroidJNI.
-It combines those objects with reachable Skia members in `libNucleus.a`
-and stages the public Nucleus interfaces, JNI link inputs and shared
+`android.sdk` builds a static SwiftPM product from Bitmeadow and AndroidJNI.
+It combines those objects with reachable Skia members in `libBitmeadow.a`
+and stages the public Bitmeadow interfaces, JNI link inputs and shared
 SwiftJava library. `android.candidate` records the release AAR and each
 native file by SHA-256 in `android-sdk.json`. The trusted task output
 binds those bytes to the Swift compiler and Android Swift SDK archives,
@@ -943,7 +943,7 @@ The generated Swift file calls the internal application's `main()` in its
 own module. The CLI checks the static app archive for one Swift entry
 and one C entry before linking with Swift and LLD. The SDK linker script
 roots JNI methods reached by name. The export map keeps the app entry
-and Swift implementation local to `libnucleus-android.so`. SwiftPM's debug shared link embeds its local PackageFrameworks path.
+and Swift implementation local to `libbitmeadow-android.so`. SwiftPM's debug shared link embeds its local PackageFrameworks path.
 The final link must keep runtime search paths relative to the library.
 
 `android.host` consumes the bindings tree and Android Skia,
@@ -1009,12 +1009,12 @@ the Build Server Protocol, started through the checkout's
 `.bsp/collider.json`. Each module is a target; preparing one resolves its
 dependencies as `build` does, and each source's compiler arguments are the
 ones its compile passes, against the dependencies' extracted binary modules
-under `.nucleus/bsp`. SourceKit-LSP indexes the active checkout using
+under `.bitmeadow/bsp`. SourceKit-LSP indexes the active checkout using
 one output path per source. Cross-module navigation uses that local
 index even when the binary module came from another checkout.
 `collider lsp` runs the host role's SourceKit-LSP for a client that grants
 workspace trust itself, such as Claude Code, whose repository plugin
-`.agents/skills/nucleus-lsp` starts it, beside gopls for Collider's own Go
+`.agents/skills/bitmeadow-lsp` starts it, beside gopls for Collider's own Go
 through the launcher's `--gopls`, which pins gopls's version and installs
 it in its own module graph.
 
@@ -1119,8 +1119,8 @@ before deciding whether to proceed with the
 ## Local storage
 
 The account cache is shared by every checkout of the user: on macOS under
-`~/Library/Caches/Nucleus/Collider`, on Linux under
-`$XDG_CACHE_HOME/nucleus/collider`. Its sections hold verified downloads,
+`~/Library/Caches/Bitmeadow/Collider`, on Linux under
+`$XDG_CACHE_HOME/bitmeadow/collider`. Its sections hold verified downloads,
 bare Git repositories, the [Linux environment's](#linux-environment) trees,
 product payloads, this account's local results, and the Swift Android SDK.
 Entries are content-addressed and immutable,
@@ -1169,15 +1169,15 @@ command still takes its turn on a seat. The
 [build qualification](collider-build-qualification.md#measuring-a-build)
 defines the trial procedure.
 
-Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
-trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host,
-swift-java and the Wayland generator), extracted product trees in `.nucleus/trees` at
+Each checkout keeps its own build trees under `.bitmeadow/`: SwiftPM scratch
+trees in `.bitmeadow/swiftpm` for the packages SwiftPM builds (the Android host,
+swift-java and the Wayland generator), extracted product trees in `.bitmeadow/trees` at
 paths fixed by their digests, so incremental builds that read them stay
-valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
+valid, run records in `.bitmeadow/runs`, and under `.bitmeadow/identity` the
 key and canonical inputs each declared task was last satisfied under, which
 is what a later miss is explained against.
 
-A task executes in `.nucleus/work/<task>`, on every host and whatever else
+A task executes in `.bitmeadow/work/<task>`, on every host and whatever else
 the checkout resolves or keeps open. A compiler writes the paths it was
 given into what it produces: imported module and header paths into debug
 information, object names into AddressSanitizer reports. Those paths are
@@ -1194,7 +1194,7 @@ them. A file several tasks staged from one archive is held once and linked
 at each of their paths. A failed task's directory stays whole.
 
 What a [resolution keeps](../../collider/internal/plan/work.go) until it
-closes lives apart, in `.nucleus/outputs`: the outputs it fetched, the
+closes lives apart, in `.bitmeadow/outputs`: the outputs it fetched, the
 outputs each executed task returned, linked out of the task's directory
 once their digests are taken, and what it exchanges with the run's other
 jobs. A resolution can stay open after its command's execution ends, as

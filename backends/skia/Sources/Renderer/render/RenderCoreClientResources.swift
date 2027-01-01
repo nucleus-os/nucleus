@@ -1,7 +1,7 @@
 internal import FrameExecution
-package import NucleusGraphics
-package import NucleusRendering
-import NucleusDiagnostics
+package import BitmeadowGraphics
+package import BitmeadowRendering
+import BitmeadowDiagnostics
 internal import RenderModel
 import Tracy
 
@@ -39,7 +39,7 @@ extension RenderCore {
     ) -> Bool where GPU: ClientImageExchange {
         let commitInstant = telemetryClock.now
         func fail(_ stage: String) -> Bool {
-            NucleusLogger(subsystem: "surface-texture").error(
+            BitmeadowLogger(subsystem: "surface-texture").error(
                 "failed stage=\(stage) id=\(clientSurfaceID) size=\(width)x\(height)")
             return false
         }

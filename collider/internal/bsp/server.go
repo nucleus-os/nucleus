@@ -1,4 +1,4 @@
-// Package bsp serves Nucleus's frameworks to editors over the Build Server
+// Package bsp serves Bitmeadow's frameworks to editors over the Build Server
 // Protocol, with SourceKit-LSP's extensions: each module is a target, a
 // prepare resolves its dependencies through Collider, and a file's compiler
 // arguments are the ones its compile task passes.
@@ -162,7 +162,7 @@ func (server *Server) handle(ctx context.Context, request message) (any, error) 
 }
 
 func (server *Server) initialize() any {
-	directory := filepath.Join(server.Workspace, ".nucleus", "bsp")
+	directory := filepath.Join(server.Workspace, ".bitmeadow", "bsp")
 	return map[string]any{
 		"displayName": "Collider", "version": "1", "bspVersion": "2.2.0",
 		"capabilities": map[string]any{"languageIds": []string{"swift", "c", "cpp", "objective-c", "objective-cpp"}},
@@ -245,7 +245,7 @@ func (server *Server) outputPath(module framework.Module, file string) string {
 	if err != nil {
 		relative = filepath.Base(file)
 	}
-	return filepath.Join(server.Workspace, ".nucleus", "bsp", "outputs", module.Name, relative+".o")
+	return filepath.Join(server.Workspace, ".bitmeadow", "bsp", "outputs", module.Name, relative+".o")
 }
 
 // outputPaths are the outputs of targets' sources, which tell the index
@@ -297,7 +297,7 @@ func (server *Server) prepare(ctx context.Context, target identifier, again bool
 		return nil, err
 	}
 	defer release()
-	directory := filepath.Join(server.Workspace, ".nucleus", "bsp", server.Build.Configuration.Name+"."+server.Build.Role, module.Name)
+	directory := filepath.Join(server.Workspace, ".bitmeadow", "bsp", server.Build.Configuration.Name+"."+server.Build.Role, module.Name)
 	swift, clang, err := server.Build.EditorArguments(ctx, env, module, directory)
 	if err != nil {
 		return nil, err

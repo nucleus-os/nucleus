@@ -20,10 +20,10 @@ import (
 // writes it, and a reader accepts only protected main's proof, so evidence
 // a pull request assembled qualifies nothing.
 const (
-	qualificationType  = "application/vnd.nucleus.release-qualification"
-	qualificationMedia = "application/vnd.nucleus.release-qualification+json"
-	releaseAnnotation  = "dev.nucleus.release"
-	revisionAnnotation = "dev.nucleus.revision"
+	qualificationType  = "application/vnd.bitmeadow.release-qualification"
+	qualificationMedia = "application/vnd.bitmeadow.release-qualification+json"
+	releaseAnnotation  = "cloud.bitmeadow.release"
+	revisionAnnotation = "cloud.bitmeadow.revision"
 )
 
 var (

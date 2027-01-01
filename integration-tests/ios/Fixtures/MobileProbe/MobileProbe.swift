@@ -1,6 +1,6 @@
-import NucleusApp
-import NucleusTypography
-import NucleusUI
+import BitmeadowApp
+import BitmeadowTypography
+import BitmeadowUI
 import TextBackend
 import UIKit
 import UIKitHost
@@ -8,7 +8,7 @@ import UIKitHost
 import Layers
 import SkiaGraphiteBridge
 #else
-import NucleusPresentation
+import BitmeadowPresentation
 #endif
 
 private final class ProbeRoot: View {
@@ -45,7 +45,7 @@ final class MobileProbe: UIResponder, UIKitApplication {
         do {
             let host = try UIKitHost()
             try verifyFonts()
-            try NucleusAppRuntime.register(ProbeApp.self, on: host)
+            try BitmeadowAppRuntime.register(ProbeApp.self, on: host)
             self.host = host
             #if targetEnvironment(simulator)
             if CommandLine.arguments.contains("--interaction") {
@@ -209,9 +209,9 @@ final class MobileProbe: UIResponder, UIKitApplication {
     /// Verify painting in isolation. A raster surface cannot establish
     /// that an entire scene was composed or presented.
     private func checkRaster() throws {
-        let surface = unsafe nucleus.skia.makeRasterSurface(2, 2)
+        let surface = unsafe bitmeadow.skia.makeRasterSurface(2, 2)
         guard unsafe surface.isValid() else { throw Failure("raster surface") }
-        var blue = nucleus.skia.Color()
+        var blue = bitmeadow.skia.Color()
         blue.b = 1
         blue.a = 1
         unsafe surface.getCanvas().clear(blue)

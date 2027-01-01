@@ -14,7 +14,7 @@ import Drm
 import Glibc
 #endif
 import CompositorDrmC
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 internal import Renderer
 internal import RendererVulkan
 internal import Vulkan

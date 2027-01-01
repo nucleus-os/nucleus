@@ -2,7 +2,7 @@ import UITestSupport
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A scene's frame: the order its work runs in, the input it holds and
 /// coalesces between frames, and the one publication it makes.

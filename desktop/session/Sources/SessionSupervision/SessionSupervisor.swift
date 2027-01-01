@@ -3,11 +3,11 @@ import Glibc
 import ConfigService
 import ControlTransport
 import ControlService
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import IPCTransport
 import LinuxReactor
 import LinuxSessionC
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 private enum SupervisorFailure: Error, CustomStringConvertible {
     case usage(String)
@@ -209,7 +209,7 @@ private enum SupervisorEvent {
 }
 
 @MainActor
-/// The root of a Nucleus session: it starts the session bus, the compositor,
+/// The root of a Bitmeadow session: it starts the session bus, the compositor,
 /// and the shell, publishes the configuration to the children and serves the
 /// control socket, relaunches a child that exits, and stops everything on a
 /// signal or a failure it cannot recover from.
@@ -271,7 +271,7 @@ package final class SessionSupervisor {
         statusPublisher = SessionStatusPublisher(
             path: arguments.statusFile, cgroup: cgroup.path)
 
-        let descriptor = nucleus_session_create_signal_fd()
+        let descriptor = bitmeadow_session_create_signal_fd()
         guard descriptor >= 0 else {
             throw SupervisorFailure.system("signalfd", errno)
         }
@@ -301,7 +301,7 @@ package final class SessionSupervisor {
             let bus = try BusDaemon(
                 socket: "\(environment.runtimeDirectory)/bus",
                 cgroup: cgroup.descriptor(.bus),
-                configFile: ProcessInfo.processInfo.environment["NUCLEUS_DBUS_SESSION_CONFIG"])
+                configFile: ProcessInfo.processInfo.environment["BITMEADOW_DBUS_SESSION_CONFIG"])
             self.bus = bus
             guard unsafe setenv("DBUS_SESSION_BUS_ADDRESS", bus.address, 1) == 0 else {
                 throw SupervisorFailure.system("exporting the session bus address", errno)
@@ -615,7 +615,7 @@ package final class SessionSupervisor {
                     source: elevatedDescriptor,
                     target: Self.shellControlCapabilityDescriptor,
                     argument:
-                        "--nucleus-shell-control-capability-fd"),
+                        "--bitmeadow-shell-control-capability-fd"),
                 InheritedDescriptor(
                     source: session.policy,
                     target: Self.shellPolicyDescriptor,
@@ -792,7 +792,7 @@ package final class SessionSupervisor {
             unsafe posix_spawnattr_setflags(
                 &attributes,
                 Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)) == 0,
-            unsafe nucleus_session_spawnattr_setcgroup(&attributes, leafDescriptor) == 0
+            unsafe bitmeadow_session_spawnattr_setcgroup(&attributes, leafDescriptor) == 0
         else {
             _ = close(pipeDescriptors.0)
             _ = close(pipeDescriptors.1)
@@ -832,7 +832,7 @@ package final class SessionSupervisor {
                 unsafe childArguments.map { unsafe strdup($0) } + [nil]
             defer { unsafe storage.forEach { unsafe free($0) } }
             return storage.withUnsafeBufferPointer { buffer in
-                unsafe nucleus_session_pidfd_spawnp(
+                unsafe bitmeadow_session_pidfd_spawnp(
                     &exitDescriptor,
                     buffer[0]!,
                     &actions,
@@ -859,7 +859,7 @@ package final class SessionSupervisor {
                 "launching \(childArguments[0])",
                 Int32(result))
         }
-        let processID = nucleus_session_pidfd_getpid(exitDescriptor)
+        let processID = bitmeadow_session_pidfd_getpid(exitDescriptor)
         if let configurationPair {
             do {
                 try SessionChannel.send(
@@ -1083,7 +1083,7 @@ package final class SessionSupervisor {
     private func drainSignals() -> [Int32] {
         var values: [Int32] = []
         while true {
-            let signal = nucleus_session_consume_signal(signalDescriptor)
+            let signal = bitmeadow_session_consume_signal(signalDescriptor)
             guard signal >= 0 else { break }
             values.append(signal)
         }
@@ -1097,7 +1097,7 @@ package final class SessionSupervisor {
         _ children: [SupervisedChild]
     ) async {
         for child in children where child.reap() == nil {
-            _ = nucleus_session_pidfd_send_signal(child.exitDescriptor, SIGTERM)
+            _ = bitmeadow_session_pidfd_send_signal(child.exitDescriptor, SIGTERM)
         }
         let deadline = Self.monotonicNanoseconds() + 1_000_000_000
         var remaining = children.filter { $0.reap() == nil }
@@ -1162,6 +1162,6 @@ package final class SessionSupervisor {
     }
 
     private func log(_ message: String) {
-        NucleusLogger(subsystem: "session").info(message)
+        BitmeadowLogger(subsystem: "session").info(message)
     }
 }

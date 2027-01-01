@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 enum AtSPIInterface {
     static let accessible = "org.a11y.atspi.Accessible"

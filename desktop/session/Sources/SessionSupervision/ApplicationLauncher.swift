@@ -1,13 +1,13 @@
 import Foundation
 import Glibc
 import ControlProtocol
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxDBus
 import LinuxReactor
 
 /// Starts the session's applications as units of the user's systemd manager.
 ///
-/// Each runs as `app-nucleus-<name>@<random>.service` in
+/// Each runs as `app-bitmeadow-<name>@<random>.service` in
 /// `app-graphical.slice`, the names systemd's desktop conventions give an
 /// application's unit and the desktop portals read its identity from. The
 /// manager starts it, so no application runs outside its unit, and it is
@@ -83,7 +83,8 @@ final class ApplicationLauncher {
                 }
             }
         } catch {
-            NucleusLogger(subsystem: "session").warning("reading the user manager failed: \(error)")
+            BitmeadowLogger(subsystem: "session").warning(
+                "reading the user manager failed: \(error)")
         }
         return false
     }
@@ -209,7 +210,7 @@ final class ApplicationLauncher {
             }
         }
         let instance = String(UInt64.random(in: 0...UInt64.max), radix: 16)
-        return "app-nucleus-\(escaped)@\(instance).service"
+        return "app-bitmeadow-\(escaped)@\(instance).service"
     }
 
     /// The executable `command` names: a path as given, or the first match

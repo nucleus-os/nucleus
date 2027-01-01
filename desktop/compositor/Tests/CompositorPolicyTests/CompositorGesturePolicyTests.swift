@@ -246,8 +246,8 @@ struct CompositorGesturePolicyTests {
 
     private func makePolicy(
         spaceCount: Int = 1
-    ) throws -> (NucleusCompositorServer, CompositorGesturePolicy, GesturePolicyTarget) {
-        let server = NucleusCompositorServer()
+    ) throws -> (BitmeadowCompositorServer, CompositorGesturePolicy, GesturePolicyTarget) {
+        let server = BitmeadowCompositorServer()
         var mode = WireDisplayMode()
         mode.pixelWidth = 1920
         mode.pixelHeight = 1080

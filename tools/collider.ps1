@@ -46,10 +46,10 @@ if ($arguments.Count -gt 0 -and $arguments[0] -eq '--go-tool') {
 # Windows does not replace a program while it runs, so each build runs from a
 # copy named by its content, and Go writes a file nothing starts. One launcher
 # of the checkout builds at a time.
-$binaries = Join-Path $root '.nucleus\bin'
+$binaries = Join-Path $root '.bitmeadow\bin'
 New-Item -ItemType Directory -Force $binaries | Out-Null
 $link = Join-Path $binaries 'collider.link.exe'
-$building = New-Object Threading.Mutex($false, ('nucleus-collider-' + $root.ToLowerInvariant().Replace('\', '/')))
+$building = New-Object Threading.Mutex($false, ('bitmeadow-collider-' + $root.ToLowerInvariant().Replace('\', '/')))
 try { [void]$building.WaitOne() } catch [Threading.AbandonedMutexException] { }
 $cgo, $processors = $env:CGO_ENABLED, $env:GOMAXPROCS
 try {
@@ -71,6 +71,6 @@ try {
     $building.ReleaseMutex()
 }
 
-$env:NUCLEUS_WORKSPACE_ROOT = $root
+$env:BITMEADOW_WORKSPACE_ROOT = $root
 & $program @arguments
 exit $LASTEXITCODE

@@ -502,9 +502,9 @@ func (output *taskOutput) flush(ended bool) error {
 // for the whole function. Never assign that duration to every argument.
 func testEvent(line string) (string, string) {
 	switch {
-	case strings.HasPrefix(line, "[nucleus][info][vulkan-device] selected "):
+	case strings.HasPrefix(line, "[bitmeadow][info][vulkan-device] selected "):
 		return "", "device"
-	case strings.HasPrefix(line, "[nucleus][info][renderer] pipeline warm-up compiled "):
+	case strings.HasPrefix(line, "[bitmeadow][info][renderer] pipeline warm-up compiled "):
 		return "", "warmup"
 	case line == "◇ Test run started.":
 		return "", "runner-start"

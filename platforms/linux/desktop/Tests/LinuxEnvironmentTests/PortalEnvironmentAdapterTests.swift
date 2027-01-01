@@ -1,6 +1,6 @@
 import LinuxDBus
-import NucleusUI
-internal import NucleusSynchronization
+import BitmeadowUI
+internal import BitmeadowSynchronization
 import Testing
 
 @testable import LinuxEnvironment

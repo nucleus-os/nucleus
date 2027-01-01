@@ -1,6 +1,6 @@
 // Properties that follow other layers' presented values.
 
-package import NucleusAnimation
+package import BitmeadowAnimation
 
 /// Set or remove what one property of a layer follows.
 package struct PropertyLinkChange: Equatable, Sendable {

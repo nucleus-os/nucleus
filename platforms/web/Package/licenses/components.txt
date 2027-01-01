@@ -1,6 +1,6 @@
-Nucleus browser slice for nucleus-sdk 0.9.0
+Bitmeadow browser slice for bitmeadow-sdk 0.9.0
 
-Nucleus and the Roboto Regular 2.137 font (Copyright 2011 Google Inc.
+Bitmeadow and the Roboto Regular 2.137 font (Copyright 2011 Google Inc.
 All Rights Reserved.) use Apache-2.0. See LICENSE and NOTICE. DejaVu
 Sans is distributed unmodified under the terms in DejaVuSans.txt.
 

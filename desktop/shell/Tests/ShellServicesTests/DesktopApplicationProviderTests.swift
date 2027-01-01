@@ -10,7 +10,7 @@ struct DesktopApplicationProviderTests {
     func discoveryContract() throws {
         let fileManager = FileManager.default
         let fixture = fileManager.temporaryDirectory.appendingPathComponent(
-            "nucleus-desktop-index-\(UUID().uuidString)", isDirectory: true)
+            "bitmeadow-desktop-index-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: fixture) }
 
         let userData = fixture.appendingPathComponent("user", isDirectory: true)

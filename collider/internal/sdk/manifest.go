@@ -24,7 +24,7 @@ func Products(graph framework.Graph, platform framework.Platform) []string {
 	return names
 }
 
-// closure is the declarations of the Nucleus modules roots reach on
+// closure is the declarations of the Bitmeadow modules roots reach on
 // platform, lowest first, and the third-party packages they import.
 func closure(graph framework.Graph, platform framework.Platform, roots []string) ([]framework.Module, []framework.Package, error) {
 	var modules []framework.Module
@@ -243,7 +243,7 @@ func Manifest(parts []Part, left ...LeftOut) string {
 		supported = append(supported, part.OS)
 	}
 	for _, platform := range left {
-		told := "This version of the Nucleus SDK does not include " + platform.OS + ". "
+		told := "This version of the Bitmeadow SDK does not include " + platform.OS + ". "
 		if platform.Newest == "" {
 			told += "No version does yet."
 		} else {
@@ -251,7 +251,7 @@ func Manifest(parts []Part, left ...LeftOut) string {
 		}
 		fmt.Fprintf(&manifest, "#elseif os(%s)\n#error(%s)\n", platform.OS, strconv.Quote(told))
 	}
-	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
-	manifest.WriteString("let package = Package(name: \"NucleusSDK\", " + nativePlatforms + ", products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")
+	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Bitmeadow SDK supports "+strings.Join(supported, " and ")))
+	manifest.WriteString("let package = Package(name: \"BitmeadowSDK\", " + nativePlatforms + ", products: sdkProducts, dependencies: sdkDependencies, targets: sdkTargets, swiftLanguageModes: [.v6], cxxLanguageStandard: .cxx20)\n")
 	return manifest.String()
 }

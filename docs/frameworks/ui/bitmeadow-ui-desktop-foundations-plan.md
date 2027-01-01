@@ -1,4 +1,4 @@
-# NucleusUI desktop foundations plan
+# BitmeadowUI desktop foundations plan
 
 Status: active. Phase 1 supplies commands and the keymap to
 [native applications](../../README.md#native-application-foundations).
@@ -14,12 +14,12 @@ on the macOS Phase 4 and Linux Phase 2 hosts. Its report supplies the
 [native NitroUI comparison](../nitro-ui/nitro-ui-native-qualification.md#measurement-and-acceptance).
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
 Both supply NitroUI platform Phase 5.
-The [Nucleus terminal](../../desktop/bitmeadow-terminal-plan.md) and downstream editors build on this plan.
+The [Bitmeadow terminal](../../desktop/bitmeadow-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant
 
-NucleusUI supplies what a multi-window desktop application needs, so the
-engine editor, its terminal, and its code editor build on NucleusUI and add no
+BitmeadowUI supplies what a multi-window desktop application needs, so the
+engine editor, its terminal, and its code editor build on BitmeadowUI and add no
 window, focus, key-binding, gesture, or container machinery of their own:
 
 - every operation a person invokes from the keyboard, a menu, or a palette is
@@ -33,7 +33,7 @@ window, focus, key-binding, gesture, or container machinery of their own:
 - split, tab, and outline views arrange an application's content.
 
 Commands, gesture recognizers, windows, views, and the frame-time report are
-public `Nucleus` API:
+public `Bitmeadow` API:
 each lands with its doc comments, and the SDK skill teaches it in the same
 change. The engine repository's frame-budget gates read the report through the
 published SDK. Every view follows the
@@ -47,7 +47,7 @@ its state lives in the model and never in the view.
 
 ### Portable control behavior
 
-Use [PhysicalKey](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift)
+Use [PhysicalKey](../../../frameworks/foundation/Sources/BitmeadowInput/PhysicalKey.swift)
 and the same responder operations across hosts. In shared controls,
 exercise a reserved shortcut, composition in progress, gesture cancellation
 and delayed service failure. Keep extra top-level windows and global
@@ -106,9 +106,9 @@ The keymap binds keystroke sequences to commands:
   binding restores ordinary fallback.
 - **Native editing.** On macOS leave standard text navigation, selection
   and deletion to AppKit's key interpretation. Map supported selectors
-  to the same validated Nucleus commands as menus and explicit bindings.
+  to the same validated Bitmeadow commands as menus and explicit bindings.
   Let AppKit resolve system and user text bindings. Keep the editor,
-  document, selection and undo history in Nucleus. On Linux retain the
+  document, selection and undo history in Bitmeadow. On Linux retain the
   editing keymap and text-input-v3 with xkb compose.
 - **Typing wins over defaults.** No default binding claims a keystroke that
   types a printable character in the active layout: Option-L types `@` under
@@ -127,7 +127,7 @@ A menu item is one of two kinds:
 - **A command item** names a command and its argument. Its enabled and
   checked state come from validation at the command's target, and the
   shortcut it shows is the keymap's binding for that command in the current
-  focus. NucleusApp's command menus, from which the macOS host builds its main
+  focus. BitmeadowApp's command menus, from which the macOS host builds its main
   `NSMenu`, hold only command items.
 - **A choice item** is one option of a menu built from data, such as one per
   asset or recent file. Choosing it returns the item's key to whoever
@@ -135,7 +135,7 @@ A menu item is one of two kinds:
   never registered as a command and appears in no palette or keymap; the code
   that presented the menu performs whatever command the choice selects.
 
-`@nucleus-os/menus`, which Phase 5 of the
+`@bitmeadow/menus`, which Phase 5 of the
 [NitroUI platform plan](../nitro-ui/nitro-ui-platform-plan.md) builds, maps onto these two
 kinds.
 
@@ -164,7 +164,7 @@ registers no command.
 ## Phase 2 — Recognize gestures
 
 Complete. The [API contract](bitmeadow-ui-api-contract.md#gestures) owns the
-rules. NucleusUI has tap, long press, pan, swipe, pinch, rotation and hover
+rules. BitmeadowUI has tap, long press, pan, swipe, pinch, rotation and hover
 recognizers, applications subclass `GestureRecognizer`, and one arbiter in
 each `WindowScene` decides between them. `ScrollView` scrolls through its
 public `panGestureRecognizer`. Drag and drop, and with it collection
@@ -237,7 +237,7 @@ identifier's name on the session bus and exports `org.freedesktop.Application`.
 A second launch calls `Open` with its URIs, or `Activate` with none, passing
 the `XDG_ACTIVATION_TOKEN` it received, and exits. The running process hands
 that token to `xdg_activation_v1`, so the window it opens or raises takes
-focus. NucleusApp delivers both platforms' requests through one open handler.
+focus. BitmeadowApp delivers both platforms' requests through one open handler.
 
 Gate: on both hosts, an application opens, closes, and reopens windows for
 values while running, and opening an open value's window raises it; a
@@ -245,7 +245,7 @@ deferred close keeps its window until its handler completes it; a window
 enters and leaves fullscreen and reports each change; closing a window
 returns its scene's resources to their teardown baselines; a second launch
 with a path delivers it to the running process and exits, and under the
-Nucleus compositor the window that opens takes focus.
+Bitmeadow compositor the window that opens takes focus.
 
 ## Phase 5 — Build split, tab, and outline views
 

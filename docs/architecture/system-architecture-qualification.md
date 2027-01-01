@@ -23,12 +23,12 @@ EOF after destruction of its final writer.
 Run `test.HeadlessFoundationTests` on both native roles and
 `test.wasm-foundation.linux-x86_64` on Linux. They exercise the same
 [external client](../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift).
-Check `collider graph NucleusFoundation` on both platforms. The product,
+Check `collider graph BitmeadowFoundation` on both platforms. The product,
 geometry, diagnostics and synchronization are its complete closure.
 Changing the client leaves the frameworks reusable. Changing a graphics,
 windowing or presentation contract must leave the headless client reusable.
 The Linux ELF and Mac Mach-O load lists included the client and those
-four Nucleus libraries. Neither linked a UI, window client, graphics
+four Bitmeadow libraries. Neither linked a UI, window client, graphics
 driver or application host.
 
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
@@ -47,8 +47,8 @@ raised the total to 1,284. The final plan scheduled no jobs.
 
 The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 exposes Point, Size, Rect and Transform in one public signature. The UI
-aliases alone failed that check. Nucleus and NucleusFoundation now
-re-export NucleusGeometry. The Linux external client passed a Foundation
+aliases alone failed that check. Bitmeadow and BitmeadowFoundation now
+re-export BitmeadowGeometry. The Linux external client passed a Foundation
 rectangle through the application client unchanged. Both native UI and
 types suites, both staged SDK consumers, Linux Wayland and input checks,
 and the Android host build passed. The [standalone geometry record](../platforms/web/web-platform-qualification.md#geometry-comparison)
@@ -88,7 +88,7 @@ a working browser host and a qualified GPU. Report missing evidence.
 
 | System phase | Evidence required before closing |
 | --- | --- |
-| 3 | Execute NucleusInput first and end with a headless Foundation consumer on standalone Wasm. Exercise 32-bit bounds, clocks, cancellation, nested access and disposal without DOM, JS, GPU or native threads. |
+| 3 | Execute BitmeadowInput first and end with a headless Foundation consumer on standalone Wasm. Exercise 32-bit bounds, clocks, cancellation, nested access and disposal without DOM, JS, GPU or native threads. |
 | 4 | Compare full Swift on native and Chromium across Phase 3 controls, frame plans and retirement under loss, delayed release and non-preserved contents. Inspect dependencies for any drawing backend or native window. |
 | 5 | Run scene, responder, editing and semantic state with a returning host and injected events. Verify progress on one executor and teardown before delayed service completion. |
 | 6 | Run a browser recording target with GPU disabled. Replace the root with callbacks outstanding. Repeat Chromium comparisons without application bindings. Preserve Android and native host gates. |
@@ -117,7 +117,7 @@ Linux, 24 macOS and one Android root reports matched after translating
 171 private names. The unreferenced reactor map had no header. The
 configuration and control message layouts stayed unchanged. The Swift
 types that share a spelling with an old module keep their names.
-`NucleusSynchronization` distinguishes the lock module from the Swift
+`BitmeadowSynchronization` distinguishes the lock module from the Swift
 module used for atomics. The desktop command and GPU service retain
 their installed paths.
 
@@ -125,7 +125,7 @@ The Linux UI and release check plan had 120 tasks. Changing only the
 domain policy preserved every key. After renaming, 44 keys remained
 identical and the warm plan reused all 120. BSP prepared
 `ResourceOwnership` and returned its new source and module name with
-`-package-name Nucleus`. The Linux and macOS staging checks in
+`-package-name Bitmeadow`. The Linux and macOS staging checks in
 `20261215T160838.711Z-2554762136` and `20261215T160845.149Z-347564519`
 matched all four API and ABI files. Both external consumers and all
 ten Wasm controls passed. The Android project verified the generated
@@ -153,10 +153,10 @@ the following with a fresh absolute output path.
 
 ```sh
 collider --go-tool test ./internal/catalog -run '^TestArchitectureBaseline$' \
-  -count=1 -args -architecture-report /tmp/nucleus-graph.json
-jq '.paths.linux.NucleusCompositor.WaylandClientDispatch' /tmp/nucleus-graph.json
-jq '.builds.release[] | select(.task == "android.host" or .task == "android.bindings") | .inputs.arguments[:3]' /tmp/nucleus-graph.json
-jq '.builds.release[] | select(.task == "runtime.linux-x86_64") | .Needs[] | select(contains(".library.") | not)' /tmp/nucleus-graph.json
+  -count=1 -args -architecture-report /tmp/bitmeadow-graph.json
+jq '.paths.linux.BitmeadowCompositor.WaylandClientDispatch' /tmp/bitmeadow-graph.json
+jq '.builds.release[] | select(.task == "android.host" or .task == "android.bindings") | .inputs.arguments[:3]' /tmp/bitmeadow-graph.json
+jq '.builds.release[] | select(.task == "runtime.linux-x86_64") | .Needs[] | select(contains(".library.") | not)' /tmp/bitmeadow-graph.json
 ```
 
 Two Linux resolutions and one on Apple silicon gave the same SHA-256,
@@ -170,7 +170,7 @@ the report back into the build. Recreate it from the catalog.
   plugins, native link settings and shared unit. Follow `Packages` for
   the external pins. The default library unit has the module's name.
   `SkiaGraphiteBridge`, `TextBackendNative` and
-  `TextRenderingBridge` share `NucleusSkia`.
+  `TextRenderingBridge` share `BitmeadowSkia`.
 - `paths[platform][root][module]` gives a shortest declared path. The
   test checks the entire reached set against `Graph.Closure` for every
   root. Filter imports on the destination platform. A declaration can
@@ -202,8 +202,8 @@ modules and their separate test suite. Exclude them from new runs.
 
 | Target | Shipped roots and closure sizes | Shipping modules | Additional reach |
 | --- | --- | ---: | --- |
-| Linux x86_64 | Nucleus 60, Desktop 61, Engine 6, Foundation 5, SessionProtocol 4, compositor 88, shell 75, command line 34, PAM helper 3, GPU performance service 3, SHM worker 2 | 116 | 96 across 62 suites, 13 other executables and 21 libraries |
-| macOS arm64 | Nucleus 24, Engine 9, Foundation 5 | 31 | 29 across 17 suites, EngineProfileSmoke and 11 libraries |
+| Linux x86_64 | Bitmeadow 60, Desktop 61, Engine 6, Foundation 5, SessionProtocol 4, compositor 88, shell 75, command line 34, PAM helper 3, GPU performance service 3, SHM worker 2 | 116 | 96 across 62 suites, 13 other executables and 21 libraries |
+| macOS arm64 | Bitmeadow 24, Engine 9, Foundation 5 | 31 | 29 across 17 suites, EngineProfileSmoke and 11 libraries |
 | Android arm64, built on Linux | AndroidDeployment 32 | 32 | Linux runs AndroidHostLifecycleTests independently of JNI |
 
 Take product names from `Products` and installed programs from the
@@ -212,7 +212,7 @@ their path keys from all paths per platform to recover the exact extra
 set, including SDK clients, fixtures, oracles, benchmarks, smoke programs
 and sanitizer harnesses. No test suite or extra executable is in a
 shipping closure. `ArgumentParserToolInfo` is reached through
-`SessionCommand → ArgumentParser`. `NucleusDmaBuf` on macOS is
+`SessionCommand → ArgumentParser`. `BitmeadowDmaBuf` on macOS is
 test reach despite its public interface check. Phase 6 added a Linux lane for the
 portable Android lifecycle suite. It exercises lookup across close,
 owner-thread rejection and balanced replace, detach and shutdown.
@@ -236,7 +236,7 @@ have independent keys. The host key covers the destination modules.
 ## GPU product and viewport
 
 The retired SDK 0.7.0
-exported NucleusEngine. NucleusGPU replaces it intentionally. GPUCore,
+exported BitmeadowEngine. BitmeadowGPU replaces it intentionally. GPUCore,
 GPUMath and GPUProfile replace the corresponding Engine modules. GPUMetal
 supplies the Metal backend. Remove shader modules from the application
 closure. Callers supply a metallib or source. Review the new 64-bit handle
@@ -270,8 +270,8 @@ repeat the public GPU and sample checks against SDK 0.8.0.
 
 Run `sdk.release-check` with each native role suffix. It passed after SDK
 packaging began selecting products from each platform's declared roots, as
-did an isolated SwiftPM package that built a Nucleus application and ran
-clients of every product. NucleusDesktop and NucleusSessionProtocol are
+did an isolated SwiftPM package that built a Bitmeadow application and ran
+clients of every product. BitmeadowDesktop and BitmeadowSessionProtocol are
 Linux products and macOS exports neither. Applications against the finished
 package now belong to the [samples](https://github.com/bitmeadowhq/samples),
 independent of this checkout.
@@ -310,10 +310,10 @@ compatibility obligation. Require the staged client to pass before
 admitting a change. Keep Swift OS availability separate from the
 [SDK deployment contract](../distribution/swift-sdk-distribution.md#runtime-compatibility).
 
-The first post-split comparison point covers NucleusGPU. There is no
+The first post-split comparison point covers BitmeadowGPU. There is no
 corresponding descriptor for the published 0.7.0 SDK. Compare migrations
 against the [GPU split](#gpu-product-and-viewport) and the removals below.
-Do not infer binary compatibility with NucleusEngine.
+Do not infer binary compatibility with BitmeadowEngine.
 
 For each native role, `collider sdk baseline ROLE` lists what the
 checkout's two `sdk.surface` reports break of the baselines in `sdk/abi`.
@@ -340,8 +340,8 @@ the [umbrella consumer](../../sdk/Tests/ApplicationUmbrellaTests/ApplicationUmbr
 against the new protocol. UI Basics and Cape Solis use the earlier
 override in SDK 0.0.14.
 
-The [retained layout migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
-removed 120 NucleusUI identifiers in both descriptors on each host.
+The [retained layout migration](../frameworks/ui/native-layout-plan.md#phase-4--move-bitmeadowui-and-its-consumers-together)
+removed 120 BitmeadowUI identifiers in both descriptors on each host.
 They belonged to the old containers, grid tracks, spacer and five
 main-axis sizing properties on `View`. The replacement adds 15 view
 identifiers and nine core style and sizing identifiers. Layout hosts
@@ -354,35 +354,35 @@ framework per client. Only the combined selection included the tree.
 
 The [integrated layout engine](../frameworks/ui/native-layout-qualification.md#module-and-consumer-checks)
 removes the standalone tree and solver products. Both
-reports on each host move the same 20 public value types to NucleusUI. Only the
+reports on each host move the same 20 public value types to BitmeadowUI. Only the
 corresponding type references on `View` changed among existing declarations.
 The host, tree, handles, solver and state have left the public surface.
 Follow the [SDK migration notes](../../sdk/package/README.md) and rebuild
-clients. Both hosts' descriptors record this change, and their NucleusUI
+clients. Both hosts' descriptors record this change, and their BitmeadowUI
 declarations match. On 2026-12-19 the macOS release check, package and
 staged consumer passed against them.
 
 Resolving the seat's [display topology](bitmeadow-runtime-architecture.md#devices-and-seats)
 replaces `SessionConfiguration.displayDevicePath` with the list
 `displayDevicePaths`, in the property and the initializer's label. Only
-the Linux descriptors change, since `NucleusSessionProtocol` is Linux's
+the Linux descriptors change, since `BitmeadowSessionProtocol` is Linux's
 alone. Rebuild session clients. The refreshed Linux reports also take in
 the additions that reached `main` since their last refresh: `SceneInsets`,
-`WindowScene.insets` and `NucleusDesktopHost.runMainLoop`. They also take in
-a new mangled name for the existing `NucleusDesktopHost.init`. Both
+`WindowScene.insets` and `BitmeadowDesktopHost.runMainLoop`. They also take in
+a new mangled name for the existing `BitmeadowDesktopHost.init`. Both
 descriptors match the regenerated exports byte for byte. The Linux release
 check passed against them in `20261221T094111.439Z-317919523`, and the
 release package's compatibility tests and the catalog fixture passed.
 
 The Vulkan SDK update moves direct drawing requirements from `GPUDevice`
 to its parent `RenderDevice`. Rebuild existing device conformances and
-clients together. Linux adds the `GPUVulkan` re-export through `NucleusGPU`.
+clients together. Linux adds the `GPUVulkan` re-export through `BitmeadowGPU`.
 The refreshed desktop reports also capture the existing `BackdropView`
 and shader APIs. The staged Linux client checks plugin resource generation
 and rejects overlapping buffer slots before device creation. The Linux
 pipeline overload for sampled textures adds fragment image bindings
 without changing the existing buffer-only entry point. Exercise the
-external GPU consumer with `NUCLEUS_TEST_DRM_RENDER_NODE` set on a
+external GPU consumer with `BITMEADOW_TEST_DRM_RENDER_NODE` set on a
 hardware host to check private color and depth reuse before presentation.
 
 The 0.19.0 macOS GPU probe failed to load beside 0.20.0 frameworks
@@ -408,13 +408,13 @@ verify exactly one reply across bounded scheduler turns.
 Check package interfaces separately from the public descriptors. In
 `20261215T063719.646Z-1785944438`, loading Xcode 27.2 interfaces with
 Xcode 27.3 implicitly lost package declarations from Layers when
-reloading NucleusUI. Explicit dependency-order compilation of the package
+reloading BitmeadowUI. Explicit dependency-order compilation of the package
 interfaces in `20261215T063943.452Z-4260334260` resolved those types and
 isolated a second failure. The compiler emitted a nonisolated destructor
 on the collection insertion preview derived from a main-actor view.
-The preview belongs entirely to NucleusUI. Keep it internal.
+The preview belongs entirely to BitmeadowUI. Keep it internal.
 
-The application suite imports NucleusApp normally. Xcode 27.3
+The application suite imports BitmeadowApp normally. Xcode 27.3
 (Swift 6.4.4) compiled 15 package interfaces from Xcode 27.2
 (Swift 6.4.2) and reused all 17 declared libraries in
 `20261215T070801.480Z-1947456457`. Only the test harness compiled
@@ -622,7 +622,7 @@ For 10,000 AT-SPI nodes, initial projection took 19.413, 20.013 and
 18.657–21.472 ms. Clean projection took 3.8, 2.2 and 1.3 microseconds.
 Updating one node took 12.8, 9.1 and 7.7 microseconds. Fixture construction
 took 15.783, 19.204 and 19.090 ms. The fixture sorts whole node values
-by ID. The [production tree](../../frameworks/ui/Sources/NucleusUI/AccessibilityTree.swift)
+by ID. The [production tree](../../frameworks/ui/Sources/BitmeadowUI/AccessibilityTree.swift)
 sorts IDs before looking up the nodes. Keep these distinct when
 investigating the cost of constructing updates.
 
@@ -657,7 +657,7 @@ its parts. They do not measure the effect on frame delivery.
 Repeat with a fresh run label and output path on Linux.
 
 ```sh
-NUCLEUS_BENCHMARK_RUN=ax-3 collider build benchmark.linux.linux-x86_64 --output benchmark.linux.linux-x86_64:results=.nucleus/ax-3.tar
+BITMEADOW_BENCHMARK_RUN=ax-3 collider build benchmark.linux.linux-x86_64 --output benchmark.linux.linux-x86_64:results=.bitmeadow/ax-3.tar
 ```
 
 Read the two `host-projection/retained-accessibility-*` workloads in
@@ -803,22 +803,22 @@ modules, private interfaces or package interfaces. Count re-export-only
 facades through their import records. Check a module's extensions on types
 owned by other modules as well as its own root nodes.
 
-The two native targets share the UI layout declarations through NucleusUI.
+The two native targets share the UI layout declarations through BitmeadowUI.
 The additional Mac DMA-BUF interface check belongs to UI tests. The
 Mac SDK does not export that adapter. The table groups the digester
-reports by owner. Names in the table omit the common `Nucleus` prefix
+reports by owner. Names in the table omit the common `Bitmeadow` prefix
 except on products and the unprefixed GPU modules.
 
 | Client and targets | Public modules and uses |
 | --- | --- |
-| NucleusFoundation, both | Geometry and Diagnostics supply headless values and logging. Native descriptor redirection borrows its destination. Browser code installs a receiver. |
-| Nucleus, both | App, UI, Animation, Graphics, Composition and Input supply scene construction, controls, automatic layout, curves, colors, paint, view effects and physical keys. Geometry and Diagnostics are shared with the foundation product. |
-| Nucleus text, both | Typography, TextEditing and TextMetrics supply attributed text, fonts, selection, secure editing, glyph and caret geometry. |
-| Nucleus host values, both | Presentation and Windowing carry output and surface geometry. Rendering exposes the asynchronous wake sink. Host installation and retained layer operations stay inside the package. |
-| Nucleus external images | DmaBuf on Linux and Metal on Mac extend the same view. Check availability before allocation and preserve ownership on failed presentation. |
-| NucleusDesktop, Linux | ApplicationEvents, WindowClientContracts, WindowClientHost and WindowClientWayland add input, host configuration, capability discovery and surface handles. The client converts a logical region to pixels and exercises pasteboard shutdown. |
-| NucleusSessionProtocol, Linux | Config and SessionMessages carry configuration projections, readiness and policy messages. SessionProtocol supplies the endpoints. Check inherited, absent and invalid descriptors. |
-| NucleusGPU | GPUCore, GPUMath and GPUProfile on both hosts. GPUMetal on Mac. Shader source and libraries belong to the client. |
+| BitmeadowFoundation, both | Geometry and Diagnostics supply headless values and logging. Native descriptor redirection borrows its destination. Browser code installs a receiver. |
+| Bitmeadow, both | App, UI, Animation, Graphics, Composition and Input supply scene construction, controls, automatic layout, curves, colors, paint, view effects and physical keys. Geometry and Diagnostics are shared with the foundation product. |
+| Bitmeadow text, both | Typography, TextEditing and TextMetrics supply attributed text, fonts, selection, secure editing, glyph and caret geometry. |
+| Bitmeadow host values, both | Presentation and Windowing carry output and surface geometry. Rendering exposes the asynchronous wake sink. Host installation and retained layer operations stay inside the package. |
+| Bitmeadow external images | DmaBuf on Linux and Metal on Mac extend the same view. Check availability before allocation and preserve ownership on failed presentation. |
+| BitmeadowDesktop, Linux | ApplicationEvents, WindowClientContracts, WindowClientHost and WindowClientWayland add input, host configuration, capability discovery and surface handles. The client converts a logical region to pixels and exercises pasteboard shutdown. |
+| BitmeadowSessionProtocol, Linux | Config and SessionMessages carry configuration projections, readiness and policy messages. SessionProtocol supplies the endpoints. Check inherited, absent and invalid descriptors. |
+| BitmeadowGPU | GPUCore, GPUMath and GPUProfile on both hosts. GPUMetal on Mac. Shader source and libraries belong to the client. |
 
 The audit removed the unused synchronous pasteboard protocol and its
 module. Use `PasteboardAdapter` and await transfers through `Pasteboard`.
@@ -827,7 +827,7 @@ and upload declarations had no callers. Window and popup events come
 from the desktop host. Input routing, graphics registration, context
 allocation, implicit actions, resizing and clipping implementation are
 package operations. Compare every public symbol identity in both native
-reports. The shared Nucleus modules differed only in the extensions
+reports. The shared Bitmeadow modules differed only in the extensions
 on `ExternalImageView` and their native types. Review configuration
 extensions on Swift arrays with the Linux session API.
 
@@ -858,17 +858,17 @@ interfaces from this fingerprint.
 
 | Product | Re-exported surface at the baseline |
 | --- | --- |
-| Nucleus | NucleusApp, NucleusDiagnostics, NucleusUI, plus NucleusDmaBuf on Linux or NucleusMetal on macOS |
-| NucleusFoundation | NucleusAppHostProtocols, NucleusDiagnostics, NucleusTypes |
-| NucleusEngine | EngineGPU, EngineMath, EngineProfile, plus EngineGPUMetal and EngineShaders with Metal |
-| NucleusDesktop | Nucleus, NucleusAppHostProtocols, NucleusWindowClientContracts, NucleusWindowClientHost |
-| NucleusSessionProtocol | Own protocol vocabulary. The declared closure also includes NucleusConfig, IPCTransport and its C module |
+| Bitmeadow | BitmeadowApp, BitmeadowDiagnostics, BitmeadowUI, plus BitmeadowDmaBuf on Linux or BitmeadowMetal on macOS |
+| BitmeadowFoundation | BitmeadowAppHostProtocols, BitmeadowDiagnostics, BitmeadowTypes |
+| BitmeadowEngine | EngineGPU, EngineMath, EngineProfile, plus EngineGPUMetal and EngineShaders with Metal |
+| BitmeadowDesktop | Bitmeadow, BitmeadowAppHostProtocols, BitmeadowWindowClientContracts, BitmeadowWindowClientHost |
+| BitmeadowSessionProtocol | Own protocol vocabulary. The declared closure also includes BitmeadowConfig, IPCTransport and its C module |
 
 The [SDK manifest](../../collider/internal/sdk/manifest.go) selects the
 first three products. The Linux-only products have in-tree client coverage.
 Keep their staged distribution evidence open. Public framework checks also
-cover dependencies such as NucleusConfig and NucleusWindowClientWayland.
-At the baseline the [Nucleus facade](../../sdk/Sources/Nucleus/Nucleus.swift)
+cover dependencies such as BitmeadowConfig and BitmeadowWindowClientWayland.
+At the baseline the [Bitmeadow facade](../../sdk/Sources/Bitmeadow/Bitmeadow.swift)
 re-exported Diagnostics without declaring it directly. Phase 2 corrected
 the declaration. A stable fingerprint
 alone gives no assurance about client behavior.
@@ -898,7 +898,7 @@ A text metrics change reaches the frame comparison. Text service and
 DMA-BUF edits leave it reusable. The Linux layout and import files stay out
 of the Android source package and its build key.
 
-The public `Nucleus` facade continues to supply font descriptors, layout,
+The public `Bitmeadow` facade continues to supply font descriptors, layout,
 text runs and line geometry on Linux and macOS. The
 [external authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 constructs a layout with the caller's text system. Preserve these source signatures and the
@@ -1015,7 +1015,7 @@ Recheck these costs at the UI split.
 Run `AppTests`, `ApplicationUmbrellaTests`, `TextEditingTests`, `UITests` and
 `UIEmbedderTests` on both native roles and `MacHostTests`
 on macOS. Preserve the existing [public authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
-Inspect `collider graph NucleusApp --platform linux`. At the start of
+Inspect `collider graph BitmeadowApp --platform linux`. At the start of
 Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
 and Tracy. The umbrella selected the default host. Application launch
 had no owner for the app after the host returned.
@@ -1024,17 +1024,17 @@ Linux `PublicSourceContractTests` compiles that client and executes its
 editing and transfer examples.
 Both targets preserved the Phase 1 `@main`, `App`, `WindowGroup` and view
 overrides. The title still uses the Phase 4 text run. `TextEditorModel`,
-`TextSelection`, `TextMovement` and `SecureBytes` moved to NucleusTextEditing,
-re-exported by NucleusUI. Unqualified source through `import Nucleus`
+`TextSelection`, `TextMovement` and `SecureBytes` moved to BitmeadowTextEditing,
+re-exported by BitmeadowUI. Unqualified source through `import Bitmeadow`
 continues to work. Update explicit module qualifications and rebuild clients
 for the new type identities. The progress drawing and scroll detach
 overrides implement existing view hooks. Pasteboard operations retain
-their signatures. The [styled view migration](../frameworks/ui/native-layout-plan.md#phase-4--move-nucleusui-and-its-consumers-together)
+their signatures. The [styled view migration](../frameworks/ui/native-layout-plan.md#phase-4--move-bitmeadowui-and-its-consumers-together)
 breaks source and binary compatibility. Rebuild clients with flex and
 grid styles on `View` and replace flexible spacers with growing views.
 Inspect linked clients with
 `nm --defined-only` on Linux and `otool -L` on macOS. Expect a single
-NucleusUI solver and no standalone layout or reference libraries.
+BitmeadowUI solver and no standalone layout or reference libraries.
 
 The drag provider result, `DragPayload.data` and the `data:` argument of
 `DragPayload.init(contentType:data:)` changed from Foundation `Data` to
@@ -1191,7 +1191,7 @@ Use a clean source between edits and retain the baseline cache. Run
 the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
 with Collider's Go tests. For body and package rows select the wire and
 loopback suites and the address wire lane. For public API select
-`TypesTests` and the NucleusTypes public release check. For the
+`TypesTests` and the BitmeadowTypes public release check. For the
 242-task Linux selection use `runtime.linux-x86_64` and release lanes
 `test.SUITE.linux-x86_64` for WaylandClientTests, WaylandServerTests,
 UITests, RendererTests and RendererVulkanTests.
@@ -1223,7 +1223,7 @@ unchanged. Use measured slot digests before assuming private edits
 preserve all client inputs.
 
 - Dispatch relinked both shell and compositor while the server tests
-  stayed cached. Follow `NucleusCompositor → RenderServerRuntime → Nucleus → LinuxHost → WaylandClientDispatch`.
+  stayed cached. Follow `BitmeadowCompositor → RenderServerRuntime → Bitmeadow → LinuxHost → WaylandClientDispatch`.
   Break that path in
   Phase 2 and keep a positive client check.
 - The UI edit reaches both desktop compiles, Android and both SDK slices
@@ -1302,7 +1302,7 @@ An installed application host takes precedence over the facade default.
 | macOS App.main | AppKit handles input on the main actor. A Metal display link delivers drawables and timing on the render thread. MetalLayerPresenter holds one acquired drawable, at most two frames in flight and a three-drawable layer. Metal and Graphite submit before presentation | Skip invisible or zero-size targets. Retry unavailable drawables. Live resize revokes old geometry and requests a new frame asynchronously. Stop the display link and retire queued completions on close. Check input, timing and presentation mapping separately from offscreen pixels |
 | Android application | The installed host enters through JNI. Locked weak identities guard callback lookup. The owning thread handles Choreographer ticks. AndroidRenderEngine holds a generation and acquires a native window reference. Vulkan qualifies its surface and configures a swapchain | Reject a missing provider or device. Reconfigure on generation change and propagate presenter failure. Drop stale callbacks, unregister the host and release the native window on destruction. Recheck resize, replacement and late ticks on a device |
 | Offscreen Vulkan or Metal | The fixture supplies extent and target. The render owner selects headless Vulkan requirements or a Metal texture and submits Graphite work without a display. Copies retain the selected frame through completion | Reject missing device requirements. Check exact pixels, copy ownership, failed submissions and teardown in the presentation fixtures. Do not infer display timing from readback |
-| Closest viewport fixture | GPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. The offscreen viewport now uses a real NucleusGPU texture. Qualify interactive presentation separately |
+| Closest viewport fixture | GPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. The offscreen viewport now uses a real BitmeadowGPU texture. Qualify interactive presentation separately |
 
 Track the remaining shared state through its owning contract.
 
@@ -1352,7 +1352,7 @@ and preserves the Android build for changes to Linux DMA-BUF imports.
 
 | Evidence inside the current boundary | Owner and system phase | Behavior to retain |
 | --- | --- | --- |
-| NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
+| BitmeadowDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
 | Native display policy, shell client and session dependencies reach into broad UI or host modules | Compositor in 7, shell and services in 8 | Check a failed display transaction, panel teardown and session restart independently |
 
 ### Device observations
@@ -1379,7 +1379,7 @@ probe changed only the runner. Both timing checks passed.
 | Shell | 285,452 and 285,364 | 161 |
 
 Readiness took 1.053 and 1.055 s. Both compositor and shell mapped
-LinuxHost, NucleusUI, WaylandClientDispatch, Skia, Vulkan renderer
+LinuxHost, BitmeadowUI, WaylandClientDispatch, Skia, Vulkan renderer
 and both system Wayland libraries. Only the compositor mapped the Swift
 Wayland server. A mapped library does not identify the protocol
 implementation in use. The RTX 4090 DRM lane passed
@@ -1436,21 +1436,21 @@ activity. They establish neither an idle baseline nor physical scanout.
 
 ## Phase 2 graph
 
-Compare `collider graph NucleusCompositor --json` with the baseline and
+Compare `collider graph BitmeadowCompositor --json` with the baseline and
 repeat for each client and the Android deployment root. The current
 release catalog gives the following declared closures including the
 root.
 
 | Target | Root | Baseline | Corrected |
 | --- | --- | ---: | ---: |
-| Linux | NucleusCompositor | 88 | 63 |
-| Linux | NucleusShell | 75 | 70 |
-| Linux | Nucleus | 60 | 49 |
-| Linux | NucleusDesktop | 61 | 50 |
-| macOS | Nucleus | 24 | 23 |
+| Linux | BitmeadowCompositor | 88 | 63 |
+| Linux | BitmeadowShell | 75 | 70 |
+| Linux | Bitmeadow | 60 | 49 |
+| Linux | BitmeadowDesktop | 61 | 50 |
+| macOS | Bitmeadow | 24 | 23 |
 | Android | AndroidDeployment | 32 | 22 |
 
-The Linux compositor has no path to Nucleus, NucleusUI or
+The Linux compositor has no path to Bitmeadow, BitmeadowUI or
 WaylandClientDispatch. The shell retains its client path. At the Phase 2 baseline
 the compositor also reached drawing through CompositorServer.
 [Phase 7](#compositor-isolation) removed that edge. The Linux SDK no longer includes the theme asset reader's
@@ -1503,9 +1503,9 @@ including the exact key and each output digest.
   compositor, render server and Wayland server keys stayed fixed. The
   compositor executable retained key prefix `efb3fa069d9f`. Restoring
   the source reused all 255 tasks.
-- The public NucleusTypes edit added the Nucleus public check and SDK
+- The public BitmeadowTypes edit added the Bitmeadow public check and SDK
   consumer to the selection. It executed 119 of 259 tasks, including
-  NucleusUI, Renderer and CompositorServer compilation
+  BitmeadowUI, Renderer and CompositorServer compilation
   and the staged SDK consumer.
 - The native Graphite edit executed 36 of 255 tasks. The bridge rebuilt,
   Skia relinked and the UI, renderer, Vulkan renderer, render server
@@ -1524,7 +1524,7 @@ executed nothing. The median critical path fell from 184.2 to 151.4 s
 
 The two Mac trials each executed 64 tasks and reused one seed. The
 65 tasks were warm on both repeats. Eight library trees differed at
-equal keys and 23 downstream keys changed. The NucleusTypes and
+equal keys and 23 downstream keys changed. The BitmeadowTypes and
 TracyBridge Mach-O files differed in the object modification times
 in their debug maps, their UUIDs and signature blocks. The timestamp
 difference tracked the interval between object extractions.
@@ -1604,8 +1604,8 @@ implementation. Two pairs cannot establish a tail or a throughput win.
 
 At `a52ee2a5` both SDK consumers, 27 Linux and 21 Mac public interface
 checks passed. The external clients named graphics and timing through
-`Nucleus`, passed Foundation geometry into a UI signature and supplied
-desktop input and a render wake sink through `NucleusDesktop`.
+`Bitmeadow`, passed Foundation geometry into a UI signature and supplied
+desktop input and a render wake sink through `BitmeadowDesktop`.
 Linux also passed the headless GPU and Android host checks. All 13
 [hosted jobs](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49231934170)
 passed, including all three sanitizers and the Wayland benchmark.
@@ -1652,15 +1652,15 @@ Investigate queue ordering if the failure recurs on the split revision.
 ### Physical key isolation
 
 Compile the [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
-with only `import Nucleus` and a public signature naming `PhysicalKey`.
+with only `import Bitmeadow` and a public signature naming `PhysicalKey`.
 A UI type alias alone required the defining module in the client's
 imports. Swift rejected a scoped re-export in the printed interface.
-NucleusUI therefore re-exports the small NucleusInput vocabulary.
+BitmeadowUI therefore re-exports the small BitmeadowInput vocabulary.
 Keep native numbers out of that module. Exercise evdev and Mac virtual
 keys through their adapters, including unknown codes, composed text,
 modifiers and the digit row in a text field.
 
-Both release selections passed with the NucleusInput and NucleusUI
+Both release selections passed with the BitmeadowInput and BitmeadowUI
 interface checks and the Linux portable client. Adding a precondition
 that the evdev table count fits below `Int.max` inside the translator
 executed 20 of 210 Linux tasks. Only the Wayland client framework
@@ -1679,7 +1679,7 @@ from 20 modules to nine. Inspect it with
 `CompositorDisplayPlanning` separately. The first two have no
 Wayland server dependency. The third has no native dependency.
 
-Run `collider test 'NucleusCompositor*Tests.linux-x86_64' 'RenderServerRuntimeTests.linux-x86_64'`,
+Run `collider test 'BitmeadowCompositor*Tests.linux-x86_64' 'RenderServerRuntimeTests.linux-x86_64'`,
 the [independent client checks](../desktop/wayland/wayland-server-qualification.md)
 and the [presentation checks](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-14).
 Run `20261215T003137.762Z-3845043680` passed the focused suites,
@@ -1691,7 +1691,7 @@ negotiation. Track physical retirement separately from protocol results.
 
 Run `collider graph ShellServices --platform linux` and inspect
 `CompositorPolicy`, `ControlProtocol` and
-`NucleusSessionMessages` on the same target. Shell services must not
+`BitmeadowSessionMessages` on the same target. Shell services must not
 reach UI. Policy and message definitions must not reach IPC transport.
 Run the [install checks](../collider/collider-build-qualification.md#independence-fixtures)
 and compare `collider plan runtime.linux-x86_64 shell.runtime.linux-x86_64`
@@ -1708,7 +1708,7 @@ Use `collider test session-kms.linux-x86_64 --filter SessionEnvironmentTests --f
 on the virtual seat. The alternate shell fixture subscribes to
 configuration, accepts the private channels and reports readiness
 without drawing. Require the native shell to stay absent while an
-ordinary Nucleus application maps and draws. Repeat with a missing
+ordinary Bitmeadow application maps and draws. Repeat with a missing
 selection and require native recovery. Kill a running shell and require
 the clients and their application units to survive.
 

@@ -5,7 +5,7 @@ import ResourceTestSupport
 @testable import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A window whose frames reach a retained tree as a renderer sees it, driven
 /// by hand.
@@ -20,14 +20,14 @@ final class ScrollStage {
     let store: RetainedTreeStore
     let scene: WindowScene
     let uiContext: UIContext
-    private let bundle: NucleusAppHostBundle
+    private let bundle: BitmeadowAppHostBundle
     let clock = ManualUIClock()
     private(set) var frameRequests = 0
 
     init(_ make: () -> View) throws {
         let host = SwiftResourceHost()
         store = RetainedTreeStore(resourceHost: host)
-        bundle = NucleusAppHostBundle(resourceHost: host)
+        bundle = BitmeadowAppHostBundle(resourceHost: host)
         let context = try Layers.Context(
             id: Layers.ContextID(rawValue: 7),
             commitSink: RenderCommitSink(

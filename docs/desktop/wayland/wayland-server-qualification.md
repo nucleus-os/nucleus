@@ -193,7 +193,7 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - A client learns of a pen that comes near over the desktop, before it moves
   over the client's window.
 - Someone answers `org.freedesktop.ScreenSaver` on the session bus. Firefox,
-  and Chrome as an X client, ask nowhere else that Nucleus hears, so the
+  and Chrome as an X client, ask nowhere else that Bitmeadow hears, so the
   session locked in the middle of a video.
 - No desktop shortcut takes a plain key. One bound to Escape kept it from
   every application.

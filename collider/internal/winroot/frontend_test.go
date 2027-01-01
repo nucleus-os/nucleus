@@ -63,7 +63,7 @@ func (p compilerProbe) flags(sdk, direct bool) []string {
 	}
 	flags = append(flags, p.maps...)
 	flags = append(flags, "-swift-version", "6", "-O", "-g", "-module-name", "Probe",
-		"-package-name", "Nucleus", "-module-cache-path", "cache", "-I", "Headers")
+		"-package-name", "Bitmeadow", "-module-cache-path", "cache", "-I", "Headers")
 	frontend := []string{"-disable-incremental-llvm-codegen", "-no-clang-module-breadcrumbs", "-experimental-package-interface-load"}
 	if sdk {
 		frontend = append(frontend, "-allow-non-resilient-access", "-package-cmo")
@@ -160,7 +160,7 @@ public struct Value {
 			p.run(t, "swift-frontend", check, severity == "error", severity+": cannot find type 'MissingType'")
 		}
 	}
-	client := []string{"-typecheck", "-package-name", "Nucleus", "-I", ".", "-I", "Headers", "-module-cache-path", "cache", "Client.swift"}
+	client := []string{"-typecheck", "-package-name", "Bitmeadow", "-I", ".", "-I", "Headers", "-module-cache-path", "cache", "Client.swift"}
 	if p.layout.SDK != "" {
 		client = append(client, p.layout.SwiftFlags()...)
 	}

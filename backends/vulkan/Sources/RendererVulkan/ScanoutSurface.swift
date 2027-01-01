@@ -1,4 +1,4 @@
-// `ScanoutSurface` assembles a `nucleus.skia.VulkanImageDescriptor` from a borrowed
+// `ScanoutSurface` assembles a `bitmeadow.skia.VulkanImageDescriptor` from a borrowed
 // Vulkan image and wraps it as a Graphite `Surface`, which a painting is drawn
 // into.
 //
@@ -76,9 +76,9 @@ package enum ScanoutSurface {
     /// handles do (`UnsafeMutableRawPointer(handle)`); the `VkFormat` /
     /// `VkImageTiling` / `VkImageLayout` C enums lower to their `uint32_t` bits.
     package static func descriptor(_ params: ScanoutImageParams)
-        -> nucleus.skia.VulkanImageDescriptor
+        -> bitmeadow.skia.VulkanImageDescriptor
     {
-        var desc = unsafe nucleus.skia.VulkanImageDescriptor()
+        var desc = unsafe bitmeadow.skia.VulkanImageDescriptor()
         if let image = unsafe params.image {
             unsafe desc.image = UnsafeMutableRawPointer(image)
         }
@@ -104,8 +104,8 @@ package enum ScanoutSurface {
     /// `owner` keeps the image and its memory. Graphite lets go of it on any
     /// thread, once nothing it recorded uses the image.
     package static func wrap(
-        recorder: nucleus.skia.Recorder, params: ScanoutImageParams, owner: AnyObject? = nil
-    ) -> nucleus.skia.Surface {
+        recorder: bitmeadow.skia.Recorder, params: ScanoutImageParams, owner: AnyObject? = nil
+    ) -> bitmeadow.skia.Surface {
         let retained = unsafe owner.map { unsafe Unmanaged.passRetained($0).toOpaque() }
         return unsafe recorder.wrapBackendSurface(descriptor(params), retained) { owner in
             guard let owner = unsafe owner else { return }

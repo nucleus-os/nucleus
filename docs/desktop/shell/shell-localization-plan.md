@@ -11,15 +11,15 @@ resolved for the session's language with its placeholders and plural form.
 Dates, times, numbers and units are formatted for the locale. Layout states
 leading and trailing edges, and a right-to-left language mirrors them.
 
-String lookup, plural selection and layout direction are NucleusUI
+String lookup, plural selection and layout direction are BitmeadowUI
 capabilities that applications on the SDK use the same way. They are public
-`Nucleus` API: each lands with its doc comments and the SDK skill.
+`Bitmeadow` API: each lands with its doc comments and the SDK skill.
 
 ## Current state
 
 Every shell string is an English literal. The clock follows the locale's
 hour cycle and `.desktop` entries are read without their localized names.
-NucleusUI's text layout knows paragraph direction; its views have no layout
+BitmeadowUI's text layout knows paragraph direction; its views have no layout
 direction.
 
 ## Phase 1 — Catalogs and lookup
@@ -52,7 +52,7 @@ change reformats every visible value.
 
 ## Phase 3 — Right-to-left layout
 
-Add a layout direction to NucleusUI: leading and trailing edges in stack,
+Add a layout direction to BitmeadowUI: leading and trailing edges in stack,
 flex and grid layout, mirrored controls, scroll indicators and directional
 glyphs, and text alignment that follows the direction. Bars and the dock
 keep the physical edge and lanes their configuration states.
@@ -71,4 +71,4 @@ translations and state how a contributor adds one. A change of
 Gate: validation rejects a catalog with a missing placeholder or plural
 form; switching language while panels are open retitles every surface and
 keeps focus. Record the catalog rules in the
-[NucleusUI API contract](../../frameworks/ui/bitmeadow-ui-api-contract.md).
+[BitmeadowUI API contract](../../frameworks/ui/bitmeadow-ui-api-contract.md).

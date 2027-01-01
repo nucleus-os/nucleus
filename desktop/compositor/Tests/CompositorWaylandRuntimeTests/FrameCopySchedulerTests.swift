@@ -1,4 +1,4 @@
-import NucleusRendering
+import BitmeadowRendering
 import CompositorServer
 import Renderer
 import CompositorServerTypes
@@ -12,7 +12,7 @@ import Testing
 private final class CopyScene {
     static let output: UInt64 = 4
 
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     let service = RenderServiceSpy()
     let scheduler: FrameCopyScheduler
     private(set) var delivered: [UInt64: DeliveredFrameCopy?] = [:]

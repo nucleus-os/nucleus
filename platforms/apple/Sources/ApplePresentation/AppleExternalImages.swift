@@ -5,10 +5,10 @@
 // content change, and that commit asks the scene's window for a frame.
 
 import Metal
-import NucleusMetal
+import BitmeadowMetal
 import Renderer
 import RendererMetal
-import NucleusUI
+import BitmeadowUI
 
 @MainActor
 final class AppleExternalImages: MetalExternalImageService {

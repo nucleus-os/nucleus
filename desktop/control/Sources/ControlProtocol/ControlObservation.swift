@@ -1,4 +1,4 @@
-package import NucleusPresentation
+package import BitmeadowPresentation
 
 /// A rectangle in the desktop's logical coordinates.
 package struct ControlRect: Codable, Equatable, Sendable {
@@ -24,7 +24,7 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     /// cannot identify.
     package var processId: Int32?
     /// The systemd unit the client runs in, such as the
-    /// `app-nucleus-…@….service` the session launched it as; nil when the
+    /// `app-bitmeadow-…@….service` the session launched it as; nil when the
     /// compositor cannot tell. Only the `windows` request reports it.
     package var unit: String?
     /// The window's model frame, chrome included: where it rests, which input

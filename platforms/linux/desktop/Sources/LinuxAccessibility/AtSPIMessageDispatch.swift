@@ -1,5 +1,5 @@
 import LinuxDBus
-internal import NucleusUI
+internal import BitmeadowUI
 
 extension AtSPIService {
     // MARK: - Message dispatch

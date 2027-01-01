@@ -1,4 +1,4 @@
-// Package toolarchive stages verified tool distributions for Collider and Nucleus.
+// Package toolarchive stages verified tool distributions for Collider and Bitmeadow.
 package toolarchive
 
 import (

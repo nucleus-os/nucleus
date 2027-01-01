@@ -4,7 +4,7 @@ internal import DmaBufLayout
 import Drm
 import Foundation
 import Glibc
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import RendererVulkan  // DmaBufPlane
 import Testing
 
@@ -57,7 +57,7 @@ import Testing
     /// became, and a buffer the display cannot take is not offered again.
     @Test func gpuDRM_aBufferBecomesOneFramebufferForEveryAttachment() throws {
         let displayNode = try requireValue(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         // The allocator keeps a handle of its own, so it gets its own file.
         let allocator = try requireValue(

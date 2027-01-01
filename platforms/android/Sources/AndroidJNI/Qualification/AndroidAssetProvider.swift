@@ -1,7 +1,7 @@
 // Qualification asset checksum and path validation.
 //
 // The raw NUL-terminated path pointer is passed straight through to
-// `nucleus_android_asset_open`. The djb2-ish checksum and path normalization
+// `bitmeadow_android_asset_open`. The djb2-ish checksum and path normalization
 // are bit-exact.
 
 import AndroidC
@@ -27,20 +27,20 @@ enum AssetReadError: Error {
         }
 
         guard
-            let asset = unsafe nucleus_android_asset_open(
+            let asset = unsafe bitmeadow_android_asset_open(
                 manager,
                 path,
                 AASSET_MODE_BUFFER)
         else {
             throw AssetReadError.openFailed
         }
-        defer { unsafe nucleus_android_asset_close(asset) }
+        defer { unsafe bitmeadow_android_asset_close(asset) }
 
         var checksum: UInt32 = 5381
         var buffer = [UInt8](repeating: 0, count: 1024)
         while true {
             let readCount: Int32 = buffer.withUnsafeMutableBytes { raw in
-                unsafe nucleus_android_asset_read(
+                unsafe bitmeadow_android_asset_read(
                     asset,
                     raw.baseAddress,
                     1024)
@@ -54,7 +54,7 @@ enum AssetReadError: Error {
             }
         }
 
-        let length = unsafe nucleus_android_asset_get_length64(asset)
+        let length = unsafe bitmeadow_android_asset_get_length64(asset)
         checksum = checksum &+ UInt32(truncatingIfNeeded: max(length, 0))
         return Int32(checksum & 0x7fff_ffff)
     }

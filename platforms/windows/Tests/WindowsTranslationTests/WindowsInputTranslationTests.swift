@@ -1,9 +1,9 @@
 // Window messages, as Windows delivers them, through the host's input state
-// to NucleusUI events. Each message carries its parameters packed as Win32
+// to BitmeadowUI events. Each message carries its parameters packed as Win32
 // packs them; no window or input device is involved.
 
-import NucleusInput
-import NucleusUI
+import BitmeadowInput
+import BitmeadowUI
 import Testing
 import WinSDK
 import WindowsTranslation

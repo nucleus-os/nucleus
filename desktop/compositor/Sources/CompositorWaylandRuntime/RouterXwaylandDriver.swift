@@ -10,7 +10,7 @@ internal import Layers
 final class RouterXwaylandDriver {
     private let model: RouterModel
     private var windowManager: WindowManager { model.windowManager }
-    private var server: NucleusCompositorServer { model.server }
+    private var server: BitmeadowCompositorServer { model.server }
     private let seatDriver: RouterSeatDriver
     private let compositor: WlCompositor
     private let feeder: SceneFeeder?

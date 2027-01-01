@@ -3,7 +3,7 @@
 // renderer waits for the drawing on the GPU.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 /// One frame a producer lends its window.
 ///

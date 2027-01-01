@@ -28,7 +28,7 @@ import (
 
 // The publisher fills the version into the site's HTML pages, so its
 // placeholder must appear nowhere else.
-const hostingBasePath = "nucleus-sdk/" + sdklayout.VersionPlaceholder
+const hostingBasePath = "bitmeadow-sdk/" + sdklayout.VersionPlaceholder
 
 // Site renders the documentation of every module the packages document,
 // under one landing page, as a deterministic tar of the static site. DocC
@@ -96,7 +96,7 @@ func Site(name string, packages []string) task.Task {
 				arguments = append(arguments,
 					"--additional-symbol-graph-dir", filepath.Join(symbols, module, "graphs"),
 					"--fallback-display-name", module,
-					"--fallback-bundle-identifier", "org.nucleus-os."+module,
+					"--fallback-bundle-identifier", "cloud.bitmeadow."+module,
 					"--output-path", archived(module),
 					"--enable-experimental-external-link-support")
 				step := task.Action{Name: name + ".convert." + module}
@@ -107,14 +107,14 @@ func Site(name string, packages []string) task.Task {
 				step.Command = docc(arguments...)
 				actions = append(actions, step)
 			}
-			merged, site := filepath.Join(directory, "NucleusSDK.doccarchive"), filepath.Join(directory, "site")
+			merged, site := filepath.Join(directory, "BitmeadowSDK.doccarchive"), filepath.Join(directory, "site")
 			merge := []string{"merge"}
 			merging := task.Action{Name: name + ".merge"}
 			for _, module := range slices.Sorted(maps.Keys(modules)) {
 				merge = append(merge, archived(module))
 				merging.After = append(merging.After, name+".convert."+module)
 			}
-			merging.Command = docc(append(merge, "--output-path", merged, "--synthesized-landing-page-name", "Nucleus SDK", "--synthesized-landing-page-kind", "SDK")...)
+			merging.Command = docc(append(merge, "--output-path", merged, "--synthesized-landing-page-name", "Bitmeadow SDK", "--synthesized-landing-page-kind", "SDK")...)
 			actions = append(actions, merging, task.Action{
 				Name: name + ".site", After: []string{merging.Name},
 				Command: docc("process-archive", "transform-for-static-hosting", merged, "--output-path", site, "--hosting-base-path", hostingBasePath),

@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 package struct ShellNoticeActionContent: Sendable, Equatable {
     package var id: String

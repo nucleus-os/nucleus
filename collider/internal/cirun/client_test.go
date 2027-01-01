@@ -18,7 +18,7 @@ func TestReadCredentialScope(t *testing.T) {
 		{"GET", endpoint + "actions/runs", "fixture", "Bearer fixture"},
 		{"GET", endpoint + "git/trees/revision", "", ""},
 		{"POST", endpoint + "actions/runs", "fixture", "deny"},
-		{"GET", "https://api.github.com/repos/fork/nucleus/actions/runs", "fixture", "deny"},
+		{"GET", "https://api.github.com/repos/fork/bitmeadow/actions/runs", "fixture", "deny"},
 		{"GET", "https://ghcr.io/repos/bitmeadowhq/bitmeadow/", "fixture", "deny"},
 		{"GET", "http://api.github.com/repos/bitmeadowhq/bitmeadow/", "fixture", "deny"},
 	} {

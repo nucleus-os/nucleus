@@ -12,7 +12,7 @@ package final class ServerCursorThemeService {
 
     /// The theme every shape is read from.
     private var theme = CursorImageLoader.defaultTheme
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let fallback: XCursorImage
     private let io: BoundedThemeAssetIO<Key, XCursorImage>
     private var requestGeneration: UInt64 = 0
@@ -22,7 +22,7 @@ package final class ServerCursorThemeService {
     private var loadedSizes: [UInt32] = []
 
     package init(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         loader: CursorImageLoader = CursorImageLoader()
     ) {
         self.server = server
@@ -33,7 +33,7 @@ package final class ServerCursorThemeService {
     }
 
     init(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         fallback: XCursorImage,
         resolver: @escaping @Sendable (Key) -> XCursorImage
     ) {
@@ -46,7 +46,7 @@ package final class ServerCursorThemeService {
         resolver: @escaping @Sendable (Key) -> XCursorImage
     ) -> BoundedThemeAssetIO<Key, XCursorImage> {
         BoundedThemeAssetIO(
-            label: "dev.nucleus.theme-cursors",
+            label: "cloud.bitmeadow.theme-cursors",
             maximumPending: 256,
             maximumConcurrent: 2,
             maximumCompletedEntries: 256,

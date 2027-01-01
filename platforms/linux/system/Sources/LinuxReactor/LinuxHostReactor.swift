@@ -2,7 +2,7 @@
 import Glibc
 import LinuxPrimitives
 import LinuxReactorC
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import SystemPackage
 
 private func reactorMonotonicNowNanoseconds() -> UInt64 {
@@ -396,7 +396,7 @@ private final class ReactorControlSignal: Sendable {
             incrementSaturating(&state.writes)
             let result =
                 state.faults?.failureCode(at: .controlWrite)
-                ?? nucleus_linux_reactor_signal(fileDescriptor)
+                ?? bitmeadow_linux_reactor_signal(fileDescriptor)
             if result != 0 {
                 state.isPending = false
                 incrementSaturating(&state.writeFailures)
@@ -413,7 +413,7 @@ private final class ReactorControlSignal: Sendable {
             // A single non-semaphore eventfd read consumes the full count.
             let result =
                 state.faults?.failureCode(at: .controlRead)
-                ?? nucleus_linux_reactor_drain_counter(fileDescriptor)
+                ?? bitmeadow_linux_reactor_drain_counter(fileDescriptor)
             state.isPending = false
             return result
         }
@@ -517,7 +517,7 @@ package final class LinuxHostReactor {
         faultPlan: LinuxReactorFaultPlan?
     ) throws(LinuxHostReactorError) {
         precondition(completionBudget > 0, "completion budget must be positive")
-        let completionFD = nucleus_linux_reactor_create_event_fd()
+        let completionFD = bitmeadow_linux_reactor_create_event_fd()
         guard completionFD >= 0 else {
             throw .system(
                 operation: "creating io_uring completion eventfd",
@@ -526,7 +526,7 @@ package final class LinuxHostReactor {
         var closeCompletionFD = true
         defer { if closeCompletionFD { _ = Glibc.close(completionFD) } }
 
-        let controlFD = nucleus_linux_reactor_create_event_fd()
+        let controlFD = bitmeadow_linux_reactor_create_event_fd()
         guard controlFD >= 0 else {
             throw .system(
                 operation: "creating reactor control eventfd",
@@ -535,7 +535,7 @@ package final class LinuxHostReactor {
         var closeControlFD = true
         defer { if closeControlFD { _ = Glibc.close(controlFD) } }
 
-        let timerFD = nucleus_linux_reactor_create_timer_fd()
+        let timerFD = bitmeadow_linux_reactor_create_timer_fd()
         guard timerFD >= 0 else {
             throw .system(
                 operation: "creating reactor timerfd",
@@ -564,7 +564,7 @@ package final class LinuxHostReactor {
 
         let waitSignal = ReactorWaitSignal()
         LinuxMainRunLoop.addSource(fileDescriptor: completionFD) {
-            _ = nucleus_linux_reactor_drain_counter(completionFD)
+            _ = bitmeadow_linux_reactor_drain_counter(completionFD)
             waitSignal.signal(measureExecutorResume: true)
         }
 
@@ -900,7 +900,7 @@ package final class LinuxHostReactor {
         if let code = injectedFailure(at: .programTimer) {
             throw .system(operation: "programming reactor timer", code: code)
         }
-        let result = nucleus_linux_reactor_program_timer(
+        let result = bitmeadow_linux_reactor_program_timer(
             timerFileDescriptor,
             relativeNanoseconds ?? 0,
             relativeNanoseconds == nil ? 0 : 1)
@@ -1001,7 +1001,7 @@ package final class LinuxHostReactor {
     }
 
     private func drainCounterDescriptor(_ descriptor: Int32) {
-        while nucleus_linux_reactor_drain_counter(descriptor) > 0 {}
+        while bitmeadow_linux_reactor_drain_counter(descriptor) > 0 {}
     }
 
     private func allocateContext() -> UInt64 {

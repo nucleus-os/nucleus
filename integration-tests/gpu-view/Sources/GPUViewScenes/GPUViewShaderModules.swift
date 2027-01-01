@@ -8,8 +8,8 @@ package enum GPUViewShaderModules {
 
         // Shader support for a translucent GPUView, in Metal.
 
-        #ifndef NUCLEUS_GPU_VIEW_H
-        #define NUCLEUS_GPU_VIEW_H
+        #ifndef BITMEADOW_GPU_VIEW_H
+        #define BITMEADOW_GPU_VIEW_H
 
         #include <metal_stdlib>
 

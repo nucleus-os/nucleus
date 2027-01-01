@@ -32,10 +32,10 @@
 // hang on: only the program waits.
 
 /// The name the Vulkan loader enables the layer by.
-#define VULKAN_DEVICE_LOSS_LAYER_NAME "VK_LAYER_NUCLEUS_device_loss"
+#define VULKAN_DEVICE_LOSS_LAYER_NAME "VK_LAYER_BITMEADOW_device_loss"
 
 /// The environment variable that names the directory a test asks in.
-#define VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE "NUCLEUS_TEST_DEVICE_LOSS_DIRECTORY"
+#define VULKAN_DEVICE_LOSS_DIRECTORY_VARIABLE "BITMEADOW_TEST_DEVICE_LOSS_DIRECTORY"
 
 /// What a program's name takes to name the file that refuses its imports.
 #define VULKAN_DEVICE_LOSS_REFUSAL_SUFFIX ".refused-imports"

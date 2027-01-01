@@ -1,5 +1,5 @@
 package import ControlProtocol
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 package enum ControlRoute: Equatable, Sendable {
     case local(ControlResponse)

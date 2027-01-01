@@ -1,8 +1,8 @@
 import Layers
-package import NucleusApp
-import NucleusDiagnostics
-package import NucleusUI
-import NucleusPresentation
+package import BitmeadowApp
+import BitmeadowDiagnostics
+package import BitmeadowUI
+import BitmeadowPresentation
 package import UIKit
 #if !targetEnvironment(simulator)
 import ApplePresentation
@@ -60,7 +60,7 @@ package final class UIKitHost: PlatformAppHost {
         }
         connecting = window
         defer { connecting = nil }
-        try NucleusAppRuntime.attach(group, on: self)
+        try BitmeadowAppRuntime.attach(group, on: self)
         guard let connection = connections[key] else { throw PlatformAppHostError.detached }
         return connection
     }
@@ -340,7 +340,7 @@ package final class UIKitConnection {
             try output.runFrame(target, scene: scene, window: window)
             surface.refreshAccessibility()
         } catch {
-            NucleusLogger(subsystem: "uikit").error("frame failed: \(error)")
+            BitmeadowLogger(subsystem: "uikit").error("frame failed: \(error)")
         }
     }
     #endif
@@ -362,7 +362,7 @@ package final class UIKitConnection {
         if foreground { host.settleIfHidden() }
         foreground = false
         do { try scene.disconnect() } catch {
-            NucleusLogger(subsystem: "uikit").error("disconnect failed: \(error)")
+            BitmeadowLogger(subsystem: "uikit").error("disconnect failed: \(error)")
         }
         scene.uiContext.services.pasteboard.shutdown()
         scene.uiContext.imageRequests.shutdown()

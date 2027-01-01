@@ -274,8 +274,8 @@ interfaces. Check each staged slice before publication. Reject a published
 requirement or a tracked SDK lockfile in this repository's own packages.
 
 A version is read back once it is public. From
-`collider/`, set `NUCLEUS_SDK_VERSION` to a public version and
-`NUCLEUS_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
+`collider/`, set `BITMEADOW_SDK_VERSION` to a public version and
+`BITMEADOW_SDK_COMMIT` to the commit `collider ci versions` lists for it, and run
 `collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture`.
 This post-publication check generates a disposable manifest independently
 of the candidate fixtures. Require a clean public resolution, a lockfile that holds the version at
@@ -284,12 +284,12 @@ directories. The resolution downloads the binaries the manifest names for
 the host and builds nothing. The [samples workflow](https://github.com/bitmeadowhq/samples/actions/workflows/samples.yml)
 owns application builds and tests separately. Read its result for the
 tag among the SDK repository's
-[Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
+[Samples runs](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/workflows/samples.yml),
 each named for its version.
 
 For [SDK documentation](../distribution/swift-sdk-distribution.md#sdk-documentation),
 follow the Pages root to the newest site. Check the declaration tokens
-in `data/documentation/nucleusui/rect.json`, resolve the referenced
+in `data/documentation/bitmeadowui/rect.json`, resolve the referenced
 geometry type and load the preceding version's landing page and module data.
 
 #### Platform packages
@@ -353,7 +353,7 @@ each row from the run and from `collider ci versions`:
 | A delivery's run is started again | The publisher refuses, names the command that retries, and publishes nothing. |
 | A platform's application does not build, run or draw on the push | Its package does not qualify, and a version cannot leave it out: the platform failed. |
 | Some platforms qualify on a push and another waits for a machine | `join` joins and resolves those that did, and succeeds. |
-| A push changes nothing its packages or their join are made from | `join` is skipped, and the run still names its packages for the Nucleus CLI. |
+| A push changes nothing its packages or their join are made from | `join` is skipped, and the run still names its packages for the Bitmeadow CLI. |
 | Two platforms' packages cannot be joined, or SwiftPM does not resolve the result | `join` fails on the push. In a delivery `assemble` fails, `publish-sdk` is skipped and no version appears. |
 | The publisher stops before its push | Neither a commit nor a tag is public. The next delivery replaces the draft release it left. |
 | A delivery follows one that stopped after the version's tag was pushed | The publisher names the same version, publishes its draft, and the missing records are completed under it. |
@@ -424,13 +424,13 @@ a release's asset answered 404 one second after the release was created,
 which is why the publisher waits for a missing asset.
 
 [Run 50537942280](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50537942280)
-published [0.0.1](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.1),
+published [0.0.1](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.1),
 the first version with one release, from `bd07ed6e`. Verification of that
 push had started no delivery. Both candidates passed while the repository
 had no release, the one that appeared carries all 42 binaries, and the
 public read back resolved the version from it. The store holds its promotion,
 and `sdk-0.0.1` marks the revision. Its
-[samples](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50538346751)
+[samples](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/runs/50538346751)
 passed. The delivery took 6 m 46 s.
 
 The runs below published each platform's package ahead of the version.
@@ -464,7 +464,7 @@ The GPU example built and passed 36 tests on macOS. The GPU and Foundation
 clients ran on both hosts. Linux also ran the desktop and session
 client. Both saved macOS clients passed the same-tag replacement control.
 The [Pages root](https://bitmeadowhq.github.io/bitmeadow-sdk/) selected
-0.8.0, its `NucleusUI.Rect` page linked to `NucleusGeometry.Rect`, and the
+0.8.0, its `BitmeadowUI.Rect` page linked to `BitmeadowGeometry.Rect`, and the
 0.7.0 site remained available.
 
 A standalone Ubuntu build of the samples found `xf86drm.h` missing, which
@@ -508,7 +508,7 @@ runs on the host. It never touches the account's cache.
    measure, such as the Skia prebuilt and the third-party package sources.
    Remove its compiler module cache: the compiler binds one to its path, so
    a copy of it fails every compile.
-2. Cold: copy the seed to a fresh cache, remove the worktree's `.nucleus`,
+2. Cold: copy the seed to a fresh cache, remove the worktree's `.bitmeadow`,
    build the selection, and keep the run record. Repeat.
 3. Warm: build the selection again against the last cold cache, keeping
    each run record.
@@ -575,7 +575,7 @@ each configuration before timing programs. Compare the plan with the
 resolved compile arguments, consumed slots and run records. Sum file
 sizes in the linked trees and binary module archives separately. Exclude
 separate debug symbols. The programs include `LayoutBenchmarks`,
-`LayoutWorkloads` and the library `NucleusApp`. The historical matrix
+`LayoutWorkloads` and the library `BitmeadowApp`. The historical matrix
 also included the retired standalone solver benchmark.
 Linux also includes `HeadlessBenchmarks` and `LinuxBenchmarks`. Exclude
 Wayland from this comparison so that all six columns have the same
@@ -598,7 +598,7 @@ do not qualify cold build speed. On the Mac, Package and All with testing
 disabled respectively took 39.3 and 36.7 seconds and linked 8.15 and
 7.46 MB. The Studio ran Xcode 27.3 build `27C5035i` with Apple Swift 6.4.4.
 
-Inspect the demangled symbols of the linked Linux NucleusUI library.
+Inspect the demangled symbols of the linked Linux BitmeadowUI library.
 Release, Package and Disabled imported generic solver entry points.
 Default specialized measurement but imported generic layout. Cross
 and All emitted concrete layout, sizing and measurement for the view
@@ -693,10 +693,10 @@ For each Linux configuration, build `LayoutBenchmarks` and a lane with
 used separate solver suites before integration.
 In `LayoutSolver.layout`, change only the solve branch from `break` to
 `changed.reserveCapacity(4)`. Replan and rebuild. Restore that one line
-and repeat. Check the actual object digest for NucleusUI as well as its
+and repeat. Check the actual object digest for BitmeadowUI as well as its
 compile key. Count the program objects tasks among compiles.
 
-| Configuration | Compiles executed | All tasks executed / 51 | NucleusUI object changed |
+| Configuration | Compiles executed | All tasks executed / 51 | BitmeadowUI object changed |
 | --- | ---: | ---: | --- |
 | Release | 5 | 16 | No |
 | Package | 10 | 21 | No |
@@ -706,7 +706,7 @@ compile key. Count the program objects tasks among compiles.
 The original plan resolved 306 hits. The edit identified six immediate
 misses and 120 tasks waiting for outputs. Release retained the textual
 interface and changed the binary module. Package paid for recompiling
-NucleusUI without changing the object. Disabled and Default retained the
+BitmeadowUI without changing the object. Disabled and Default retained the
 same binary module for this particular edit. Cross and All embedded the
 changed implementation. All six lanes passed. Restoring the source hit
 all 306 original keys with identical outputs. The original, changed and
@@ -877,7 +877,7 @@ change.
 optimization, the public frameworks' mode, shares them without the faulty
 pass. A trial compiled `RenderModel`, `FramePlanning`, `FrameExecution` and
 `Renderer` that way. It needed one change to the sources: `RenderModel`
-stores a lock from `NucleusSynchronization`, so one file imported that
+stores a lock from `BitmeadowSynchronization`, so one file imported that
 module as `package`, with `-Wwarning UnusedImportAccess` because no
 `package` declaration names it. In the Linux slice, calls into the four from
 other modules fell from 1,733 sites to 1,147. Mac frames did not change.
@@ -923,7 +923,7 @@ configuration added it: edited and fresh scenes matched on Metal, with its
 API and GPU validation, in `20261230T004539.433Z-339309420` and on Vulkan in
 `20261230T004702.917Z-3235290136`. That Vulkan run compiled `CompositorInput`
 and `LinuxPrimitives` with `-cross-module-optimization`. Both runs kept
-`NucleusGPUView` resilient for a test helper that reads its storage.
+`BitmeadowGPUView` resilient for a test helper that reads its storage.
 
 Changing one private function body in `RenderModel` recompiled that module
 and packaged the slice again. The other 88 tasks were reused
@@ -963,7 +963,7 @@ and planning. `FramePlanning` below names the planner's former module.
 including 142 Swift libraries. Of the 119 libraries outside validation,
 33 were public. Count declared direct imports across all targets once
 per importing library. Then inspect target closures with `collider graph`
-for Nucleus on macOS, Linux and Windows and AndroidJNI on Android.
+for Bitmeadow on macOS, Linux and Windows and AndroidJNI on Android.
 
 | Module | Direct library clients outside validation | Constraint |
 | --- | ---: | --- |
@@ -1137,7 +1137,7 @@ display lane's `denseResize`. The stock test submits one or two
 intermediate sizes a launch, so a temporary addition to the fixture grew
 the 1,920-label window from 800 × 600 to 960 × 720 points and back in
 80 steps of 4 × 3 points, 50 ms apart. A temporary
-[frame probe](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameProbe.swift)
+[frame probe](../../frameworks/presentation/Sources/BitmeadowPresentation/WindowFrameProbe.swift)
 recorded each submission's work. Every one compiled 1,927 layers, planned
 1,926 operations, reused no plan and repainted nothing. Three launches
 of each build alternated.
@@ -1168,7 +1168,7 @@ submission's `Work` after the motion ends.
 **Cost.** The module compiles 51 files as one unit, so an edit to the
 planner or the model recompiles both, as the build cost above measured.
 The model's Linux closure grows from five modules to eight with
-`NucleusGeometry`, `NucleusPresentation` and `NucleusWindowing`.
+`BitmeadowGeometry`, `BitmeadowPresentation` and `BitmeadowWindowing`.
 `FrameExecution` stays separate. It brings Tracy, outside the model
 domain, and its calls into the model accounted for 1.1 of the 19.5
 million instructions.
@@ -1190,7 +1190,7 @@ when absent. A cross result cannot qualify the Windows host.
 [Native Windows](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51738452624/job/159943700386)
 matched all seven library outputs in SDK and release mode inside the
 AppContainer. The same initial comparison passed on Linux for native
-and Windows targets. These small fixtures do not reproduce NucleusUI
+and Windows targets. These small fixtures do not reproduce BitmeadowUI
 under contention.
 
 The [comparison](../../collider/internal/winroot/frontend_test.go)
@@ -1218,7 +1218,7 @@ Compare the real frameworks from `collider/` on the host that builds them:
 
 ```sh
 collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 20m \
-  -frontend "framework.NucleusUI.sdk.linux-x86_64 framework.NucleusUI.release.linux-x86_64"
+  -frontend "framework.BitmeadowUI.sdk.linux-x86_64 framework.BitmeadowUI.release.linux-x86_64"
 ```
 
 The [product comparison](../../collider/internal/framework/frontend_test.go)
@@ -1239,7 +1239,7 @@ driver may not finish. For native Windows dispatch `reproduce.yml` with
 `trial=windows-frontend`, which runs that mode.
 
 [Run 51771547433](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51771547433)
-rebuilt both NucleusUI variants four ways in one account on native Windows
+rebuilt both BitmeadowUI variants four ways in one account on native Windows
 on 2026-12-25. The compile times are those of the actions, because a task's
 own time includes its wait for the other variant.
 
@@ -1257,9 +1257,9 @@ whole.
 
 | Host and target | Selection | Result on 2026-12-25 |
 | --- | --- | --- |
-| Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
+| Linux | BitmeadowUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | All 172 framework tasks that the SDK slice, the three fixture applications and the GPUView suite read, in the SDK and both deployed configurations | All 625 outputs agree with each other and with the production build, whose seven Proton lanes pass. Every lowered command equals the driver's job. The store holds no products of this target |
-| Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
+| Native Windows | BitmeadowUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
 | Native Windows | All 102 framework tasks of the SDK and release configurations, the WindowsTranslationTests suite among them | All 295 outputs match the trusted products, and every command equals the driver's job, in [run 51835969115](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51835969115) |
 | Linux | Every task of the release, SDK, deployed and three sanitizer configurations, with the libraries on frontends | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
 | Linux | All 127 program and test suite compiles of the release, deployed and three sanitizer configurations, with their imports | All 2,475 outputs agree with each other and with the production build, and again from a checkout below `/tmp`. Every lowered command equals the driver's job |
@@ -1282,7 +1282,7 @@ configuration. Compare either kind before a product is built with it.
 Android and the web [keep the driver](collider-architecture.md#frameworks).
 On the Ubuntu workstation, starting each web module once those it reads
 were built took the compiles of `web.frameworks` from 80.9 s to 52.9 s with
-the same tree, one run of each. The NucleusUI compile is 47 s of what
+the same tree, one run of each. The BitmeadowUI compile is 47 s of what
 remains. In `android.swift-java`, `SwiftJava` takes 41.2 s of the 46.7 s
 its three modules take.
 
@@ -1310,18 +1310,18 @@ after a recipe change, write `collider plan --results` for
 `framework.*windows-x86_64` at both revisions and compare each output's
 digest by task and slot. The driver side of the
 [first native trial](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51747077098)
-compiled NucleusUI's release variant in 168 s and was cancelled with the
+compiled BitmeadowUI's release variant in 168 s and was cancelled with the
 SDK variant still running after 1,173 s. Both ran at once there, because
 the trial named no job, and no process samples survive.
 
-The Linux baseline builds both NucleusUI variants side by side, with
+The Linux baseline builds both BitmeadowUI variants side by side, with
 their imports, six times per side in alternating order. Noise is the
 median absolute paired difference of six pairs with the driver on both
 sides. Savings are the driver's figure less the frontends', with their
 95% sign interval. The Ubuntu workstation ran a desktop session and
 light background work throughout.
 
-| NucleusUI compile | Driver | Frontends | Noise | Median saving | Interval |
+| BitmeadowUI compile | Driver | Frontends | Noise | Median saving | Interval |
 | --- | --- | --- | --- | --- | --- |
 | Release, wall (s) | 48.93 | 46.99 | 0.10 | 2.20 | 1.03 to 2.74 |
 | Release, CPU (s) | 48.92 | 49.24 | 0.10 | -0.04 | -1.26 to 0.48 |
@@ -1337,7 +1337,7 @@ The same trial on the Mac Studio, under the declared Xcode, agreed on all
 135 outputs in every pair. Six pairs with the driver on both sides give
 its noise:
 
-| NucleusUI compile on macOS | Driver | Frontends | Noise | Median saving | Interval |
+| BitmeadowUI compile on macOS | Driver | Frontends | Noise | Median saving | Interval |
 | --- | --- | --- | --- | --- | --- |
 | Release, wall (s) | 44.28 | 41.96 | 0.05 | 2.35 | 1.82 to 2.59 |
 | Release, CPU (s) | 44.26 | 44.40 | 0.02 | -0.11 | -0.85 to 0.12 |
@@ -1357,7 +1357,7 @@ it runs in, so give it a worktree of its own:
 ```sh
 collider --go-tool test ./internal/framework -run TestFrontendEdits -count=1 -v -timeout 120m \
   -frontend-edits . -frontend-trials 6 \
-  -frontend "framework.NucleusUI.sdk.linux-x86_64 framework.NucleusUI.release.linux-x86_64"
+  -frontend "framework.BitmeadowUI.sdk.linux-x86_64 framework.BitmeadowUI.release.linux-x86_64"
 ```
 
 Six pairs on the same workstation, after one uncounted pair, agreed on all
@@ -1367,25 +1367,25 @@ planning to its last output:
 | Edit | Executed tasks | Driver (s) | Frontends (s) | Median saving | Interval |
 | --- | --- | --- | --- | --- | --- |
 | None | 0 | 0.47 | 0.49 | -0.03 | -0.07 to 0.00 |
-| Private body, NucleusUI | 2 | 48.75 | 47.21 | 1.48 | 0.97 to 1.68 |
-| Private body, NucleusGeometry | 7 | 47.41 | 46.73 | 0.68 | 0.64 to 0.75 |
-| Serialized body, NucleusGeometry | 12 | 51.39 | 49.25 | 2.16 | 1.95 to 2.34 |
-| Public interface, NucleusGeometry | 12 | 51.18 | 49.34 | 1.91 | 1.21 to 2.00 |
+| Private body, BitmeadowUI | 2 | 48.75 | 47.21 | 1.48 | 0.97 to 1.68 |
+| Private body, BitmeadowGeometry | 7 | 47.41 | 46.73 | 0.68 | 0.64 to 0.75 |
+| Serialized body, BitmeadowGeometry | 12 | 51.39 | 49.25 | 2.16 | 1.95 to 2.34 |
+| Public interface, BitmeadowGeometry | 12 | 51.18 | 49.34 | 1.91 | 1.21 to 2.00 |
 
 The frontends finish every edited build sooner, by more than the 0.1 s of
 noise in a complete compile. No median processor time differs by more than
 0.3 s. No compiler runs in the unedited build, so its difference belongs
-to neither. Every edit costs a whole NucleusUI compile. A private body in
-NucleusGeometry reaches the SDK variant because package optimization reads
+to neither. Every edit costs a whole BitmeadowUI compile. A private body in
+BitmeadowGeometry reaches the SDK variant because package optimization reads
 the binary modules below it, and leaves the release variant, which reads
 their interfaces.
 
 `-frontend-edits` takes an expression that names the edits to make. Two
 more trials of six pairs, on Linux's production recipe, agreed on every
 output. The generated header is a Wayland protocol's in WaylandClientC,
-with `sdk.slice.linux` and the release NucleusWindowClientHost selected.
+with `sdk.slice.linux` and the release BitmeadowWindowClientHost selected.
 Packaging selects `sdk.package.linux` after a new public function in
-NucleusUI. An unused private one does not reach the package, because the
+BitmeadowUI. An unused private one does not reach the package, because the
 optimizer drops it and the library stays as it was:
 
 | Edit | Executed tasks | Measure | Driver (s) | Frontends (s) | Median saving | Interval |
@@ -1433,14 +1433,14 @@ the frontends' commands, and is counted:
 | Contended build | Driver (s) | Frontends (s) | Median saving | Interval |
 | --- | --- | --- | --- | --- |
 | Whole build, elapsed | 69.85 | 70.06 | -0.29 | -1.33 to 0.85 |
-| NucleusUI release, wall | 58.38 | 55.58 | 2.39 | 0.70 to 3.34 |
-| NucleusUI SDK, wall | 57.43 | 54.38 | 3.02 | 0.71 to 4.26 |
+| BitmeadowUI release, wall | 58.38 | 55.58 | 2.39 | 0.70 to 3.34 |
+| BitmeadowUI SDK, wall | 57.43 | 54.38 | 3.02 | 0.71 to 4.26 |
 | Vulkan release, wall | 33.47 | 28.23 | 5.13 | 4.31 to 5.47 |
 
 Large compiles finish sooner and the whole build does not: with every
 processor busy, work that overlaps in one task displaces another's. Four
 small tasks took longer from their first action to their last in every
-pair: both variants of Layers, NucleusTextEditing for the SDK and
+pair: both variants of Layers, BitmeadowTextEditing for the SDK and
 CompositorServerTypes. Their actions ran no longer than the driver's at
 the median, and the difference went to waiting for a processor between
 separate actions. Judge
@@ -1512,7 +1512,7 @@ change to it with three checks:
 
 On 2026-12-25 a complete Linux release build gave the 1022 outputs it
 shared with the build before pipelining. The rebuild after a new public
-function in NucleusUI executes 114 tasks. On the i9-13900KF, limited to
+function in BitmeadowUI executes 114 tasks. On the i9-13900KF, limited to
 eight threads on separate performance cores:
 
 | Order | Without | With | Interference |
@@ -1522,7 +1522,7 @@ eight threads on separate performance cores:
 
 Every pair gave 1025 identical outputs. The undisturbed pair is 30%
 shorter at the same processor time, 317 s and 322 s: seven more actions
-run beside the NucleusUI compile, which alone occupied the first 46 s
+run beside the BitmeadowUI compile, which alone occupied the first 46 s
 before. One undisturbed pair leaves the interval unbounded, so this shows
 the overlap and its size, and does not meet the savings rule above.
 
@@ -1531,25 +1531,25 @@ lane: requests to be alone stop new actions at once, while the compile
 already running continues. Discard such a run.
 
 On 2026-12-26 the public-interface checks began to start on early
-interfaces too. After a NucleusUI interface edit, the seven checks that
+interfaces too. After a BitmeadowUI interface edit, the seven checks that
 rebuild ran beside its compile and recorded the same imports. They had all
 started when that compile ended and run for the build's last 10 s, beside
 the links. Another checkout built during both runs, so their totals, 76.0 s
 and 64.7 s, do not measure the saving.
 
 The SDK's modules stay combined: one frontend writes the module and the
-object. On the same date NucleusUI was given an optimizing frontend of its
+object. On the same date BitmeadowUI was given an optimizing frontend of its
 own for the module, and the SDK rebuilt after an interface edit on the same
 eight threads:
 
-| NucleusUI | Rebuild | Processor time | Module ready | Object ready |
+| BitmeadowUI | Rebuild | Processor time | Module ready | Object ready |
 | --- | --- | --- | --- | --- |
 | Combined | 70.1 s | 117 s | 52 s | 52 s |
 | Split | 66.1 s | 125 s | 15 s | 49 s |
 
 Another checkout built during the combined run, which can only have
 flattered the split. Six consumers started early, but each is combined
-itself and hands nothing on until NucleusUI has ended, so the chain behind
+itself and hands nothing on until BitmeadowUI has ended, so the chain behind
 them waited as before. Splitting every module would free that chain, at
 about 85 s more processor time in a complete SDK build. It also gave 14 of
 295 outputs different debug information, which is unexplained. Measure
@@ -1719,10 +1719,10 @@ and the cost of repeated device creation on that display remain unmeasured.
 
 Measure what an edit costs from the edit to its test result:
 `collider test --debug UITests.linux-x86_64` after a change to a function
-body in NucleusUI. On 2026-12-26, on the i9-13900KF limited to eight threads
+body in BitmeadowUI. On 2026-12-26, on the i9-13900KF limited to eight threads
 on separate performance cores, one run each:
 
-| Build | NucleusUI compiles in | Edit to result |
+| Build | BitmeadowUI compiles in | Edit to result |
 | --- | --- | --- |
 | Optimized | 50 s | 60.7 s |
 | `--debug`, library compiled whole | 15.2 s | 30.2 s |
@@ -1732,7 +1732,7 @@ The suite's own run is 10 s to 12 s of each, so the last build had the
 program linked 7 s after the edit. An edit to a UI test alone took 28.0 s,
 because the suite's sources compile again in their four batches.
 
-NucleusUI took 16 s of processor time either way on separate cores. Where
+BitmeadowUI took 16 s of processor time either way on separate cores. Where
 its frontends shared cores with each other they took 27 s.
 
 The compiler's own ways to reuse work were tried on the same day, on the
@@ -1744,7 +1744,7 @@ those modules with:
 | Batches, as Collider runs them | UITests | 14.4 s | 14.4 s |
 | `-cache-compile-job` with explicit modules | UITests | 13.1 s | 10.8 s |
 | `-incremental` | UITests | 14.4 s | 0.7 s |
-| `-incremental`, unoptimized | NucleusUI | 3.4 s | 1.4 s for a body, 3.4 s for a new declaration |
+| `-incremental`, unoptimized | BitmeadowUI | 3.4 s | 1.4 s for a body, 3.4 s for a new declaration |
 
 **The compile cache is not adopted.** It keys a job on every source the job
 reads, and a frontend reads its whole module, so an edit to any file missed
@@ -1755,7 +1755,7 @@ again when the compiler keys a job on less than its module.
 **Incremental state is deferred.** It serves unoptimized code alone, since
 the optimizer reads a module whole, so no hosted or published build gains.
 Its default mode is also unsound where Collider would use it. A change to
-NucleusUI's interface broke 15 calls in the UI tests, and `-incremental`
+BitmeadowUI's interface broke 15 calls in the UI tests, and `-incremental`
 reported success from the objects it already had, where a clean compile
 reported 15 errors. `-enable-incremental-imports` found the errors by
 compiling every file again. What remains is an edit to a test alone, which
@@ -1806,7 +1806,7 @@ Compare `cmp -l` offsets with `readelf -SW` (the former start at one).
 The two objects differed only in the 16 bytes of `.swift_modhash`.
 Adding `-Xfrontend -disable-incremental-llvm-codegen` made them identical.
 
-The Linux whole-module NucleusUI compile gave the same result across
+The Linux whole-module BitmeadowUI compile gave the same result across
 two output directories, including the 16 differing bytes with reuse
 enabled. In the same directory, retaining the object
 reduced an unchanged invocation from 47 to 28 seconds. Its modification
@@ -1838,7 +1838,7 @@ for byte and read `readelf -p .comment` from each.
 
 A compiler can also differ from itself. In
 [run 50556218680](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50556218680)
-`framework.NucleusUI.sdk.macos-arm64` did not reproduce: one function of one
+`framework.BitmeadowUI.sdk.macos-arm64` did not reproduce: one function of one
 object held branches where the stored copy held conditional selects. About
 one full compile in 16 differed. Swift's output before LLVM and the optimized
 IR were identical over 96 runs each, so the difference arose in code
@@ -2000,7 +2000,7 @@ findings hold for the native recipe that replaced it:
 - **Timestamps.** COFF objects carry one. Pass `/Brepro` to clang-cl
   during compilation as well as to LLD at the final link, and check each
   object's timestamp and DLL CRT directives.
-- **Swift.** Compile NucleusGraphics as a static module: without `-static`
+- **Swift.** Compile BitmeadowGraphics as a static module: without `-static`
   the consumer imported local Swift symbols as DLL entries. Use the Swift
   toolchain's Clang and bridging headers together for the application
   units, with `/MD`, `/EHsc` and function-level linking.
@@ -2279,7 +2279,7 @@ bytes. Three findings shaped it:
 
 For a cold breakdown of the host's Swift Build, inspect
 `XCBuildData/build.db` under
-`.nucleus/swiftpm/android-arm64/out/Intermediates.noindex` after the
+`.bitmeadow/swiftpm/android-arm64/out/Intermediates.noindex` after the
 command exits. Join `rule_results.key_id` to `key_names.id` and sum
 `end - start` for the Swift driver's job records, separating Linux host
 tools from destination compiles. The sums overlap.
@@ -2514,7 +2514,7 @@ Use `gh workflow run reproduce.yml --ref main -f trial=windows-x86_64`
 or select another role. This compares every stored product of the role
 in one allocation without updating inventory. Check the plan for absent
 tasks before claiming coverage. Compare the action intervals of the SDK
-and release NucleusUI compiles. They must never overlap. Record the lowest
+and release BitmeadowUI compiles. They must never overlap. Record the lowest
 memory and disk samples and distinguish reproduction from a publishing run.
 The Windows queue charges each of those compiles or a nested SwiftPM build
 4096 MiB of memory and 2048 MiB of scratch, other compiles and links
@@ -2523,18 +2523,18 @@ reservations. Check retained output growth separately in the trace.
 
 [Run 51758686332](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51758686332)
 replayed the Windows role on one allocation after its libraries left the
-driver. It reproduced 111 of 112 tasks. NucleusUI's SDK variant compiled
+driver. It reproduced 111 of 112 tasks. BitmeadowUI's SDK variant compiled
 in 231 s and its release variant in 173 s, one after the other, and no
 compile stalled. Across 114 samples at least 11,164 MiB of memory and
 7,396 MiB of disk stayed free. The SDK consumer failed: SwiftPM names a
 download's lock file after the download's whole path, and in
-`C:\nucleus-reproduction` that made 264 characters, where Windows allows
-260. In `C:\nucleus-build`, where a build runs, it is 250. The consumer
+`C:\bitmeadow-reproduction` that made 264 characters, where Windows allows
+260. In `C:\bitmeadow-build`, where a build runs, it is 250. The consumer
 now keeps that state in a short directory of the account.
 
 [Run 51770926004](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51770926004)
 repeated it with that change and reproduced all 112 tasks, the consumer
-included in debug and release. NucleusUI's SDK variant compiled in 195 s
+included in debug and release. BitmeadowUI's SDK variant compiled in 195 s
 beside other compiles and its release variant in 123 s, without
 overlapping. At least 11,172 MiB of memory and 12,295 MiB of disk stayed
 free across 90 samples. One `swift-frontend` held the SDK compile
@@ -2571,7 +2571,7 @@ before running its checks beside its products.
 
 On the same revision the Windows SDK job recorded six samples
 with at least 12,519,080 KiB available and 15,597,392 KiB free disk.
-It ran both consumer configurations but neither NucleusUI compile.
+It ran both consumer configurations but neither BitmeadowUI compile.
 
 ### Hosted check selection
 
@@ -2791,7 +2791,7 @@ setup.
 
 1. Start Ubuntu 26.04 from its base image. A container serves when it runs
    privileged: bubblewrap cannot create its namespaces in an unprivileged
-   one. Mount the checkout as a copy-on-write layer and keep `.nucleus` and
+   one. Mount the checkout as a copy-on-write layer and keep `.bitmeadow` and
    the account's cache on a disk, because the trees extract to 9.5 GiB.
 2. Install what the launcher starts and follow the fresh-clone path as an
    unprivileged account: `tools/collider setup --install`, which installs
@@ -3052,7 +3052,7 @@ AVX-512, and its own `libc6-dev` is the baseline's.
 | Check | Result |
 | --- | --- |
 | The pins | 455 of the 538 name the variant's file, 82 an architecture-independent one and one the baseline's: the kernel's headers, which the archive builds once. No version changed. Ten of the sixteen trees changed digest. The five upstream trees and the font kept theirs. Pinning from an empty cache took 5 m 1 s. |
-| A Swift library | `libNucleusGeometry.so` holds 550 VEX-encoded instructions where the baseline build held none. |
+| A Swift library | `libBitmeadowGeometry.so` holds 550 VEX-encoded instructions where the baseline build held none. |
 | A linked program | `x86-64-baseline`, `x86-64-v2` and `x86-64-v3`: the start files' levels and the link's. |
 | A linked library | `x86-64-v3`, the link's. Without the link's mark it carried none. |
 | Skia | 3,054 of the 3,056 members of its 22 archives carry the mark. The other two are ICU's data table, which holds no code. |
@@ -3166,7 +3166,7 @@ COLLIDER_CACHE=/absolute/empty/first collider build --results first.json TASK...
    the logger encodes about 12,000 events a second and queues the rest
    without loss. Keep the processes that descend from the one whose
    arguments hold the marker, and name each one's action by the
-   `.nucleus/work/<task>` directory in its arguments or working directory.
+   `.bitmeadow/work/<task>` directory in its arguments or working directory.
    Add `stat access readlink readdir getattrlist chdir` for one task of a
    recipe to see the paths a tool asks about without opening them. Give
    each path an owner and delete the recordings, which hold every
@@ -3225,7 +3225,7 @@ of the fixed environment.
 | --- | --- |
 | `SDKROOT` is set. An image the Swift driver links then records the SDK's version, 27.3, in its build version, where it recorded the deployment target, 27.0. The image's UUID and signature follow, and its symbol bundle carries the UUID. | The 103 trees the Swift driver links, of 114. The nine libraries Clang links recorded 27.3 before. |
 | A release image names the trees it loads by digest in its run paths. | The release images among those trees, whose dependencies changed. |
-| A macro expansion nested in another records its buffer's path. The buffer lies in the action's own temporary directory, which the checkout's prefix map writes as `./.nucleus/work/TASK/tmp`. | Two objects, of `RuntimeGraphTests` and `GPUMetalTests`. |
+| A macro expansion nested in another records its buffer's path. The buffer lies in the action's own temporary directory, which the checkout's prefix map writes as `./.bitmeadow/work/TASK/tmp`. | Two objects, of `RuntimeGraphTests` and `GPUMetalTests`. |
 
 On 2026-12-18 each host cloned `3dac5cff`, whose products protected main
 had published, and resolved the selection with an empty cache: the Mac
@@ -3237,7 +3237,7 @@ Studio beside its working checkouts, and a clean hosted runner in
 | Clone with the three submodules a build reads | 8 s | 15 s |
 | The selection from an empty cache | 302 hits in 4 s, and again in 3 s | 302 hits in 6 s, and again in 7 s |
 | The cold build that resolution replaces | 2 m 31 s | 23 m 3 s |
-| A private declaration appended to `NucleusLogger.swift` | 19 keys moved and those 19 tasks executed, in 55 s. The other 283 stayed hits. | The same 19, in 2 m 20 s |
+| A private declaration appended to `BitmeadowLogger.swift` | 19 keys moved and those 19 tasks executed, in 55 s. The other 283 stayed hits. | The same 19, in 2 m 20 s |
 | Three stored tasks and what they consume, rebuilt and compared | 8 tasks, each the stored bytes, in 6 s | 8 tasks, each the stored bytes, in 9 s |
 
 No task executed in either resolution, the consumer check and the lanes
@@ -3255,12 +3255,12 @@ ran at the same revision.
 
 | Check | Result |
 | --- | --- |
-| Contributor verification of a comment added to `NucleusLogger.swift`, as [pull request 5](https://github.com/bitmeadowhq/bitmeadow/pull/5) | [Run 50431427562](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50431427562) passed every job. The macOS job fetched main's products and built what the change reached in 4 m 18 s, and the Linux job in 4 m 2 s, where each role's full build takes 19 minutes. |
+| Contributor verification of a comment added to `BitmeadowLogger.swift`, as [pull request 5](https://github.com/bitmeadowhq/bitmeadow/pull/5) | [Run 50431427562](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50431427562) passed every job. The macOS job fetched main's products and built what the change reached in 4 m 18 s, and the Linux job in 4 m 2 s, where each role's full build takes 19 minutes. |
 | The same pull request's first run | [Run 50428848906](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428848906) failed Collider's check on the Mac alone: `TestAFailureInsideAMacRootNamesWhatTheKernelDenied` read the log before the kernel had reported the denial. Sixty repetitions on the Mac Studio reproduced it. A read that finds nothing now repeats over three seconds, and 120 repetitions pass. The fix moved no key: [run 50431309175](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50431309175) on protected main built nothing and passed in 13 m 34 s. |
 | The reproduction sweep of protected main | [Run 50428732033](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428732033) passed every job in 24 m 12 s. A runner rebuilt the macOS role's stored products in another directory to the stored bytes in 20 m 41 s, a fresh runner of each role fetched the release candidates and executed nothing, and the sweep recorded its inventory. |
 | Protected verification | [Run 50424084972](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50424084972) above, with the three sanitizer jobs and both reproduction jobs. |
 | The Apple GPU lanes on the Mac Studio | `GPUMetalTests`, `RendererMetalTests` and `GPUViewportTests` passed on the test programs the hosted run built, which the Mac fetched. |
-| A native application and the external SDK | The published macOS package's consumer built and ran its clients in the same run, and it promoted `0.34.0`. The samples built against that version on both roles in [run 50427818386](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50427818386). |
+| A native application and the external SDK | The published macOS package's consumer built and ran its clients in the same run, and it promoted `0.34.0`. The samples built against that version on both roles in [run 50427818386](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/runs/50427818386). |
 
 The profile costs a start and nothing a build can show. A recipe's command
 starts behind `sandbox-exec` once, and everything it starts inherits the

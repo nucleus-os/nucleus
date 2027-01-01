@@ -1,8 +1,8 @@
 internal import DmaBufLayout
 import Drm
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -93,7 +93,7 @@ extension VirtualDisplayTests {
             let count = control == .producer ? 50_000 : (control == .gpu ? blends : 1)
             var update = LayerPropertyUpdate(nodeId: 1)
             if control == .acquire {
-                let fill = nucleus.skia.Color(r: color.r, g: color.g, b: color.b, a: 1)
+                let fill = bitmeadow.skia.Color(r: color.r, g: color.g, b: color.b, a: 1)
                 let signal = try ExternalImageDmaBufTests().paint(
                     buffer, width: Int32(side), height: Int32(side), color: fill,
                     blends: blends, core: client.core)

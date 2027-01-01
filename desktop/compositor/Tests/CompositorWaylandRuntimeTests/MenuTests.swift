@@ -173,7 +173,7 @@ import WaylandTestSupport
             let configure = try #require(WireMessage.first(told, object: role, opcode: 0))
 
             let (pool, buffer) = (self.object(), self.object())
-            let fd = unsafe memfd_create("nucleus-menu", 0)
+            let fd = unsafe memfd_create("bitmeadow-menu", 0)
             try #require(fd >= 0)
             let memory = OwnedTestFD(fd)
             try #require(ftruncate(fd, off_t(width * height * 4)) == 0)

@@ -15,7 +15,7 @@ cross-GPU path. Check all CRTCs on the same atomic file.
 
 | NVIDIA DRM evidence | Presentation contract | Display features |
 | --- | --- | --- |
-| Standard atomic CRTCs without any Nucleus property | Completion at monotonic receipt. Ignore event dates and counts even with vblank notifications | Software wait for client deadlines, ordinary cursor commits, GPU color conversion. Matching RGB buffers still need the display memory check |
+| Standard atomic CRTCs without any Bitmeadow property | Completion at monotonic receipt. Ignore event dates and counts even with vblank notifications | Software wait for client deadlines, ordinary cursor commits, GPU color conversion. Matching RGB buffers still need the display memory check |
 | Complete image ABI and monotonic clock | Dated refresh for prediction where applicable. Matched image or receipt for feedback | Qualify hardware thresholds, independent motion and plane conversion separately |
 | Unreadable, partial, incompatible or mixed controllers | Reject the device before use | Recheck every binding and after resume |
 
@@ -33,12 +33,12 @@ installation and recovery stay outside application and renderer builds.
 ### Clock and boot verification
 
 Research Candidate 21 is the signed comparison pair from driver revision
-`1fa990c`, package `620.85.02.nucleus21`. Implementation Candidate 1
-uses `620.85.02.nucleus22` at driver revision `a9cdebb`. Implementation
-Candidate 2 uses `620.85.02.nucleus23` at `d1dba0b`. Candidate 3 uses
-`620.85.02.nucleus24` at `69db0dd`. Candidate 4 uses
-`620.85.02.nucleus25` at `f3087d1`. Candidate 5 uses
-`620.85.02.nucleus26` at `5d5c799`. Continue increasing the
+`1fa990c`, package `620.85.02.bitmeadow21`. Implementation Candidate 1
+uses `620.85.02.bitmeadow22` at driver revision `a9cdebb`. Implementation
+Candidate 2 uses `620.85.02.bitmeadow23` at `d1dba0b`. Candidate 3 uses
+`620.85.02.bitmeadow24` at `69db0dd`. Candidate 4 uses
+`620.85.02.bitmeadow25` at `f3087d1`. Candidate 5 uses
+`620.85.02.bitmeadow26` at `5d5c799`. Continue increasing the
 package suffix independently of the human label. Record both module
 build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result.
@@ -77,7 +77,7 @@ build IDs before the [timed presentation checks](#timed-presentation).
 | nvidia-modeset | `8cac54feaad7155c548a55eb3092083cb15ca4b5` |
 | nvidia-drm | `25f9db7988aff390b02fb3c9ec373b2980e6db8f` |
 
-Driver `1a95871` (`620.85.02.nucleus28`) removes the research probes
+Driver `1a95871` (`620.85.02.bitmeadow28`) removes the research probes
 and passes the observation ticket through the paired KAPI. Two isolated
 builds on 7.3.0-15-generic produced identical archives and modules.
 All six C tests and the temporary-root signing, failed migration,
@@ -103,7 +103,7 @@ three distinct checksums without composition. This earlier pair left
 independent motion during a timed flip and physical rollback unmeasured.
 
 Driver [`56e32e3`](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
-(`620.85.02.nucleus29`) orders a single fixed, observed flip before
+(`620.85.02.bitmeadow29`) orders a single fixed, observed flip before
 the [vblank registration it queues](../../graphics/native-render-qualification.md#nvidia-display-baseline).
 Two isolated builds on 7.3.0-15-generic produced identical source archives
 and modules. All six C checks and the temporary-root rehearsal passed
@@ -126,7 +126,7 @@ at zero with the ranges below. The active binding reported
 `timedMotionAdvertised=true` and `timedMotionQualified=false` before
 the [physical qualification](#timed-primary-and-cursor-on-29).
 
-The optional immutable CRTC property `NV_NUCLEUS_TIMED_CURSOR_ABI=1`
+The optional immutable CRTC property `NV_BITMEADOW_TIMED_CURSOR_ABI=1`
 advertises destination-only motion of the same cursor during a timed
 primary. Require one distinct property with range 0–1. Ignore malformed,
 missing or unknown revisions. Compare `timedMotionAdvertised` with
@@ -136,11 +136,11 @@ available cursor plane and the qualified PCI device and mode below.
 Module build IDs identify the tested pair. They play no part in admission.
 
 With vblank enabled, successful worker and vblank initialization
-expose the immutable CRTC property `NV_NUCLEUS_VBLANK_CLOCK=1` on a
+expose the immutable CRTC property `NV_BITMEADOW_VBLANK_CLOCK=1` on a
 kernel with the timestamp hook. Check every CRTC and the monotonic DRM
-capability. Candidate 4 also requires immutable `NV_NUCLEUS_IMAGE_ABI=1`
-and writable zero-valued `NV_NUCLEUS_OBSERVE` and
-`NV_NUCLEUS_EARLIEST_PTIMER` with boolean and unsigned 64-bit ranges
+capability. Candidate 4 also requires immutable `NV_BITMEADOW_IMAGE_ABI=1`
+and writable zero-valued `NV_BITMEADOW_OBSERVE` and
+`NV_BITMEADOW_EARLIEST_PTIMER` with boolean and unsigned 64-bit ranges
 respectively. Repeat on resume. Reject incomplete or incompatible sets.
 Check startup on a newly opened file as well as resume and hotplug.
 With Candidate 4 all four CRTCs exposed both immutable properties
@@ -225,7 +225,7 @@ Three details of 620.85.02 constrain the next physical experiments.
 
 Record the upstream tag, patch revision, kernel, loaded modules, firmware
 and matching user-space driver. Build and sign the modules separately
-from Nucleus. Preserve a bootable stock recovery entry. Verify the booted
+from Bitmeadow. Preserve a bootable stock recovery entry. Verify the booted
 artifacts and exercise rollback before relying on the patched system.
 Repeat affected checks after a kernel, driver or patch change.
 
@@ -271,7 +271,7 @@ Leave ordinary events and out-fences unchanged for every client.
 Keep event ownership in nvidia-drm. Reserve before
 `drm_atomic_helper_swap_state`, while the flip event still belongs to
 the new CRTC state. For a supported primary, the paired KAPI passes
-the ticket's watch to `nvNucleusBind` when the hardware slot changes.
+the ticket's watch to `nvBitmeadowBind` when the hardware slot changes.
 Resolve it against the flip result. The raster reader and cancellation
 share the mapping lock. Remove the watch before reclaiming the ticket.
 Test identical user cookies on different files.
@@ -333,12 +333,12 @@ disable, overlay changes and VRR separately. Count unknown outcomes
 alongside matches and conflicts before using any timing for policy.
 
 For the image event verify the immutable CRTC capability
-`NV_NUCLEUS_IMAGE_ABI=1` and transient `NV_NUCLEUS_OBSERVE`. Inspect
+`NV_BITMEADOW_IMAGE_ABI=1` and transient `NV_BITMEADOW_OBSERVE`. Inspect
 the [image audit](../../graphics/render-benchmarking.md#frame-inspector)
 during resize and turnover. Check that a stationary last frame
 produces a result without a successor.
 The driver reserves eight tickets per CRTC and schedules timeout work
-after 50 ms. Nucleus caps requests at six per binding and rejects
+after 50 ms. Bitmeadow caps requests at six per binding and rejects
 results after 100 ms. Verify that timeout and teardown leave no
 recurring work and compare untraced delivery with tracing enabled.
 
@@ -364,7 +364,7 @@ Keep adaptive sync off. After continuous fullscreen rotation, each
 click holds a muted patch in one of three positions. Require an
 uncovered direct primary and no intervening presentation during each
 checksum read. Each position must repeat its own distinct checksum.
-Join the nine logged `shown` values to `nucleus_frames.reported_flip_ns`
+Join the nine logged `shown` values to `bitmeadow_frames.reported_flip_ns`
 on that output. Verify one submission each, readiness, projection
 and dispatch after uncertainty. Compare rotating frames separately.
 A held checksum establishes content, never the exact instant of scanout.
@@ -489,17 +489,17 @@ On the fixed output an untimed patch supplies a fresh presentation
 reference for each timed patch. Alternate deadlines an eighth of a period
 before and after the fourth predicted refresh. Match the nine held
 checksums to the three positions. Join the output and logged feedback
-to exactly one `nucleus_frames` row by `reported_flip_ns`, then use its
+to exactly one `bitmeadow_frames` row by `reported_flip_ns`, then use its
 submission identity. Compare projected first active and uncertainty
 with the bound and check the client's feedback. Record the first eligible
 refresh separately from the lower bound. The Wayland latch drops a
-bound that has already passed. Check `display.commit` in `nucleus_events`
+bound that has already passed. Check `display.commit` in `bitmeadow_events`
 for a surviving `bound_ns`. Only a commit with
 `earliest_ptimer` exercises hardware enforcement. Check deferred requests
 and the subsequent untimed submission separately.
 
 On December 29 UTC, run `20261229T043419.038Z-3407091166` on
-`620.85.02.nucleus28` at fixed 3840 × 2160, 120 Hz on the RTX 4090
+`620.85.02.bitmeadow28` at fixed 3840 × 2160, 120 Hz on the RTX 4090
 matched all nine checksums and feedback times. Each image reached the
 first eligible refresh within 1.034 µs of the prediction, 1.042–7.293 ms
 after the lower bound. Projection uncertainty was at most 36.687 µs for
@@ -646,7 +646,7 @@ From a recent image advance the raw raster in 8333333 ns steps to a
 boundary several milliseconds ahead. Alternate offsets of −500 µs and
 +500 µs. Log the original boundary, requested timestamp, result,
 accepted cookie and property readback. Join the cookie on its live
-binding to `nucleus_image_audit` and `nucleus_frames`. Require hardware
+binding to `bitmeadow_image_audit` and `bitmeadow_frames`. Require hardware
 start at or after the threshold, the expected raster, readiness before
 the original opportunity and the correct held checksum. Separate
 property reset, untimed successor behavior and direct evidence of the
@@ -1122,7 +1122,7 @@ two and took the third. The driver can scatter a window's buffers when no
 block is free, and some applications export their own images, so the check
 stays per buffer.
 
-A fullscreen Nucleus window then scanned out directly on the 4K 120 Hz
+A fullscreen Bitmeadow window then scanned out directly on the 4K 120 Hz
 HDMI display (`aWindowsBuffersReachTheScreenUnchanged`). It drew two
 pictures in turn. Over 276 counted frames, the display controller's
 checksum of what it sent, read ten times, was one picture's or the other's.
@@ -1284,7 +1284,7 @@ the plane pipeline capability both off and on. The active CRTC had a
 warm gamma ramp and night light was enabled. Switching from 120 to 60 Hz
 and back preserved the ramp and the dark appearance. The cause remains
 open. Check the receiving desktop's ramp and link output before and after
-handoff, and capture the state immediately after clearing while Nucleus
+handoff, and capture the state immediately after clearing while Bitmeadow
 still owns the device. Neutral properties alone cannot qualify the image.
 
 #### Gamma rewrite after handoff
@@ -1349,7 +1349,7 @@ Still open:
 - An HDR10 output on NVIDIA in a session, and its appearance. The connected
   monitor accepts the signal without HDR contrast or brightness.
 - A session whose processes are all killed at once clears nothing. The next
-  Nucleus session does. Another desktop shows through what was left.
+  Bitmeadow session does. Another desktop shows through what was left.
 
 #### Video on the primary plane
 
@@ -1380,7 +1380,7 @@ and P010 luma pixels ended at 8,294,400 and 16,588,800 bytes. Vulkan
 mapped 8,323,072 and 16,646,144 respectively. Chroma at the end of the
 pixels overlapped those mappings.
 
-The [importer](../../../backends/vulkan/Sources/RendererVulkan/NucleusVulkanDmaBuf.swift)
+The [importer](../../../backends/vulkan/Sources/RendererVulkan/BitmeadowVulkanDmaBuf.swift)
 checks both mapped ranges before binding a shared linear video image.
 The [seat client](../../../integration-tests/session/Tests/SessionIntegrationTests/VideoWindow.swift)
 places chroma after the last 64 KiB luma page on this control. Require
@@ -1443,7 +1443,7 @@ and 43 Linux host tests. These include virtual KMS writeback against
 the color reference, Graphite readback and a second import for both
 ARGB8888 and ABGR16161616F, client pixels, held releases, scaling,
 range changes and teardown. The application and shell graphs reach
-the system GBM binding. Android Vulkan and standalone NucleusGPU
+the system GBM binding. Android Vulkan and standalone BitmeadowGPU
 do not. The Linux SDK release and consumer checks passed.
 
 Run `GbmRenderTargetTests` in the DRM lane to check that replaced targets
@@ -1459,7 +1459,7 @@ exports took 179–259 µs and 65–73 µs respectively. These are offscreen
 creation costs, not a cost on the physical display.
 
 The physical terminal checks passed at 1× and 1.75×. With an independent
-application built from the Linux SDK slice, the Nucleus compositor
+application built from the Linux SDK slice, the Bitmeadow compositor
 reported `surface:unverifiedStorage` and used the shader under the
 sRGB gamma 2.2 test profile. At scale 1.5 the root declared 800 × 600,
 2560 × 1440 and 800 × 600 logical regions for the matching viewports.
@@ -1483,14 +1483,14 @@ plane conversion, other drivers or physical HDR.
 
 The published SDK 0.24.0
 passed [clean consumer checks](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49946042318)
-and [independent builds](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49948499503).
+and [independent builds](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/runs/49948499503).
 Repeating the physical checks with that SDK gave 631 fullscreen attachments
-on Nucleus with two GBM buffers and a median interval of 16.668 ms. All 16
+on Bitmeadow with two GBM buffers and a median interval of 16.668 ms. All 16
 hardware samples were AB30. Niri recorded 1,407 zero-copy and 496 composed
 presentations with a median direct interval of 8.333 ms. Neither run
 discarded frames. The observer saw normal colors and no corruption in both.
 
-On Nucleus alone the observer saw a brief shift down and right on fullscreen
+On Bitmeadow alone the observer saw a brief shift down and right on fullscreen
 entry. The client answered the single fullscreen configure in 8.7 ms.
 The compositor stayed in composition throughout the resize and snapshot
 fade. A 4K virtual recording at 1.5× showed the live image enlarged and
@@ -1680,7 +1680,7 @@ once eligible. Report unsupported plane combinations separately.
 
 ## GPU placement
 
-The GPU that drives a display renders for it; Nucleus never renders on
+The GPU that drives a display renders for it; Bitmeadow never renders on
 one GPU for another's display. Record the render node and the GPU that
 drives each connector in every run, and confirm they match. On a machine
 with two GPUs, start a session that names the other GPU's render node,
@@ -1724,7 +1724,7 @@ These cases stay open until hardware runs them:
   panel, and opening it restores the panel.
 - A DisplayLink dock lights beside the panel.
 - Drag, keyboard-move and workspace-move an idle and an animating window
-  of each client stack between two GPUs' outputs: Nucleus's own, Mesa
+  of each client stack between two GPUs' outputs: Bitmeadow's own, Mesa
   Vulkan and EGL, NVIDIA, Chromium, Firefox, Xwayland's glamor and a game
   rendering on the discrete GPU. No window goes blank, a move carries at
   most one image, and steady state carries none and refuses no import.
@@ -2006,7 +2006,7 @@ input afterwards. No capture or checksum was taken.
   presenter kept the output and attached it again on wake, at 60 Hz and then
   120 Hz. The kernel spent 30 seconds between entering `deep` sleep and leaving it.
 - The machine took 30 seconds to go to sleep. The desktop on the other VT held
-  logind's delay lock until its time ran out. Nucleus held none.
+  logind's delay lock until its time ran out. Bitmeadow held none.
 - The session quit at the first request and released the display.
 
 ### Timeout entering a test session on 2027-01-01 UTC
@@ -2041,7 +2041,7 @@ fixtures, time since boot and display activity differ. These counts
 locate the failure during handoff but cannot attribute it to a patch.
 
 To repeat, select one boot and compare successive timestamps from
-`journalctl -b -o short-monotonic -g 'Started nucleus-test-session@|Flip event timeout on head 0|nvidia-drm-crtc.h:395'`.
+`journalctl -b -o short-monotonic -g 'Started bitmeadow-test-session@|Flip event timeout on head 0|nvidia-drm-crtc.h:395'`.
 Match the warning site to the running source before comparing versions.
 The [December 15 timeout](#presentation-checks-on-2026-12-14) occurred
 during shutdown. Keep it separate from failures entering a session.
@@ -2054,7 +2054,7 @@ warning came from `nv_drm_event_callback` through
 The original traces lacked blocked kernel stacks. No Xid appeared.
 
 **Which commit stalled?** A fourth reproduction on `840c6dfaf` caught the
-kernel console restoring its framebuffer during VT activation. Nucleus
+kernel console restoring its framebuffer during VT activation. Bitmeadow
 had yet to submit a frame. The switch and wake stacks show a cycle.
 
 1. At 249698.819036 s the compositor entered uninterruptible sleep in
@@ -2103,7 +2103,7 @@ fixture passes. Treat either message on entry or return as a handoff failure.
 `collider test session-seat.linux-x86_64 --filter aTableChanges --interrupt-desktop`
 and repeat with `aVTSwitchAwayAndBackKeepsTheKeyWindow`. Start Perfetto
 just before each invocation after building. The local captures and
-`switch.pbtxt` are in `.nucleus/traces/handoff-20270101/`. Refresh thread
+`switch.pbtxt` are in `.bitmeadow/traces/handoff-20270101/`. Refresh thread
 IDs each boot. Record ftrace scheduler switches and wakes, plus two
 `linux.perf` tracepoints in order, period 1, monotonic timestamps, kernel
 frames only. On `sched:sched_switch` filter the outgoing task to logind,
@@ -2230,7 +2230,7 @@ the actual revision and hardware before making product claims.
   pixel at four bytes per pixel each refresh would carry 3.98 GB/s in one
   direction. Actual traffic depends on damage, buffer placement and
   scanout. The cost of transfers and synchronization remains unmeasured.
-  Nucleus renders only on the GPU that drives the display, so the
+  Bitmeadow renders only on the GPU that drives the display, so the
   observation bears on no [placement](#gpu-placement) of its own.
 - The ten-case seat run on an RTX 4070 Ti with a 4K 120 Hz VRR display
   covered VT return, formats and modifiers, fullscreen kitty scanout,
@@ -2250,7 +2250,7 @@ the actual revision and hardware before making product claims.
   the earlier RGB assumption. vkms writeback matched
   within one code. The RTX 4070 Ti seat run exercised fullscreen kitty
   with night light and the primary plane's conversion of AB30 composition.
-  Neither result proves native Nucleus application scanout.
+  Neither result proves native Bitmeadow application scanout.
 - Final-pass tests used a 600 cd/m² peak and 203 cd/m² SDR white. Compare
   PQ output against the reference below the knee and beyond peak. For
   gain maps, check the base at headroom one, two and four times the base

@@ -1,5 +1,5 @@
 package import CompositorDisplayPlanning
-package import NucleusRendering
+package import BitmeadowRendering
 
 /// A cursor the desktop authorized a display to show on one output.
 package struct CursorAuthorization: Sendable {

@@ -219,7 +219,7 @@ import Testing
 }
 
 private func dmabufPropertySeed() -> UInt64 {
-    guard let value = ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEED"]
+    guard let value = ProcessInfo.processInfo.environment["BITMEADOW_TEST_SEED"]
     else { return 0x444d_4142_5546_4c59 }
     let digits = value.hasPrefix("0x") ? String(value.dropFirst(2)) : value
     return UInt64(digits, radix: 16) ?? 0x444d_4142_5546_4c59

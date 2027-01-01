@@ -80,18 +80,18 @@ enum Workload: String, CaseIterable, Codable {
 
 @MainActor
 final class Server {
-    let router: NucleusWaylandRouter
+    let router: BitmeadowWaylandRouter
     let compositor: WlCompositor
     let seat: WlSeat
     let transfer: PixelTransfer
     let memory: OwnedTestFD
 
     init(width: Int, height: Int) throws {
-        guard let router = NucleusWaylandRouter() else {
+        guard let router = BitmeadowWaylandRouter() else {
             throw BenchmarkFailure.semantic("display")
         }
         self.router = router
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         let model = RouterModel(server: server, windowManager: WindowManager(server: server))
         compositor = WlCompositor(scheduling: SurfaceScheduling(model))
         compositor.register(in: router)

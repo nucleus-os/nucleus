@@ -2,9 +2,9 @@
 // only during the synchronous call into that instance.
 export async function launchApplication(app, runtime, binding, invalidate, signal) {
     signal.throwIfAborted()
-    if ("nucleusLaunch" in globalThis) throw Error("Reentrant browser host installation")
+    if ("bitmeadowLaunch" in globalThis) throw Error("Reentrant browser host installation")
     const launched = Promise.withResolvers()
-    globalThis.nucleusLaunch = {
+    globalThis.bitmeadowLaunch = {
         document: binding,
         nextTurn: () => new Promise(resolve => setTimeout(resolve, 0)),
         ready: launched.resolve,
@@ -14,7 +14,7 @@ export async function launchApplication(app, runtime, binding, invalidate, signa
     try {
         if (!app._installWebHost()) throw Error("Could not install browser host")
     } finally {
-        delete globalThis.nucleusLaunch
+        delete globalThis.bitmeadowLaunch
     }
     const cancel = () => launched.reject(signal.reason)
     signal.addEventListener("abort", cancel, { once: true })

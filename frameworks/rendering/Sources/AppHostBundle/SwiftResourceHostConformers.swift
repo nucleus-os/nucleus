@@ -5,8 +5,8 @@
 // renderer reads at frame time. The host-bundle install wires these into the
 // resource-host slots.
 
-import NucleusComposition
-import NucleusGraphics
+import BitmeadowComposition
+import BitmeadowGraphics
 import RenderModel
 
 // MARK: - Images
@@ -132,7 +132,7 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: [NucleusGraphics.PaintCommand],
+        commands: [BitmeadowGraphics.PaintCommand],
         payload: [UInt8],
         anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
@@ -208,7 +208,7 @@ final class SwiftImplicitActionRegistrar: ImplicitActionRegistrar {
         self.resourceHost = resourceHost
     }
 
-    func register(rows: Span<NucleusComposition.ImplicitActionRow>) {
+    func register(rows: Span<BitmeadowComposition.ImplicitActionRow>) {
         var values: [RenderModel.ImplicitActionRow] = []
         values.reserveCapacity(rows.count)
         for i in 0..<rows.count {

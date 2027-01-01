@@ -4,7 +4,7 @@
 // terms (close / minimize / maximize, not close / miniaturize / zoom).
 //
 // On macOS this chrome is drawn by AppKit's NSThemeFrame inside the application
-// process; it only feels server-side because AppKit is universal. Nucleus has no
+// process; it only feels server-side because AppKit is universal. Bitmeadow has no
 // AppKit in its Wayland clients, so it draws the chrome server-side — but the
 // model and naming read like NSWindow so the geometry is the AppKit geometry.
 
@@ -143,7 +143,7 @@ package struct FrameLocalRect: Sendable, Equatable {
 /// that wraps the content and owns the titlebar, border, and standard window
 /// buttons. Here it is a pure-geometry value derived from the style mask and
 /// theme metrics; the renderer arrives with chrome drawing. Organized like the
-/// AppKit frame view even though Nucleus draws it server-side.
+/// AppKit frame view even though Bitmeadow draws it server-side.
 package struct WindowFrameView: Sendable, Equatable {
     package var styleMask: WindowStyleMask
     package var metrics: WindowThemeMetrics

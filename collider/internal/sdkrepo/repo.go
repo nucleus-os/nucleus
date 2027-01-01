@@ -27,7 +27,7 @@ func Materialize(ctx context.Context, snapshotTar, output string) (string, error
 	}
 	defer os.RemoveAll(staging)
 	packageTree := filepath.Join(staging, "package")
-	repository := filepath.Join(staging, "nucleus-sdk.git")
+	repository := filepath.Join(staging, "bitmeadow-sdk.git")
 	if err := archive.Extract(snapshotTar, packageTree); err != nil {
 		return "", err
 	}
@@ -52,7 +52,7 @@ func Materialize(ctx context.Context, snapshotTar, output string) (string, error
 		return "", err
 	}
 	version := fmt.Sprintf("0.9999.%d", patch)
-	message := "Nucleus SDK " + version
+	message := "Bitmeadow SDK " + version
 	if _, err := commit("commit", "--quiet", "-m", message); err != nil {
 		return "", err
 	}
@@ -75,8 +75,8 @@ func git(ctx context.Context, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
-		"GIT_AUTHOR_NAME=Nucleus SDK", "GIT_AUTHOR_EMAIL=sdk@nucleus-os.org",
-		"GIT_COMMITTER_NAME=Nucleus SDK", "GIT_COMMITTER_EMAIL=sdk@nucleus-os.org",
+		"GIT_AUTHOR_NAME=Bitmeadow SDK", "GIT_AUTHOR_EMAIL=sdk@bitmeadow.org",
+		"GIT_COMMITTER_NAME=Bitmeadow SDK", "GIT_COMMITTER_EMAIL=sdk@bitmeadow.org",
 		"GIT_AUTHOR_DATE=2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2000-01-01T00:00:00Z",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 	}

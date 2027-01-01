@@ -1,4 +1,4 @@
-internal import NucleusUI
+internal import BitmeadowUI
 
 /// A virtualized collection exports only the items its viewport shows and
 /// says that it manages its descendants. Its items come first among its

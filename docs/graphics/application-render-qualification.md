@@ -160,7 +160,7 @@ replay and compare pixels and geometry with an unstalled control.
   the [gate tests](../../platforms/macos/Tests/MacHostTests/MacDisplayLinkClockTests.swift)
   only the first failure of a row requests another frame.
 - **Android.** Run the [guest lane](../platforms/android/android-swift-java-qualification.md#phase-3--qualify-on-device).
-  The [scheduler tests](../../platforms/android/gradle/nucleus/src/test/kotlin/dev/nucleus/android/AndroidFrameLoopTest.kt)
+  The [scheduler tests](../../platforms/android/gradle/bitmeadow/src/test/kotlin/cloud/bitmeadow/android/AndroidFrameLoopTest.kt)
   withhold UI delivery for 1,000 offers and hold the render worker
   through 1,000 generation changes. Cape Solis rejects its first
   submission, then requires device recreation and the reference frame.

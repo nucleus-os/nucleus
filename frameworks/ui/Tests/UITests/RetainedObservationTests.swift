@@ -3,7 +3,7 @@ import Observation
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Observable
@@ -141,7 +141,7 @@ private final class ObservationUpdateLatch {
 @Suite(.uiContext, .serialized)
 /// Release lifecycle gate. Live-token and exactly-once teardown counts are
 /// structural invariants, not wall-clock thresholds.
-struct NucleusFoundationLifecycleStressTests {
+struct BitmeadowFoundationLifecycleStressTests {
     /// Waits until an observation has produced the effect a check is about to
     /// assert.
     ///

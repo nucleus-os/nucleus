@@ -1,11 +1,11 @@
 import AppHostBundle
-import NucleusGraphics
+import BitmeadowGraphics
 import Layers
 import RenderHost
 import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.serialized)
@@ -13,7 +13,7 @@ struct RuntimeGraphIsolationTests {
     @Test(arguments: [true, false])
     func aTransitionRetiresItsTextureWhicheverOwnerFinishesLast(layerFirst: Bool) {
         let host = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: host)
+        let bundle = BitmeadowAppHostBundle(resourceHost: host)
         let texture = TextureHandle(raw: 71)
         let retired = RetiredTextures()
         let handle = host.snapshots.reserve()
@@ -46,7 +46,7 @@ struct RuntimeGraphIsolationTests {
     private final class RuntimeGraph {
         let resourceHost: SwiftResourceHost
         let store: RetainedTreeStore
-        let bundle: NucleusAppHostBundle
+        let bundle: BitmeadowAppHostBundle
         let sink: RenderCommitSink
         let layersContext: Layers.Context
         let uiContext: UIContext
@@ -55,7 +55,7 @@ struct RuntimeGraphIsolationTests {
         init(contextID: UInt32, glyph: Character) throws {
             let resourceHost = SwiftResourceHost()
             let store = RetainedTreeStore(resourceHost: resourceHost)
-            let bundle = NucleusAppHostBundle(resourceHost: resourceHost)
+            let bundle = BitmeadowAppHostBundle(resourceHost: resourceHost)
             let frameRequests = Counter()
             let sink = RenderCommitSink(
                 store: store,

@@ -1,4 +1,4 @@
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 private final class WeakHost<Host: AnyObject>: @unchecked Sendable {
     weak var value: Host?

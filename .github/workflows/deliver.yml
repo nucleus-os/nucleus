@@ -41,7 +41,7 @@ env:
   REASON: ${{ inputs.reason }}
 
 concurrency:
-  group: nucleus-sdk-delivery
+  group: bitmeadow-sdk-delivery
   cancel-in-progress: false
 
 jobs:
@@ -146,7 +146,7 @@ jobs:
     needs: [select, assemble]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    environment: nucleus-sdk
+    environment: bitmeadow-sdk
     outputs:
       version: ${{ steps.publish.outputs.version }}
       commit: ${{ steps.publish.outputs.commit }}
@@ -162,7 +162,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ needs.select.outputs.revision }}
-          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout: tools/publish-bitmeadow-sdk.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Receive the release
@@ -179,9 +179,9 @@ jobs:
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         with:
-          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
-          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
-          repositories: nucleus-sdk
+          client-id: ${{ vars.BITMEADOW_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.BITMEADOW_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: bitmeadow-sdk
       - name: Publish the release as the next version
         id: publish
         env:
@@ -189,7 +189,7 @@ jobs:
           RELEASE: ${{ needs.assemble.outputs.release }}
           REVISION: ${{ needs.select.outputs.revision }}
         run: |
-          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/release.tar" --revision "$REVISION" --digest "$RELEASE" \
+          python3 -I tools/publish-bitmeadow-sdk.py "$RUNNER_TEMP/release.tar" --revision "$REVISION" --digest "$RELEASE" \
             --changes "$RUNNER_TEMP/changes.json"
 
   # The public version is read back: a fresh application selects it from the
@@ -219,8 +219,8 @@ jobs:
           trees: swift
       - name: Resolve the public version as an application does
         env:
-          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-          NUCLEUS_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+          BITMEADOW_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
+          BITMEADOW_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
         run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture
       - name: Record the promotion the public version shows
         env:

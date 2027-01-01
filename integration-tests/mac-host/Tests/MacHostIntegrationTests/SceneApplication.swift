@@ -1,7 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
-import NucleusSynchronization
+import BitmeadowSynchronization
 
 /// `MacHostFixtureApp` while it shows a scene, and what it says it does.
 @MainActor
@@ -58,7 +58,7 @@ final class SceneApplication {
                 info.ri_cpu_time_qos_background, info.ri_cpu_time_qos_maintenance,
                 info.ri_cpu_time_qos_legacy,
             ]
-            guard let renderer = Self.nanoseconds(of: "Nucleus Metal", in: process) else {
+            guard let renderer = Self.nanoseconds(of: "Bitmeadow Metal", in: process) else {
                 return nil
             }
             rendererNanoseconds = renderer
@@ -181,7 +181,7 @@ final class SceneApplication {
             at: bin.appendingPathComponent(name), withDestinationURL: executable)
         let plist = [
             "CFBundleExecutable": name, "CFBundleName": name,
-            "CFBundleIdentifier": "dev.nucleus.tests.mac-host", "CFBundlePackageType": "APPL",
+            "CFBundleIdentifier": "cloud.bitmeadow.tests.mac-host", "CFBundlePackageType": "APPL",
         ]
         try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: contents.appendingPathComponent("Info.plist"))
@@ -192,7 +192,7 @@ final class SceneApplication {
         config.addsToRecentItems = false
         config.activates = true
         config.arguments = arguments
-        config.environment = ["NUCLEUS_SCENE_REPORT": report.path]
+        config.environment = ["BITMEADOW_SCENE_REPORT": report.path]
         return try await NSWorkspace.shared.openApplication(at: app, configuration: config)
     }
 

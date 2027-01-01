@@ -73,9 +73,9 @@ func AccountRoot() (string, error) {
 		return "", err
 	}
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(account, "Nucleus", "Collider"), nil
+		return filepath.Join(account, "Bitmeadow", "Collider"), nil
 	}
-	return filepath.Join(account, "nucleus", "collider"), nil
+	return filepath.Join(account, "bitmeadow", "collider"), nil
 }
 
 // Store is one section of the account cache.

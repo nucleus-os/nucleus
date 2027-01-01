@@ -18,7 +18,7 @@ import Darwin
 
         init(_ svg: String, extension ext: String = "svg") {
             path =
-                "\(NSTemporaryDirectory())nucleus-svg-"
+                "\(NSTemporaryDirectory())bitmeadow-svg-"
                 + "\(UInt32.random(in: 0...UInt32.max)).\(ext)"
             try? svg.write(toFile: path, atomically: true, encoding: .utf8)
         }
@@ -58,7 +58,7 @@ import Darwin
     {
         withFileDescriptor(fixture.path) {
             RasterFixtureImage(
-                nucleus.skia.decodeEncodedImageFileDescriptor(
+                bitmeadow.skia.decodeEncodedImageFileDescriptor(
                     $0,
                     maxWidth,
                     maxHeight
@@ -137,7 +137,7 @@ import Darwin
     @Test func anSvgWithIntrinsicSizeStillRequiresTargetBounds() {
         let fixture = Fixture(Self.wideRectangle)
         let status = withFileDescriptor(fixture.path) {
-            nucleus.skia.decodeEncodedImageFileDescriptor(
+            bitmeadow.skia.decodeEncodedImageFileDescriptor(
                 $0,
                 0,
                 0

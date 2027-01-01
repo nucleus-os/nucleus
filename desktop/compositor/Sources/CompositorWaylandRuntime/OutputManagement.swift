@@ -16,9 +16,9 @@
 // the protocol contract is not a shortfall; silently applying half of an
 // atomic request would be.
 
-package import NucleusConfig
+package import BitmeadowConfig
 import CompositorServer
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -434,7 +434,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     }
 
     private func logOutputConfiguration(_ rejection: OutputConfigurationRejection) {
-        NucleusLogger(subsystem: "output-management").info(
+        BitmeadowLogger(subsystem: "output-management").info(
             "configuration failed: \(rejection.reason)")
     }
 

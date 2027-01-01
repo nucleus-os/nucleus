@@ -43,7 +43,7 @@ func affectedCommand() *cobra.Command {
 			"contract lanes, and the SDK's interface check when the change reaches it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			options := plan.Options{Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Log: cmd.ErrOrStderr()}
+			options := plan.Options{Workspace: os.Getenv("BITMEADOW_WORKSPACE_ROOT"), Log: cmd.ErrOrStderr()}
 			var err error
 			if options.Repository, err = productRepository(productStore); err != nil {
 				return err

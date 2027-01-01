@@ -1,4 +1,4 @@
-# NucleusUI graphics contract
+# BitmeadowUI graphics contract
 
 ## Invariant
 
@@ -25,14 +25,14 @@ pre-transformed fast paths.
 
 ## Shared render values
 
-The in-process render path uses semantic Swift values. `NucleusGeometry`
-owns points, rectangles and transforms. `NucleusGraphics` owns color,
-handles, buffer coordinates, paint commands and payloads. `NucleusAnimation`
-owns timing curves and `NucleusComposition` owns layer values and actions.
+The in-process render path uses semantic Swift values. `BitmeadowGeometry`
+owns points, rectangles and transforms. `BitmeadowGraphics` owns color,
+handles, buffer coordinates, paint commands and payloads. `BitmeadowAnimation`
+owns timing curves and `BitmeadowComposition` owns layer values and actions.
 Windowing and presentation each own their respective coordinate spaces.
 
 `Layers` commits `LayerTransactionBatch` directly to a Swift
-`CommitSink`. `NucleusUI` exposes the shared geometry and color vocabulary and
+`CommitSink`. `BitmeadowUI` exposes the shared geometry and color vocabulary and
 retains only UI-specific semantics. `RenderModel` owns values whose
 meaning changes during lowering; conversions such as layer animation keys to
 render animation keys are exhaustive semantic conversions rather than raw-value
@@ -92,7 +92,7 @@ sRGB: sRGB primaries and the sRGB transfer function, extended
 sign-symmetrically beyond `0...1`. A bounded space clamps its components to
 `0...1` before conversion; an extended space keeps them. A Display P3 color
 outside sRGB becomes negative or above-one components. Alpha is clamped to
-`0...1`, and non-finite components become zero. Nucleus exposes no patterns or
+`0...1`, and non-finite components become zero. Bitmeadow exposes no patterns or
 per-recording color-space conversion.
 
 Every surface the renderer draws into, and every image and client buffer it
@@ -183,5 +183,5 @@ meaning outside its owning resource host.
 
 The API does not claim the full Core Graphics surface. It intentionally omits
 PDF contexts, patterns, arbitrary color spaces, path boolean operations,
-transparency-layer authoring, and other breadth without a current Nucleus
+transparency-layer authoring, and other breadth without a current Bitmeadow
 consumer.

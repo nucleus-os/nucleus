@@ -1,7 +1,7 @@
 package import ShellProduct
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 import WindowClientRuntime
 
 /// Drives the session lock: request the lock, present a native lock screen on
@@ -32,14 +32,14 @@ package final class ShellLockController {
     /// Whether the shell holds the lock or waits on the compositor for it.
     private(set) var isRequested = false
 
-    private let client: NucleusDesktopConnection
+    private let client: BitmeadowDesktopConnection
     private let surfaceRegistry: NativeSurfaceRegistry
     private let publicationContext: WindowScenePublicationContext
-    private let lockClient: NucleusDesktopSessionLock?
+    private let lockClient: BitmeadowDesktopSessionLock?
 
     private struct LockOutput {
         var outputID: UInt32
-        var surface: NucleusDesktopSessionLockSurface
+        var surface: BitmeadowDesktopSessionLockSurface
         var window: Window
         var view: LockScreenView
         var logicalOrigin: Point
@@ -68,14 +68,14 @@ package final class ShellLockController {
     }
 
     init(
-        client: NucleusDesktopConnection,
+        client: BitmeadowDesktopConnection,
         publicationContext: WindowScenePublicationContext,
         surfaceRegistry: NativeSurfaceRegistry
     ) {
         self.client = client
         self.publicationContext = publicationContext
         self.surfaceRegistry = surfaceRegistry
-        self.lockClient = NucleusDesktopSessionLock(client: client)
+        self.lockClient = BitmeadowDesktopSessionLock(client: client)
         lockClient?.onLocked = { [weak self] in self?.presentLockSurfaces() }
         lockClient?.onFinished = { [weak self] in self?.handleLockRefused() }
     }
@@ -101,10 +101,10 @@ package final class ShellLockController {
 
     /// The lock screens, for the readiness of a shell that starts into a
     /// locked session.
-    var startupSurfaces: [NucleusWindowClientStartupSurface] {
+    var startupSurfaces: [BitmeadowWindowClientStartupSurface] {
         lockOutputs.map { record in
             let surfaceID = record.surface.wlSurface.identity
-            return NucleusWindowClientStartupSurface(
+            return BitmeadowWindowClientStartupSurface(
                 outputID: record.outputID,
                 surfaceID: UInt64(surfaceID),
                 renderOutputID: surfaceRegistry.renderOutputID(for: surfaceID),

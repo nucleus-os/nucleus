@@ -16,7 +16,7 @@ import (
 // TestCandidateSwitch uses two offline repositories and two unpublished
 // implementations. Observe the linked code, including a candidate-only API.
 func TestCandidateSwitch(t *testing.T) {
-	if os.Getenv("NUCLEUS_SDK_RELEASE") == "" {
+	if os.Getenv("BITMEADOW_SDK_RELEASE") == "" {
 		t.Skip("requires the joined consumer's stock Swift installation")
 	}
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
@@ -49,14 +49,14 @@ let package = Package(name: "%[1]s", products: [.library(name: "%[1]s", targets:
 			t.Fatal(err)
 		}
 		path := filepath.Join(dir+"-repo", name+".git")
-		if name != "nucleus-sdk" {
-			if err := os.Rename(filepath.Join(dir+"-repo", "nucleus-sdk.git"), path); err != nil {
+		if name != "bitmeadow-sdk" {
+			if err := os.Rename(filepath.Join(dir+"-repo", "bitmeadow-sdk.git"), path); err != nil {
 				t.Fatal(err)
 			}
 		}
 		return path, version
 	}
-	sdk, _ := repository("nucleus-sdk", "Nucleus")
+	sdk, _ := repository("bitmeadow-sdk", "Bitmeadow")
 	other, version := repository("other", "Other")
 	manifest := fmt.Sprintf(`// swift-tools-version: 6.4
 import PackageDescription
@@ -64,13 +64,13 @@ let package = Package(name: "Probe", dependencies: [
     .package(url: "%s", from: "0.9999.0"),
     .package(url: "%s", exact: "%s")
 ], targets: [.executableTarget(name: "Probe", dependencies: [
-    .product(name: "Nucleus", package: "nucleus-sdk"),
+    .product(name: "Bitmeadow", package: "bitmeadow-sdk"),
     .product(name: "Other", package: "other")
 ])])
 `, sdkfixture.URL, other, version)
 	app := filepath.Join(root, "app")
 	write(app, "Package.swift", manifest)
-	write(app, "Sources/Probe/main.swift", "import Nucleus\nimport Other\nprint(Nucleus.value, Other.value)")
+	write(app, "Sources/Probe/main.swift", "import Bitmeadow\nimport Other\nprint(Bitmeadow.value, Other.value)")
 	run := func(dir, op string, args ...string) string {
 		t.Helper()
 		cmd := isolatedSwift(t, dir+"-state", dir, op, args...)
@@ -87,7 +87,7 @@ let package = Package(name: "Probe", dependencies: [
 			t.Fatalf("wanted %s other, got %s", want, got)
 		}
 	}
-	check(app, "nucleus-sdk")
+	check(app, "bitmeadow-sdk")
 	lock := func(dir string) []byte {
 		data, err := os.ReadFile(filepath.Join(dir, "Package.resolved"))
 		if err != nil {
@@ -98,18 +98,18 @@ let package = Package(name: "Probe", dependencies: [
 	before := lock(app)
 	for _, value := range []string{"first", "second"} {
 		dir := filepath.Join(root, value)
-		local := filepath.Join(dir, "nucleus-sdk")
-		library(local, "Nucleus", "public let preview = \""+value+"\"")
+		local := filepath.Join(dir, "bitmeadow-sdk")
+		library(local, "Bitmeadow", "public let preview = \""+value+"\"")
 		write(dir, "Package.swift", manifest)
 		write(dir, "Package.resolved", string(before))
 		write(dir, "Package@swift-6.4.swift", string(sdkrepo.Override([]byte(manifest), local)))
-		write(dir, "Sources/Probe/main.swift", "import Nucleus\nimport Other\nprint(Nucleus.preview, Other.value)")
+		write(dir, "Sources/Probe/main.swift", "import Bitmeadow\nimport Other\nprint(Bitmeadow.preview, Other.value)")
 		check(dir, value)
-		if got := lock(dir); !bytes.Contains(got, []byte(version)) || bytes.Contains(got, []byte("nucleus-sdk")) {
+		if got := lock(dir); !bytes.Contains(got, []byte(version)) || bytes.Contains(got, []byte("bitmeadow-sdk")) {
 			t.Fatal("unexpected candidate pins")
 		}
 	}
-	check(app, "nucleus-sdk")
+	check(app, "bitmeadow-sdk")
 	if !bytes.Equal(before, lock(app)) {
 		t.Fatal("changed original pins")
 	}

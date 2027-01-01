@@ -1,6 +1,6 @@
-import NucleusApp
-import NucleusSynchronization
-import NucleusUI
+import BitmeadowApp
+import BitmeadowSynchronization
+import BitmeadowUI
 #if arch(wasm32)
 import JavaScriptEventLoop
 import JavaScriptKit
@@ -141,7 +141,7 @@ private final class Session {
             clock: UIClock(
                 now: { .init(rawValue: 42) },
                 sleepUntil: { _ in throw CancellationError() }))
-        try NucleusAppRuntime.start(app, on: host)
+        try BitmeadowAppRuntime.start(app, on: host)
         application = Fixture.current
         precondition(application != nil)
         scene = host.presentedScenes[0].scene

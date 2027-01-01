@@ -1,6 +1,6 @@
 import JavaScriptEventLoop
 import JavaScriptKit
-import NucleusUI
+import BitmeadowUI
 
 @MainActor
 final class BrowserPasteboard: PasteboardAdapter {

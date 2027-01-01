@@ -1,10 +1,10 @@
 import GPUViewScenes
 import GPUViewTestSupport
 import Metal
-import NucleusGPU
-import NucleusGPUView
-import NucleusRendering
-import NucleusUI
+import BitmeadowGPU
+import BitmeadowGPUView
+import BitmeadowRendering
+import BitmeadowUI
 import PaintingMetal
 import RenderModel
 import Renderer

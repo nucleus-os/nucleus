@@ -215,7 +215,7 @@ import Testing
     /// Another seat's devices are not the session's, and naming one is
     /// refused, as is one udev has not yet given a seat.
     @Test func aDisplayDeviceOfAnotherSeatIsNotTheSessions() throws {
-        let virtual = Self.withoutGPU(card: 2, displays: ["Virtual-1"], seat: "seat-nucleus-test")
+        let virtual = Self.withoutGPU(card: 2, displays: ["Virtual-1"], seat: "seat-bitmeadow-test")
         let pending = Self.withoutGPU(card: 3, displays: ["Virtual-1"], seat: nil)
         let devices = [Self.discrete, Self.integrated, virtual, pending]
         let topology = try Self.resolve(devices).get()
@@ -224,7 +224,7 @@ import Testing
             Self.resolve(devices, displays: [2])
                 == .failure(
                     .displayDeviceOnAnotherSeat(
-                        "/dev/dri/card2", seat: "seat-nucleus-test", session: "seat0")))
+                        "/dev/dri/card2", seat: "seat-bitmeadow-test", session: "seat0")))
         #expect(
             Self.resolve(devices, displays: [3])
                 == .failure(
@@ -260,26 +260,26 @@ import Testing
     /// renders on the lane's GPU on another seat, named or found.
     @Test func theTestSeatsVirtualDisplayRendersOnTheNamedGPU() throws {
         let virtual = Self.withoutGPU(
-            card: 2, displays: ["Virtual-1", "Virtual-2"], seat: "seat-nucleus-test")
+            card: 2, displays: ["Virtual-1", "Virtual-2"], seat: "seat-bitmeadow-test")
         let display = Self.gpu(
             card: 1, render: 128, pci: "0000:01:00.0", displays: ["HDMI-A-1"], boot: true)
         let other = Self.gpu(card: 0, render: 129, pci: "0000:03:00.0")
         let devices = [other, virtual, display]
         for named in [[2], []] {
             let topology = try Self.resolve(
-                devices, seat: "seat-nucleus-test", displays: named, render: 128
+                devices, seat: "seat-bitmeadow-test", displays: named, render: 128
             ).get()
             #expect(topology.devices.map(\.primaryPath) == ["/dev/dri/card2"])
             #expect(topology.copyingGPU == "/dev/dri/renderD128")
             #expect(try Self.rendered(.success(topology)) == [Rendered(128, driving: [2])])
         }
         #expect(
-            Self.resolve(devices, seat: "seat-nucleus-test", displays: [2])
+            Self.resolve(devices, seat: "seat-bitmeadow-test", displays: [2])
                 == .failure(.displayHasNoRenderNode("/dev/dri/card2")))
         // vkms's primary node is no GPU's render node.
         #expect(
             selectDisplayDevices(
-                from: devices.map(\.candidate), seat: "seat-nucleus-test",
+                from: devices.map(\.candidate), seat: "seat-bitmeadow-test",
                 displays: ["/dev/dri/card2"],
                 render: "/dev/dri/card2")
                 == .failure(.notAGPURenderNode("/dev/dri/card2")))
@@ -289,17 +289,17 @@ import Testing
     /// display devices has them: both copy from the lane's GPU, which drives
     /// both, named or found.
     @Test func twoVirtualDisplaysCopyFromOneGPU() throws {
-        let first = Self.withoutGPU(card: 4, displays: ["Virtual-2"], seat: "seat-nucleus-test")
+        let first = Self.withoutGPU(card: 4, displays: ["Virtual-2"], seat: "seat-bitmeadow-test")
         let second = Self.withoutGPU(
-            card: 3, displays: ["Virtual-3", "Virtual-4"], seat: "seat-nucleus-test")
+            card: 3, displays: ["Virtual-3", "Virtual-4"], seat: "seat-bitmeadow-test")
         let gpu = Self.gpu(card: 1, render: 128, pci: "0000:01:00.0", displays: ["HDMI-A-1"])
         let devices = [gpu, first, second]
         #expect(
             try Self.rendered(
-                Self.resolve(devices, seat: "seat-nucleus-test", displays: [4, 3], render: 128))
+                Self.resolve(devices, seat: "seat-bitmeadow-test", displays: [4, 3], render: 128))
                 == [Rendered(128, driving: [4, 3])])
         #expect(
-            try Self.rendered(Self.resolve(devices, seat: "seat-nucleus-test", render: 128))
+            try Self.rendered(Self.resolve(devices, seat: "seat-bitmeadow-test", render: 128))
                 == [Rendered(128, driving: [3, 4])])
     }
 }

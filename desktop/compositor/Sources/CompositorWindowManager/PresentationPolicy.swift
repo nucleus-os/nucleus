@@ -51,7 +51,7 @@ extension WindowManager {
     }
 }
 
-// The old exported `nucleus_compositor_window_manager_should_focus_on_map`
+// The old exported `bitmeadow_compositor_window_manager_should_focus_on_map`
 // wrapper previously lived here; it migrated to
 // `WindowManager.evaluateFocusOnMap` in `WindowManager+CompositorPolicy.swift`.
 // The Bool-returning impl on `WindowManager.shouldFocusOnMap` stays;

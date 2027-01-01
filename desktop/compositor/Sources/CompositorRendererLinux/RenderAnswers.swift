@@ -1,4 +1,4 @@
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Where the desktop's requests of its renderers go: one renderer per GPU
 /// that drives a display. Each request runs where its renderer lives, after

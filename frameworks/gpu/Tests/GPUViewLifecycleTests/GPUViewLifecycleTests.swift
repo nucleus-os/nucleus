@@ -1,5 +1,5 @@
 import GPUViewLifecycle
-import NucleusUI
+import BitmeadowUI
 import Testing
 import UITestSupport
 

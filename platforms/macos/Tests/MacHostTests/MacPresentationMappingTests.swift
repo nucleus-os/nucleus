@@ -1,8 +1,8 @@
 #if os(macOS)
 import AppKit
-import NucleusApp
+import BitmeadowApp
 import MacHost
-import NucleusUI
+import BitmeadowUI
 import Testing
 
 /// Cursor, appearance, and window-role mappings, checked as values.

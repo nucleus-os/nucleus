@@ -1,6 +1,6 @@
 package import Layers
 
-internal import NucleusComposition
+internal import BitmeadowComposition
 
 /// Fully resolved render contract for one backdrop layer. Values in this type
 /// cross to the renderer once per frame and are executed without further policy lookup.

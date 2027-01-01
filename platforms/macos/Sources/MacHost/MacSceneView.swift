@@ -1,10 +1,10 @@
 // The content view of one scene's window: backed by a `CAMetalLayer`, flipped
-// so its points match NucleusUI's top-left window space, and the source of the
+// so its points match BitmeadowUI's top-left window space, and the source of the
 // window's input. Geometry and attachment changes go to the controller.
 
 #if os(macOS)
 import AppKit
-import NucleusUI
+import BitmeadowUI
 import QuartzCore
 
 @MainActor

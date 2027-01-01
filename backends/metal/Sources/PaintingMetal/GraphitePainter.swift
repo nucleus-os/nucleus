@@ -1,7 +1,7 @@
 internal import CompositionMetal
 internal import FrameExecution
 internal import Metal
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 internal import Renderer
 internal import RendererMetal
@@ -14,7 +14,7 @@ import SkiaGraphiteBridge
     /// What `canvas` draws into on a page of the processor's.
     private let memory: (any MTLBuffer)?
     var previous: SampledImage?
-    var canvas: nucleus.skia.Canvas?
+    var canvas: bitmeadow.skia.Canvas?
     var recording: UInt64 = 0
 
     init(_ texture: any MTLTexture, in memory: (any MTLBuffer)? = nil) {
@@ -77,7 +77,7 @@ import SkiaGraphiteBridge
 
     /// The surface and its views share Skia's reference-counted handles.
     /// Keep the underlying Metal owner independently until completion.
-    private func open(_ image: PaintImage) -> nucleus.skia.Surface? {
+    private func open(_ image: PaintImage) -> bitmeadow.skia.Surface? {
         guard
             let surface = unsafe gpu.makeSurface(for: image.texture, recorder: driver.recorder)
         else { return nil }
@@ -107,7 +107,7 @@ import SkiaGraphiteBridge
                 length: row * Int(side), options: .storageModeShared),
             let texture = memory.makeTexture(descriptor: descriptor, offset: 0, bytesPerRow: row)
         else { return nil }
-        let surface = unsafe nucleus.skia.makeRasterSurface(
+        let surface = unsafe bitmeadow.skia.makeRasterSurface(
             memory.contents(), side, side, Int32(row))
         guard unsafe surface.isValid() else { return nil }
         let page = PaintImage(texture, in: memory)
@@ -131,7 +131,7 @@ import SkiaGraphiteBridge
         }
         if let place = drawing.place {
             let image: PaintImage
-            let canvas: nucleus.skia.Canvas
+            let canvas: bitmeadow.skia.Canvas
             if let page = place.page {
                 guard let existing = unsafe page.canvas else { return .unsupported }
                 if place.writer == .recording {
@@ -153,7 +153,7 @@ import SkiaGraphiteBridge
                 image = PaintImage(texture)
                 guard let surface = unsafe open(image) else { return .unavailable }
                 unsafe canvas = surface.getCanvas()
-                unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+                unsafe canvas.clear(bitmeadow.skia.Color(r: 0, g: 0, b: 0, a: 0))
                 unsafe image.canvas = canvas
             }
             if let glyph = drawing.glyph {
@@ -187,7 +187,7 @@ import SkiaGraphiteBridge
         return .made(image)
     }
 
-    func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+    func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
         if raster.hasGainmap() {
             return unsafe driver.recorder.texture(of: raster).map { unsafe SampledImage($0) }
         }

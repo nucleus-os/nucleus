@@ -1,11 +1,11 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// A rounded status pill with an accent-tinted fill, a hairline outline, and a
 /// leading indicator dot — the shell bar's most repeated element.
 ///
-/// This is the first native shell view authored entirely against NucleusUI's
+/// This is the first native shell view authored entirely against BitmeadowUI's
 /// public drawing API. It exists to prove the boundary: a product view outside
-/// package `Nucleus` can express real shell chrome with no access to layers,
+/// package `Bitmeadow` can express real shell chrome with no access to layers,
 /// recordings, registrars, or the renderer.
 @MainActor
 package final class StatusPillView: View {

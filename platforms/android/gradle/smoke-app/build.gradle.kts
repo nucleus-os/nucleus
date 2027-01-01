@@ -5,23 +5,23 @@ plugins {
     alias(libs.plugins.androidApplication)
 }
 
-val androidSdkRoot = providers.gradleProperty("nucleus.androidSdk")
+val androidSdkRoot = providers.gradleProperty("bitmeadow.androidSdk")
     .orElse(providers.environmentVariable("ANDROID_HOME"))
     .orElse(providers.environmentVariable("ANDROID_SDK_ROOT"))
     .orElse("${System.getProperty("user.home")}/Android/Sdk")
 val buildTools = androidSdkRoot.map {
     "$it/build-tools/${libs.versions.buildTools.get()}"
 }
-val adbPath = providers.gradleProperty("nucleus.adb")
+val adbPath = providers.gradleProperty("bitmeadow.adb")
     .orElse(androidSdkRoot.map { "$it/platform-tools/adb" })
-val nativeLibraries = file(providers.gradleProperty("nucleus.nativeLibraries").get())
-val runtimeAssets = file(providers.gradleProperty("nucleus.runtimeAssets").get())
+val nativeLibraries = file(providers.gradleProperty("bitmeadow.nativeLibraries").get())
+val runtimeAssets = file(providers.gradleProperty("bitmeadow.runtimeAssets").get())
 val validation = layout.buildDirectory.dir("validation").get().asFile
 val minSdkVersion = libs.versions.minSdk
 val targetSdkVersion = libs.versions.targetSdkApi
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") {
-    namespace = "dev.nucleus.android.smoke"
+    namespace = "cloud.bitmeadow.android.smoke"
     sourceSets.getByName("main").apply {
         jniLibs.srcDir(nativeLibraries)
         assets.srcDir(runtimeAssets)
@@ -31,7 +31,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     buildToolsVersion = libs.versions.buildTools.get()
     ndkVersion = libs.versions.ndk.get()
     // Collider holds the pinned NDK at a path of its own, not beneath the SDK.
-    providers.gradleProperty("nucleus.androidNdk").orNull?.let { ndkPath = it }
+    providers.gradleProperty("bitmeadow.androidNdk").orNull?.let { ndkPath = it }
 
     compileSdk {
         version = release(libs.versions.compileSdkApi.get().toInt()) {
@@ -40,7 +40,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
     }
 
     defaultConfig {
-        applicationId = "dev.nucleus.android.smoke"
+        applicationId = "cloud.bitmeadow.android.smoke"
         minSdk = minSdkVersion.get().toInt()
         targetSdk {
             version = release(targetSdkVersion.get().toInt())
@@ -62,7 +62,7 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension>("android") 
 }
 
 dependencies {
-    implementation(project(":nucleus"))
+    implementation(project(":bitmeadow"))
 }
 
 val debugApk = layout.buildDirectory.file("outputs/apk/debug/smoke-app-debug.apk")
@@ -75,7 +75,7 @@ tasks.register("assembleDebugSigned") {
 
 tasks.register("verifyDebugPackage") {
     group = "verification"
-    description = "Verify the smoke APK contains Nucleus classes and native libraries."
+    description = "Verify the smoke APK contains Bitmeadow classes and native libraries."
     dependsOn("assembleDebug")
     inputs.file(debugApk)
     doLast {
@@ -84,8 +84,8 @@ tasks.register("verifyDebugPackage") {
             require("classes.dex" in entries) {
                 "classes.dex missing from smoke APK"
             }
-            require("lib/arm64-v8a/libnucleus-android.so" in entries) {
-                "libnucleus-android.so missing from smoke APK"
+            require("lib/arm64-v8a/libbitmeadow-android.so" in entries) {
+                "libbitmeadow-android.so missing from smoke APK"
             }
             require("lib/arm64-v8a/libc++_shared.so" in entries) {
                 "libc++_shared.so missing from smoke APK"
@@ -102,11 +102,11 @@ tasks.register("verifyDebugPackage") {
                 val name = "assets/" + asset.relativeTo(runtimeAssets).invariantSeparatorsPath
                 require(name in entries) { "Missing native runtime asset $name" }
             }
-            require("assets/nucleus-smoke.txt" in entries) {
-                "nucleus-smoke.txt missing from smoke APK assets"
+            require("assets/bitmeadow-smoke.txt" in entries) {
+                "bitmeadow-smoke.txt missing from smoke APK assets"
             }
-            require("assets/nucleus-android.properties" in entries) {
-                "nucleus-android.properties missing from smoke APK assets"
+            require("assets/bitmeadow-android.properties" in entries) {
+                "bitmeadow-android.properties missing from smoke APK assets"
             }
         }
     }
@@ -161,7 +161,7 @@ val verifyDebugZipAlignment = tasks.register<Exec>("verifyDebugZipAlignment") {
 
 tasks.register("verifyDebugSignedPackage") {
     group = "verification"
-    description = "Verify the signed smoke APK contains expected Nucleus artifacts."
+    description = "Verify the signed smoke APK contains expected Bitmeadow artifacts."
     dependsOn(
         "assembleDebug",
         verifyDebugSignature,
@@ -175,14 +175,14 @@ tasks.register("verifyDebugSignedPackage") {
             require("classes.dex" in entries) {
                 "classes.dex missing from signed smoke APK"
             }
-            require("lib/arm64-v8a/libnucleus-android.so" in entries) {
-                "libnucleus-android.so missing from signed smoke APK"
+            require("lib/arm64-v8a/libbitmeadow-android.so" in entries) {
+                "libbitmeadow-android.so missing from signed smoke APK"
             }
             require("lib/arm64-v8a/libc++_shared.so" in entries) {
                 "libc++_shared.so missing from signed smoke APK"
             }
-            require("assets/nucleus-smoke.txt" in entries) {
-                "nucleus-smoke.txt missing from signed smoke APK assets"
+            require("assets/bitmeadow-smoke.txt" in entries) {
+                "bitmeadow-smoke.txt missing from signed smoke APK assets"
             }
         }
     }
@@ -204,7 +204,7 @@ tasks.register<Exec>("forceStopDebugDevice") {
             "shell",
             "am",
             "force-stop",
-            "dev.nucleus.android.smoke",
+            "cloud.bitmeadow.android.smoke",
         )
     }
 }
@@ -221,7 +221,7 @@ tasks.register<Exec>("startDebugDevice") {
             "start",
             "-W",
             "-n",
-            "dev.nucleus.android.smoke/.SmokeActivity",
+            "cloud.bitmeadow.android.smoke/.SmokeActivity",
         )
     }
 }

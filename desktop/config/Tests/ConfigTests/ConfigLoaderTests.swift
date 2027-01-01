@@ -1,13 +1,13 @@
 import ConfigSyntax
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 @testable import ConfigIO
 
 @Suite struct ConfigLoaderTests {
     private func loaded(
         _ text: String, sourceLocation: Testing.SourceLocation = #_sourceLocation
-    ) throws -> (NucleusConfiguration, [ConfigDiagnostic]) {
+    ) throws -> (BitmeadowConfiguration, [ConfigDiagnostic]) {
         switch ConfigLoader.load(text: text) {
         case .loaded(let configuration, let warnings):
             return (configuration, warnings)
@@ -38,7 +38,7 @@ import Testing
 
     @Test func anEmptyObjectResolvesToTheBuiltInDefaults() throws {
         let (configuration, warnings) = try loaded("{}")
-        #expect(configuration == NucleusConfiguration.defaults)
+        #expect(configuration == BitmeadowConfiguration.defaults)
         #expect(warnings.isEmpty)
     }
 
@@ -239,9 +239,9 @@ import Testing
     // MARK: export round trip
 
     @Test func resolvedDefaultsSurviveAnExportAndReload() throws {
-        let exported = try ConfigExport.json(NucleusConfiguration.defaults)
+        let exported = try ConfigExport.json(BitmeadowConfiguration.defaults)
         let (configuration, warnings) = try loaded(exported)
-        #expect(configuration == NucleusConfiguration.defaults)
+        #expect(configuration == BitmeadowConfiguration.defaults)
         #expect(warnings.isEmpty)
     }
 }

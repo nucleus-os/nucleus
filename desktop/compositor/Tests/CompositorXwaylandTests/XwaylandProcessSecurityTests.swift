@@ -161,7 +161,7 @@ struct XwaylandProcessSecurityTests {
         let runtime = try XwaylandRuntimeDirectory.open(
             runtimePath: fixture.runtime.path)
         let target = fixture.runtime
-            .appendingPathComponent("nucleus")
+            .appendingPathComponent("bitmeadow")
             .appendingPathComponent("xwayland-fixed.log")
         try Data("sentinel".utf8).write(to: target)
         let sink = XwaylandTraceSink(
@@ -190,7 +190,7 @@ struct XwaylandProcessSecurityTests {
         first.consume([1])
         second.consume([2])
 
-        let logDirectory = fixture.runtime.appendingPathComponent("nucleus")
+        let logDirectory = fixture.runtime.appendingPathComponent("bitmeadow")
         let names = try FileManager.default.contentsOfDirectory(
             atPath: logDirectory.path
         ).sorted()
@@ -222,7 +222,7 @@ struct XwaylandProcessSecurityTests {
 
         sink.consume(flood)
 
-        let logDirectory = fixture.runtime.appendingPathComponent("nucleus")
+        let logDirectory = fixture.runtime.appendingPathComponent("bitmeadow")
         let sizes = try FileManager.default.contentsOfDirectory(
             at: logDirectory,
             includingPropertiesForKeys: [.fileSizeKey]

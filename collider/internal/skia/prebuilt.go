@@ -38,7 +38,7 @@ type Platform struct {
 	Runtime []string
 	GN      acquire.Tool
 	// Ninja is the release that runs the build, or nil for a build that
-	// compiles Nucleus's fork from its gitlink first.
+	// compiles Bitmeadow's fork from its gitlink first.
 	Ninja *acquire.Tool
 	// Arguments receives the real directories, which the compiler maps out
 	// of its outputs.
@@ -277,11 +277,11 @@ var Windows = Platform{
 	},
 }
 
-// AndroidAPI is the oldest Android API level Nucleus runs on, the Android
+// AndroidAPI is the oldest Android API level Bitmeadow runs on, the Android
 // host's minSdk.
 const AndroidAPI = "33"
 
-// NinjaTargets are the Skia libraries Nucleus links.
+// NinjaTargets are the Skia libraries Bitmeadow links.
 var NinjaTargets = []string{"skia", "skshaper", "skparagraph", "skunicode", "svg"}
 
 var commonArchives = []string{
@@ -339,7 +339,7 @@ var keyWindows = winlayout.Layout{
 
 var sharedGNArguments = []string{
 	"is_official_build=true", "skia_enable_tools=false",
-	// Graphite is the only backend Nucleus renders through.
+	// Graphite is the only backend Bitmeadow renders through.
 	"skia_enable_graphite=true", "skia_enable_ganesh=false", "skia_use_dawn=false",
 	"skia_use_harfbuzz=true", "skia_use_icu=true",
 	"skia_use_expat=true", "skia_use_zlib=true", "skia_use_wuffs=true",
@@ -348,7 +348,7 @@ var sharedGNArguments = []string{
 	// Ultra HDR and ISO 21496-1 JPEGs carry a gain map the renderer applies
 	// at the display's headroom; Skia builds the decoder only on request.
 	"skia_use_jpeg_gainmaps=true",
-	// Skia's trace points stay compiled in: Nucleus forwards them into Tracy
+	// Skia's trace points stay compiled in: Bitmeadow forwards them into Tracy
 	// and system traces when a process traces, and each costs one flag load
 	// otherwise. An official build drops them by default.
 	"skia_disable_tracing=false",

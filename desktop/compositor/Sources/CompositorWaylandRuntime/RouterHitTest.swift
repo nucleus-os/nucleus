@@ -1,9 +1,9 @@
 // Router-side pointer hit-testing against the authoritative Swift window model.
 //
-// The input feed calls `nucleus_runtime_hit_test` with a logical
+// The input feed calls `bitmeadow_runtime_hit_test` with a logical
 // cursor position; this resolves which window — and which surface within that
 // window's subsurface tree — is under the point, returning the surface's wire id
-// (the same id space `nucleus_runtime_seat_*` delivery uses) plus surface-local
+// (the same id space `bitmeadow_runtime_seat_*` delivery uses) plus surface-local
 // coordinates, the owning window id + source, and (when the point lands on
 // server-drawn chrome) the chrome region + resize edges. This is the single call
 // that replaces the substrate `LayerHitTest` scene walk + per-window chrome
@@ -49,14 +49,14 @@ struct HitResult: Equatable {
 /// client surface under the point (surfaceId 0 = over chrome / miss), the owning
 /// window id + source, surface-local coordinates on a surface hit, and the chrome
 /// region/edges on a chrome hit. The single Swift-native walk both the input
-/// dispatch and the `nucleus_runtime_hit_test` crossing share.
+/// dispatch and the `bitmeadow_runtime_hit_test` crossing share.
 @MainActor
 final class RouterHitTester {
-    let server: NucleusCompositorServer
+    let server: BitmeadowCompositorServer
     let compositor: WlCompositor
     private let gate: SessionLockGate
 
-    init(server: NucleusCompositorServer, compositor: WlCompositor, gate: SessionLockGate) {
+    init(server: BitmeadowCompositorServer, compositor: WlCompositor, gate: SessionLockGate) {
         self.server = server
         self.compositor = compositor
         self.gate = gate

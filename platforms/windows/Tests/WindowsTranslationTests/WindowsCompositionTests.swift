@@ -1,7 +1,7 @@
 // IMM32 composition as edits of a text client, and where its candidates
 // show.
 
-import NucleusUI
+import BitmeadowUI
 import Testing
 import WindowsTranslation
 

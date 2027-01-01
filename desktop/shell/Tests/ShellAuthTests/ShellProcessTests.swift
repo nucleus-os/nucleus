@@ -29,7 +29,7 @@ struct ShellProcessTests {
         var result: Int32 = 0
         let deadline = ContinuousClock.now + .seconds(2)
         while result == 0 && ContinuousClock.now < deadline {
-            result = unsafe nucleus_shell_reap_nohang(pid, &exitCode)
+            result = unsafe bitmeadow_shell_reap_nohang(pid, &exitCode)
             if result == 0 {
                 usleep(1_000)
             }

@@ -18,7 +18,7 @@ func TestCandidateDiscovery(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "candidate.json")
 	key := strings.Repeat("a", 64)
 	sum := "sha256:" + key
-	record := sdkformat.Record{Assets: []sdkformat.Asset{{Platform: "Linux", Name: "NucleusLinux.xcframework.zip", Checksum: key}}}
+	record := sdkformat.Record{Assets: []sdkformat.Asset{{Platform: "Linux", Name: "BitmeadowLinux.xcframework.zip", Checksum: key}}}
 	v := judged{Candidate: sum}
 	v.Revision, v.Run, v.Attempt = strings.Repeat("b", 40), 7, 1
 	t.Setenv("GITHUB_RUN_ID", "7")

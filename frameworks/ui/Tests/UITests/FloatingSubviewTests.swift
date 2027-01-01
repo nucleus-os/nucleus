@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Views that stay in step with a scroll view, and where they take the pointer.
 @MainActor

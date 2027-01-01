@@ -12,7 +12,7 @@ duration, a job name, or a trace.
 
 ## Contents
 
-The job's `.nucleus/runs` directory uploads as `collider-runs-<job>`, where
+The job's `.bitmeadow/runs` directory uploads as `collider-runs-<job>`, where
 `<job>` is the name `collider ci jobs` gave it, and GitHub keeps it for
 fourteen days under the repository's Actions access controls. Every
 command that resolves tasks writes one run record, including one that
@@ -204,7 +204,7 @@ elapsed time. Compare the sum of `upload` and `publish` with older
 once.
 
 `collider explain` compares two resolutions: this checkout's last accepted
-identities under `.nucleus/identity`, a plan, a run record, or a
+identities under `.bitmeadow/identity`, a plan, a run record, or a
 `--results` file. For each changed key it names the changed sources, recipe
 files, arguments, and tools, and follows each changed consumed output into
 its producer until it reaches the inputs that changed first. Two

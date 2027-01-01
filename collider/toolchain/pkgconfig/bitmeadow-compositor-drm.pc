@@ -1,0 +1,4 @@
+Name: bitmeadow-compositor-drm
+Description: Bitmeadow compositor DRM, GBM, EDID, and device seat system dependencies
+Version: 1
+Requires: libdrm gbm libdisplay-info libudev

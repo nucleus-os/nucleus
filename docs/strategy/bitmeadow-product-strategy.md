@@ -1,4 +1,4 @@
-# Nucleus product strategy
+# Bitmeadow product strategy
 
 ## Invariant
 
@@ -11,9 +11,9 @@ or add a prerequisite to the [engineering roadmap](../README.md#active-execution
 ## First flagship
 
 Introduce the Linux Wayland compositor as the first independent flagship
-of Nucleus. Offer the first-party shell with it as the
+of Bitmeadow. Offer the first-party shell with it as the
 default desktop experience. A person should want to use the
-desktop for its own merits even if they never build software with Nucleus.
+desktop for its own merits even if they never build software with Bitmeadow.
 The [desktop vision](bitmeadow-desktop-vision.md) defines that experience.
 
 Start with Linux users who care about interaction, display quality and
@@ -34,9 +34,9 @@ integrated desktop. A stable compositor can be recommended before a shell
 UI migration. Describe the shell actually tested in every demonstration.
 
 The [shell plan](../desktop/shell/nitroui-shell-plan.md) targets a primarily React and
-TypeScript shell. NitroUI exposes native Swift NucleusUI views. React
+TypeScript shell. NitroUI exposes native Swift BitmeadowUI views. React
 orchestrates the experience and composes routine UI alongside specialized
-Swift views in the same tree. Everyday shell use exercises both NucleusUI
+Swift views in the same tree. Everyday shell use exercises both BitmeadowUI
 and its NitroUI integration. Require equivalent behavior, security, recovery
 and performance before switching the installed shell. Feed reusable improvements
 back into the SDK through independent examples. A downstream engine can

@@ -23,7 +23,7 @@ import (
 const (
 	// Directory is where the checkout holds the runner trees, beside the
 	// Windows SDK trees, so either acquisition can run first.
-	Directory = ".nucleus/windows-proton"
+	Directory = ".bitmeadow/windows-proton"
 	// Tree is Valve Proton Experimental, Steam app 1493710, public build
 	// 27263902, by TreeDigest.
 	Tree = "82584c7e51e281d28599998248e630a9f13dc75fdc0f4d670b84014c7683b64b"
@@ -61,7 +61,7 @@ func Use(ctx context.Context, store cache.Store, tree, source string) (cache.Lea
 		if found != "" {
 			state = "damaged, with " + found
 		}
-		return cache.Lease{}, fmt.Errorf("Proton Experimental %s in %s; import it with TestWindowsProton and NUCLEUS_WINDOWS_PROTON_SOURCE", state, Directory)
+		return cache.Lease{}, fmt.Errorf("Proton Experimental %s in %s; import it with TestWindowsProton and BITMEADOW_WINDOWS_PROTON_SOURCE", state, Directory)
 	}
 	return store.Use(ctx, tree, valid, func(stage string) error {
 		if !filepath.IsAbs(source) {

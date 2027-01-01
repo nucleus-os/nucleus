@@ -46,7 +46,7 @@ Reading them against the hosts also found four cases neither handles:
 
 ## Public interface
 
-The [module](../../sdk/Sources/NucleusGPUView/GPUView.swift) holds the
+The [module](../../sdk/Sources/BitmeadowGPUView/GPUView.swift) holds the
 current declarations. In outline:
 
 ```swift
@@ -124,7 +124,7 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
   noncopyable, so a struct that holds them must be too. `prepare` takes its
   device as `inout sending`, so a renderer that is not `Sendable`, or holds
   something that is not, can still leave the worker.
-- **`Nucleus` is not re-exported.** A file that declares views imports it. A
+- **`Bitmeadow` is not re-exported.** A file that declares views imports it. A
   file that only draws does not, so an application's own `Transform` or `Color`
   stays unambiguous there. `GPUViewSize` belongs to this module for the same
   reason.
@@ -147,8 +147,8 @@ init(mesh: Mesh, shaders: GPUViewShaders) {
 
 ### Module and product
 
-`NucleusGPU` must stay free of UI, and `Nucleus` must not link a GPU device
-that most applications never open. The `NucleusGPUView` product sits over both
+`BitmeadowGPU` must stay free of UI, and `Bitmeadow` must not link a GPU device
+that most applications never open. The `BitmeadowGPUView` product sits over both
 and re-exports them, so one import is enough.
 `GPUViewDevice` names `VulkanDevice` on Linux, Android and Windows and
 `MetalDevice` on macOS, so backend features stay reachable.
@@ -172,9 +172,9 @@ Opaque content is unaffected.
 Ship the correction, premultiplying after encoding and then decoding, as one
 documented function in both shader languages. The view cannot apply it
 without an extra pass over every pixel. Slang has it as `encodeGPUViewOutput`
-in [`NucleusGPUView.slangh`](../../sdk/package/Shaders/NucleusGPUView.slangh),
+in [`BitmeadowGPUView.slangh`](../../sdk/package/Shaders/BitmeadowGPUView.slangh),
 which the SDK's shader plugin puts on the include path. Metal has it in
-[`NucleusGPUView.h`](../../sdk/package/Shaders/NucleusGPUView.h). SwiftPM gives
+[`BitmeadowGPUView.h`](../../sdk/package/Shaders/BitmeadowGPUView.h). SwiftPM gives
 `.metal` files no include path into a dependency, so an application copies it.
 
 ## Out of scope
@@ -203,7 +203,7 @@ each case in [Why now](#why-now), plus:
 - New content while every image is held, then a rest before one returns
 - A failure in each callback, followed by `retry()`
 
-The phase changed two things in NucleusUI. `requestFramesWhileVisible` pauses
+The phase changed two things in BitmeadowUI. `requestFramesWhileVisible` pauses
 a request while its view is hidden or outside a visible window, and says when
 delivery resumes. A scene now measures its demand after layout, so a request
 or animation that layout starts gets its frame.
@@ -269,7 +269,7 @@ The window imports the timeline once and not with each image, because
 A lost device is replaced alone: the view reports the loss, and a new window
 device makes it prepare again.
 
-The Windows SDK carries `NucleusGPU` and `NucleusGPUView`. `VulkanDevice`
+The Windows SDK carries `BitmeadowGPU` and `BitmeadowGPUView`. `VulkanDevice`
 there draws only into images: it binds no window of its own.
 
 Still to do: the SDK's shader plugin runs only on Linux, so an application
@@ -314,7 +314,7 @@ device ends every session drawn on it, and the page's next device prepares
 again.
 
 The browser build compiles the same `Shaders/*.slang` files to WGSL that the
-`NucleusShaders` plugin compiles natively, with the same slots and entry names.
+`BitmeadowShaders` plugin compiles natively, with the same slots and entry names.
 
 **Gate.** The [browser check](../../integration-tests/gpu-view/Web) runs the
 scenarios of `GPUViewChecks` in headless Chrome, built as an outside

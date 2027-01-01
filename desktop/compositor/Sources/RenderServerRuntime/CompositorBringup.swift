@@ -8,14 +8,14 @@ internal import CompositorServer  // private framework implementation
 import CompositorServerTypes
 internal import CompositorWaylandRuntime
 internal import CompositorWindowScene
-internal import NucleusConfig
-import NucleusDiagnostics
+internal import BitmeadowConfig
+import BitmeadowDiagnostics
 import RenderHost
 import Renderer
-internal import NucleusSessionProtocol
+internal import BitmeadowSessionProtocol
 
 // Compositor bring-up + teardown, Swift-owned.
-// `runNucleusCompositor` calls `bringUp` on the main actor, awaits the reactor loop,
+// `runBitmeadowCompositor` calls `bringUp` on the main actor, awaits the reactor loop,
 // then calls `teardown`. Every platform step is a direct Swift call into the owner
 // module (the input/router/xwm hosts in CompositorWaylandRuntime, the render runtime +
 // DRM session in CompositorRenderRuntime and DRM discovery in
@@ -40,7 +40,7 @@ extension CompositorRuntime {
         {
         case .success(let devices): selection = devices
         case .failure(let error):
-            NucleusLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
+            BitmeadowLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
             return false
         }
 
@@ -190,7 +190,7 @@ extension CompositorRuntime {
             configuration.xwaylandExecutablePath
         {
             let traceEnabled: Bool
-            if let traceValue = unsafe getenv("NUCLEUS_XWAYLAND_TRACE") {
+            if let traceValue = unsafe getenv("BITMEADOW_XWAYLAND_TRACE") {
                 traceEnabled = unsafe String(cString: traceValue) == "1"
             } else {
                 traceEnabled = false

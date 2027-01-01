@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 // wl_surface on the router — the compositor's content-update transaction model
 // (boundary plan line 207: "Preserve pending/committed wl_surface transaction
 // semantics in Swift. Libwayland owns message/resource mechanics, not compositor
@@ -14,8 +14,8 @@ internal import NucleusRendering
 
 import CompositorServerTypes
 import RenderModel
-import NucleusGraphics
-import NucleusWindowing
+import BitmeadowGraphics
+import BitmeadowWindowing
 import WaylandProtocolTypes
 import WaylandServer
 import Tracy

@@ -85,8 +85,8 @@ import Testing
         #expect(work(97) == 0)
     }
 
-    private func projection(_ id: UInt64, _ active: UInt64) -> nucleus_drm_image {
-        var image = nucleus_drm_image()
+    private func projection(_ id: UInt64, _ active: UInt64) -> bitmeadow_drm_image {
+        var image = bitmeadow_drm_image()
         image.cookie = id
         image.status = 1
         image.active_ns = active
@@ -204,9 +204,9 @@ import Testing
             _ = close(ends[0])
             _ = close(ends[1])
         }
-        var image = nucleus_drm_image()
-        let size = MemoryLayout<nucleus_drm_image>.size
-        image.base.type = NUCLEUS_DRM_IMAGE
+        var image = bitmeadow_drm_image()
+        let size = MemoryLayout<bitmeadow_drm_image>.size
+        image.base.type = BITMEADOW_DRM_IMAGE
         image.base.length = UInt32(size)
         image.cookie = 0x1_0000_0002
         image.status = 2
@@ -219,16 +219,17 @@ import Testing
             if early { try #require(unsafe write(ends[1], &image, size) == size) }
             try #require(unsafe write(ends[1], &flip, length) == length)
             if !early { try #require(unsafe write(ends[1], &image, size) == size) }
-            var result = nucleus_drm_image()
-            let rc = unsafe nucleus_drm_handle_event(
+            var result = bitmeadow_drm_image()
+            let rc = unsafe bitmeadow_drm_handle_event(
                 ends[0],
                 { owner, id, _, _, _ in
                     guard let owner = unsafe owner else { return }
-                    unsafe owner.assumingMemoryBound(to: nucleus_drm_image.self).pointee.raster = id
+                    unsafe owner.assumingMemoryBound(to: bitmeadow_drm_image.self).pointee.raster =
+                        id
                 }, &result,
                 { owner, record in
                     guard let owner = unsafe owner else { return }
-                    let p = unsafe owner.assumingMemoryBound(to: nucleus_drm_image.self)
+                    let p = unsafe owner.assumingMemoryBound(to: bitmeadow_drm_image.self)
                     unsafe p.pointee.cookie = record.cookie
                     unsafe p.pointee.status = record.status
                 })
@@ -240,14 +241,14 @@ import Testing
         for invalid in [0, 7, size + 1] {
             image.base.length = UInt32(invalid)
             try #require(unsafe write(ends[1], &image, size) == size)
-            let rc = nucleus_drm_handle_event(ends[0], nil, nil, nil)
+            let rc = bitmeadow_drm_handle_event(ends[0], nil, nil, nil)
             #expect(rc == -1)
         }
     }
 
     @Test func imageResultsRemainBoundedAndIndependentAcrossCompletions() {
         var requests = DrmImageRequests()
-        var result = nucleus_drm_image()
+        var result = bitmeadow_drm_image()
         result.crtc = 200
         result.status = 2
         func room(_ now: UInt64) -> Bool { requests.hasRoom(now: now) }
@@ -306,7 +307,7 @@ import Testing
         try #require(sent == size)
         var received = drm_event_vblank()
         // Only this synchronous drain borrows the stack record.
-        let rc = unsafe nucleus_drm_handle_event(
+        let rc = unsafe bitmeadow_drm_handle_event(
             ends[0],
             { owner, cookie, time, sequence, crtc in
                 guard let owner = unsafe owner else { return }

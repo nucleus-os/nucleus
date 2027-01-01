@@ -3,7 +3,7 @@ import Testing
 
 import class Layers.LayerRuntimeHost
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext)

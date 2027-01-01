@@ -1,7 +1,7 @@
 import TextBackend
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A layout that spans its widths tells which container widths break and
 /// truncate the text as it does. Each claim is checked against a fresh

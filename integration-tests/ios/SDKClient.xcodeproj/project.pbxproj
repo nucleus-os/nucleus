@@ -72,8 +72,8 @@
 		100000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SDKClient.swift; sourceTree = "<group>"; };
 		100000000000000000000012 = {isa = PBXBuildFile; fileRef = 100000000000000000000011; };
 		100000000000000000000013 = {isa = PBXFrameworksBuildPhase; files = (100000000000000000000016, 100000000000000000000017,); };
-		100000000000000000000014 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = Nucleus; };
-		100000000000000000000015 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = NucleusFoundation; };
+		100000000000000000000014 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = Bitmeadow; };
+		100000000000000000000015 = {isa = XCSwiftPackageProductDependency; package = 100000000000000000000010; productName = BitmeadowFoundation; };
 		100000000000000000000016 = {isa = PBXBuildFile; productRef = 100000000000000000000014; };
 		100000000000000000000017 = {isa = PBXBuildFile; productRef = 100000000000000000000015; };
 	};

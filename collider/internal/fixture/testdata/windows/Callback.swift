@@ -15,7 +15,7 @@ struct CallbackTest {
             installCallback(.init { $0 + capture.increment })
         }
         precondition(witness != nil)
-        let message = String(repeating: "Nucleus", count: 16)
+        let message = String(repeating: "Bitmeadow", count: 16)
         let result = invokeCallback(std.string(message))
         precondition(String(result) == message + "42")
         clearCallback()

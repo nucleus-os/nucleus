@@ -25,7 +25,7 @@ private final class FocusScene {
     private let compositorObject: UInt32 = 3
     private var nextObjectID: UInt32 = 6
 
-    var server: NucleusCompositorServer { graph.server }
+    var server: BitmeadowCompositorServer { graph.server }
     var seatDriver: RouterSeatDriver { runtime.seatDriver }
 
     init() throws {

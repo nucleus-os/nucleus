@@ -1,18 +1,18 @@
 #if os(Linux)
 import Glibc
-import NucleusPresentation
-import NucleusSynchronization
-import NucleusWindowClientWayland
+import BitmeadowPresentation
+import BitmeadowSynchronization
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClient
 import WaylandClientDispatch
 
 @MainActor
 private final class BufferReceiver: WlBufferEvents {
-    let use: NucleusSurfaceUse
+    let use: BitmeadowSurfaceUse
     var releases = 0
 
-    init(_ use: NucleusSurfaceUse) { self.use = use }
+    init(_ use: BitmeadowSurfaceUse) { self.use = use }
 
     func release(_ proxy: WaylandBorrowedProxy<WlBufferClient>) {
         if use.receiveRelease(bufferID: proxy.identity, point: use.releasePoint) {
@@ -35,7 +35,7 @@ private final class BufferReceiver: WlBufferEvents {
         let compositor = try registry.bind(name: 2, version: 5, as: WlCompositorClient.self)
 
         let deliveries = Lock<[(UInt, WaylandRenderEvent)]>([])
-        var clocks: [UInt: NucleusSurfaceFrameClock] = [:]
+        var clocks: [UInt: BitmeadowSurfaceFrameClock] = [:]
         func endpoint(_ surface: WaylandProxy<WlSurfaceClient>) -> WaylandRenderEndpoint {
             WaylandRenderEndpoint(surface: .init(surface)) { id, event in
                 deliveries.withLock { $0.append((id, event)) }
@@ -126,12 +126,12 @@ private final class BufferReceiver: WlBufferEvents {
         try #require(setup.count == 2)
         #expect(setup[0].first == dmaBuf.wireID)
         #expect(setup[1].first == setup[0].last)
-        let clock = NucleusSurfaceFrameClock(
+        let clock = BitmeadowSurfaceFrameClock(
             surface: clockEndpoint.borrow(.init(surface)),
             presentation: clockEndpoint.borrow(.init(presentation)))
         clocks[surface.identity] = clock
-        let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 2)
-        var heard: [(feedback: NucleusSurfaceUse.Feedback, presented: UInt64?)] = []
+        let use = BitmeadowSurfaceUse(bufferID: buffer.identity, releasePoint: 2)
+        var heard: [(feedback: BitmeadowSurfaceUse.Feedback, presented: UInt64?)] = []
         use.onFeedback = { heard.append(($0, $1)) }
         let receiver = BufferReceiver(use)
         try buffer.installListener(receiver)
@@ -164,12 +164,12 @@ private final class BufferReceiver: WlBufferEvents {
         surface.revokeSurface()
         let replacement = try compositor.createSurface()
         let nextEndpoint = endpoint(replacement)
-        let next = NucleusSurfaceFrameClock(
+        let next = BitmeadowSurfaceFrameClock(
             surface: nextEndpoint.borrow(.init(replacement)),
             presentation: nextEndpoint.borrow(.init(presentation)))
         clocks[replacement.identity] = next
         let nextBuffer = try registry.bind(name: 4, version: 1, as: WlBufferClient.self)
-        let nextUse = NucleusSurfaceUse(bufferID: nextBuffer.identity, releasePoint: 4)
+        let nextUse = BitmeadowSurfaceUse(bufferID: nextBuffer.identity, releasePoint: 4)
         let nextReceiver = BufferReceiver(nextUse)
         try nextBuffer.installListener(nextReceiver)
         var nextResults: [WaylandCommitOutcome] = []

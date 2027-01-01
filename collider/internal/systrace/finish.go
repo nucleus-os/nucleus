@@ -16,16 +16,16 @@ import (
 var nan = math.NaN()
 
 // intervalPrefix starts the marker swift-tracy writes for a finished
-// interval: nucleus-interval|PID|TRACK|START|END|NAME, its times in
+// interval: bitmeadow-interval|PID|TRACK|START|END|NAME, its times in
 // CLOCK_MONOTONIC nanoseconds. Atrace has no timestamped event, so the
 // trace processor ignores the marker, and finishing the trace turns it into
 // a slice on the process's track.
-const intervalPrefix = "nucleus-interval|"
+const intervalPrefix = "bitmeadow-interval|"
 
-// One atomic observation: nucleus-report|PID|TIME|TRACK|NAME|[+OWNER:ID|]KEY=VALUE|...
+// One atomic observation: bitmeadow-report|PID|TIME|TRACK|NAME|[+OWNER:ID|]KEY=VALUE|...
 // A plus starts a flow, a minus terminates it.
 // TIME uses CLOCK_MONOTONIC. Each field survives as a typed annotation.
-const reportPrefix = "nucleus-report|"
+const reportPrefix = "bitmeadow-report|"
 
 type annotation struct {
 	name  string

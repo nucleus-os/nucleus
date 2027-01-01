@@ -95,7 +95,7 @@ func SwiftVariables() []string {
 // the paths it reads and has no way to map them out: the path is then the
 // same on every host. A compiler that maps a prefix reads the checkout at
 // its own path instead.
-const Checkout = "/mnt/nucleus"
+const Checkout = "/mnt/bitmeadow"
 
 // Environment is what a recipe's actions can see of the system: the trees
 // layered as the root's usr and etc, the lowest first, and the trees

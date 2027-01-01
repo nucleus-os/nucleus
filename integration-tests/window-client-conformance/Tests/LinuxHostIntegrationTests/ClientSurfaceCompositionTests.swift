@@ -2,11 +2,11 @@
 import Glibc
 import CompositorRenderRuntime
 import CompositorServer
-import NucleusConfig
+import BitmeadowConfig
 import RenderServerTestSupport
 import Renderer
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClientDispatch
 
@@ -286,11 +286,11 @@ struct ClientSurfaceCompositionTests {
     }
 
     private func requireRenderNode() throws -> String {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         return node

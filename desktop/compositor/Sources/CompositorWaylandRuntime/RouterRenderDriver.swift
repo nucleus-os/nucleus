@@ -11,21 +11,21 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 import LinuxPrimitives
-import NucleusGraphics
+import BitmeadowGraphics
 import RenderModel
 import WaylandServer
 import WaylandServerDispatch
 
 @MainActor
 final class RouterRenderDriver {
-    let server: NucleusCompositorServer
+    let server: BitmeadowCompositorServer
     let frameCopies: FrameCopyScheduler
     /// Finds the surfaces whose buffers the render devices read.
     weak var compositor: WlCompositor?
     /// Says which windows move.
     weak var feeder: SceneFeeder?
 
-    init(server: NucleusCompositorServer, frameCopies: FrameCopyScheduler) {
+    init(server: BitmeadowCompositorServer, frameCopies: FrameCopyScheduler) {
         self.server = server
         self.frameCopies = frameCopies
     }

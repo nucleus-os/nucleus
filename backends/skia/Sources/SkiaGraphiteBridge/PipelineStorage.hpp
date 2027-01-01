@@ -20,7 +20,7 @@
 #include "include/core/SkData.h"
 #include "include/gpu/graphite/PersistentPipelineStorage.h"
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 /// One open file of the pipeline cache, closed when it goes. Paths are
 /// UTF-8.
@@ -193,4 +193,4 @@ private:
     std::string source_;
 };
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia

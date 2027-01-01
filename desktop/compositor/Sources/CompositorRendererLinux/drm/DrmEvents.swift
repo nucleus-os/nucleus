@@ -67,7 +67,7 @@ struct DrmImageRequests {
         pending.append((id, now + 100_000_000))
     }
 
-    mutating func receive(_ image: nucleus_drm_image, crtc: UInt32, now: UInt64) -> Bool {
+    mutating func receive(_ image: bitmeadow_drm_image, crtc: UInt32, now: UInt64) -> Bool {
         guard image.crtc == crtc,
             let index = pending.firstIndex(where: { $0.id == image.cookie })
         else { return false }
@@ -122,7 +122,7 @@ struct DrmVisibility {
     }
 
     // DrmImageRequests has already checked the binding, masks and clock error.
-    mutating func observe(_ image: nucleus_drm_image, now: UInt64) {
+    mutating func observe(_ image: bitmeadow_drm_image, now: UInt64) {
         let evidence: Evidence =
             image.status == 1
             ? .projection(
@@ -199,7 +199,7 @@ struct DrmVisibility {
     }
 }
 
-private func drmImageTrampoline(_ owner: UnsafeMutableRawPointer?, _ image: nucleus_drm_image) {
+private func drmImageTrampoline(_ owner: UnsafeMutableRawPointer?, _ image: bitmeadow_drm_image) {
     guard let owner = unsafe owner else { return }
     let device = unsafe Unmanaged<DRMDisplayDevice>.fromOpaque(owner).takeUnretainedValue()
     device.receivedImage(image)
@@ -216,7 +216,7 @@ enum DrmEventPump {
         // A read would wait on an empty blocking descriptor.
         // The display thread lends its owner only for the synchronous drain.
         let result = withExtendedLifetime(owner) {
-            unsafe nucleus_drm_handle_event(
+            unsafe bitmeadow_drm_handle_event(
                 fd, drmPageFlipTrampoline, Unmanaged.passUnretained(owner).toOpaque(),
                 drmImageTrampoline)
         }

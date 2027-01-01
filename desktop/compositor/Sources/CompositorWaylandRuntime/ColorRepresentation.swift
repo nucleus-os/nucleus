@@ -2,7 +2,7 @@
 // coefficients, range and chroma location its client declares, and a
 // translucent RGB buffer's colors are multiplied by alpha as it declares.
 
-import NucleusGraphics
+import BitmeadowGraphics
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch

@@ -6,7 +6,7 @@ import Dispatch
 import Glibc
 import LinuxReactorC
 
-/// The main run loop of a Nucleus process on Linux: the main thread services
+/// The main run loop of a Bitmeadow process on Linux: the main thread services
 /// libdispatch's main queue, so the main actor, whose executor is that queue,
 /// runs on the main thread, as the AppKit run loop makes it on macOS.
 ///
@@ -58,19 +58,19 @@ package enum LinuxMainRunLoop {
         _ body: @escaping @MainActor () async -> Int32
     ) -> Never {
         precondition(
-            nucleus_linux_is_main_thread() != 0,
+            bitmeadow_linux_is_main_thread() != 0,
             "the main run loop must run on the main thread")
         precondition(!isRunning, "the main run loop is already running")
         isRunning = true
         Task { @MainActor in
             exit(await body())
         }
-        let queue = nucleus_linux_main_queue_handle()
+        let queue = bitmeadow_linux_main_queue_handle()
         while true {
             // Clear the signal before draining: work enqueued while the drain
             // runs signals again, so the next wait cannot miss it.
-            _ = nucleus_linux_reactor_drain_counter(queue)
-            nucleus_linux_drain_main_queue()
+            _ = bitmeadow_linux_reactor_drain_counter(queue)
+            bitmeadow_linux_drain_main_queue()
             waitForWork(mainQueue: queue)
         }
     }

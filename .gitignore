@@ -18,7 +18,7 @@ Desktop.ini
 /AGENTS.local.md
 /CLAUDE.local.md
 /.install
-/.nucleus/
+/.bitmeadow/
 /.sourcekit-lsp/
 /out/
 /logs/
@@ -28,7 +28,7 @@ Desktop.ini
 !.env.example
 .direnv/
 
-# Measurements. A run's records stay on the machine, under .nucleus, and its
+# Measurements. A run's records stay on the machine, under .bitmeadow, and its
 # findings go into the owning document. Each record the repository keeps is
 # named here.
 *.csv
@@ -44,7 +44,7 @@ Desktop.ini
 # SwiftPM and generated Swift bindings
 **/.build/
 **/.swiftpm/
-/collider/.nucleus/
+/collider/.bitmeadow/
 /collider/.sourcekit-lsp/
 
 # Native build products

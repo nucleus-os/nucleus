@@ -1,6 +1,6 @@
 internal import DmaBufLayout
 import Glibc
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import CompositorRendererLinux

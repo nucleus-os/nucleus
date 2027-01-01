@@ -1,5 +1,5 @@
 // Profiling through Tracy. Every call reaches the Tracy bridge the rest of
-// Nucleus traces through; the bridge compiles to empty functions unless the
+// Bitmeadow traces through; the bridge compiles to empty functions unless the
 // build defines TRACY_ENABLE (`-Xcc -DTRACY_ENABLE`), so profiling costs one
 // call per event when it is off.
 //

@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// One output's applied state: the connector it is, the mode it runs, and
 /// where and at what scale it sits in the desktop.

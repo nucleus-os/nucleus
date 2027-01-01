@@ -4,7 +4,7 @@ import Testing
 @Suite struct ControlSocketTests {
     @Test func anExplicitOverrideWins() {
         let path = ControlSocket.defaultPath(environment: [
-            "NUCLEUS_CONTROL_SOCKET": "/run/custom.sock",
+            "BITMEADOW_CONTROL_SOCKET": "/run/custom.sock",
             "XDG_RUNTIME_DIR": "/run/user/1000",
         ])
         #expect(path == "/run/custom.sock")
@@ -13,18 +13,18 @@ import Testing
     @Test func insideASessionItsRuntimeDirectoryNamesTheSocket() {
         #expect(
             ControlSocket.defaultPath(environment: [
-                "XDG_RUNTIME_DIR": "/run/user/1000/nucleus-7",
-                "NUCLEUS_SESSION_RUNTIME_DIR": "/run/user/1000/nucleus-7",
-                "NUCLEUS_SESSION_ID": "7",
-            ]) == "/run/user/1000/nucleus-7/control.sock")
+                "XDG_RUNTIME_DIR": "/run/user/1000/bitmeadow-7",
+                "BITMEADOW_SESSION_RUNTIME_DIR": "/run/user/1000/bitmeadow-7",
+                "BITMEADOW_SESSION_ID": "7",
+            ]) == "/run/user/1000/bitmeadow-7/control.sock")
     }
 
     @Test func outsideASessionItsIDNamesTheSocket() {
         #expect(
             ControlSocket.defaultPath(environment: [
                 "XDG_RUNTIME_DIR": "/run/user/1000",
-                "NUCLEUS_SESSION_ID": "7",
-            ]) == "/run/user/1000/nucleus-7/control.sock")
+                "BITMEADOW_SESSION_ID": "7",
+            ]) == "/run/user/1000/bitmeadow-7/control.sock")
     }
 
     @Test func noRuntimeDirectoryYieldsNoPath() {
@@ -34,7 +34,7 @@ import Testing
                 environment: ["XDG_RUNTIME_DIR": "/run/user/1000"]) == nil)
         #expect(
             ControlSocket.defaultPath(
-                environment: ["XDG_RUNTIME_DIR": "", "NUCLEUS_SESSION_ID": "7"]) == nil)
+                environment: ["XDG_RUNTIME_DIR": "", "BITMEADOW_SESSION_ID": "7"]) == nil)
     }
 
     @Test func noResolvablePathFailsBeforeConnecting() {
@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func absentSocketReportsItsPath() {
-        let client = ControlClient(path: "/nonexistent/nucleus-test.sock")
+        let client = ControlClient(path: "/nonexistent/bitmeadow-test.sock")
         do {
             _ = try client.send(.version)
             Issue.record("expected a connection failure")
@@ -53,7 +53,7 @@ import Testing
                 Issue.record("expected cannotConnect, got \(error)")
                 return
             }
-            #expect(path == "/nonexistent/nucleus-test.sock")
+            #expect(path == "/nonexistent/bitmeadow-test.sock")
         }
     }
 

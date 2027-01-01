@@ -1,10 +1,10 @@
 import ArgumentParser
 import Foundation
 import Glibc
-import NucleusConfig
+import BitmeadowConfig
 import DesktopControlClient
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 
 // The `nucomp` command runs a session and controls the running one. `msg` is a
 // thin client over the session's control socket. Native package managers own
@@ -14,7 +14,7 @@ import NucleusPresentation
 struct NucompCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "nucomp",
-        abstract: "Run and control a Nucleus session.",
+        abstract: "Run and control a Bitmeadow session.",
         subcommands: [Message.self, Session.self])
 }
 

@@ -4,11 +4,11 @@ import Glibc
 internal import Tracy
 internal import Drm
 internal import Gbm
-internal import NucleusDmaBuf
-internal import NucleusPresentation
-internal import NucleusWindowClientWayland
-internal import NucleusRendering
-internal import NucleusSynchronization
+internal import BitmeadowDmaBuf
+internal import BitmeadowPresentation
+internal import BitmeadowWindowClientWayland
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 internal import PaintingVulkan
 internal import RenderModel
 internal import Renderer
@@ -225,7 +225,7 @@ private final class RenderOwner {
         }
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Window Client", pipelineCache: .user(),
+                applicationName: "Bitmeadow Window Client", pipelineCache: .user(),
                 presentation: .dmaBuf,
                 enableValidation: enableValidation),
             let core = unsafe RenderCore<VulkanRenderGPU>.create(

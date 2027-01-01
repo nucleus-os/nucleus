@@ -1,6 +1,6 @@
 import Foundation
-import NucleusConfig
-import NucleusPresentation
+import BitmeadowConfig
+import BitmeadowPresentation
 import Testing
 
 @testable import ControlProtocol
@@ -69,7 +69,7 @@ import Testing
                 ControlVersionInfo(
                     configurationService: .init(available: true),
                     renderServer: .init(
-                        available: true, version: "nucleus-render-server 1"))),
+                        available: true, version: "bitmeadow-render-server 1"))),
             .configuration(
                 ControlConfigurationSnapshot(
                     canonicalSource: "{\"config_version\":1}",

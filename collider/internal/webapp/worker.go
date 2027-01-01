@@ -8,9 +8,9 @@ import (
 	"slices"
 
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/webcompiler"
@@ -163,9 +163,9 @@ func workerProbe(build task.Task, name string) task.Task {
 					return nil, err
 				}
 			}
-			probe := nucleusrun.Probe
+			probe := bitmeadowrun.Probe
 			if name == Measure {
-				probe = nucleusrun.MeasureWeb
+				probe = bitmeadowrun.MeasureWeb
 			}
 			var data []byte
 			err = env.Execute(ctx, []task.Action{{

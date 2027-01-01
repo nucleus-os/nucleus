@@ -66,7 +66,7 @@ import CompositorDrmC
     {
         guard !failed else { return -EINVAL }
         precondition((flags & UInt32(DRM_MODE_PAGE_FLIP_EVENT) != 0) == (cookie != 0))
-        let result = unsafe nucleus_drm_commit(fd, req, flags, cookie)
+        let result = unsafe bitmeadow_drm_commit(fd, req, flags, cookie)
         // Normalize the ioctl form as well as negative errno returns.
         return result == -1 ? -max(1, rendererErrno()) : result
     }
@@ -93,12 +93,12 @@ import CompositorDrmC
             guard earliestPTimer != 0,
                 add(
                     objectId: crtc, propertyId: timing.earliest, value: earliestPTimer,
-                    label: "crtc.NV_NUCLEUS_EARLIEST_PTIMER")
+                    label: "crtc.NV_BITMEADOW_EARLIEST_PTIMER")
             else { return false }
         }
         return add(
             objectId: crtc, propertyId: timing.observe, value: 1,
-            label: "crtc.NV_NUCLEUS_OBSERVE")
+            label: "crtc.NV_BITMEADOW_OBSERVE")
     }
 
     /// The labelled property dump for a rejected commit — the recorded

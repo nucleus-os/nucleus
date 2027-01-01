@@ -6,7 +6,7 @@
 // recording never touches the canvas.
 namespace web {
 // What paintings are recorded with, or null between devices.
-std::shared_ptr<nucleus::skia::Recorder::Impl> currentRecorder();
+std::shared_ptr<bitmeadow::skia::Recorder::Impl> currentRecorder();
 // The WGPUDevice the recorder draws on, borrowed, or null between devices.
 WGPUDevice currentDevice();
 // Give the queue what was recorded since the last recording, or drop it.

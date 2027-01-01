@@ -1,11 +1,11 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct GeometryTransactionTests {
-    // Geometry and effect behavior is shared through `NucleusGraphics`; memory
+    // Geometry and effect behavior is shared through `BitmeadowGraphics`; memory
     // layout is not part of this same-build Swift contract.
 
     @Test func directFrameSetGet() throws {

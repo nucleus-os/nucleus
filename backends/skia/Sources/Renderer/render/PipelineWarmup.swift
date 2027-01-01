@@ -1,6 +1,6 @@
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import RenderModel
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 import SkiaGraphiteBridge
 import Synchronization
 
@@ -30,7 +30,7 @@ import Darwin
     /// Start warming the pipelines of `composer`, then `context`'s cache. Call
     /// on the context's thread.
     init?(
-        context: nucleus.skia.GraphiteContext, after composer: (@Sendable () -> Int)? = nil
+        context: bitmeadow.skia.GraphiteContext, after composer: (@Sendable () -> Int)? = nil
     ) {
         let recorder = unsafe context.makePipelineWarmupRecorder()
         guard unsafe recorder.isValid() else { return nil }
@@ -58,13 +58,13 @@ import Darwin
     }
 
     @safe private final class State: @unchecked Sendable {
-        let context: nucleus.skia.GraphiteContext
-        let recorder: nucleus.skia.Recorder
+        let context: bitmeadow.skia.GraphiteContext
+        let recorder: bitmeadow.skia.Recorder
         let composer: (@Sendable () -> Int)?
         let cancelled = Atomic(false)
 
         init(
-            context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder,
+            context: bitmeadow.skia.GraphiteContext, recorder: bitmeadow.skia.Recorder,
             composer: (@Sendable () -> Int)?
         ) {
             unsafe self.context = context
@@ -79,7 +79,7 @@ import Darwin
                 log("composer", composer(), clock.now - started)
             }
             let started = clock.now
-            for range in [nucleus.skia.SurfaceRange.standard, .extended] {
+            for range in [bitmeadow.skia.SurfaceRange.standard, .extended] {
                 guard !cancelled.load(ordering: .relaxed) else { return }
                 unsafe PipelineWarmup.warmPaintings(range: range, recorder: recorder)
             }
@@ -87,7 +87,7 @@ import Darwin
         }
 
         private func log(_ name: String, _ count: some BinaryInteger, _ elapsed: Duration) {
-            NucleusLogger(subsystem: "renderer").info(
+            BitmeadowLogger(subsystem: "renderer").info(
                 "\(name) warm-up compiled \(count) pipelines in \(Int(elapsed / .milliseconds(1))) ms"
             )
         }
@@ -99,18 +99,18 @@ import Darwin
     /// what repairs one. A painting with a curve in it is multisampled, which
     /// gives each of its draws another pipeline than one without has.
     private static func warmPaintings(
-        range: nucleus.skia.SurfaceRange, recorder: nucleus.skia.Recorder
+        range: bitmeadow.skia.SurfaceRange, recorder: bitmeadow.skia.Recorder
     ) {
         // Every surface drawn into, kept until the snap: one released before it
         // drops its draws.
-        var surfaces: [nucleus.skia.Surface] = unsafe []
+        var surfaces: [bitmeadow.skia.Surface] = unsafe []
         defer {
             _ = unsafe recorder.snapRecording()
             unsafe withExtendedLifetime(surfaces) {}
         }
         func makeSurface(
-            _ width: Int32, _ height: Int32, _ range: nucleus.skia.SurfaceRange
-        ) -> nucleus.skia.Surface? {
+            _ width: Int32, _ height: Int32, _ range: bitmeadow.skia.SurfaceRange
+        ) -> bitmeadow.skia.Surface? {
             let surface = unsafe recorder.makeOffscreenSurface(width, height, range)
             guard unsafe surface.isValid() else { return nil }
             unsafe surfaces.append(surface)
@@ -118,10 +118,10 @@ import Darwin
         }
 
         // Pictures are held in either range, whatever the painting holds.
-        var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
-        for (handle, held) in [(UInt64(1), nucleus.skia.SurfaceRange.standard), (2, .extended)] {
+        var pictures: [UInt64: bitmeadow.skia.Image] = unsafe [:]
+        for (handle, held) in [(UInt64(1), bitmeadow.skia.SurfaceRange.standard), (2, .extended)] {
             guard let picture = unsafe makeSurface(32, 32, held) else { return }
-            unsafe picture.getCanvas().clear(nucleus.skia.Color(r: 0.5, g: 0, b: 0, a: 1))
+            unsafe picture.getCanvas().clear(bitmeadow.skia.Color(r: 0.5, g: 0, b: 0, a: 1))
             unsafe pictures[handle] = unsafe picture.imageView()
         }
 
@@ -131,14 +131,14 @@ import Darwin
                 return
             }
             let canvas = unsafe painting.getCanvas()
-            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe canvas.clear(bitmeadow.skia.Color(r: 0, g: 0, b: 0, a: 0))
             unsafe PaintRasterizer.draw(
                 commands: catalog.commands, payload: catalog.payload, onto: canvas, scaleX: 1,
                 scaleY: 1, resolveImage: { unsafe pictures[$0] }, resolveEffect: { _ in nil })
             for (cell, alpha) in zip(catalog.textCells, [Float(1), 0.5]) {
                 unsafe canvas.drawTextSample(
-                    nucleus.skia.RectF(x: cell.x + 4, y: cell.y + 4, width: 56, height: 20),
-                    nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), alpha)
+                    bitmeadow.skia.RectF(x: cell.x + 4, y: cell.y + 4, width: 56, height: 20),
+                    bitmeadow.skia.Color(r: 1, g: 1, b: 1, a: 1), alpha)
             }
         }
 

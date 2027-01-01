@@ -120,7 +120,7 @@ check_swift() {
   return $status
 }
 
-# Shared state is guarded by NucleusSynchronization.Lock, never
+# Shared state is guarded by BitmeadowSynchronization.Lock, never
 # Synchronization.Mutex: on Linux a contended Mutex locks in the standard
 # library's uninstrumented slow path, so ThreadSanitizer reports every
 # contended section as a race. Comments may name Mutex; code may not.
@@ -130,7 +130,7 @@ check_swift_locks() {
     grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
   if [[ -n $found ]]; then
     echo "$found" >&2
-    echo "check-hygiene: use NucleusSynchronization.Lock, not Mutex, which ThreadSanitizer cannot observe on Linux" >&2
+    echo "check-hygiene: use BitmeadowSynchronization.Lock, not Mutex, which ThreadSanitizer cannot observe on Linux" >&2
     return 1
   fi
 }

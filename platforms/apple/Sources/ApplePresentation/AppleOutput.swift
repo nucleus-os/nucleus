@@ -1,8 +1,8 @@
 import Dispatch
 import Metal
 package import QuartzCore
-import NucleusSynchronization
-package import NucleusPresentation
+import BitmeadowSynchronization
+package import BitmeadowPresentation
 
 #if os(macOS)
 /// A finished frame of a window whose size is moving. Whoever moves the

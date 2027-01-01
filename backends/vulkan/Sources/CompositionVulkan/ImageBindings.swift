@@ -1,5 +1,5 @@
 #if os(Linux) || os(Android) || os(Windows)
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 internal import Vulkan
 internal import VulkanC
 

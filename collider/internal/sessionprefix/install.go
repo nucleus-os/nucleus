@@ -17,5 +17,5 @@ func Install(prefix, session, shell string) error {
 	if err := archive.Extract(shell, filepath.Join(prefix, "shell")); err != nil {
 		return err
 	}
-	return os.Symlink("../shell/bin/NucleusShell", filepath.Join(prefix, "bin/NucleusShell"))
+	return os.Symlink("../shell/bin/BitmeadowShell", filepath.Join(prefix, "bin/BitmeadowShell"))
 }

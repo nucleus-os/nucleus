@@ -7,12 +7,12 @@ case "$version/$(uname -s)/$(uname -m)" in
   go1.27.5/Darwin/arm64)
     platform=darwin-arm64
     checksum=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
-    cache="${HOME}/Library/Caches/Nucleus/Collider"
+    cache="${HOME}/Library/Caches/Bitmeadow/Collider"
     ;;
   go1.27.5/Linux/x86_64)
     platform=linux-amd64
     checksum=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
-    cache="${XDG_CACHE_HOME:-${HOME}/.cache}/nucleus/collider"
+    cache="${XDG_CACHE_HOME:-${HOME}/.cache}/bitmeadow/collider"
     ;;
   *)
     echo "collider: no Go distribution pinned for $version on this host" >&2

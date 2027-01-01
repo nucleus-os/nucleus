@@ -42,7 +42,7 @@ func windowsFileDigest(t *testing.T, path string) string {
 
 // Opt in explicitly. These experiments probe local tools outside the product graph.
 func TestWindowsProbe(t *testing.T) {
-	if os.Getenv("NUCLEUS_WINDOWS_PROBE") != "1" {
+	if os.Getenv("BITMEADOW_WINDOWS_PROBE") != "1" {
 		t.Skip("local Windows toolchain experiment")
 	}
 	const target = "x86_64-unknown-windows-msvc"
@@ -92,7 +92,7 @@ func TestWindowsProbe(t *testing.T) {
 	}
 	input := func(t *testing.T, triple, source, marker string) {
 		dir := t.TempDir()
-		key, err := filepath.Abs("../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift")
+		key, err := filepath.Abs("../../../frameworks/foundation/Sources/BitmeadowInput/PhysicalKey.swift")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +104,7 @@ func TestWindowsProbe(t *testing.T) {
 				args = append(args, "-Xcc", "-isystem", "-Xcc", root+"/"+inc)
 			}
 		}
-		run(t, dir, "swiftc", append(args, "-parse-as-library", "-module-name", "NucleusInput",
+		run(t, dir, "swiftc", append(args, "-parse-as-library", "-module-name", "BitmeadowInput",
 			"-emit-module", "-emit-object", key, "-o", "input.obj")...)
 		if source == "Callback.swift" {
 			run(t, dir, "clang-cl", append(clang, "/DBUILD_PROBE", "/Focallback.obj", src+"/Callback.cpp")...)
@@ -128,9 +128,9 @@ func TestWindowsProbe(t *testing.T) {
 				runProton(t, dir+"/input.exe", root+"/runtime", 0, marker, dir+"/CallbackProbe.dll")
 				return
 			}
-			run(t, dir, "lld-link", append(paths, "/dll", "/out:NucleusInput.dll", "input.obj")...)
-			run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:input.exe", "NucleusInput.lib", "main.obj")...)
-			files := []string{dir + "/NucleusInput.dll"}
+			run(t, dir, "lld-link", append(paths, "/dll", "/out:BitmeadowInput.dll", "input.obj")...)
+			run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:input.exe", "BitmeadowInput.lib", "main.obj")...)
+			files := []string{dir + "/BitmeadowInput.dll"}
 			if source == "AsyncControl.swift" || source == "AsyncInput.swift" {
 				_, dlls := desktopDispatch(t)
 				files = append(files, dlls...)
@@ -143,8 +143,8 @@ func TestWindowsProbe(t *testing.T) {
 			t.Fatalf("missing %q", marker)
 		}
 	}
-	t.Run("LinuxInput", func(t *testing.T) { input(t, "x86_64-unknown-linux-gnu", "main.swift", "NucleusInput ok") })
-	t.Run("WindowsInput", func(t *testing.T) { input(t, target, "main.swift", "NucleusInput ok") })
+	t.Run("LinuxInput", func(t *testing.T) { input(t, "x86_64-unknown-linux-gnu", "main.swift", "BitmeadowInput ok") })
+	t.Run("WindowsInput", func(t *testing.T) { input(t, target, "main.swift", "BitmeadowInput ok") })
 	t.Run("LinuxAsync", func(t *testing.T) { input(t, "x86_64-unknown-linux-gnu", "AsyncInput.swift", "Foundation async ok") })
 	t.Run("AsyncControl", func(t *testing.T) { input(t, target, "AsyncControl.swift", "Async control completed") })
 	t.Run("Foundation", func(t *testing.T) { input(t, target, "AsyncInput.swift", "Foundation async ok") })
@@ -159,7 +159,7 @@ func TestWindowsProbe(t *testing.T) {
 		runProton(t, dir+"/work.exe", root+"/runtime", 0, "Main queue resumed", dlls...)
 	})
 	t.Run("Vulkan", func(t *testing.T) {
-		if os.Getenv("NUCLEUS_WINDOWS_VULKAN") != "1" {
+		if os.Getenv("BITMEADOW_WINDOWS_VULKAN") != "1" {
 			t.Skip("opt in to isolated GPU probe")
 		}
 		dir := t.TempDir()
@@ -202,7 +202,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime strin
 	cmd := exec.CommandContext(ctx, "bwrap", winproton.Sandbox(proton, runtime)...)
 	cmd.Args = append(cmd.Args, "--ro-bind", exe, winproton.AppMount+"/probe.exe")
 	if windowsGPUProbe(exe) {
-		gpu, err := winproton.GPU(winproton.RenderNode(os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")))
+		gpu, err := winproton.GPU(winproton.RenderNode(os.Getenv("BITMEADOW_TEST_DRM_RENDER_NODE")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,7 +211,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime strin
 	for _, dll := range dlls {
 		cmd.Args = append(cmd.Args, "--ro-bind", dll, "/tmp/app/"+filepath.Base(dll))
 	}
-	if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "stacks" && slices.Contains([]string{"work.exe", "input.exe"}, filepath.Base(exe)) {
+	if os.Getenv("BITMEADOW_WINDOWS_WATCH") == "stacks" && slices.Contains([]string{"work.exe", "input.exe"}, filepath.Base(exe)) {
 		dir := t.TempDir()
 		source, err := filepath.Abs("testdata/windows/SchedulingStacks.cpp")
 		if err != nil {
@@ -228,20 +228,20 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime strin
 				t.Fatalf("build stack observer: %v\n%s", err, out)
 			}
 		}
-		cmd.Args = append(cmd.Args, "--ro-bind", dir+"/stacks.exe", "/tmp/app/stacks.exe", "--setenv", "NUCLEUS_WINDOWS_STACKS", "1")
+		cmd.Args = append(cmd.Args, "--ro-bind", dir+"/stacks.exe", "/tmp/app/stacks.exe", "--setenv", "BITMEADOW_WINDOWS_STACKS", "1")
 	}
 	cmd.Args = append(cmd.Args, "sh", "-ec", winproton.HeadlessDisplay+`
 			/proton/proton getcompatpath /tmp/app/probe.exe
-			if test -n "$NUCLEUS_WINDOWS_STACKS"; then
+			if test -n "$BITMEADOW_WINDOWS_STACKS"; then
 				exec /proton/proton runinprefix /tmp/app/stacks.exe
 			fi
 			exec /proton/proton runinprefix /tmp/app/probe.exe`, "probe")
-	cmd.Env = winproton.Environment(os.Getenv("NUCLEUS_WINEDEBUG"))
+	cmd.Env = winproton.Environment(os.Getenv("BITMEADOW_WINEDEBUG"))
 	return cmd
 }
 
 func runProton(t *testing.T, exe, runtime string, expected int, marker string, dlls ...string) {
-	if dest := os.Getenv("NUCLEUS_WINDOWS_ARTIFACTS"); dest != "" {
+	if dest := os.Getenv("BITMEADOW_WINDOWS_ARTIFACTS"); dest != "" {
 		dir := filepath.Join(dest, filepath.Base(t.Name()))
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)

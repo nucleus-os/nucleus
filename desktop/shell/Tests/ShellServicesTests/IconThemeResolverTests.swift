@@ -18,7 +18,7 @@ import Darwin
         let root: String
 
         init() {
-            root = "\(NSTemporaryDirectory())nucleus-icons-\(UInt32.random(in: 0...UInt32.max))"
+            root = "\(NSTemporaryDirectory())bitmeadow-icons-\(UInt32.random(in: 0...UInt32.max))"
             try? FileManager.default.createDirectory(
                 atPath: root, withIntermediateDirectories: true)
         }

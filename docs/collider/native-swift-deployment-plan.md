@@ -9,16 +9,16 @@ what applications receive, and neither waits for the other.
 
 ## Invariant
 
-Build the desktop and the Nucleus Swift modules it uses together, and
+Build the desktop and the Bitmeadow Swift modules it uses together, and
 link an SDK application with the modules of one SDK version. Distribute
-and roll back that complete set. A newer Nucleus release may
+and roll back that complete set. A newer Bitmeadow release may
 change Swift layouts and embed different code in clients. It provides
 no drop-in replacements for Swift libraries from an earlier build.
 
 | Consumer | What changes on upgrade |
 | --- | --- |
 | Application using the Swift SDK | Resolve one SDK version, rebuild the application with its dependencies and ship the resulting bundle. An installed application keeps working with its own copy until its owner updates it. |
-| Nucleus desktop | Build the compositor, services, first-party shell and their libraries from one graph. Share matching files within that installation. Keep the shell separately installable. |
+| Bitmeadow desktop | Build the compositor, services, first-party shell and their libraries from one graph. Share matching files within that installation. Keep the shell separately installable. |
 | Developer using Collider | Rebuild affected products, relink dependents and assemble the matching runtime. Reuse every output whose complete inputs still match. An application edit can reuse all frameworks. |
 
 Application owners must rebuild to pick up fixes in bundled code. Preserve
@@ -112,13 +112,13 @@ for cold builds, warm hits, edits, restoration and remote reuse.
 | --- | --- |
 | Application source only | Rebuild the application and its checks. Reuse framework compiles. |
 | Private body with identical imported module bytes | Rebuild the producer, relink affected clients and rerun their lanes. Reuse client objects. |
-| Body embedded in a client | Repeat the [layout edit](collider-build-qualification.md#incremental-build-check) while the solver crosses modules. After integration, verify an embedded body across an active import such as NucleusApp importing NucleusUI. Recompile affected consumers and verify the changed behavior. |
+| Body embedded in a client | Repeat the [layout edit](collider-build-qualification.md#incremental-build-check) while the solver crosses modules. After integration, verify an embedded body across an active import such as BitmeadowApp importing BitmeadowUI. Recompile affected consumers and verify the changed behavior. |
 | Package or public declaration | Recheck affected importers and the relevant source reports. Preserve independent branches. |
 | Compiler or SDK change | Reject mismatched Swift artifacts. Restore the original inputs and recover the original keys and outputs. |
 
 **Gate.** Run Collider's Go tests, both native role selections, staged SDK
 checks and the desktop generation tests. Check Android and Wasm for changes
-in shared inputs. Repeat Phase 1 on the final graph. Compare NucleusUI with
+in shared inputs. Repeat Phase 1 on the final graph. Compare BitmeadowUI with
 Taffy, Starlight and Yoga under the [live layout protocol](../frameworks/ui/native-layout-qualification.md#layout-performance)
 separately from compiler effects. Report workload regressions, build cost
 and storage alongside gains. Resolve correctness or unexplained performance

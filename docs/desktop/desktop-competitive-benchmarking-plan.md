@@ -15,7 +15,7 @@ Use the [desktop vision](../strategy/bitmeadow-desktop-vision.md) to choose the 
 Reuse the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-responsiveness)
 for timings and the [hardware procedure](compositor/compositor-hardware-qualification.md) for physical
 evidence. This plan adds independent workloads, reference sessions and
-comparison controls. Keep Nucleus's correctness and regression gates in
+comparison controls. Keep Bitmeadow's correctness and regression gates in
 force regardless of how another compositor performs.
 
 Compare complete compositor sessions. A result for niri includes its
@@ -53,7 +53,7 @@ Preserve both. A feature unavailable on one endpoint is a capability result.
 Do not disable necessary work on one side and count it as a speedup.
 
 Treat niri and Umbriel as primary references alongside Sway, KWin,
-Mutter and Gamescope. Match Nucleus, niri and Umbriel on input latency,
+Mutter and Gamescope. Match Bitmeadow, niri and Umbriel on input latency,
 drag reversals, animations under GPU load, mixed refresh, fractional
 scaling, fullscreen video and screen sharing. Compare idle GPU activity,
 power and session memory on those same systems. Select the relevant
@@ -72,7 +72,7 @@ Add Collider tasks for the measurement client, input driver, session
 adapters, capture analysis and reports. Reuse production session and
 hardware lanes. The same independently built client binary runs against
 all Linux endpoints in a comparison. Use a standard client stack independent
-of Nucleus's wire codec and generated handlers. Keep platform-specific
+of Bitmeadow's wire codec and generated handlers. Keep platform-specific
 launch and observation adapters outside the workload. No compositor test
 hook, private timing event or source patch participates in a comparative
 result.
@@ -82,7 +82,7 @@ sources and hashes and acquire dependencies on the host. Record resolved
 Smithay and wlroots versions, the UmbrielFX revision, downstream patches,
 renderer, shell and portal backend. Verify from the running session that
 every desktop renders on the [GPU that drives the display](compositor/compositor-hardware-qualification.md#gpu-placement),
-as Nucleus does, including after a hotplug or restart. Exclude a run that
+as Bitmeadow does, including after a hotplug or restart. Exclude a run that
 moves frames between GPUs.
 
 Use isolated session directories, profiles and buses. Keep other desktops' settings,
@@ -100,7 +100,7 @@ fixture time for ordering, KMS for repeatability and physical hardware for
 scanout, VRR, power and visible latency. Capture a no-instrumentation
 control to estimate observer cost.
 
-**Gate.** Reproduce identical client behavior on Nucleus and two independent
+**Gate.** Reproduce identical client behavior on Bitmeadow and two independent
 Linux implementations. Run an A/A comparison in separate fresh sessions.
 Inject a known delay, omitted frame, duplicate response, bad image and
 clock offset into the fixture. The report must detect each anomaly, refuse
@@ -226,7 +226,7 @@ the first difference. If a decision depends on one mechanism in
 Smithay or wlroots, isolate just that mechanism with identical inputs
 and a correctness check. For example, replay the same sparse edits and
 compare damage regions, CPU cost and pixels redrawn. Verify a proposed
-change in Nucleus against the original session workload.
+change in Bitmeadow against the original session workload.
 
 Keep the focused reproducer with the affected subsystem. Avoid
 maintaining miniature compositors for a general framework ranking.
@@ -237,7 +237,7 @@ and the missing evidence.
 without rerunning the desktop. Publish a per-scenario table with versions,
 hardware, profiles, actual paths, units, sample counts, uncertainty and
 limitations. Link reproducible deficits to the owning plan and preserve
-each actionable case as a Nucleus regression. Give the
+each actionable case as a Bitmeadow regression. Give the
 [client decision](wayland/swift-native-wayland-client-plan.md#replacement-decision)
 the measured traces. A difference between desktops alone cannot attribute
 a cost to a client binding.

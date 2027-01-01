@@ -6,8 +6,8 @@
 
 import CompositorInputC
 import Glibc
-import NucleusConfig
-import NucleusDiagnostics
+import BitmeadowConfig
+import BitmeadowDiagnostics
 
 @MainActor
 @safe final class InputSource {

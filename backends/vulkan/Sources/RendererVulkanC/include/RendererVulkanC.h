@@ -14,7 +14,7 @@ extern "C" {
 /// ten instances the driver no longer loads and its devices vanish from the
 /// process. Called after an instance is created, this pins the drivers it
 /// loaded, so later instances reuse them.
-void nucleus_vulkan_keep_loaded_drivers(void);
+void bitmeadow_vulkan_keep_loaded_drivers(void);
 
 #ifdef __cplusplus
 }

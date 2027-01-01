@@ -1,11 +1,11 @@
 import JavaScriptEventLoop
 import JavaScriptKit
-import NucleusApp
+import BitmeadowApp
 import AppHostBundle
 import Layers
 import RenderHost
 import RenderModel
-import NucleusUI
+import BitmeadowUI
 
 // Own the scene independently of the device and canvas. The browser
 // waits for an ordinary main-actor job before requesting the first draw.
@@ -30,7 +30,7 @@ package final class WebAppHost: PlatformAppHost {
     ) throws -> WebAppHost {
         JavaScriptEventLoop.installGlobalExecutor()
         JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
-        guard let driver = JSObject.global.nucleusLaunch.object else {
+        guard let driver = JSObject.global.bitmeadowLaunch.object else {
             throw PlatformAppHostError.presentationFailed("Missing browser driver")
         }
         let host = try WebAppHost(
@@ -38,7 +38,7 @@ package final class WebAppHost: PlatformAppHost {
         WebResources.lookup = { [weak host] name in
             host?.document?.binding.resource.function?(name).string
         }
-        NucleusAppRuntime.installHost(host)
+        BitmeadowAppRuntime.installHost(host)
         return host
     }
 
@@ -51,7 +51,7 @@ package final class WebAppHost: PlatformAppHost {
         self.makeText = makeText
         document = driver.document.object.map { WebDocument($0) }
         let resources = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let bundle = BitmeadowAppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)

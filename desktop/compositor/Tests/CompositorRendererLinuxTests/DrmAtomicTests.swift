@@ -24,10 +24,10 @@ import Testing
         }
         #expect(request(target) == nil)
         props.crtcTiming = DrmCrtcTiming([
-            .init(id: 3, value: 1, name: "NV_NUCLEUS_VBLANK_CLOCK", immutable: true),
-            .init(id: 4, value: 1, name: "NV_NUCLEUS_IMAGE_ABI", immutable: true),
-            .init(id: 5, value: 0, name: "NV_NUCLEUS_OBSERVE", range: 0...1),
-            .init(id: 6, value: 0, name: "NV_NUCLEUS_EARLIEST_PTIMER", range: 0...UInt64.max),
+            .init(id: 3, value: 1, name: "NV_BITMEADOW_VBLANK_CLOCK", immutable: true),
+            .init(id: 4, value: 1, name: "NV_BITMEADOW_IMAGE_ABI", immutable: true),
+            .init(id: 5, value: 0, name: "NV_BITMEADOW_OBSERVE", range: 0...1),
+            .init(id: 6, value: 0, name: "NV_BITMEADOW_EARLIEST_PTIMER", range: 0...UInt64.max),
         ])
         guard var builder = AtomicRequestBuilder() else {
             Issue.record("Cannot allocate the atomic request")

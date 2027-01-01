@@ -38,8 +38,8 @@
 //   reads it as Windows applications do, then reads what Windows wrote.
 
 import Foundation
-import Nucleus
-import NucleusSynchronization
+import Bitmeadow
+import BitmeadowSynchronization
 import WinSDK
 import WindowsCOM
 import WindowsUI

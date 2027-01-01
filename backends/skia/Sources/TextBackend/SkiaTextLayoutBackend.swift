@@ -1,13 +1,13 @@
 internal import TextBackendNative
 internal import TextRenderingBridge
-package import NucleusGeometry
-internal import NucleusGraphics
-package import NucleusTypography
+package import BitmeadowGeometry
+internal import BitmeadowGraphics
+package import BitmeadowTypography
 import Tracy
 
-/// Skia/SkParagraph implementation of NucleusTypography's pure Swift text boundary.
+/// Skia/SkParagraph implementation of BitmeadowTypography's pure Swift text boundary.
 ///
-/// Hosts install this once at bring-up; merely importing NucleusTypography no longer
+/// Hosts install this once at bring-up; merely importing BitmeadowTypography no longer
 /// loads a C++ module or silently chooses a native backend.
 @MainActor
 @safe
@@ -19,18 +19,18 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     @discardableResult
     package static func install(in system: TextSystem) -> Bool {
         let bridgeStatus =
-            nucleus.text.installTextRenderingBridge()
+            bitmeadow.text.installTextRenderingBridge()
         guard
             bridgeStatus
-                != nucleus.text.TextRenderingBridgeInstallStatus
+                != bitmeadow.text.TextRenderingBridgeInstallStatus
                 .conflictingProvider
         else {
             return false
         }
         system.installBackend(SkiaTextLayoutBackend()) { requests, creations, hits in
-            Trace.plot("swift.nucleus.text.layout_requests", requests)
-            Trace.plot("swift.nucleus.text.layout_creations", creations)
-            Trace.plot("swift.nucleus.text.retained_layout_hits", hits)
+            Trace.plot("swift.bitmeadow.text.layout_requests", requests)
+            Trace.plot("swift.bitmeadow.text.layout_creations", creations)
+            Trace.plot("swift.bitmeadow.text.retained_layout_hits", hits)
         }
         return true
     }
@@ -44,14 +44,14 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     }
 
     package func invalidateFontCollection() {
-        nucleus.text.TextLayoutService().invalidateFontCollection()
+        bitmeadow.text.TextLayoutService().invalidateFontCollection()
         generation &+= 1
     }
 
     package func resolveFont(_ descriptor: FontDescriptor) -> ResolvedFontDescriptor? {
-        let service = nucleus.text.TextLayoutService()
+        let service = bitmeadow.text.TextLayoutService()
         let familyName = Array((descriptor.familyName ?? "").utf8)
-        var resolved = nucleus.text.ResolvedFontDescriptor()
+        var resolved = bitmeadow.text.ResolvedFontDescriptor()
         guard
             service.resolveFont(
                 familyName.span,
@@ -79,9 +79,9 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     }
 
     package func fontMetrics(for descriptor: FontDescriptor) -> FontMetrics? {
-        let service = nucleus.text.TextLayoutService()
+        let service = bitmeadow.text.TextLayoutService()
         let familyName = Array((descriptor.familyName ?? "").utf8)
-        var metrics = nucleus.text.FontMetrics()
+        var metrics = bitmeadow.text.FontMetrics()
         guard
             service.queryFontMetrics(
                 familyName.span,
@@ -126,10 +126,10 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     ) -> TextBackendLayout? {
         // Head and middle truncation replace the actual text before
         // shaping. Every other width can break the original runs again.
-        var created = nucleus.text.CreatedLayout()
+        var created = bitmeadow.text.CreatedLayout()
         if let shape, paragraphStyle.lineBreakMode != .byTruncatingHead,
             paragraphStyle.lineBreakMode != .byTruncatingMiddle,
-            nucleus.text.TextLayoutService().reflow(
+            bitmeadow.text.TextLayoutService().reflow(
                 shape.handle.rawValue, Float(containerWidth), &created)
         {
             return Self.readLayout(
@@ -142,7 +142,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
 
     /// Leave the paragraph at the probed width for a possible reflow.
     package func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
-        nucleus.text.TextLayoutService().holdsWidth(handle.rawValue, Float(width))
+        bitmeadow.text.TextLayoutService().holdsWidth(handle.rawValue, Float(width))
     }
 
     /// Measurement never creates a registry entry or render resources.
@@ -152,10 +152,10 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 let inputs = Self.prepare(
                     text, containerWidth: width, paragraphStyle: style, scale: 1)
             else { return nil }
-            var metrics = nucleus.text.ParagraphMetrics()
+            var metrics = bitmeadow.text.ParagraphMetrics()
             // Most measurements fit in a small buffer. If it fills, retry
             // with the exact count, independent of any untrusted line limit.
-            var buffer = Array(repeating: nucleus.text.TextLineMetrics(), count: 8)
+            var buffer = Array(repeating: bitmeadow.text.TextLineMetrics(), count: 8)
             while true {
                 var span = buffer.mutableSpan
                 guard inputs.runs.measure(inputs.style, &span, &metrics) else { return nil }
@@ -163,14 +163,14 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 if count <= buffer.count {
                     return Self.measurement(metrics, text, style, scale: 1) { buffer[$0] }
                 }
-                buffer = Array(repeating: nucleus.text.TextLineMetrics(), count: count)
+                buffer = Array(repeating: bitmeadow.text.TextLineMetrics(), count: count)
             }
         }
     }
 
     private struct Inputs: ~Copyable {
-        let runs: nucleus.text.TextRunList
-        let style: nucleus.text.ParagraphStyle
+        let runs: bitmeadow.text.TextRunList
+        let style: bitmeadow.text.ParagraphStyle
     }
 
     private nonisolated static func prepare(
@@ -179,7 +179,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         paragraphStyle: ParagraphStyle,
         scale: Float
     ) -> Inputs? {
-        Trace.plot("swift.nucleus.text.layout.runs", UInt64(attributedText.runs.count))
+        Trace.plot("swift.bitmeadow.text.layout.runs", UInt64(attributedText.runs.count))
         guard !attributedText.runs.isEmpty, scale.isFinite, scale > 0 else {
             return nil
         }
@@ -255,13 +255,13 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         scale: Float,
         spansWidths: Bool = false
     ) -> TextBackendLayout? {
-        Trace.zone("nucleus.text.layout", color: Trace.Color.green) { () -> TextBackendLayout? in
-            var created = nucleus.text.CreatedLayout()
+        Trace.zone("bitmeadow.text.layout", color: Trace.Color.green) { () -> TextBackendLayout? in
+            var created = bitmeadow.text.CreatedLayout()
             guard
                 let inputs = prepare(
                     attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
                     scale: scale),
-                nucleus.text.TextLayoutService().createRuns(
+                bitmeadow.text.TextLayoutService().createRuns(
                     inputs.runs, inputs.style, spansWidths, &created)
             else { return nil }
             return readLayout(
@@ -271,9 +271,9 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     }
 
     private nonisolated static func measurement(
-        _ metrics: nucleus.text.ParagraphMetrics, _ attributedText: AttributedText,
+        _ metrics: bitmeadow.text.ParagraphMetrics, _ attributedText: AttributedText,
         _ paragraphStyle: ParagraphStyle, scale: Float,
-        lineAt: (Int) -> nucleus.text.TextLineMetrics
+        lineAt: (Int) -> bitmeadow.text.TextLineMetrics
     ) -> TextMeasurement {
         let didExceed = metrics.didExceedMaximumLines
         let sourceText = attributedText.string
@@ -292,7 +292,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 coordinateScale: inverseScale
             )
         }
-        Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
+        Trace.plot("swift.bitmeadow.text.layout.lines", UInt64(lines.count))
         return TextMeasurement(
             usedRect: Rect(
                 x: 0, y: 0, width: Double(metrics.width) * inverseScale,
@@ -301,7 +301,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     }
 
     private nonisolated static func readLayout(
-        _ created: nucleus.text.CreatedLayout, _ attributedText: AttributedText,
+        _ created: bitmeadow.text.CreatedLayout, _ attributedText: AttributedText,
         _ paragraphStyle: ParagraphStyle, scale: Float, rightToLeft: Bool
     ) -> TextBackendLayout? {
         let handle = created.handle
@@ -313,8 +313,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 created.singleLine
             }
         } else {
-            let service = nucleus.text.TextLayoutService()
-            var lineMetrics = Array(repeating: nucleus.text.TextLineMetrics(), count: lineCount)
+            let service = bitmeadow.text.TextLayoutService()
+            var lineMetrics = Array(repeating: bitmeadow.text.TextLineMetrics(), count: lineCount)
             var lineSpan = lineMetrics.mutableSpan
             guard service.lines(handle, &lineSpan) else {
                 service.release(handle)
@@ -348,16 +348,16 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
 
     package func releaseLayout(_ handle: TextLayoutHandle) {
         guard handle.rawValue != 0 else { return }
-        nucleus.text.TextLayoutService().release(handle.rawValue)
+        bitmeadow.text.TextLayoutService().release(handle.rawValue)
     }
 
     package func glyphPosition(
         at point: Point,
         in handle: TextLayoutHandle
     ) -> TextGlyphPosition? {
-        var position = nucleus.text.TextPosition()
+        var position = bitmeadow.text.TextPosition()
         guard
-            nucleus.text.TextLayoutService().glyphPositionAt(
+            bitmeadow.text.TextLayoutService().glyphPositionAt(
                 handle.rawValue, Float(point.x), Float(point.y), &position)
         else {
             return nil
@@ -373,9 +373,9 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         affinity: TextAffinity,
         in handle: TextLayoutHandle
     ) -> TextCaretGeometry? {
-        var caret = nucleus.text.TextCaret()
+        var caret = bitmeadow.text.TextCaret()
         guard
-            nucleus.text.TextLayoutService().caretForOffset(
+            bitmeadow.text.TextLayoutService().caretForOffset(
                 handle.rawValue, offset.clampedUInt32, affinity.cValue, &caret)
         else {
             return nil
@@ -399,8 +399,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         let start = range.lowerBound.clampedUInt32
         let end = max(range.lowerBound, range.upperBound).clampedUInt32
         var rectCount: UInt32 = 0
-        let service = nucleus.text.TextLayoutService()
-        var rects: [nucleus.text.TextRect] = []
+        let service = bitmeadow.text.TextLayoutService()
+        var rects: [bitmeadow.text.TextRect] = []
         var emptySpan = rects.mutableSpan
         guard
             service.rectsForRange(
@@ -414,7 +414,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             return nil
         }
         guard rectCount > 0 else { return [] }
-        rects = Array(repeating: nucleus.text.TextRect(), count: Int(rectCount))
+        rects = Array(repeating: bitmeadow.text.TextRect(), count: Int(rectCount))
         var rectSpan = rects.mutableSpan
         let status = service.rectsForRange(
             handle.rawValue,
@@ -441,8 +441,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
 @safe package func makeCTextRuns(
     _ runs: [TextRun],
     localeIdentifier: String?
-) -> nucleus.text.TextRunList? {
-    var cRuns = nucleus.text.TextRunList()
+) -> bitmeadow.text.TextRunList? {
+    var cRuns = bitmeadow.text.TextRunList()
     let locale = localeIdentifier ?? ""
     let localeBytes = Array(locale.utf8)
     for run in runs {
@@ -496,8 +496,8 @@ private func stringFromFixedBuffer<T>(_ buffer: T, count: UInt32) -> String {
 }
 
 extension ParagraphStyle {
-    package func cValue(containerWidth: Double?) -> nucleus.text.ParagraphStyle {
-        var paragraph = nucleus.text.ParagraphStyle()
+    package func cValue(containerWidth: Double?) -> bitmeadow.text.ParagraphStyle {
+        var paragraph = bitmeadow.text.ParagraphStyle()
         paragraph.width = Float(max(0, containerWidth ?? 0))
         paragraph.alignment = alignment.cValue
         paragraph.ellipsizeTail = lineBreakMode == .byTruncatingTail
@@ -525,7 +525,7 @@ extension ParagraphStyle {
 }
 
 extension TextAlignment {
-    package var cValue: nucleus.text.TextAlignment {
+    package var cValue: bitmeadow.text.TextAlignment {
         switch self {
         case .leading:
             .Leading
@@ -539,28 +539,28 @@ extension TextAlignment {
 
 extension TextAffinity {
     package init(cValue: UInt32) {
-        self = cValue == nucleus.text.TextAffinityUpstream ? .upstream : .downstream
+        self = cValue == bitmeadow.text.TextAffinityUpstream ? .upstream : .downstream
     }
 
     package var cValue: UInt32 {
         switch self {
         case .upstream:
-            nucleus.text.TextAffinityUpstream
+            bitmeadow.text.TextAffinityUpstream
         case .downstream:
-            nucleus.text.TextAffinityDownstream
+            bitmeadow.text.TextAffinityDownstream
         }
     }
 }
 
 extension TextDirection {
     package init(cValue: UInt32) {
-        self = cValue == nucleus.text.TextDirectionRtl ? .rightToLeft : .leftToRight
+        self = cValue == bitmeadow.text.TextDirectionRtl ? .rightToLeft : .leftToRight
     }
 }
 
 extension TextLayoutLine {
     fileprivate init(
-        _ metrics: nucleus.text.TextLineMetrics,
+        _ metrics: bitmeadow.text.TextLineMetrics,
         sourceText: String,
         sourceLength: Int,
         didExceedMaximumLineCount: Bool,
@@ -611,11 +611,11 @@ extension Font.Weight {
 extension Font.Width {
     package init(cValue: UInt32) {
         switch cValue {
-        case nucleus.text.FontWidthCompressed:
+        case bitmeadow.text.FontWidthCompressed:
             self = .compressed
-        case nucleus.text.FontWidthCondensed:
+        case bitmeadow.text.FontWidthCondensed:
             self = .condensed
-        case nucleus.text.FontWidthExpanded:
+        case bitmeadow.text.FontWidthExpanded:
             self = .expanded
         default:
             self = .standard
@@ -625,13 +625,13 @@ extension Font.Width {
     package var cValue: UInt32 {
         switch self {
         case .compressed:
-            nucleus.text.FontWidthCompressed
+            bitmeadow.text.FontWidthCompressed
         case .condensed:
-            nucleus.text.FontWidthCondensed
+            bitmeadow.text.FontWidthCondensed
         case .standard:
-            nucleus.text.FontWidthStandard
+            bitmeadow.text.FontWidthStandard
         case .expanded:
-            nucleus.text.FontWidthExpanded
+            bitmeadow.text.FontWidthExpanded
         }
     }
 }
@@ -639,9 +639,9 @@ extension Font.Width {
 extension Font.Slant {
     package init(cValue: UInt32) {
         switch cValue {
-        case nucleus.text.FontSlantItalic:
+        case bitmeadow.text.FontSlantItalic:
             self = .italic
-        case nucleus.text.FontSlantOblique:
+        case bitmeadow.text.FontSlantOblique:
             self = .oblique
         default:
             self = .upright
@@ -651,11 +651,11 @@ extension Font.Slant {
     package var cValue: UInt32 {
         switch self {
         case .upright:
-            nucleus.text.FontSlantUpright
+            bitmeadow.text.FontSlantUpright
         case .italic:
-            nucleus.text.FontSlantItalic
+            bitmeadow.text.FontSlantItalic
         case .oblique:
-            nucleus.text.FontSlantOblique
+            bitmeadow.text.FontSlantOblique
         }
     }
 }

@@ -4,12 +4,12 @@
 internal import ApplePresentation
 import AppKit
 import Dispatch
-internal import NucleusApp
+internal import BitmeadowApp
 internal import Layers
-internal import NucleusUI
+internal import BitmeadowUI
 
 @MainActor
-final class NucleusMacHost: PlatformAppHost {
+final class BitmeadowMacHost: PlatformAppHost {
     private let services: AppleApplicationServices
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
@@ -223,7 +223,7 @@ final class NucleusMacHost: PlatformAppHost {
 /// shuts the host down before the process exits.
 @MainActor
 final class MacApplicationDelegate: NSObject, NSApplicationDelegate {
-    weak var host: NucleusMacHost?
+    weak var host: BitmeadowMacHost?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.activate()

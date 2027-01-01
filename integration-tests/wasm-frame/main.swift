@@ -1,10 +1,10 @@
-import NucleusGraphics
-import NucleusPresentation
+import BitmeadowGraphics
+import BitmeadowPresentation
 import RenderModel
-import NucleusRendering
-import NucleusSynchronization
-import NucleusTextMetrics
-import NucleusWindowing
+import BitmeadowRendering
+import BitmeadowSynchronization
+import BitmeadowTextMetrics
+import BitmeadowWindowing
 
 // A single transient slot. A replacement can invalidate the result while
 // an earlier submission still owns the sampled pixels.

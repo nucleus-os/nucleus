@@ -26,14 +26,14 @@ std::once_flag opened;
 int descriptor()
 {
   std::call_once(opened, [] {
-    const char *requested = std::getenv("NUCLEUS_TRACE_MARKERS");
+    const char *requested = std::getenv("BITMEADOW_TRACE_MARKERS");
     if (requested == nullptr || std::strcmp(requested, "1") != 0) return;
     int fd = open("/sys/kernel/tracing/trace_marker", O_WRONLY | O_CLOEXEC);
     if (fd < 0) {
       // A trace without this process's markers says why once, in its log.
       std::fprintf(
           stderr,
-          "NUCLEUS_TRACE_MARKERS is set but /sys/kernel/tracing/trace_marker did not open (%s); "
+          "BITMEADOW_TRACE_MARKERS is set but /sys/kernel/tracing/trace_marker did not open (%s); "
           "tools/system-tracing/install grants it\n",
           std::strerror(errno));
       return;
@@ -148,7 +148,7 @@ void interval(
   char cleanName[256];
   size_t trackSize = sanitized(track, trackLength, cleanTrack, sizeof(cleanTrack));
   size_t nameSize = sanitized(name, nameLength, cleanName, sizeof(cleanName));
-  emit(fd, "nucleus-interval|%d|%.*s|%" PRIu64 "|%" PRIu64 "|%.*s", getpid(),
+  emit(fd, "bitmeadow-interval|%d|%.*s|%" PRIu64 "|%" PRIu64 "|%.*s", getpid(),
        static_cast<int>(trackSize), cleanTrack, start, end, static_cast<int>(nameSize), cleanName);
 }
 
@@ -160,7 +160,7 @@ extern "C" void swift_tracy_report(const char *fields, size_t length)
   timespec now{};
   if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return;
   uint64_t at = static_cast<uint64_t>(now.tv_sec) * 1000000000 + now.tv_nsec;
-  emit(fd, "nucleus-report|%d|%" PRIu64 "|%.*s", getpid(), at,
+  emit(fd, "bitmeadow-report|%d|%" PRIu64 "|%.*s", getpid(), at,
        static_cast<int>(length), fields);
 }
 

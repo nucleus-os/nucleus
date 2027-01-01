@@ -27,7 +27,7 @@ extern "C" {
 #endif
 
 /* A nonblocking, close-on-exec eventfd for a syncobj point to signal. */
-static inline int nucleus_drm_eventfd(void) {
+static inline int bitmeadow_drm_eventfd(void) {
     return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 }
 
@@ -36,7 +36,7 @@ static inline int nucleus_drm_eventfd(void) {
  * feedback names a device) read/write and close-on-exec. Returns the fd, or
  * -1 when the device has no render node or cannot be opened.
  */
-static inline int nucleus_drm_open_render_node(uint64_t device_id) {
+static inline int bitmeadow_drm_open_render_node(uint64_t device_id) {
     drmDevicePtr device = NULL;
     if (drmGetDeviceFromDevId((dev_t)device_id, 0, &device) != 0 || device == NULL) return -1;
     int fd = -1;
@@ -48,7 +48,7 @@ static inline int nucleus_drm_open_render_node(uint64_t device_id) {
 }
 
 /* Open a DRM node read/write and close-on-exec. */
-static inline int nucleus_drm_open_device(const char *path) {
+static inline int bitmeadow_drm_open_device(const char *path) {
     return open(path, O_RDWR | O_CLOEXEC);
 }
 
@@ -58,14 +58,14 @@ static inline int nucleus_drm_open_device(const char *path) {
  * active or holds no fences. Returns 0, or -1 for an invalid or non-sync_file
  * fd or a failed ioctl.
  */
-struct nucleus_drm_sync_file_snapshot {
+struct bitmeadow_drm_sync_file_snapshot {
     int32_t status;
     uint32_t fence_count;
     uint64_t latest_timestamp_ns;
 };
 
-static inline int nucleus_drm_get_sync_file_snapshot(
-    int fd, struct nucleus_drm_sync_file_snapshot *out
+static inline int bitmeadow_drm_get_sync_file_snapshot(
+    int fd, struct bitmeadow_drm_sync_file_snapshot *out
 ) {
     if (fd < 0 || out == NULL) return -1;
     memset(out, 0, sizeof(*out));
@@ -103,7 +103,7 @@ static inline int nucleus_drm_get_sync_file_snapshot(
  * direction `flags` (DMA_BUF_SYNC_READ, _WRITE, or _RW). Returns the fd, which
  * the caller owns, or -1.
  */
-static inline int nucleus_drm_dmabuf_export_sync_file(int dmabuf_fd, uint32_t flags) {
+static inline int bitmeadow_drm_dmabuf_export_sync_file(int dmabuf_fd, uint32_t flags) {
     if (dmabuf_fd < 0) return -1;
     struct dma_buf_export_sync_file req = { .flags = flags, .fd = -1 };
     if (ioctl(dmabuf_fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &req) != 0) return -1;
@@ -114,7 +114,7 @@ static inline int nucleus_drm_dmabuf_export_sync_file(int dmabuf_fd, uint32_t fl
  * Attach a sync_file fence to a DMA-BUF's implicit reservation for `flags`.
  * The kernel duplicates `sync_fd`; the caller keeps it. Returns 0 or -1.
  */
-static inline int nucleus_drm_dmabuf_import_sync_file(int dmabuf_fd, uint32_t flags, int sync_fd) {
+static inline int bitmeadow_drm_dmabuf_import_sync_file(int dmabuf_fd, uint32_t flags, int sync_fd) {
     if (dmabuf_fd < 0) return -1;
     struct dma_buf_import_sync_file req = { .flags = flags, .fd = sync_fd };
     if (ioctl(dmabuf_fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &req) != 0) return -1;
@@ -126,7 +126,7 @@ static inline int nucleus_drm_dmabuf_import_sync_file(int dmabuf_fd, uint32_t fl
  * CLOCK_MONOTONIC. A driver that implements fence deadlines raises its
  * clocks to meet it; others ignore it. Returns 0 or -1.
  */
-static inline int nucleus_drm_sync_file_set_deadline(int fd, uint64_t deadline_ns) {
+static inline int bitmeadow_drm_sync_file_set_deadline(int fd, uint64_t deadline_ns) {
     struct sync_set_deadline req = { .deadline_ns = deadline_ns, .pad = 0 };
     return ioctl(fd, SYNC_IOC_SET_DEADLINE, &req) == 0 ? 0 : -1;
 }
@@ -136,7 +136,7 @@ static inline int nucleus_drm_sync_file_set_deadline(int fd, uint64_t deadline_n
  * timeline `handle` on `device_fd`, through a wait that times out at once.
  * A point no fence has reached yet takes no deadline. Returns 0 or -1.
  */
-static inline int nucleus_drm_syncobj_set_deadline(
+static inline int bitmeadow_drm_syncobj_set_deadline(
     int device_fd, uint32_t handle, uint64_t point, uint64_t deadline_ns
 ) {
     struct drm_syncobj_timeline_wait req = {

@@ -1,5 +1,5 @@
 #if os(Linux) || os(Android) || os(Windows)
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Renderer
 
 #if canImport(Glibc)
@@ -37,7 +37,7 @@ package struct VulkanPipelineCache: Sendable, Equatable {
     /// only what selects the GPU.
     func path(for device: VulkanDeviceIdentity) -> String? {
         guard PipelineCacheDirectory.make(directory) else {
-            NucleusLogger(subsystem: "vulkan-device").warning(
+            BitmeadowLogger(subsystem: "vulkan-device").warning(
                 "no pipeline cache: cannot create \(directory)")
             return nil
         }

@@ -27,14 +27,14 @@ func TestWindowsCompilerBudget(t *testing.T) {
 			}
 			return q.Acquire(ctx, mode, 0, cost)
 		}
-		sdk, err := acquire(t.Context(), "framework.NucleusUI.sdk.windows-x86_64.compile")
+		sdk, err := acquire(t.Context(), "framework.BitmeadowUI.sdk.windows-x86_64.compile")
 		if err != nil {
 			t.Fatal(err)
 		}
 		queued := make(chan error, 1)
 		ctx, cancel := context.WithCancel(t.Context())
 		go func() {
-			release, err := acquire(ctx, "framework.NucleusUI.release.windows-x86_64.compile")
+			release, err := acquire(ctx, "framework.BitmeadowUI.release.windows-x86_64.compile")
 			if err == nil {
 				release()
 			}

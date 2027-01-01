@@ -18,7 +18,7 @@ extension SessionTests {
         /// whole.
         @Test func theClipboardCrossesBetweenXAndWaylandClients() async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-xwayland-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-xwayland-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             func file(_ name: String) -> URL { scratch.appendingPathComponent(name) }
@@ -72,7 +72,7 @@ extension SessionTests {
         /// carries on, and the next X client starts the server again.
         @Test func theXServerStartsAgainAfterItExits() async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-xwayland-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-xwayland-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             let typed = scratch.appendingPathComponent("typed")
@@ -114,7 +114,7 @@ extension SessionTests {
         /// larger than its frame, and what it then draws shows unscaled.
         @Test func anXWindowLargerThanItsWorkAreaIsFittedToIt() async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-xwayland-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-xwayland-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             let reported = scratch.appendingPathComponent("size")
@@ -188,7 +188,7 @@ extension SessionTests {
         /// 64 KiB one piece of a transfer holds, and different wherever a
         /// piece could be lost, repeated or reordered.
         private static func text(marked mark: String) -> String {
-            (1...3_000).map { "\($0) \(mark) on the nucleus desktop\n" }.joined()
+            (1...3_000).map { "\($0) \(mark) on the bitmeadow desktop\n" }.joined()
         }
 
         /// Strike Enter once the window titled `title` holds keyboard focus.

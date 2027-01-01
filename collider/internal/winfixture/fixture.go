@@ -1,7 +1,7 @@
 // Package winfixture builds and runs a small program with everything the
 // Windows role's toolchains do for a product: C++ over the standard library,
 // Swift and C++ calling each other, Foundation, Swift concurrency and Swift
-// Testing, whose macros the compiler loads. It judges the role, not Nucleus,
+// Testing, whose macros the compiler loads. It judges the role, not Bitmeadow,
 // and runs under the checks the role's tests do: the C++ standard library's
 // own, in Swift and C++ alike.
 package winfixture

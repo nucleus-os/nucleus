@@ -2,10 +2,10 @@ import Foundation
 import Glibc
 import CompositorRenderRuntime
 import RenderServerTestSupport
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClient
 import WaylandClientDispatch
@@ -16,13 +16,13 @@ import WaylandProtocolTypes
 
 @MainActor
 @Suite(.serialized, .uiContext)
-struct NucleusDesktopTextInputWireTests {
+struct BitmeadowDesktopTextInputWireTests {
     @Test func discoveryWaitsForDependentBindsWhileServingOtherJobs() async throws {
         let fixture = try #require(WaylandRouterTestFixture())
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
-        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let client = try #require(BitmeadowDesktopConnection(connectedFileDescriptor: sockets[1]))
         var turns = 0
         var observedBind = false
         let ready = await client.bootstrap { fd, events in
@@ -46,7 +46,7 @@ struct NucleusDesktopTextInputWireTests {
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         defer { close(sockets[0]) }
-        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let client = try #require(BitmeadowDesktopConnection(connectedFileDescriptor: sockets[1]))
         let startup = Task { @MainActor in
             await client.bootstrap { _, _ in
                 // Cancel only the child at the event wait. The
@@ -65,7 +65,7 @@ struct NucleusDesktopTextInputWireTests {
         var sockets: [Int32] = [-1, -1]
         try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
         defer { close(sockets[0]) }
-        let client = try #require(NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+        let client = try #require(BitmeadowDesktopConnection(connectedFileDescriptor: sockets[1]))
         var disconnected = false
         let deadline = ContinuousClock.now + .seconds(5)
         let ready = await client.bootstrap { fd, events in
@@ -149,8 +149,8 @@ struct NucleusDesktopTextInputWireTests {
         let window = try peer.client.createWindow(
             configuration: .init(
                 title: "Fixture",
-                applicationID: "org.nucleus.fixture"))
-        var windowEvents: [NucleusDesktopWindowEvent] = []
+                applicationID: "cloud.bitmeadow.fixture"))
+        var windowEvents: [BitmeadowDesktopWindowEvent] = []
         window.onEvent = { windowEvents.append($0) }
         Peer.pump(fixture.runtime, client: peer.client)
         #expect(
@@ -189,7 +189,7 @@ struct NucleusDesktopTextInputWireTests {
         let window = try peer.client.createWindow(
             configuration: .init(
                 title: "Surface Tree",
-                applicationID: "org.nucleus.surface-tree"))
+                applicationID: "cloud.bitmeadow.surface-tree"))
         Peer.pump(fixture.runtime, client: peer.client)
         try #require(window.surface.presentationPermit != nil)
         let first = try peer.client.createSubsurface(
@@ -229,7 +229,7 @@ struct NucleusDesktopTextInputWireTests {
     @MainActor
     @discardableResult
     private static func pumpWaylandClient(
-        _ client: NucleusDesktopConnection
+        _ client: BitmeadowDesktopConnection
     ) -> Int32 {
         var descriptor = pollfd(fd: client.eventFD, events: Int16(POLLIN), revents: 0)
         guard unsafe poll(&descriptor, 1, 1) >= 0 else { return -1 }
@@ -248,9 +248,9 @@ struct NucleusDesktopTextInputWireTests {
 
     @MainActor
     @safe private final class Peer {
-        let client: NucleusDesktopConnection
-        let seat: NucleusDesktopSeat
-        let textInput: NucleusDesktopTextInput
+        let client: BitmeadowDesktopConnection
+        let seat: BitmeadowDesktopSeat
+        let textInput: BitmeadowDesktopTextInput
         let surface: WaylandProxy<WlSurfaceClient>
         let surfaceID: UInt
         let serverSurfaceID: UInt32
@@ -270,12 +270,12 @@ struct NucleusDesktopTextInputWireTests {
                 throw TextInputWireFailure.serverAttach
             }
             client = try #require(
-                NucleusDesktopConnection(
+                BitmeadowDesktopConnection(
                     connectedFileDescriptor: sockets[1]))
             Self.pump(runtime, client: client)
-            seat = try #require(NucleusDesktopSeat(client: client))
+            seat = try #require(BitmeadowDesktopSeat(client: client))
             guard
-                let createdTextInput = NucleusDesktopTextInput(
+                let createdTextInput = BitmeadowDesktopTextInput(
                     client: client,
                     seat: seat.protocolSeat)
             else { throw TextInputWireFailure.serverAttach }
@@ -295,13 +295,13 @@ struct NucleusDesktopTextInputWireTests {
 
         static func pump(
             _ runtime: WaylandRouterRuntime,
-            client: NucleusDesktopConnection,
+            client: BitmeadowDesktopConnection,
             cycles: Int = 32
         ) {
             for _ in 0..<cycles {
-                _ = NucleusDesktopTextInputWireTests.pumpWaylandClient(client)
+                _ = BitmeadowDesktopTextInputWireTests.pumpWaylandClient(client)
                 runtime.dispatchClientsNonBlocking()
-                _ = NucleusDesktopTextInputWireTests.pumpWaylandClient(client)
+                _ = BitmeadowDesktopTextInputWireTests.pumpWaylandClient(client)
             }
         }
     }
@@ -381,20 +381,20 @@ struct NucleusDesktopTextInputWireTests {
 
         static func pump(
             _ runtime: WaylandRouterRuntime,
-            app: NucleusDesktopConnection? = nil,
+            app: BitmeadowDesktopConnection? = nil,
             connection: WaylandConnection,
             cycles: Int = 32
         ) {
             for _ in 0..<cycles {
                 if let app {
-                    _ = NucleusDesktopTextInputWireTests.pumpWaylandClient(app)
+                    _ = BitmeadowDesktopTextInputWireTests.pumpWaylandClient(app)
                 }
-                _ = NucleusDesktopTextInputWireTests.pumpWaylandConnection(connection)
+                _ = BitmeadowDesktopTextInputWireTests.pumpWaylandConnection(connection)
                 runtime.dispatchClientsNonBlocking()
                 if let app {
-                    _ = NucleusDesktopTextInputWireTests.pumpWaylandClient(app)
+                    _ = BitmeadowDesktopTextInputWireTests.pumpWaylandClient(app)
                 }
-                _ = NucleusDesktopTextInputWireTests.pumpWaylandConnection(connection)
+                _ = BitmeadowDesktopTextInputWireTests.pumpWaylandConnection(connection)
             }
         }
 
@@ -541,7 +541,7 @@ struct NucleusDesktopTextInputWireTests {
             runtime.textInputSeat.snapshot?.cursorRectangle)
         let candidate = try #require(field.textInputCandidateGeometry)
         let expectedGeometry = try #require(
-            NucleusDesktopTextInput.wireRectangle(candidate.rect))
+            BitmeadowDesktopTextInput.wireRectangle(candidate.rect))
         #expect(
             appliedGeometry
                 == TextInputServerRectangle(
@@ -560,7 +560,7 @@ struct NucleusDesktopTextInputWireTests {
             let candidate = try #require(
                 field.textInputCandidateGeometry)
             let expected = try #require(
-                NucleusDesktopTextInput.wireRectangle(candidate.rect))
+                BitmeadowDesktopTextInput.wireRectangle(candidate.rect))
             #expect(
                 runtime.textInputSeat.snapshot?
                     .cursorRectangle

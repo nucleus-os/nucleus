@@ -13,10 +13,10 @@ void *_Nullable acquireCanvasTexture() noexcept;
 
 // Decode a PNG no larger than a thumbnail, whose bytes are read during the
 // call.
-nucleus::skia::RasterImage decodeWebPNG(std::span<const uint8_t> bytes [[clang::noescape]]) noexcept;
+bitmeadow::skia::RasterImage decodeWebPNG(std::span<const uint8_t> bytes [[clang::noescape]]) noexcept;
 
 // Draw into a WGPUTexture, which has to last until its recording is submitted.
-nucleus::skia::Surface wrapWebTexture(const void *_Nonnull texture) noexcept;
+bitmeadow::skia::Surface wrapWebTexture(const void *_Nonnull texture) noexcept;
 
 // Give the page's queue what was recorded since the last recording, or drop it.
 bool submitWebPaintings() noexcept;

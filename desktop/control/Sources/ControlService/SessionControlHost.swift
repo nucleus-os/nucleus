@@ -1,13 +1,13 @@
 import Foundation
 import Glibc
-import NucleusConfig
+import BitmeadowConfig
 package import ConfigService
 package import ControlProtocol
 import ControlTransport
-import NucleusPresentation
+import BitmeadowPresentation
 import IPCTransport
 package import LinuxReactor
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 package enum SessionControlHostFailure: Error, CustomStringConvertible {
     case socketDirectory(String)
@@ -385,7 +385,7 @@ package final class SessionControlHost {
     }
 
     private var configurationVersion: String {
-        "nucleus-configuration-schema \(NucleusConfiguration.currentVersion)"
+        "bitmeadow-configuration-schema \(BitmeadowConfiguration.currentVersion)"
     }
 
     private func publicConfigurationResponse(
@@ -645,7 +645,7 @@ package final class SessionControlHost {
     }
 
     private func diagnostic(_ value: String) {
-        let message = "nucleus-session: control: \(value)\n"
+        let message = "bitmeadow-session: control: \(value)\n"
         _ = message.withCString { unsafe write(STDERR_FILENO, $0, strlen($0)) }
     }
 }

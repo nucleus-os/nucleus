@@ -22,7 +22,7 @@ struct SurfaceOutput {
 /// content answers a transaction, but cannot change the transaction.
 @MainActor
 struct SurfaceScheduling {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     let pointerCursorSurface: PointerCursorSurface
     private let transactions: WindowTransactions
 

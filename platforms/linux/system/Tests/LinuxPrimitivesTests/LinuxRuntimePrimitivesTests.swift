@@ -75,12 +75,12 @@ import Testing
     @Test func sealedFilePublishesCompleteImmutableBytes() throws {
         let payload: [UInt8] = [1, 3, 5, 7, 9]
         let file = try LinuxSealedFile(
-            name: "nucleus-primitives-test",
+            name: "bitmeadow-primitives-test",
             bytes: payload)
         #expect(file.size == payload.count)
 
         file.withBorrowedDescriptor { borrowed in
-            #expect(nucleus_linux_memfd_is_immutable(borrowed.rawValue) == 1)
+            #expect(bitmeadow_linux_memfd_is_immutable(borrowed.rawValue) == 1)
             var result = [UInt8](repeating: 0, count: payload.count)
             let readCount = result.withUnsafeMutableBytes {
                 unsafe pread(

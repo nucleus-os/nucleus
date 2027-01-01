@@ -1,6 +1,6 @@
-import NucleusConfig
-import NucleusDiagnostics
-internal import NucleusSessionProtocol
+import BitmeadowConfig
+import BitmeadowDiagnostics
+internal import BitmeadowSessionProtocol
 
 #if canImport(Glibc)
 import Glibc
@@ -9,8 +9,8 @@ import Glibc
 /// Runs one native shell process against the inherited session contract.
 ///
 /// The executable target intentionally delegates its complete composition root
-/// here so loading `NucleusShell` loads exactly one first-party framework:
-/// `NucleusShellKit`.
+/// here so loading `BitmeadowShell` loads exactly one first-party framework:
+/// `BitmeadowShellKit`.
 @MainActor
 package func runShell() async -> Int32 {
     let socket: String?
@@ -41,7 +41,7 @@ package func runShell() async -> Int32 {
             throw ConfigurationChannelFailure.unexpectedPublication
         }
         for diagnostic in publication.diagnostics {
-            NucleusLogger(subsystem: "shell").error(
+            BitmeadowLogger(subsystem: "shell").error(
                 "config: \(diagnostic.message)")
         }
         try inheritedChannel.acknowledge(publication)
@@ -56,7 +56,7 @@ package func runShell() async -> Int32 {
             throw ShellWaylandConnectionFailure.invalidDescriptor("<missing>")
         }
     } catch {
-        NucleusLogger(subsystem: "shell").error(
+        BitmeadowLogger(subsystem: "shell").error(
             "invalid session readiness channel: \(error)")
         return 1
     }
@@ -78,7 +78,7 @@ package func runShell() async -> Int32 {
                 configurationChannel: configurationChannel,
                 policyChannel: policyChannel)
         else {
-            NucleusLogger(subsystem: "shell").error(
+            BitmeadowLogger(subsystem: "shell").error(
                 "could not connect to the compositor "
                     + "(WAYLAND_DISPLAY=\(socket ?? "<default>")) or bring up the render device")
             return 1
@@ -88,7 +88,7 @@ package func runShell() async -> Int32 {
         compositorLost = host.client.isCompositorDisconnected
     }
     if released != nil {
-        NucleusLogger(subsystem: "shell").error(
+        BitmeadowLogger(subsystem: "shell").error(
             "the shell host outlived its run: a reference cycle holds it")
     }
     return compositorLost ? SessionChildExit.compositorLost : 0

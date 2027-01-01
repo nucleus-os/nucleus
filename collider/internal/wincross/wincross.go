@@ -22,7 +22,7 @@ import (
 
 const (
 	// Directory is where the checkout holds the trees.
-	Directory = ".nucleus/windows-cross"
+	Directory = ".bitmeadow/windows-cross"
 	// Mount is where an action sees them, so that what a compile writes
 	// names no checkout.
 	Mount = "/windows"

@@ -1,4 +1,4 @@
-// NucleusInputC — first-party Clang importer façade over the upstream input
+// BitmeadowInputC — first-party Clang importer façade over the upstream input
 // device, session, and keyboard libraries Swift owns in the compositor runtime:
 // libinput (+ libudev) for device discovery and event extraction, libseat for
 // session/seat mediation, and libxkbcommon for keymap compilation and keyboard

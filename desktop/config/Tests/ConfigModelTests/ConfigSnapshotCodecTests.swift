@@ -1,9 +1,9 @@
-import NucleusConfig
+import BitmeadowConfig
 import Testing
 
 @Suite struct ConfigSnapshotCodecTests {
     @Test func resolvedSnapshotRoundTripsDeterministically() throws {
-        var configuration = NucleusConfiguration.defaults
+        var configuration = BitmeadowConfiguration.defaults
         configuration.outputs = [
             OutputConfig(
                 name: "DP-2",
@@ -15,16 +15,16 @@ import Testing
                 position: OutputPosition(x: 0, y: 0)),
         ]
 
-        let first = try NucleusConfigSnapshotCodec.encode(configuration)
-        let second = try NucleusConfigSnapshotCodec.encode(configuration)
+        let first = try BitmeadowConfigSnapshotCodec.encode(configuration)
+        let second = try BitmeadowConfigSnapshotCodec.encode(configuration)
 
         #expect(first == second)
-        #expect(try NucleusConfigSnapshotCodec.decode(first) == configuration)
+        #expect(try BitmeadowConfigSnapshotCodec.decode(first) == configuration)
     }
 
     @Test func malformedSnapshotIsRejected() {
         #expect(throws: (any Error).self) {
-            _ = try NucleusConfigSnapshotCodec.decode([0xff, 0x00])
+            _ = try BitmeadowConfigSnapshotCodec.decode([0xff, 0x00])
         }
     }
 }

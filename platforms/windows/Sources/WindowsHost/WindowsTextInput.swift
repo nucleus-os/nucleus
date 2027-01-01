@@ -5,7 +5,7 @@
 // its candidates at the client's caret.
 
 #if os(Windows)
-import NucleusUI
+import BitmeadowUI
 import WindowsTranslation
 import WinSDK
 

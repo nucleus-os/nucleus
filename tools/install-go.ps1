@@ -23,7 +23,7 @@ if (-not $checksum) {
     throw "collider: no Go distribution pinned for $Version on this host"
 }
 
-$parent = Join-Path $env:LOCALAPPDATA 'nucleus\collider\toolchains'
+$parent = Join-Path $env:LOCALAPPDATA 'bitmeadow\collider\toolchains'
 $install = Join-Path $parent "$Version-windows-amd64"
 $go = Join-Path $install 'bin\go.exe'
 if (-not (Test-Path -LiteralPath $go)) {

@@ -84,7 +84,7 @@ leaves the old or new file complete. A malformed value costs only itself.
 
 ## Phase 3 — Lifecycle and restoration
 
-NucleusApp reports active, inactive, background and terminating, for the
+BitmeadowApp reports active, inactive, background and terminating, for the
 application and each window. Termination can be deferred while work is saved, with
 a bound the host sets. Background is the last moment an application can
 count on, as on Android.

@@ -1,6 +1,6 @@
 import Foundation
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -276,7 +276,7 @@ extension SessionTests {
                 let names = session.connectorNames
                 try #require(names.count == 3 && session.displayNodes.count == 2)
                 let node = session.displayNodes[1]
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 @MainActor func open() -> Bool {
                     TestSession.holders(of: node).contains { $0.hasPrefix("\(compositor) ") }
                 }
@@ -335,7 +335,7 @@ extension SessionTests {
                 let names = session.connectorNames
                 try #require(names.count == 3 && session.displayNodes.count == 2)
                 let node = session.displayNodes[1]
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 @MainActor func open() -> Bool {
                     TestSession.holders(of: node).contains { $0.hasPrefix("\(compositor) ") }
                 }
@@ -384,7 +384,7 @@ extension SessionTests {
                 let color = DeviceLossTests.idleColor
                 let idle = try DeliveryClient(
                     session, width: 560, height: 400, verifyPixels: false, fill: color)
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 let name = try #require(try session.outputs().first?.name)
                 var output = try #require(try session.outputs().first?.id)
                 try await session.awaitQuiet(output)
@@ -441,7 +441,7 @@ extension SessionTests {
                         \(shown): \(capture.keep(named: "outputs-last-\(round)"))
                         """)
                 }
-                #expect(session.processID(of: "NucleusCompositor") == compositor)
+                #expect(session.processID(of: "BitmeadowCompositor") == compositor)
                 withExtendedLifetime(idle) {}
             }
         }

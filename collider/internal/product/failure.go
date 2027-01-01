@@ -16,7 +16,7 @@ import (
 // A failure record tells the other jobs of one hosted run that the job naming
 // a task could not produce it, so a job awaiting its product stops waiting.
 // It is tagged by run attempt and key, so a retried attempt waits afresh.
-const failureType = "application/vnd.nucleus.task-failure"
+const failureType = "application/vnd.bitmeadow.task-failure"
 
 var runPattern = regexp.MustCompile(`^[0-9]+-[0-9]+$`)
 
@@ -44,7 +44,7 @@ func MarkFailed(ctx context.Context, target oras.Target, run, key, reason string
 	}
 	manifest := oci.Manifest{
 		MediaType: oci.MediaTypeImageManifest, ArtifactType: failureType, Config: config,
-		Layers: []oci.Descriptor{}, Annotations: map[string]string{"dev.nucleus.collider.reason": reason},
+		Layers: []oci.Descriptor{}, Annotations: map[string]string{"cloud.bitmeadow.collider.reason": reason},
 	}
 	manifest.SchemaVersion = 2
 	data, err := json.Marshal(manifest)
@@ -78,5 +78,5 @@ func Failed(ctx context.Context, target oras.ReadOnlyTarget, run, key string) (s
 	if err := json.Unmarshal(data, &manifest); err != nil || manifest.ArtifactType != failureType {
 		return "", false, fmt.Errorf("%s is not a failure record", tag)
 	}
-	return manifest.Annotations["dev.nucleus.collider.reason"], true, nil
+	return manifest.Annotations["cloud.bitmeadow.collider.reason"], true, nil
 }

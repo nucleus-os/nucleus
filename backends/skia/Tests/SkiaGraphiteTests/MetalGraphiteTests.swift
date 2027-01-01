@@ -11,18 +11,18 @@ import Testing
 @safe @Suite struct MetalGraphiteTests {
     let device: any MTLDevice
     let queue: any MTLCommandQueue
-    let context: nucleus.skia.GraphiteContext
-    let recorder: nucleus.skia.Recorder
+    let context: bitmeadow.skia.GraphiteContext
+    let recorder: bitmeadow.skia.Recorder
 
     init() throws {
         device = try #require(MTLCreateSystemDefaultDevice())
         queue = try #require(device.makeCommandQueue())
-        var descriptor = unsafe nucleus.skia.MetalContextDescriptor()
+        var descriptor = unsafe bitmeadow.skia.MetalContextDescriptor()
         unsafe descriptor.device = UnsafeRawPointer(
             Unmanaged.passUnretained(device as AnyObject).toOpaque())
         unsafe descriptor.queue = UnsafeRawPointer(
             Unmanaged.passUnretained(queue as AnyObject).toOpaque())
-        unsafe context = nucleus.skia.makeGraphiteMetalContext(descriptor)
+        unsafe context = bitmeadow.skia.makeGraphiteMetalContext(descriptor)
         try #require(unsafe context.isValid(), "Graphite rejected the Metal device")
         unsafe recorder = context.makeRecorder()
         try #require(unsafe recorder.isValid())
@@ -119,8 +119,8 @@ import Testing
 
     private func point(
         _ event: any MTLSharedEvent, _ value: UInt64
-    ) -> nucleus.skia.MetalEventPoint {
-        var point = unsafe nucleus.skia.MetalEventPoint()
+    ) -> bitmeadow.skia.MetalEventPoint {
+        var point = unsafe bitmeadow.skia.MetalEventPoint()
         unsafe point.event = UnsafeRawPointer(
             Unmanaged.passUnretained(event as AnyObject).toOpaque())
         unsafe point.value = value
@@ -135,8 +135,8 @@ import Testing
         return try #require(device.makeTexture(descriptor: descriptor))
     }
 
-    private func describe(_ texture: any MTLTexture) -> nucleus.skia.MetalTextureDescriptor {
-        var descriptor = unsafe nucleus.skia.MetalTextureDescriptor()
+    private func describe(_ texture: any MTLTexture) -> bitmeadow.skia.MetalTextureDescriptor {
+        var descriptor = unsafe bitmeadow.skia.MetalTextureDescriptor()
         unsafe descriptor.texture = UnsafeRawPointer(
             Unmanaged.passUnretained(texture as AnyObject).toOpaque())
         unsafe descriptor.width = Int32(texture.width)
@@ -157,7 +157,7 @@ import Testing
         return true
     }
 
-    private func read(_ surface: nucleus.skia.Surface) -> [UInt8]? {
+    private func read(_ surface: bitmeadow.skia.Surface) -> [UInt8]? {
         let width = Int(unsafe surface.width())
         let height = Int(unsafe surface.height())
         let readback = unsafe context.beginSurfaceReadbackRGBA(surface)
@@ -182,8 +182,8 @@ import Testing
 
     private func color(
         _ r: Float, _ g: Float, _ b: Float, _ a: Float
-    ) -> nucleus.skia.Color {
-        var value = nucleus.skia.Color()
+    ) -> bitmeadow.skia.Color {
+        var value = bitmeadow.skia.Color()
         value.r = r
         value.g = g
         value.b = b
@@ -193,8 +193,8 @@ import Testing
 
     private func rect(
         _ x: Float, _ y: Float, _ width: Float, _ height: Float
-    ) -> nucleus.skia.RectF {
-        var value = nucleus.skia.RectF()
+    ) -> bitmeadow.skia.RectF {
+        var value = bitmeadow.skia.RectF()
         value.x = x
         value.y = y
         value.width = width

@@ -51,7 +51,7 @@ func toolchainCommand() *cobra.Command {
 			"`collider toolchain swift-format lint` is how the hygiene check formats.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			host, err := role.Host()
 			if err != nil {
 				return err

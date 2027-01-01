@@ -27,7 +27,7 @@ const (
 )
 
 func Flags(resources string) []string {
-	return []string{"-D", "NUCLEUS_WASM_PTHREADS", "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory", "-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk", Sysroot, "-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object", "-avoid-emit-module-source-info"}
+	return []string{"-D", "BITMEADOW_WASM_PTHREADS", "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory", "-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk", Sysroot, "-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Bitmeadow", "-whole-module-optimization", "-O", "-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object", "-avoid-emit-module-source-info"}
 }
 
 // Trace is the directory of the trace bridge, whose headers the UI imports
@@ -60,7 +60,7 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 
 func (m Modules) Task(name string) task.Task {
 	needs := []string{webcompiler.Name, websdk.Name}
-	names := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"}, m.GPU)
+	names := slices.Concat(m.Frame, m.UI, []string{"BitmeadowUI"}, m.App, []string{"Bitmeadow"}, m.GPU)
 	needs = append(needs, webport.Name)
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
 	paths := append(m.Headers(), secure, trace)
@@ -71,8 +71,8 @@ func (m Modules) Task(name string) task.Task {
 		paths = m.Headers()
 	}
 	sources := func(root, n string) ([]string, error) {
-		if n == "Nucleus" {
-			return []string{root + "/" + m.Path(n) + "/Nucleus.swift"}, nil
+		if n == "Bitmeadow" {
+			return []string{root + "/" + m.Path(n) + "/Bitmeadow.swift"}, nil
 		}
 		return m.Sources(root, n)
 	}

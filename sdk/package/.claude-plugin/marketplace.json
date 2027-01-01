@@ -1,12 +1,12 @@
 {
-  "name": "nucleus-os",
-  "owner": { "name": "Nucleus" },
-  "description": "Agent skills for building on the Nucleus SDK.",
+  "name": "bitmeadowhq",
+  "owner": { "name": "Bitmeadow" },
+  "description": "Agent skills for building on the Bitmeadow SDK.",
   "plugins": [
     {
-      "name": "nucleus-sdk",
+      "name": "bitmeadow-sdk",
       "source": ".",
-      "description": "Building apps and games on the Nucleus SDK: setup, NucleusUI, and engine frames in a window."
+      "description": "Building apps and games on the Bitmeadow SDK: setup, BitmeadowUI, and engine frames in a window."
     }
   ]
 }

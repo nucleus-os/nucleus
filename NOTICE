@@ -1,8 +1,8 @@
-Nucleus
+Bitmeadow
 Copyright 2026 Noesis Reality LLC
 
-The platform is licensed under Apache-2.0. NucleusCompositor, NucleusShell
-and NucleusShellPamHelper are GPL-3.0-only. This covers original sources
+The platform is licensed under Apache-2.0. BitmeadowCompositor, BitmeadowShell
+and BitmeadowShellPamHelper are GPL-3.0-only. This covers original sources
 in desktop/compositor/, except its tools/ directory, and desktop/shell/.
 See the LICENSE and NOTICE in each product directory for details.
 

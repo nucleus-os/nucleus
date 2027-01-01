@@ -1,7 +1,7 @@
 package import CompositorServer
 package import CompositorWindowManager
-package import NucleusConfig
-package import NucleusSessionMessages
+package import BitmeadowConfig
+package import BitmeadowSessionMessages
 
 /// Complete server-policy graph. It contains no shell UI or shell service.
 @MainActor
@@ -11,7 +11,7 @@ package final class CompositorPolicyServices {
     package let policy: CompositorPolicyService
 
     package init(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         windowManager: WindowManager,
         binds: [KeyBind] = DefaultBinds.table,
         configurationEpoch: ConfigurationServiceEpoch =

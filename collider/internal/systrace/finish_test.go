@@ -206,8 +206,8 @@ func TestReportsKeepTheirFieldsAtTheSameInstant(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.pftrace")
 	snapshot := snapshotPacket(map[uint64]uint64{clockBoottime: 1050, clockMonotonic: 50})
 	original := append(slices.Clone(snapshot), printPacket(
-		"nucleus-report|7|100|GPU|pass|serial=9007199254740993|pass=2|elapsed_ns=0\n",
-		"nucleus-report|7|100|GPU|pass|serial=9007199254740993|pass=1|elapsed_ns=4",
+		"bitmeadow-report|7|100|GPU|pass|serial=9007199254740993|pass=2|elapsed_ns=0\n",
+		"bitmeadow-report|7|100|GPU|pass|serial=9007199254740993|pass=1|elapsed_ns=4",
 	)...)
 	if err := os.WriteFile(path, original, 0o600); err != nil {
 		t.Fatal(err)
@@ -248,11 +248,11 @@ func TestFinishingPlacesMarkedIntervalsAsNestedSlices(t *testing.T) {
 	snapshot := snapshotPacket(map[uint64]uint64{clockBoottime: 1050, clockMonotonic: 50})
 	original := append(slices.Clone(snapshot), printPacket(
 		"B|7|frame",
-		"nucleus-interval|7|GPU|100|200|composite output 1\n",
-		"nucleus-interval|7|GPU|120|150|nested",
-		"nucleus-interval|7|GPU|180|260|overlapping",
-		"nucleus-interval|7|GPU|300|400|later",
-		"nucleus-interval|9|GPU|100|200|another process",
+		"bitmeadow-interval|7|GPU|100|200|composite output 1\n",
+		"bitmeadow-interval|7|GPU|120|150|nested",
+		"bitmeadow-interval|7|GPU|180|260|overlapping",
+		"bitmeadow-interval|7|GPU|300|400|later",
+		"bitmeadow-interval|9|GPU|100|200|another process",
 	)...)
 	if err := os.WriteFile(path, original, 0o644); err != nil {
 		t.Fatal(err)

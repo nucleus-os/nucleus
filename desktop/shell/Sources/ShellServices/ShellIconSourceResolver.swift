@@ -1,5 +1,5 @@
 import ThemeAssetIO
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Bounded icon lookup whose filesystem work runs only on ThemeAssetIO workers.
 package final class ShellIconSourceResolver: Sendable {
@@ -20,7 +20,7 @@ package final class ShellIconSourceResolver: Sendable {
     package init(themeName: String = "hicolor", roots: [String]? = nil) {
         let capturedRoots = roots ?? IconThemeResolver.defaultRoots()
         io = BoundedThemeAssetIO(
-            label: "dev.nucleus.theme-icons",
+            label: "cloud.bitmeadow.theme-icons",
             maximumPending: 256,
             maximumConcurrent: 2,
             maximumCompletedEntries: 4_096

@@ -1,7 +1,7 @@
 // Linear transfer destination for a display on another device.
 #if os(Linux)
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 package import DmaBufLayout
 package import Vulkan
 internal import VulkanC
@@ -46,7 +46,7 @@ internal import VulkanC
         drmFormat: UInt32,
         modifiers: [UInt64]
     ) -> (exported: ExportedDmaBufImage, image: VkOwnedImageBox)? {
-        let log = NucleusLogger(subsystem: "vulkan-export")
+        let log = BitmeadowLogger(subsystem: "vulkan-export")
         let format = vulkanFormatForDrm(drmFormat)
         guard
             let allocated = VulkanDmaBuf.allocate(

@@ -14,7 +14,7 @@ import CompositorServerTypes
 
 @unsafe import Glibc
 @unsafe import CompositorXcbC
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 /// The Wayland selection while an X client owns the X selection.
 @MainActor
@@ -51,7 +51,7 @@ final class XwaylandSelectionSource: SelectionSource {
     private let dataDevice: any ClipboardSelection
     /// Whether an X window holds the seat's keyboard focus.
     private let xWindowFocused: @MainActor () -> Bool
-    private let log = NucleusLogger(subsystem: "xwm")
+    private let log = BitmeadowLogger(subsystem: "xwm")
 
     /// The window that owns the X selection for a Wayland source.
     private let window: xcb_window_t
@@ -155,7 +155,7 @@ final class XwaylandSelectionSource: SelectionSource {
             unsafe self.io.write { [atoms = self.atoms] conn in
                 _ = unsafe xcb_convert_selection(
                     conn, id, atoms[.CLIPBOARD],
-                    atoms[.TARGETS], atoms[._NUCLEUS_SELECTION], time)
+                    atoms[.TARGETS], atoms[._BITMEADOW_SELECTION], time)
             }
         }
     }
@@ -171,7 +171,7 @@ final class XwaylandSelectionSource: SelectionSource {
     func selectionNotify(_ event: xcb_selection_notify_event_t) -> Bool {
         guard event.requestor == targetWindow else { return false }
         guard event.target == atoms[.TARGETS] else { return true }
-        if event.property == atoms[._NUCLEUS_SELECTION] { adoptOwnerTargets(event.requestor) }
+        if event.property == atoms[._BITMEADOW_SELECTION] { adoptOwnerTargets(event.requestor) }
         retireTargetWindow()
         return true
     }
@@ -181,7 +181,7 @@ final class XwaylandSelectionSource: SelectionSource {
         let revision = selectionRevision
         unsafe io.request({ [window, atoms] in
             unsafe XSelectionAtoms.targets(
-                $0, window: window, property: atoms[._NUCLEUS_SELECTION], deletes: true,
+                $0, window: window, property: atoms[._BITMEADOW_SELECTION], deletes: true,
                 atoms: atoms)
         }) { [weak self] listed in
             guard let self, self.selectionRevision == revision,

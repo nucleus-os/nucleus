@@ -1,12 +1,12 @@
-# Nucleus Shell Architecture
+# Bitmeadow Shell Architecture
 
 ## Invariant
 
-`nucleus-shell` is an out-of-process native Swift Wayland shell. Product code
-imports public `NucleusUI`; the runtime owns Wayland roles, platform services,
+`bitmeadow-shell` is an out-of-process native Swift Wayland shell. Product code
+imports public `BitmeadowUI`; the runtime owns Wayland roles, platform services,
 input translation, scene publication, Vulkan presentation, and lifecycle. The
 shell contains no JavaScript execution path. The [NitroUI evaluation](nitroui-shell-plan.md)
-proposes React orchestration over these same native NucleusUI views,
+proposes React orchestration over these same native BitmeadowUI views,
 including specialized components authored directly in Swift.
 
 ## Ownership graph
@@ -16,7 +16,7 @@ ShellProduct
   Swift views + typed state + typed user actions
                   │
                   ▼
-             NucleusUI
+             BitmeadowUI
                   │
                   ▼
 ShellRuntime.NativeSurfaceRegistry
@@ -31,7 +31,7 @@ WindowClientRender
 ```
 
 The shell and ordinary Linux applications each create a
-`NucleusDesktopHost` and a render wake sink. The shell supplies its
+`BitmeadowDesktopHost` and a render wake sink. The shell supplies its
 private Wayland descriptor and awaits [registry discovery](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
 inside its main loop. `ShellHost` continues with the same reactor.
 The [session contract](../session/bitmeadow-session-contract.md#shell-selection-and-recovery)
@@ -51,18 +51,18 @@ Product actions return as typed commands; no serialization bridge sits inside
 the process.
 
 `NativeSurfaceRegistry` is the single lifecycle owner behind layer-shell and
-session-lock roles. It associates a Wayland surface with a NucleusUI `Window`,
+session-lock roles. It associates a Wayland surface with a BitmeadowUI `Window`,
 registers input, maintains logical/pixel geometry and scale, owns the render
 presenter identifier, and removes all of them in reverse order.
 
 `WindowScenePublicationContext` supplies the authoritative semantic and visual
 contexts. The reactor publishes that scene on explicit state or animation
-demand, then `NucleusWindowClientRenderEngine` renders each configured surface's buffer presenter. Clock,
+demand, then `BitmeadowWindowClientRenderEngine` renders each configured surface's buffer presenter. Clock,
 input-repeat, tooltip, service, authentication, and presentation deadlines are
 folded into the reactor wait plan; idle operation does not redraw periodically.
 
 The lock screen uses the same native scene and surface registry as the bar. PAM
-runs in `NucleusShellPamHelper`, keeping arbitrary PAM modules outside the
+runs in `BitmeadowShellPamHelper`, keeping arbitrary PAM modules outside the
 Wayland/Vulkan shell process.
 
 The shell publishes at the earliest due target. The [application render owner](../../../platforms/linux/window-client/Sources/WindowClientRender/RenderOwner.swift)

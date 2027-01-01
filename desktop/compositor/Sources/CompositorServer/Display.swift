@@ -1,7 +1,7 @@
 import Glibc
 package import CompositorServerTypes
-package import NucleusGraphics
-package import NucleusRendering
+package import BitmeadowGraphics
+package import BitmeadowRendering
 
 package typealias DisplayID = UInt64
 package typealias SpaceID = UInt32

@@ -1,4 +1,4 @@
-# Nucleus GPU platform plan
+# Bitmeadow GPU platform plan
 
 Status: active. Phase 1 is complete within system architecture Phase 9.
 Phase 2 is active. Direct Vulkan drawing and Linux Slang packaging came
@@ -43,7 +43,7 @@ need a consumer.
 
 ## Phase 1 — Establish the general GPU surface
 
-Complete. NucleusGPU re-exports GPUMath, GPUCore, GPUProfile and,
+Complete. BitmeadowGPU re-exports GPUMath, GPUCore, GPUProfile and,
 on macOS, GPUMetal. The caller provides a library or source. Profiling
 uses `GPU_PROFILE` and `GPU_PIPELINE_STATS`. The native device owns its
 queue and holds resources until completion. Metal allocation generations

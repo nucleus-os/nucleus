@@ -1,8 +1,8 @@
 package import FrameExecution
-import NucleusDiagnostics
-internal import NucleusGraphics
-package import NucleusPresentation
-internal import NucleusRendering
+import BitmeadowDiagnostics
+internal import BitmeadowGraphics
+package import BitmeadowPresentation
+internal import BitmeadowRendering
 package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -182,7 +182,7 @@ extension RenderCore {
                 labels += unsafe driver.context.takeOnDemandPipelineLabels().map { String($0) }
             }
             for label in labels {
-                NucleusLogger(subsystem: "renderer").warning(
+                BitmeadowLogger(subsystem: "renderer").warning(
                     "output \(outputID) frame \(serial) compiled a pipeline: \(label)")
             }
         }
@@ -254,10 +254,10 @@ extension RenderCore {
             case .exhausted where !isLost && error.isContextUsable: return .failed(.exhausted)
             case .exhausted, .outdated: break
             case .unsupported(let content):
-                NucleusLogger(subsystem: "renderer").error(
+                BitmeadowLogger(subsystem: "renderer").error(
                     "\(what()): the composer cannot draw \(content)")
             case .device(let failure):
-                NucleusLogger(subsystem: "renderer").error(
+                BitmeadowLogger(subsystem: "renderer").error(
                     "\(what()): the composer failed: \(failure)")
             }
             guard isLost || !error.isContextUsable else { return .failed(.recording) }
@@ -334,19 +334,19 @@ extension RenderCore {
             telemetry.paintInPlaceCount = work.inPlace
         }
         if Trace.enabled, let storage = frameDriver?.storage {
-            Trace.plot("swift.nucleus.renderer.image_bytes", storage.heldBytes)
-            Trace.plot("swift.nucleus.renderer.image_retiring_bytes", storage.retiringBytes)
-            Trace.plot("swift.nucleus.renderer.image_evictions", storage.evictions)
-            Trace.plot("swift.nucleus.renderer.image_refusals", storage.refusals)
-            Trace.plot("swift.nucleus.renderer.image_shortages", storage.shortages)
+            Trace.plot("swift.bitmeadow.renderer.image_bytes", storage.heldBytes)
+            Trace.plot("swift.bitmeadow.renderer.image_retiring_bytes", storage.retiringBytes)
+            Trace.plot("swift.bitmeadow.renderer.image_evictions", storage.evictions)
+            Trace.plot("swift.bitmeadow.renderer.image_refusals", storage.refusals)
+            Trace.plot("swift.bitmeadow.renderer.image_shortages", storage.shortages)
         }
-        Trace.plot("swift.nucleus.renderer.paint_repaints", telemetry.paintRepaintCount)
+        Trace.plot("swift.bitmeadow.renderer.paint_repaints", telemetry.paintRepaintCount)
         Trace.plot(
-            "swift.nucleus.renderer.paint_partial_repaints", telemetry.partialPaintRepaintCount)
-        Trace.plot("swift.nucleus.renderer.paint_full_repaints", telemetry.fullPaintRepaintCount)
-        Trace.plot("swift.nucleus.renderer.paints_in_place", telemetry.paintInPlaceCount)
-        Trace.plot("swift.nucleus.renderer.damage_regions", telemetry.damageRectCount)
-        Trace.plot("swift.nucleus.renderer.damage_pixels", telemetry.damagePixelCount)
+            "swift.bitmeadow.renderer.paint_partial_repaints", telemetry.partialPaintRepaintCount)
+        Trace.plot("swift.bitmeadow.renderer.paint_full_repaints", telemetry.fullPaintRepaintCount)
+        Trace.plot("swift.bitmeadow.renderer.paints_in_place", telemetry.paintInPlaceCount)
+        Trace.plot("swift.bitmeadow.renderer.damage_regions", telemetry.damageRectCount)
+        Trace.plot("swift.bitmeadow.renderer.damage_pixels", telemetry.damagePixelCount)
         telemetry.clientCommitToRenderNs = commitAges
         telemetry.oldestCommitToRenderNs = commitAges.max() ?? 0
         telemetry.treeSnapshotNs = prepared.publicationNs
@@ -627,7 +627,7 @@ extension RenderCore {
         let acquireStarted = telemetryClock.now
         guard let target = backend.acquireTarget(outputID) else { return failed(.acquisition) }
         outputAcquisitionCount &+= 1
-        Trace.plot("swift.nucleus.renderer.output_acquisitions", outputAcquisitionCount)
+        Trace.plot("swift.bitmeadow.renderer.output_acquisitions", outputAcquisitionCount)
         let recordStarted = telemetryClock.now
         let composed: ComposedFrame
         var telemetry: RenderFrameTelemetry

@@ -187,7 +187,7 @@ Separate task identity from permission to reuse a result. Scope cache
 lookups, scratch trees, run history, cleanup, credentials and remote stores
 to their project and trust policy. Include all output-affecting inputs in
 the key, including project recipes and delegated tool inputs. Retain the
-[product store](collider-architecture.md#product-store) rules for Nucleus.
+[product store](collider-architecture.md#product-store) rules for Bitmeadow.
 No other project inherits its publisher, proof policy or remote endpoint.
 Allow local-only operation. Require explicit verified acquisition for
 dependencies distributed across projects.

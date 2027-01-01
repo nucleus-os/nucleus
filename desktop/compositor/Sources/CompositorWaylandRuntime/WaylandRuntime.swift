@@ -3,7 +3,7 @@
 // pump it, author scene frames, and report presentation. These are ordinary Swift calls, NOT C-ABI
 // entry points — the genuine process entry is a type-checked `@c` implementation
 // in the executable. The router
-// graph (RouterHost, NucleusWaylandRouter, the protocol impls) stays internal to this module; this
+// graph (RouterHost, BitmeadowWaylandRouter, the protocol impls) stays internal to this module; this
 // facade is the only way in, so the exe never touches the runtime's internals. Every entry runs on
 // the compositor's main actor (the loop drives them on that thread) and crosses only Sendable values.
 
@@ -33,7 +33,7 @@ package final class WaylandRuntime {
     /// Build the router graph over `server`, authoring its scene through
     /// `author`. Returns nil when the Wayland display cannot be created.
     package init?(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         windowManager: WindowManager,
         author: WindowSceneAuthor,
         diagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics()

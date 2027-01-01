@@ -1,6 +1,6 @@
 import Foundation
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -23,7 +23,7 @@ extension SessionTests {
             static let leftAlt: UInt16 = 56
             static let left: UInt16 = 105
             static let enter: UInt16 = 28
-            /// The letters of "nucleus".
+            /// The letters of "bitmeadow".
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
 
@@ -63,7 +63,7 @@ extension SessionTests {
 
         @Test func typedTextReachesTheFocusedClient() async throws {
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-typed-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-typed-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             try await TestSession.run(configuration: Self.configuration) { session in
                 _ = try Kitty.launch(
@@ -77,10 +77,10 @@ extension SessionTests {
                 var typed = ""
                 while Date() < deadline {
                     typed = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                    if typed == "nucleus\n" { break }
+                    if typed == "bitmeadow\n" { break }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                #expect(typed == "nucleus\n", "kitty's shell read \(typed.debugDescription)")
+                #expect(typed == "bitmeadow\n", "kitty's shell read \(typed.debugDescription)")
             }
         }
 

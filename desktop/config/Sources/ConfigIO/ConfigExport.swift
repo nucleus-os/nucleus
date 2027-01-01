@@ -1,5 +1,5 @@
 import Foundation
-package import NucleusConfig
+package import BitmeadowConfig
 
 /// Writes resolved configuration back out as JSON.
 ///
@@ -12,7 +12,7 @@ package enum ConfigExport {
     /// Deterministically ordered, indented JSON with snake_case keys — the same
     /// spelling the loader accepts.
     package static func json(
-        _ configuration: NucleusConfiguration
+        _ configuration: BitmeadowConfiguration
     ) throws -> String {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase

@@ -44,14 +44,14 @@ package final class CompositorGesturePolicy {
     private static let pinchCommitScaleIn = 0.75
     private static let pinchCommitScaleOut = 1.25
 
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private var capturedSequences: Set<NormalizedGestureSequence> = []
     private var activeGesture: ActiveGesture?
     private var overviewByOutput: [DisplayID: CompositorOverviewKind] = [:]
 
     package var overviewSink: OverviewSink?
 
-    package init(server: NucleusCompositorServer) {
+    package init(server: BitmeadowCompositorServer) {
         self.server = server
     }
 

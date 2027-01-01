@@ -14,8 +14,8 @@
 
 package import Layers
 package import RenderModel
-import NucleusComposition
-import NucleusGraphics
+import BitmeadowComposition
+import BitmeadowGraphics
 
 package enum RenderTransactionLowering {
     /// Lower one committed layers transaction into a render-model transaction
@@ -208,7 +208,7 @@ package enum RenderTransactionLowering {
     }
 
     private static func lowerAnimationKeyPath(
-        _ keyPath: NucleusComposition.LayerAnimationKeyPath
+        _ keyPath: BitmeadowComposition.LayerAnimationKeyPath
     ) -> RenderModel.RenderAnimationKeyPath? {
         switch keyPath {
         case .none: nil
@@ -493,7 +493,7 @@ package enum RenderTransactionLowering {
                 blurRadius: renderFloat(shadow.blurRadius),
                 spreadRadius: 0,
                 cornerRadius: renderFloat(shadow.cornerRadius),
-                color: NucleusGraphics.Color(
+                color: BitmeadowGraphics.Color(
                     r: shadow.color.r,
                     g: shadow.color.g,
                     b: shadow.color.b,

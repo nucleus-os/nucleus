@@ -1,5 +1,5 @@
 package import FrameExecution
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import WebGPUC
 
 /// A `WGPUTexture` that frames draw into or sample.

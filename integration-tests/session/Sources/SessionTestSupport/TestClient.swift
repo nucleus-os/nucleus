@@ -22,18 +22,18 @@ package final class TestClient {
         logFile = log
     }
 
-    /// Another compositor has no Nucleus launch connection. Give the
+    /// Another compositor has no Bitmeadow launch connection. Give the
     /// application the same graphical slice and tie it to the test unit.
     package static func onExistingDisplay(
         _ socket: String, executable: String, arguments: [String],
         run: (TestClient) async throws -> Void
     ) async throws {
         let manager = try SystemdUserManager()
-        let runner = nucleus_session_pidfd_open(getpid())
+        let runner = bitmeadow_session_pidfd_open(getpid())
         guard runner >= 0 else { throw TestSessionFailure("opening test pidfd: errno \(errno)") }
         defer { _ = close(runner) }
         let owner = try manager.unit(ofProcess: runner)
-        let name = "app-nucleus-display-test@\(UUID().uuidString).service"
+        let name = "app-bitmeadow-display-test@\(UUID().uuidString).service"
         let log = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".log")
         try Data().write(to: log, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: log) }
@@ -41,7 +41,7 @@ package final class TestClient {
         environment["WAYLAND_DISPLAY"] = socket
         _ = try manager.start(
             .init(
-                name: name, description: "Nucleus window timing",
+                name: name, description: "Bitmeadow window timing",
                 role: .application(partOf: owner.name),
                 slice: "app-graphical.slice", executable: executable,
                 arguments: [executable] + arguments,
@@ -90,7 +90,7 @@ package final class TestClient {
     /// through a pidfd whose process it verified, after opening it, runs in
     /// the client's unit, so a stale process ID never reaches another process.
     package func signal(_ signal: Int32) throws {
-        let descriptor = nucleus_session_pidfd_open(processID)
+        let descriptor = bitmeadow_session_pidfd_open(processID)
         guard descriptor >= 0 else {
             throw TestSessionFailure("opening \(executable)'s pidfd failed: errno \(errno)")
         }
@@ -102,7 +102,7 @@ package final class TestClient {
             throw TestSessionFailure(
                 "process \(processID) is not \(unit)'s: its cgroup is \(membership)")
         }
-        guard nucleus_session_pidfd_send_signal(descriptor, signal) == 0 else {
+        guard bitmeadow_session_pidfd_send_signal(descriptor, signal) == 0 else {
             throw TestSessionFailure("signalling \(executable) failed: errno \(errno)")
         }
     }

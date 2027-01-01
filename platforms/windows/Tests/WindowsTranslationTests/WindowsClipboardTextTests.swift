@@ -1,4 +1,4 @@
-// Text between NucleusUI and the Windows clipboard's CF_UNICODETEXT.
+// Text between BitmeadowUI and the Windows clipboard's CF_UNICODETEXT.
 
 import Testing
 import WindowsTranslation

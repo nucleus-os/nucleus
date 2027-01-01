@@ -81,12 +81,12 @@ struct TabletV2WireTests {
         let padID = TabletDeviceID(rawValue: 501)
         let tablet = TabletDeviceDescriptor(
             id: tabletID, groupID: 900,
-            name: "Nucleus test tablet", vendorID: 0x1234, productID: 0x5678,
+            name: "Bitmeadow test tablet", vendorID: 0x1234, productID: 0x5678,
             path: "/dev/input/event-test-tablet")
         let pad = TabletPadDescriptor(
             device: TabletDeviceDescriptor(
                 id: padID, groupID: 900,
-                name: "Nucleus test pad", vendorID: 0x1234, productID: 0x5679,
+                name: "Bitmeadow test pad", vendorID: 0x1234, productID: 0x5679,
                 path: "/dev/input/event-test-pad"),
             buttonCount: 2, ringCount: 0, stripCount: 0, dialCount: 0,
             groups: [

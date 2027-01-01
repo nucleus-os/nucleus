@@ -1,6 +1,6 @@
 import Glibc
 import LinuxDBus
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
@@ -293,7 +293,7 @@ struct AtSPIServiceLiveTests {
             signature: "s",
             arguments: [AtSPIInterface.application])
         #expect(applicationProperties.status == 0)
-        #expect(applicationProperties.standardOutput.contains("NucleusUI"))
+        #expect(applicationProperties.standardOutput.contains("BitmeadowUI"))
         let applicationAddress = try liveCall(
             path: AtSPIExportModel.rootPath,
             interface: AtSPIInterface.application,
@@ -687,7 +687,7 @@ struct AtSPIServiceLiveTests {
         try #require(listener >= 0)
         defer { close(listener) }
         // An abstract name follows a zero byte and leaves no file behind.
-        let name = "nucleus-unanswering-bus-\(getpid())-\(variable)"
+        let name = "bitmeadow-unanswering-bus-\(getpid())-\(variable)"
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { path in
@@ -726,7 +726,7 @@ struct AtSPIServiceLiveTests {
     @Test func initialBusAbsenceRecoversWithoutRecreatingService() throws {
         let environment = ScopedEnvironmentVariable(
             name: "AT_SPI_BUS_ADDRESS",
-            value: "unix:path=/tmp/nucleus-missing-at-spi-bus-\(getpid())")
+            value: "unix:path=/tmp/bitmeadow-missing-at-spi-bus-\(getpid())")
         defer { environment.restore() }
         let baseline = AtSPIService.liveResourceCounts
         let service = AtSPIService(applicationName: "LateBusTests")

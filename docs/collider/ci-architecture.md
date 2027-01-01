@@ -30,7 +30,7 @@ one version is promoted from them.
   and Android task, offline in a root of the [Linux environment's](collider-architecture.md#linux-environment)
   pinned trees. The runner's own compilers, SDKs, Java and Android NDK are
   outside every root. The `gpu-loader` lane and the pinned libwayland lanes
-  run there, against the test tree. Nucleus never renders on a software
+  run there, against the test tree. Bitmeadow never renders on a software
   driver, so every lane that draws needs a GPU: `gpu-headless` needs a GPU
   render node, and the `gpu-drm` and `session-kms` lanes also the test seat
   `collider setup --install` adds. They run by hand.
@@ -102,7 +102,7 @@ builds the [standalone CLI](../distribution/bitmeadow-command-line-tool-plan.md#
 on main. Its job signs a GitHub build provenance attestation over the
 executables and their manifest, checks the detached bundle and stages a
 workflow artifact. The build job has no product store or release write
-permission. A separate job in the `nucleus-sdk` environment uses the same
+permission. A separate job in the `bitmeadow-sdk` environment uses the same
 publisher App as SDK delivery. Each job requests a token for its destination
 alone. CLI previews and unchanged inputs request read access only.
 The CLI publisher checks provenance, target identities and SHA-256 digests
@@ -312,7 +312,7 @@ holds all of Linux's work, at about the cost of two and close to
 [twice the time](collider-build-qualification.md#role-trials). A test-only
 miss still selects just the outstanding work. Collider's action queue
 charges slots, estimated memory and transient disk together. It reserves 2 GiB of available memory and
-5 GiB of free disk at startup. NucleusUI whole-module compiles share a
+5 GiB of free disk at startup. BitmeadowUI whole-module compiles share a
 single heavy slot. Two simultaneous variants once
 ran for over eleven minutes against about two minutes for one compile.
 Independent light actions can still proceed.
@@ -551,7 +551,7 @@ stands. No hosted job of a push reads two platforms' packages, so none waits
 for another platform's machine.
 A [delivery](#delivery) selects the newest revision qualified for every
 platform, less those it is told to leave out, and joins their packages. The
-candidate jobs run once per host. Linux also installs what the Nucleus CLI
+candidate jobs run once per host. Linux also installs what the Bitmeadow CLI
 downloads: it installs the Android ZIP and builds Counter for Web against
 the candidate SwiftPM pin. It verifies each public download against the
 descriptor of the resolved release before `ci published` records the
@@ -917,7 +917,7 @@ The desktop's tests fall in the three tiers of the
   distributions, at the display's own resolution and refresh.
 
 For the [external window test](../../integration-tests/session/Tests/SessionIntegrationTests/ExistingDisplayTests.swift),
-set `NUCLEUS_TEST_WAYLAND_DISPLAY` to an absolute socket path. Only the
+set `BITMEADOW_TEST_WAYLAND_DISPLAY` to an absolute socket path. Only the
 own-seat lane takes this input and keys on it. The user manager launches
 the fixture in `app-graphical.slice` with that socket as its display.
 The application unit ends with the test unit. The test launches no session.

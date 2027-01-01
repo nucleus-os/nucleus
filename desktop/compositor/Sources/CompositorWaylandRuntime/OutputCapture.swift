@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 // Output captures into client buffers: the one path wlr-screencopy and
 // ext-image-copy-capture copy an output's frames through. A capture copies
 // the output's next frame, or the next that changes what it shows, into a

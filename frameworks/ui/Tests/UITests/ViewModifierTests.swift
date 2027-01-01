@@ -1,4 +1,4 @@
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
@@ -87,12 +87,12 @@ import Testing
 
     @Test func labelModifiersSetTextProperties() {
         let label = Label()
-            .text("Nucleus")
+            .text("Bitmeadow")
             .font(.systemFont(ofSize: 11))
             .numberOfLines(2)
             .lineBreakMode(.byWordWrapping)
 
-        #expect(label.text == "Nucleus")
+        #expect(label.text == "Bitmeadow")
         #expect(label.font.pointSize == 11)
         #expect(label.numberOfLines == 2)
         #expect(label.lineBreakMode == .byWordWrapping)

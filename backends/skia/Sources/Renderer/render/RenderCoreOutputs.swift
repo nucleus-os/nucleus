@@ -1,11 +1,11 @@
 package import FrameExecution
-package import NucleusGraphics
+package import BitmeadowGraphics
 internal import RenderModel
 import SkiaGraphiteBridge
 import Tracy
 
-internal import struct NucleusGeometry.Rect
-internal import struct NucleusPresentation.OutputPixelSize
+internal import struct BitmeadowGeometry.Rect
+internal import struct BitmeadowPresentation.OutputPixelSize
 
 extension RenderCore {
     /// Observe whether an image handle has crossed the renderer's typed

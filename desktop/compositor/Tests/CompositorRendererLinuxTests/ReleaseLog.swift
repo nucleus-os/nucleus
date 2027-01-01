@@ -1,4 +1,4 @@
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// Records what was released, in order. The renderer and a display each let
 /// go on a thread of their own.

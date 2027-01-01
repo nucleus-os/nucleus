@@ -1,5 +1,5 @@
 package import RenderModel
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// The size and colors of an image that holds a composition.
 package struct CompositionFormat: Sendable, Hashable {

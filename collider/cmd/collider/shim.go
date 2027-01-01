@@ -15,7 +15,7 @@ import (
 // own Collider.
 const shellShim = `#!/usr/bin/env bash
 # The collider command, installed by collider setup --install. It runs the
-# launcher of the Nucleus checkout at or above the working directory.
+# launcher of the Bitmeadow checkout at or above the working directory.
 set -euo pipefail
 dir="$PWD"
 while [[ "$dir" != / ]]; do
@@ -24,7 +24,7 @@ while [[ "$dir" != / ]]; do
   fi
   dir="$(dirname "$dir")"
 done
-echo "collider: not inside a Nucleus checkout (none at or above $PWD)" >&2
+echo "collider: not inside a Bitmeadow checkout (none at or above $PWD)" >&2
 exit 1
 `
 
@@ -32,7 +32,7 @@ exit 1
 // shells starts by the name collider.
 const windowsShim = `@echo off
 rem The collider command, installed by collider setup --install. It runs the
-rem launcher of the Nucleus checkout at or above the working directory.
+rem launcher of the Bitmeadow checkout at or above the working directory.
 setlocal
 set "dir=%CD%"
 :search
@@ -45,7 +45,7 @@ goto search
 powershell -NoProfile -ExecutionPolicy Bypass -File "%dir%\tools\collider.ps1" %*
 exit /b %ERRORLEVEL%
 :missing
-echo collider: not inside a Nucleus checkout (none at or above %CD%) 1>&2
+echo collider: not inside a Bitmeadow checkout (none at or above %CD%) 1>&2
 exit /b 1
 `
 

@@ -1,5 +1,5 @@
 package import RenderModel
-package import NucleusRendering
+package import BitmeadowRendering
 
 extension OutputCursor {
     package var bounds: FrameCopyRegion {

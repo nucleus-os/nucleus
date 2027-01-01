@@ -48,11 +48,11 @@ struct KittyWindowMotionTests {
     /// - Parameter opacity: kitty's `background_opacity`; below 1, kitty
     ///   presents a translucent buffer and asks for blur behind it.
     private func scene(opacity: Double = 1) throws -> Scene {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         try #require(unsafe access(Self.kitty, X_OK) == 0, "the role installs kitty")
@@ -130,7 +130,7 @@ struct KittyWindowMotionTests {
 
     private func temporaryDirectory() throws -> String {
         let base = unsafe getenv("TMPDIR").map { unsafe String(cString: $0) } ?? "/tmp"
-        var template = Array("\(base)/nucleus-kitty-XXXXXX".utf8CString)
+        var template = Array("\(base)/bitmeadow-kitty-XXXXXX".utf8CString)
         let made = template.withUnsafeMutableBufferPointer { unsafe mkdtemp($0.baseAddress!) }
         try #require(unsafe made != nil, "mkdtemp failed: \(errno)")
         return String(decoding: template.dropLast().map { UInt8(bitPattern: $0) }, as: UTF8.self)

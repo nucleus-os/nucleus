@@ -9,28 +9,28 @@ import VulkanC
 
 @testable import Renderer
 
-// Converted from NucleusSkiaGraphiteFixture: the C++ Swift-interop façade value
+// Converted from BitmeadowSkiaGraphiteFixture: the C++ Swift-interop façade value
 // vocabulary, runtime-shader compilation, and raster readback are hardware-
 // independent and assert directly; the live Graphite context round-trip
 // (offscreen surface → canvas draw → image snapshot → recording → submit) runs
 // mandatory over the Collider-provisioned headless device.
-@Suite struct NucleusSkiaGraphiteTests {
+@Suite struct BitmeadowSkiaGraphiteTests {
     @Test func facadeValueVocabulary() {
-        #expect(nucleus.skia.Status.ok.rawValue == 0, "status-ok-raw")
-        var probe = nucleus.skia.Color()
+        #expect(bitmeadow.skia.Status.ok.rawValue == 0, "status-ok-raw")
+        var probe = bitmeadow.skia.Color()
         probe.r = 0.5
         probe.a = 1
         #expect(probe.r == 0.5 && probe.a == 1, "color-fields")
 
         // Paint defaults + blend-mode raws + rrect radii.
-        let defaultPaint = nucleus.skia.Paint()
+        let defaultPaint = bitmeadow.skia.Paint()
         #expect(
             defaultPaint.alpha == 1 && defaultPaint.saturation == 1 && defaultPaint.blurSigma == 0,
             "paint-defaults")
         #expect(
-            nucleus.skia.BlendMode.srcOver.rawValue == 0
-                && nucleus.skia.BlendMode.dstOut.rawValue == 7, "blend-mode-raws")
-        var radii = nucleus.skia.RRectRadii()
+            bitmeadow.skia.BlendMode.srcOver.rawValue == 0
+                && bitmeadow.skia.BlendMode.dstOut.rawValue == 7, "blend-mode-raws")
+        var radii = bitmeadow.skia.RRectRadii()
         radii.topLeft = 4
         radii.bottomRight = 8
         #expect(radii.topLeft == 4 && radii.bottomRight == 8, "rrect-radii-fields")
@@ -41,7 +41,7 @@ import VulkanC
         let emptyUniforms: [Float] = []
         let source = Array(
             "half4 main(float2 c) { return half4(1.0, 0.0, 0.0, 1.0); }".utf8)
-        let shader = unsafe nucleus.skia.makeRuntimeShader(
+        let shader = unsafe bitmeadow.skia.makeRuntimeShader(
             source.span,
             emptyUniforms.span)
         #expect(unsafe shader.isValid(), "runtime-shader-no-uniform")
@@ -50,16 +50,16 @@ import VulkanC
             "uniform half intensity; half4 main(float2 c) { return half4(intensity, 0, 0, 1); }"
         let uniformSourceBytes = Array(uniformSource.utf8)
         let uniforms: [Float] = [0.5]
-        let uniformShader = unsafe nucleus.skia.makeRuntimeShader(
+        let uniformShader = unsafe bitmeadow.skia.makeRuntimeShader(
             uniformSourceBytes.span, uniforms.span)
         #expect(unsafe uniformShader.isValid(), "runtime-shader-with-uniform")
-        let bad = unsafe nucleus.skia.makeRuntimeShader(
+        let bad = unsafe bitmeadow.skia.makeRuntimeShader(
             uniformSourceBytes.span, emptyUniforms.span)
         let badIsValid = unsafe bad.isValid()
         #expect(!badIsValid, "runtime-shader-uniform-mismatch")
 
         let invalidSource = Array("this is not valid sksl {{{".utf8)
-        let invalid = unsafe nucleus.skia.makeRuntimeShader(
+        let invalid = unsafe bitmeadow.skia.makeRuntimeShader(
             invalidSource.span, emptyUniforms.span)
         let invalidIsValid = unsafe invalid.isValid()
         #expect(!invalidIsValid, "runtime-shader-compile-fail")
@@ -70,7 +70,7 @@ import VulkanC
             255, 0, 0, 255, 0, 255, 0, 255,
             0, 0, 255, 255, 255, 255, 255, 255,
         ]
-        let rasterImage = nucleus.skia.makeRasterImageRGBA(
+        let rasterImage = bitmeadow.skia.makeRasterImageRGBA(
             2, 2, srcPixels.span)
         let rasterImageIsValid = rasterImage.isValid()
         #expect(rasterImageIsValid, "raster-image")
@@ -85,15 +85,15 @@ import VulkanC
             255, 0, 0, 255, 0, 255, 0, 255,
             0, 0, 255, 255, 255, 255, 255, 255,
         ]
-        let rasterImage = nucleus.skia.makeRasterImageRGBA(
+        let rasterImage = bitmeadow.skia.makeRasterImageRGBA(
             2, 2, srcPixels.span)
-        var radii = nucleus.skia.RRectRadii()
+        var radii = bitmeadow.skia.RRectRadii()
         radii.topLeft = 4
         radii.bottomRight = 8
 
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
-            applicationName: "NucleusSkiaGraphiteTests"
+            applicationName: "BitmeadowSkiaGraphiteTests"
         ) { _, context, recorder in
             // CPU decode results cross onto the Graphite recorder before draw;
             // Graphite's default image provider deliberately drops raster images.
@@ -104,7 +104,7 @@ import VulkanC
             let imageProbe = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
             let imageProbeIsValid = unsafe imageProbe.isValid()
             #expect(imageProbeIsValid, "texture-image-probe-surface")
-            var imageProbeRect = nucleus.skia.RectF()
+            var imageProbeRect = bitmeadow.skia.RectF()
             imageProbeRect.width = 2
             imageProbeRect.height = 2
             unsafe imageProbe.getCanvas().drawImage(
@@ -131,18 +131,18 @@ import VulkanC
             try requireTrue(surfaceIsValid, "could not create Graphite draw surface")
 
             let canvas = unsafe surface.getCanvas()
-            var clearColor = nucleus.skia.Color()
+            var clearColor = bitmeadow.skia.Color()
             clearColor.r = 0.1
             clearColor.g = 0.2
             clearColor.b = 0.3
             clearColor.a = 1
             unsafe canvas.clear(clearColor)
-            var rect = nucleus.skia.RectF()
+            var rect = bitmeadow.skia.RectF()
             rect.x = 10
             rect.y = 10
             rect.width = 100
             rect.height = 50
-            var rectColor = nucleus.skia.Color()
+            var rectColor = bitmeadow.skia.Color()
             rectColor.r = 1
             rectColor.a = 1
             unsafe canvas.drawRect(rect, rectColor)
@@ -150,23 +150,23 @@ import VulkanC
             // Draw vocabulary: save/clip stack + Paint-carrying draws + shader fill.
             unsafe canvas.save()
             unsafe canvas.clipRRect(rect, radii, true)
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = rectColor
             paint.alpha = 0.8
-            paint.blend = nucleus.skia.BlendMode.srcOver
+            paint.blend = bitmeadow.skia.BlendMode.srcOver
             paint.saturation = 1.4
             unsafe canvas.drawRRect(rect, radii, paint)
             unsafe canvas.restore()
 
-            var blurred = nucleus.skia.Paint()
+            var blurred = bitmeadow.skia.Paint()
             blurred.alpha = 1
             blurred.blurSigma = 3
-            var srcRect = nucleus.skia.RectF()
+            var srcRect = bitmeadow.skia.RectF()
             srcRect.x = 0
             srcRect.y = 0
             srcRect.width = 2
             srcRect.height = 2
-            var dstRect = nucleus.skia.RectF()
+            var dstRect = bitmeadow.skia.RectF()
             dstRect.x = 20
             dstRect.y = 20
             dstRect.width = 64
@@ -176,13 +176,13 @@ import VulkanC
             let emptyUniforms: [Float] = []
             let source = Array(
                 "half4 main(float2 c) { return half4(0.2, 0.4, 0.6, 1.0); }".utf8)
-            let shader = unsafe nucleus.skia.makeRuntimeShader(
+            let shader = unsafe bitmeadow.skia.makeRuntimeShader(
                 source.span,
                 emptyUniforms.span)
             let shaderIsValid = unsafe shader.isValid()
             #expect(shaderIsValid)
             if shaderIsValid {
-                var shaderPaint = nucleus.skia.Paint()
+                var shaderPaint = bitmeadow.skia.Paint()
                 shaderPaint.alpha = 0.9
                 unsafe canvas.drawShaderRect(rect, shader, shaderPaint)
             }
@@ -207,32 +207,32 @@ import VulkanC
         let green: [UInt8] = [0, 255, 0, 255]
         let blue: [UInt8] = [0, 0, 255, 255]
         try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "NucleusSkiaGraphiteTests"
+            presentation: .headless, applicationName: "BitmeadowSkiaGraphiteTests"
         ) { _, context, recorder in
             let halves = red + green
             let image = unsafe recorder.makeTextureImage(
-                nucleus.skia.makeRasterImageRGBA(2, 1, halves.span))
+                bitmeadow.skia.makeRasterImageRGBA(2, 1, halves.span))
             let surface = unsafe recorder.makeOffscreenSurface(8, 1, .standard)
             try requireTrue(
                 unsafe image.isValid() && surface.isValid(), "could not create the images")
             let canvas = unsafe surface.getCanvas()
-            var background = nucleus.skia.Color()
+            var background = bitmeadow.skia.Color()
             background.b = 1
             background.a = 1
             unsafe canvas.clear(background)
             // Two output pixels each: nothing wide, nothing high, the second
             // half, and all of it.
-            let sources: [nucleus.skia.RectF?] = [
-                nucleus.skia.RectF(x: 1, y: 0, width: 0, height: 1),
-                nucleus.skia.RectF(x: 0, y: 0, width: 2, height: 0),
-                nucleus.skia.RectF(x: 1, y: 0, width: 1, height: 1), nil,
+            let sources: [bitmeadow.skia.RectF?] = [
+                bitmeadow.skia.RectF(x: 1, y: 0, width: 0, height: 1),
+                bitmeadow.skia.RectF(x: 0, y: 0, width: 2, height: 0),
+                bitmeadow.skia.RectF(x: 1, y: 0, width: 1, height: 1), nil,
             ]
             for (index, source) in sources.enumerated() {
-                let over = nucleus.skia.RectF(x: Float(index) * 2, y: 0, width: 2, height: 1)
+                let over = bitmeadow.skia.RectF(x: Float(index) * 2, y: 0, width: 2, height: 1)
                 if let source {
-                    unsafe canvas.drawImageRect(image, source, over, nucleus.skia.Paint())
+                    unsafe canvas.drawImageRect(image, source, over, bitmeadow.skia.Paint())
                 } else {
-                    unsafe canvas.drawImage(image, over, nucleus.skia.Paint())
+                    unsafe canvas.drawImage(image, over, bitmeadow.skia.Paint())
                 }
             }
             try requireTrue(
@@ -254,16 +254,16 @@ import VulkanC
     /// starts with a new context.
     @Test func gpuHeadless_recordersOnSeveralThreadsShareMemory() throws {
         @safe struct Shared: @unchecked Sendable {
-            let context: nucleus.skia.GraphiteContext
+            let context: bitmeadow.skia.GraphiteContext
 
             /// Record one draw. Returns whether it was recorded.
             func record() -> Bool {
                 let recorder = unsafe context.makeRecorder()
                 let surface = unsafe recorder.makeOffscreenSurface(64, 64, .standard)
                 guard unsafe surface.isValid() else { return false }
-                var paint = nucleus.skia.Paint()
+                var paint = bitmeadow.skia.Paint()
                 paint.color.a = 0.5
-                var rect = nucleus.skia.RectF()
+                var rect = bitmeadow.skia.RectF()
                 rect.width = 32
                 rect.height = 32
                 unsafe surface.getCanvas().drawRect(rect, paint)
@@ -271,7 +271,7 @@ import VulkanC
             }
         }
         try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "NucleusSkiaGraphiteTests",
+            presentation: .headless, applicationName: "BitmeadowSkiaGraphiteTests",
             labelPasses: true
         ) { gpu, _, _ in
             let validation = try requireValue(gpu.instance.validation, "no Vulkan validation")
@@ -295,7 +295,7 @@ import VulkanC
     @Test func gpuHeadless_exactInsertStatusesAndCallbacks() throws {
         let cases:
             [(
-                nucleus.skia.RecordingInsertStatus,
+                bitmeadow.skia.RecordingInsertStatus,
                 Bool
             )] = [
                 (.success, true),
@@ -309,14 +309,14 @@ import VulkanC
         for (simulated, expectedUsable) in cases {
             try unsafe withRequiredVulkanGraphite(
                 presentation: .headless,
-                applicationName: "Nucleus insert-status \(simulated.rawValue)"
+                applicationName: "Bitmeadow insert-status \(simulated.rawValue)"
             ) { _, context, recorder in
                 let surface = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
                 let surfaceIsValid = unsafe surface.isValid()
                 try requireTrue(
                     surfaceIsValid,
                     "could not create insert-status surface")
-                var color = nucleus.skia.Color()
+                var color = bitmeadow.skia.Color()
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
                 let recording = unsafe recorder.snapRecording()
@@ -369,7 +369,7 @@ import VulkanC
     /// goes, so the queries go after it.
     @Test func gpuHeadless_aContextGoesBeforeThePassQueriesItsCommandsWrite() throws {
         try unsafe withRequiredVulkanGraphite(
-            presentation: .headless, applicationName: "Nucleus refused pass timing",
+            presentation: .headless, applicationName: "Bitmeadow refused pass timing",
             labelPasses: true
         ) { gpu, _, _ in
             let validation = try requireValue(gpu.instance.validation, "no Vulkan validation")
@@ -382,7 +382,7 @@ import VulkanC
                 let recorder = unsafe context.makeRecorder()
                 let surface = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
                 try requireTrue(unsafe surface.isValid(), "could not create a surface")
-                var color = nucleus.skia.Color()
+                var color = bitmeadow.skia.Color()
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
                 unsafe context.failNextInsertion(.addCommandsFailed)
@@ -397,7 +397,7 @@ import VulkanC
     @Test func gpuHeadless_presentationTimingRingIsBounded() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
-            applicationName: "Nucleus timing-ring"
+            applicationName: "Bitmeadow timing-ring"
         ) { _, context, recorder in
             let waits: [UInt64] = []
             for serial in 1...257 {
@@ -406,7 +406,7 @@ import VulkanC
                 try requireTrue(
                     surfaceIsValid,
                     "could not create timing sample surface")
-                var color = nucleus.skia.Color()
+                var color = bitmeadow.skia.Color()
                 color.r = Float(serial % 2)
                 color.a = 1
                 unsafe surface.getCanvas().clear(color)
@@ -446,14 +446,14 @@ import VulkanC
     @Test func gpuHeadless_renderPassesKeepRecordingIdentity() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
-            applicationName: "Nucleus pass identity", labelPasses: true
+            applicationName: "Bitmeadow pass identity", labelPasses: true
         ) { _, context, recorder in
             let waits: [UInt64] = []
             let sizes: [(width: Int32, height: Int32)] = [(512, 256), (128, 64), (512, 256)]
             let contextID = unsafe context.contextID()
             #expect(contextID != 0)
             var recordings: Set<UInt64> = []
-            var surfaces: [nucleus.skia.Surface] = unsafe []
+            var surfaces: [bitmeadow.skia.Surface] = unsafe []
             for size in sizes {
                 let surface = unsafe recorder.makeOffscreenSurface(
                     size.width, size.height, .standard)
@@ -463,7 +463,7 @@ import VulkanC
             var prior: [UInt64] = []
             func passes(of serial: UInt64, timed: Bool = true) throws -> [[UInt32]] {
                 for index in sizes.indices {
-                    var color = nucleus.skia.Color()
+                    var color = bitmeadow.skia.Color()
                     color.g = Float(index + Int(serial % 2)) / 3
                     color.a = 1
                     unsafe surfaces[index].getCanvas().clear(color)
@@ -471,11 +471,11 @@ import VulkanC
                 let recording = unsafe recorder.snapRecording()
                 // Reuse the same framebuffers, and give the equal-sized surfaces
                 // every role in turn. Leave the middle surface unbound.
-                let named: [nucleus.skia.FrameAttachment] = [
+                let named: [bitmeadow.skia.FrameAttachment] = [
                     .composition, .target, .pointerBlend, .retained, .filtered,
                 ]
                 let turn = Int(serial) % named.count
-                let roles: [nucleus.skia.FrameAttachment] = [
+                let roles: [bitmeadow.skia.FrameAttachment] = [
                     named[turn], .unknown, named[(turn + 1) % named.count],
                 ]
                 let resources = sizes.indices.map { i -> UInt64 in
@@ -491,7 +491,7 @@ import VulkanC
                 try requireTrue(
                     unsafe waitForGraphiteSerial(context: context, serial: serial),
                     "submission \(serial) did not complete")
-                var times = [nucleus.skia.RenderPassTime](repeating: .init(), count: 8)
+                var times = [bitmeadow.skia.RenderPassTime](repeating: .init(), count: 8)
                 var destination = times.mutableSpan
                 let count = unsafe context.completedSubmissionPassTimes(serial, &destination)
                 _ = unsafe context.takeCompletedSubmissionGpuElapsedNs(serial)

@@ -425,7 +425,7 @@ jobs:
       - name: Switch an application between a release and candidates
         if: steps.join.outputs.release != ''
         env:
-          NUCLEUS_SDK_RELEASE: ${{ runner.temp }}/release.tar
+          BITMEADOW_SDK_RELEASE: ${{ runner.temp }}/release.tar
         run: |
           tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestCandidateSwitch$' ./internal/fixture
       - name: Expose the verified SDK packages for application builds

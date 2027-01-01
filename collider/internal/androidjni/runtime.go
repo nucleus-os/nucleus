@@ -82,7 +82,7 @@ func (c toolchain) buildRuntime(ctx context.Context, env *task.Env, name, direct
 	compile := append(slices.Clone(targetFlags), "-O", "-g", "-wmo", "-parse-as-library", "-DSWIFT_PACKAGE", "-disable-cmo",
 		"-Xfrontend", "-disable-incremental-llvm-codegen", "-Xfrontend", "-no-clang-module-breadcrumbs",
 		"-Xfrontend", "-no-serialize-debugging-options", "-avoid-emit-module-source-info",
-		"-file-compilation-dir", "/nucleus", "-I", modules, "-I", filepath.Join(stage, "modules", "CSwiftJavaJNI"),
+		"-file-compilation-dir", "/bitmeadow", "-I", modules, "-I", filepath.Join(stage, "modules", "CSwiftJavaJNI"),
 		"-debug-prefix-map", env.Workspace+"=.")
 	var actions []task.Action
 	var objects, after []string

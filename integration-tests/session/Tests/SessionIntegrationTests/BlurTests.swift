@@ -1,5 +1,5 @@
 import Foundation
-import NucleusConfig
+import BitmeadowConfig
 import ControlProtocol
 import SessionTestSupport
 import Testing

@@ -1,7 +1,7 @@
 import Glibc
 import ConfigIO
 package import LinuxReactor
-package import NucleusSessionProtocol
+package import BitmeadowSessionProtocol
 
 private enum HostFailure: Error {
     case endpointClosed

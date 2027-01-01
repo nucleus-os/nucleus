@@ -4,7 +4,7 @@
 // provider answers UI Automation from any thread without the main actor.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 /// The UI Automation control patterns the host implements.
 package enum WindowsAccessibilityPattern: Int32, Sendable, CaseIterable {
@@ -121,7 +121,7 @@ package enum WindowsAccessibility {
         case isPasswordProperty: .bool(node.state.contains(.secure))
         case isOffscreenProperty: .bool(!node.state.contains(.visible))
         case isControlElementProperty, isContentElementProperty: .bool(true)
-        case frameworkIDProperty: .string("Nucleus")
+        case frameworkIDProperty: .string("Bitmeadow")
         // OrientationType: 1 horizontal, 2 vertical.
         case orientationProperty: node.orientation.map { .int($0 == .horizontal ? 1 : 2) }
         case positionInSetProperty: node.itemIndex.map { .int(Int32(clamping: $0 + 1)) }

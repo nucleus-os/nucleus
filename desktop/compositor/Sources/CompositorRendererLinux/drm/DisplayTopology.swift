@@ -118,7 +118,7 @@ package enum DisplayTopologyError: Error, Equatable, CustomStringConvertible {
         case .displayHasNoRenderNode(let display):
             "\(display) has no GPU of its own; name the GPU to render on with --render-device"
         case .displayBelongsToAnotherGPU(let display, let gpu, let render):
-            "\(display) is driven by the GPU of \(gpu), not by \(render). Nucleus renders on "
+            "\(display) is driven by the GPU of \(gpu), not by \(render). Bitmeadow renders on "
                 + "the GPU that drives the display: leave --render-device out"
         case .nothingToRenderFor(let render, let displayGPUs):
             "the GPU of \(render) is named to render for display devices without a GPU of "

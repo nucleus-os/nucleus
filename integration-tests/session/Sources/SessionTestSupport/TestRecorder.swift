@@ -1,7 +1,7 @@
 import Foundation
 package import DesktopControlClient
 package import ControlProtocol
-package import NucleusPresentation
+package import BitmeadowPresentation
 
 /// A frame a `TestRecorder` holds: the output's number for it, the
 /// presentation that showed it, and its pixels.
@@ -141,7 +141,7 @@ package final class TestRecorder: Sendable {
 }
 
 /// A recording a failing test leaves behind, under the temporary directory's
-/// `nucleus-session-recordings`: its frames back to back in `frames.bgra`,
+/// `bitmeadow-session-recordings`: its frames back to back in `frames.bgra`,
 /// `timeline.json` of each frame's number and presentation beside the
 /// session's events, `contact.ppm` of the frames around the failure, and
 /// `recording.mp4` when `ffmpeg` is installed.
@@ -174,7 +174,7 @@ package enum TestRecordingArchive {
         notes: [Int: String] = [:]
     ) async -> String {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-session-recordings")
+            .appendingPathComponent("bitmeadow-session-recordings")
         let directory = root.appendingPathComponent(
             String(name.map { $0.isLetter || $0.isNumber ? $0 : "-" }))
         try? FileManager.default.removeItem(at: directory)

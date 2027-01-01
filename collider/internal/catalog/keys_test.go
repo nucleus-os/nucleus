@@ -439,7 +439,7 @@ func TestCatalogKeys(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range []string{"framework.Nucleus.sdk.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.slice.linux", "sdk.release"} {
+		for _, name := range []string{"framework.Bitmeadow.sdk.macos-arm64", "sdk.slice.macos", "sdk.package.macos", "sdk.slice.linux", "sdk.release"} {
 			if !slices.Contains(names, name) {
 				t.Errorf("the edit missed %s", name)
 			}
@@ -488,7 +488,7 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 			t.Errorf("a Linux import by %s changed %s", name, task)
 		}
 	}
-	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("NucleusGraphics", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
+	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("BitmeadowGraphics", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
 		if _, ok := before[unrelated]; !ok {
 			t.Fatalf("the catalog has no %s", unrelated)
 		}
@@ -497,13 +497,13 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 		}
 	}
 
-	everywhere := changed(before, keys(t, ctx, importing(declared, subject, framework.Import{Name: "NucleusInput"})))
+	everywhere := changed(before, keys(t, ctx, importing(declared, subject, framework.Import{Name: "BitmeadowInput"})))
 	for _, reached := range []string{compiled(name, role.Linux), compiled(name, role.MacOS), "android.host"} {
 		if !slices.Contains(everywhere, reached) {
 			t.Errorf("an import by %s on every platform left %s unchanged", name, reached)
 		}
 	}
-	for _, unrelated := range []string{compiled("WaylandWire", role.Linux), compiled("NucleusGraphics", role.MacOS)} {
+	for _, unrelated := range []string{compiled("WaylandWire", role.Linux), compiled("BitmeadowGraphics", role.MacOS)} {
 		if slices.Contains(everywhere, unrelated) {
 			t.Errorf("an import by %s changed %s, which does not read it", name, unrelated)
 		}

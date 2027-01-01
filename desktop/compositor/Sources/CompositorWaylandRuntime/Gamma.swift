@@ -9,7 +9,7 @@
 // restores the output's default gamma.
 
 import Glibc
-import NucleusGraphics
+import BitmeadowGraphics
 import WaylandServer
 import WaylandServerDispatch
 

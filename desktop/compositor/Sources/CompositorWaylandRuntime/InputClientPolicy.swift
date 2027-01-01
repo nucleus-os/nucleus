@@ -9,7 +9,7 @@ internal import CompositorInput
 // decision is owned by WindowManager (it keys on window identity).
 
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 enum ClientKeyPolicy {
     case nativeCommand
@@ -115,7 +115,7 @@ final class InputClientPolicy {
     private func logTranslated(keycode: UInt32, pressed: Bool, reason: String) {
         guard logCount < 64 else { return }
         logCount += 1
-        NucleusLogger(subsystem: "input-policy").debug(
+        BitmeadowLogger(subsystem: "input-policy").debug(
             "keycode=\(keycode) pressed=\(pressed) \(reason)")
     }
 }

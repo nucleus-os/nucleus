@@ -18,7 +18,7 @@ contrast ratio of at least 4.5 to 1.
 
 ## Current state
 
-NucleusUI has a 16-role palette and the shell reads color scheme, contrast,
+BitmeadowUI has a 16-role palette and the shell reads color scheme, contrast,
 reduced motion, reduced transparency and text scale from the portal's
 appearance settings. Nothing in the configuration states an appearance. The
 bar is opaque black and the lock screen hardcodes its colors.
@@ -27,7 +27,7 @@ bar is opaque black and the lock screen hardcodes its colors.
 
 Remove every literal color, radius and duration from shell views. Extend
 `ColorRole` with the container, surface level and inverse roles the shell's
-surfaces need; this is public NucleusUI API and lands with its doc comments
+surfaces need; this is public BitmeadowUI API and lands with its doc comments
 and the SDK skill.
 
 Add `shell.appearance`: light, dark or automatic mode; an accent; interface
@@ -57,7 +57,7 @@ restarts sees the value again afterward.
 
 Define the palette file: a named JSON document with light and dark role
 sets and sixteen terminal colors. Ship built-in palettes written for
-Nucleus and load custom ones from the configuration directory.
+Bitmeadow and load custom ones from the configuration directory.
 
 Derive a palette from the wallpaper: quantize the image, score candidate
 source colors, and generate tonal palettes for each scheme (tonal spot,

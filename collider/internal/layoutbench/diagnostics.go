@@ -59,7 +59,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 		Name: check, Role: build.Role, Configuration: "layout-diagnostics", Group: "benchmark", Measures: true,
 		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(), Outputs: []string{"work", "types", "replay", "record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			inputs := identity.Inputs{Consumed: map[string]string{}, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}
+			inputs := identity.Inputs{Consumed: map[string]string{}, Arguments: []string{os.Getenv("BITMEADOW_LAYOUT_RUN")}}
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
@@ -104,7 +104,7 @@ func WorkloadTasks(build framework.Build) []task.Task {
 		Outputs: []string{"summary", "samples", "memory"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{probeSource})
-			inputs := identity.Inputs{Sources: sources, Consumed: map[string]string{}, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}
+			inputs := identity.Inputs{Sources: sources, Consumed: map[string]string{}, Arguments: []string{os.Getenv("BITMEADOW_LAYOUT_RUN")}}
 			if err != nil {
 				return inputs, err
 			}

@@ -46,7 +46,7 @@ import Testing
         #expect(layouts.modifiers == [0x100, 0x200])
         #expect(layouts.contains(drmFormatModInvalid))
 
-        // Every format a plane lists is kept, not only the ones Nucleus renders.
+        // Every format a plane lists is kept, not only the ones Bitmeadow renders.
         let xrgb2101010: UInt32 = 0x3033_5258
         var set = FormatSet()
         #expect(set.get(drmFormatXRGB8888) == nil)

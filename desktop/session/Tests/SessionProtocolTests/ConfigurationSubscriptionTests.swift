@@ -1,5 +1,5 @@
-import NucleusConfig
-import NucleusSessionProtocol
+import BitmeadowConfig
+import BitmeadowSessionProtocol
 import Testing
 
 @Suite struct ConfigurationSubscriptionTests {
@@ -9,7 +9,7 @@ import Testing
             payload: ConfigurationPublication.snapshot(
                 epoch: epoch,
                 generation: ConfigurationGeneration(rawValue: 42),
-                configuration: NucleusConfiguration.defaults
+                configuration: BitmeadowConfiguration.defaults
                     .renderServerProjection))
         let first = try ConfigurationSubscriptionCodec.encode(envelope)
         let second = try ConfigurationSubscriptionCodec.encode(envelope)

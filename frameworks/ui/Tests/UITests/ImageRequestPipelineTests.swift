@@ -1,11 +1,11 @@
 import Foundation
-import NucleusGraphics
+import BitmeadowGraphics
 import Layers
 import UITestSupport
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext, .serialized)

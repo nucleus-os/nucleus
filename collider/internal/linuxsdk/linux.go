@@ -1,5 +1,5 @@
 // Package linuxsdk stages the prebuilt Linux SDK: one XCFramework that holds
-// the public interfaces and one static archive of Nucleus, Skia and their
+// the public interfaces and one static archive of Bitmeadow, Skia and their
 // bridges.
 package linuxsdk
 
@@ -36,16 +36,16 @@ const (
 	// library is the link name of the manifest's binary target. SwiftPM
 	// unpacks it into every static library an application's package builds,
 	// so it is a real archive, and an empty one: the programs that link such
-	// a library link Nucleus themselves.
-	library      = "NucleusLinux"
+	// a library link Bitmeadow themselves.
+	library      = "BitmeadowLinux"
 	emptyArchive = "!<arch>\n"
-	// linkage is the linker script that links Nucleus, and code the archive
+	// linkage is the linker script that links Bitmeadow, and code the archive
 	// that script names.
-	linkage = "NucleusLinkage"
-	code    = "NucleusCode"
+	linkage = "BitmeadowLinkage"
+	code    = "BitmeadowCode"
 	// linkTarget is the source target every product also lists. It links the
 	// script and imports the Swift modules whose libraries the archive needs.
-	linkTarget = "NucleusLink"
+	linkTarget = "BitmeadowLink"
 )
 
 // environment holds the distribution's LLVM tools, the system libraries the
@@ -64,7 +64,7 @@ var runtimeLibraries = []string{
 	"swiftObservation", "swiftSynchronization", "Foundation", "FoundationEssentials", "FoundationInternationalization", "_FoundationICU",
 }
 
-// script is the linker script that links Nucleus. The default linker reads
+// script is the linker script that links Bitmeadow. The default linker reads
 // an archive once, so the group lets the archive and the Swift libraries
 // resolve each other whatever their order. An application loads only the
 // system libraries it reaches.
@@ -98,13 +98,13 @@ const info = `<?xml version="1.0" encoding="UTF-8"?>
 
 // section declares the package for binaries, the archive's and Slang's.
 func section(products []string, binaries ...string) string {
-	declared := []string{`.plugin(name: "NucleusShaders", targets: ["NucleusShaders"])`}
+	declared := []string{`.plugin(name: "BitmeadowShaders", targets: ["BitmeadowShaders"])`}
 	for _, product := range products {
 		declared = append(declared, fmt.Sprintf(".library(name: %q, targets: [%q, %q])", product, library, linkTarget))
 	}
 	targets := append(slices.Clone(binaries),
 		fmt.Sprintf(".target(name: %q, swiftSettings: [.interoperabilityMode(.Cxx)], linkerSettings: [.linkedLibrary(%q), .linkedLibrary(\"stdc++\")])", linkTarget, linkage),
-		fmt.Sprintf(".plugin(name: \"NucleusShaders\", capability: .buildTool(), dependencies: [%q])", sdk.Slang.Target))
+		fmt.Sprintf(".plugin(name: \"BitmeadowShaders\", capability: .buildTool(), dependencies: [%q])", sdk.Slang.Target))
 	return fmt.Sprintf("let sdkProducts: [Product] = [%s]\nlet sdkDependencies: [Package.Dependency] = []\nlet sdkTargets: [Target] = [\n    %s\n]\n",
 		strings.Join(declared, ", "), strings.Join(targets, ",\n    "))
 }
@@ -270,7 +270,7 @@ func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.
 	}
 	var renamed strings.Builder
 	for _, symbol := range sdkarchive.SharedNames(objects) {
-		fmt.Fprintf(&renamed, "%s nucleus_sdk_%s\n", symbol, symbol)
+		fmt.Fprintf(&renamed, "%s bitmeadow_sdk_%s\n", symbol, symbol)
 	}
 	renames, err := write("renames", renamed.String())
 	if err != nil {

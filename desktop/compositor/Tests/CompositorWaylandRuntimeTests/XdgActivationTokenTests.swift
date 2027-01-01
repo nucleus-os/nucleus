@@ -56,7 +56,7 @@ func activationTokenGenerationRetriesAnActiveCollision() {
 @MainActor @Test
 func activationTokensRemainOpaqueAndOneShotAcrossTheWaylandWire() throws {
     let graph = WaylandTestGraph()
-    let router = try #require(NucleusWaylandRouter())
+    let router = try #require(BitmeadowWaylandRouter())
     let compositor = graph.compositor()
     let manager = XdgActivationManager()
     let delegate = RecordingActivationDelegate()

@@ -1,10 +1,10 @@
-// NucleusUI cursors as Windows' system cursors. NucleusUI decides which
+// BitmeadowUI cursors as Windows' system cursors. BitmeadowUI decides which
 // cursor the hovered view wants; the host shows the system cursor for it,
 // named by its resource identifier, so the mapping is checked without
 // loading cursors.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 package enum WindowsCursor {
     /// The `IDC_` resource identifier of the system cursor that shows

@@ -1,5 +1,5 @@
 internal import FrameExecution
-import NucleusGraphics
+import BitmeadowGraphics
 
 /// What each client surface shows, but for the pixels: the device keeps those,
 /// made from what clients lend or upload, and a composer samples them there.

@@ -4,7 +4,7 @@ Status: deferred
 
 ## Invariant
 
-Nightly remains the only active Nucleus package repository channel until its
+Nightly remains the only active Bitmeadow package repository channel until its
 installation, update, recovery, rollback, signing-key transition, retention, and
 publication contracts are qualified on x86_64 for every supported package
 family. The initial repository implementation contains no beta or stable
@@ -40,7 +40,7 @@ to those pointers without granting package-object, signing, Worker deployment,
 or build authority.
 
 Gate: a machine follows exactly one declared channel; no enrollment transaction
-can leave multiple Nucleus repositories active; and each publisher credential
+can leave multiple Bitmeadow repositories active; and each publisher credential
 can mutate only its declared metadata pointers.
 
 ## Phase 2: Promote exact cohorts to beta

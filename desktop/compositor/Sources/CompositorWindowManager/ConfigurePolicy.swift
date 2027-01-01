@@ -1,6 +1,6 @@
 package import CompositorServer
 internal import CompositorServerTypes
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 import Tracy
 
 package enum ConfigureReason: UInt32, Sendable {

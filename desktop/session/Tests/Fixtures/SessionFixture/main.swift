@@ -4,9 +4,9 @@ import Glibc
 import DesktopControlClient
 import ControlProtocol
 import ControlTransport
-import NucleusPresentation
+import BitmeadowPresentation
 import IPCTransport
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 private enum FixtureFailure: Error {
     case missingDirectory
@@ -37,7 +37,7 @@ private func descriptor(
 private func run() throws -> Int32 {
     guard
         let directoryValue = unsafe getenv(
-            "NUCLEUS_SESSION_FIXTURE_DIRECTORY")
+            "BITMEADOW_SESSION_FIXTURE_DIRECTORY")
     else { throw FixtureFailure.missingDirectory }
     let directory = unsafe String(cString: directoryValue)
     let role = try SessionProcessRole.inherited()
@@ -55,7 +55,7 @@ private func run() throws -> Int32 {
         waylandDisplay,
         to: directory + "/\(roleName)-wayland-display")
     let modeName =
-        "NUCLEUS_SESSION_FIXTURE_"
+        "BITMEADOW_SESSION_FIXTURE_"
         + roleName.uppercased() + "_MODE"
     let mode: String
     if let modeValue = unsafe getenv(modeName) {
@@ -192,7 +192,7 @@ private func run() throws -> Int32 {
     if role == .compositor { _ = unsafe unlink(waylandSocket) }
     let waylandListener = role == .compositor ? try PacketListener(path: waylandSocket) : nil
     defer { _ = waylandListener }
-    if role == .shell, let command = unsafe getenv("NUCLEUS_SESSION_FIXTURE_COMMAND") {
+    if role == .shell, let command = unsafe getenv("BITMEADOW_SESSION_FIXTURE_COMMAND") {
         let validation = Process()
         validation.executableURL = URL(fileURLWithPath: unsafe String(cString: command))
         validation.arguments = ["session", "--validate"]
@@ -303,7 +303,7 @@ private func run() throws -> Int32 {
 do {
     exit(try run())
 } catch {
-    let line = "nucleus-session-fixture: \(error)\n"
+    let line = "bitmeadow-session-fixture: \(error)\n"
     _ = line.withCString {
         unsafe write(STDERR_FILENO, $0, strlen($0))
     }
@@ -413,7 +413,7 @@ private func serveFixtureControl(
                 }
                 // One red and one blue pixel, stored B, G, R, A.
                 let pixels: [UInt8] = [0, 0, 255, 255, 255, 0, 0, 255]
-                var template = Array("/tmp/nucleus-fixture-capture-XXXXXX".utf8CString)
+                var template = Array("/tmp/bitmeadow-fixture-capture-XXXXXX".utf8CString)
                 let memory = template.withUnsafeMutableBufferPointer {
                     unsafe mkstemp($0.baseAddress!)
                 }

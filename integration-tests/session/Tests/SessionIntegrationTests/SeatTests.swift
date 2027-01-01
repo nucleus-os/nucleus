@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import CompositorDrmC
 import SessionTestSupport
 import Testing
@@ -194,7 +194,7 @@ extension SessionTests {
         /// A composited capture can only check the chart before conversion.
         @Test func neutralRampAndPrimariesOnThePhysicalOutput() async throws {
             let profile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-chart-\(getpid()).icc")
+                .appendingPathComponent("bitmeadow-chart-\(getpid()).icc")
             try Data(DisplayProfile.sRGB.bytes).write(to: profile)
             defer { try? FileManager.default.removeItem(at: profile) }
             let outputs = Self.connectedConnectors().map {
@@ -227,7 +227,7 @@ extension SessionTests {
         /// Linux evdev key codes.
         private enum Key {
             static let enter: UInt16 = 28
-            /// The letters of "nucleus".
+            /// The letters of "bitmeadow".
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
 
@@ -235,7 +235,7 @@ extension SessionTests {
         /// key window is still key, and typing reaches it.
         @Test func aVTSwitchAwayAndBackKeepsTheKeyWindow() async throws {
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-vt-typed-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-vt-typed-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             try await TestSession.run { session in
                 _ = try Kitty.launch(
@@ -272,10 +272,10 @@ extension SessionTests {
                 var typed = ""
                 while Date() < deadline {
                     typed = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-                    if typed == "nucleus\n" { break }
+                    if typed == "bitmeadow\n" { break }
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                #expect(typed == "nucleus\n", "kitty's shell read \(typed.debugDescription)")
+                #expect(typed == "bitmeadow\n", "kitty's shell read \(typed.debugDescription)")
             }
         }
 
@@ -333,7 +333,7 @@ extension SessionTests {
                 let path = cgroup.split(separator: "/").map(String.init)
                 let unit = path.dropLast().last ?? ""
                 #expect(
-                    unit.hasPrefix("nucleus-session-") && unit.hasSuffix(".service")
+                    unit.hasPrefix("bitmeadow-session-") && unit.hasSuffix(".service")
                         && path.contains("session.slice"),
                     "the session runs in \(cgroup), not the launcher's unit")
                 // Only a delegated unit holds the session's leaves.
@@ -342,7 +342,7 @@ extension SessionTests {
                         !session.processes(inLeaf: role).isEmpty, "no process in the \(role) leaf")
                 }
                 let login = try #require(session.logindSession)
-                let compositor = try #require(session.environment(of: "NucleusCompositor"))
+                let compositor = try #require(session.environment(of: "BitmeadowCompositor"))
                 #expect(
                     compositor["XDG_SESSION_ID"] == login,
                     "the compositor's XDG_SESSION_ID is \(compositor["XDG_SESSION_ID"] ?? "unset"), the login's \(login)"
@@ -458,15 +458,15 @@ extension SessionTests {
         /// inherits none of its colors.
         @Test func aSessionWhoseCompositorDiesLeavesNoColor() async throws {
             try await TestSession.run { session in
-                let first = try session.signal("NucleusCompositor", SIGKILL)
+                let first = try session.signal("BitmeadowCompositor", SIGKILL)
                 let replaced = try await Self.await(seconds: 30) {
-                    guard let current = session.processID(of: "NucleusCompositor"),
+                    guard let current = session.processID(of: "BitmeadowCompositor"),
                         current != first, let frames = try? session.frames()
                     else { return false }
                     return !frames.isEmpty && frames.allSatisfy { $0.presentedFrames > 0 }
                 }
                 try #require(replaced, "no compositor replaced the first")
-                _ = try session.signal("NucleusCompositor", SIGKILL)
+                _ = try session.signal("BitmeadowCompositor", SIGKILL)
                 let ended = try await Self.await(seconds: 20) { !session.isRunning }
                 #expect(ended, "the supervisor ended the session")
             }
@@ -748,7 +748,7 @@ extension SessionTests {
         /// takes the pipeline the solver programs.
         @Test func underNightLightAFullscreenKittyUsesTheQualifiedColorPath() async throws {
             let profile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-srgb-\(getpid()).icc")
+                .appendingPathComponent("bitmeadow-srgb-\(getpid()).icc")
             try Data(DisplayProfile.sRGB.bytes).write(to: profile)
             defer { try? FileManager.default.removeItem(at: profile) }
             let outputs = Self.connectedConnectors().map {

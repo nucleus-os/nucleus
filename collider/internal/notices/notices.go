@@ -120,10 +120,10 @@ func Install(workspace, destination string, scope Scope) error {
 
 func (inv inventory) render(workspace string, scope Scope) (string, error) {
 	var out strings.Builder
-	out.WriteString("Third-party notices for Nucleus\n\nComponents vary by platform and product. Each retains its own terms.\n")
+	out.WriteString("Third-party notices for Bitmeadow\n\nComponents vary by platform and product. Each retains its own terms.\n")
 	out.WriteString("This software is based in part on the work of the Independent JPEG Group.\n")
 	out.WriteString("Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved.\n")
-	out.WriteString("\nNucleusSkia components\n")
+	out.WriteString("\nBitmeadowSkia components\n")
 	licenses := maps.Clone(inv.Other)
 	client, err := inv.clientProtocols()
 	if err != nil {

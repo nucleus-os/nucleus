@@ -3,9 +3,9 @@ internal import DmaBufLayout
 import Drm
 import FrameExecution
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
-internal import NucleusSynchronization
+import BitmeadowGraphics
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 import RenderModel
 import SkiaGraphiteBridge
 import Testing
@@ -34,7 +34,7 @@ import Testing
     private static let surfaces = [idleSHM, heldDmabuf, animated]
 
     private static let red: [UInt8] = [0, 0, 255, 255]
-    private static let blue = nucleus.skia.Color(r: 0, g: 0, b: 1, a: 1)
+    private static let blue = bitmeadow.skia.Color(r: 0, g: 0, b: 1, a: 1)
     /// `blue` as a copy's BGRA pixel.
     private static let blueBGRA: [UInt8] = [255, 0, 0, 255]
     /// The animated window's `frame`th image, a green that changes a little

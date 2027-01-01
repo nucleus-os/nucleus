@@ -1,13 +1,13 @@
 import Foundation
-import NucleusConfig
+import BitmeadowConfig
 
 /// Locating and reading the session configuration file.
 package enum ConfigFile {
-    package static let directoryName = "nucleus"
+    package static let directoryName = "bitmeadow"
     package static let fileName = "config.json"
 
-    /// `$XDG_CONFIG_HOME/nucleus/config.json`, falling back to
-    /// `$HOME/.config/nucleus/config.json`.
+    /// `$XDG_CONFIG_HOME/bitmeadow/config.json`, falling back to
+    /// `$HOME/.config/bitmeadow/config.json`.
     ///
     /// Returns nil only when neither variable is set, which means there is no
     /// meaningful place to look rather than that the file is missing.

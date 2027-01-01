@@ -10,13 +10,13 @@ import CompositorSignalC
 internal import CompositorWaylandRuntime
 internal import CompositorWindowManager
 internal import CompositorWindowScene
-internal import NucleusConfig
-import NucleusDiagnostics
+internal import BitmeadowConfig
+import BitmeadowDiagnostics
 import LinuxDBus
 import LinuxReactor
 import RenderHost
 internal import RenderModel
-internal import NucleusSessionProtocol
+internal import BitmeadowSessionProtocol
 internal import ControlProtocol
 internal import ControlTransport
 import Tracy
@@ -123,7 +123,7 @@ final class CompositorRuntime {
     init?(
         configuration: SessionConfiguration = .defaults,
         liveConfiguration: RenderServerConfiguration =
-            NucleusConfiguration.defaults.renderServerProjection,
+            BitmeadowConfiguration.defaults.renderServerProjection,
         configurationEpoch: ConfigurationServiceEpoch =
             ConfigurationServiceEpoch(high: 0, low: 0),
         configurationGeneration: ConfigurationGeneration =
@@ -136,7 +136,7 @@ final class CompositorRuntime {
         startsLocked: Bool = false,
         sessionBus: String? = nil
     ) {
-        let exitSignalFD = nucleus_compositor_create_exit_signal_fd()
+        let exitSignalFD = bitmeadow_compositor_create_exit_signal_fd()
         guard exitSignalFD >= 0 else { return nil }
         guard let reactor = try? LinuxHostReactor(queueDepth: 256) else {
             close(exitSignalFD)
@@ -510,7 +510,7 @@ final class CompositorRuntime {
     // Drive the loop until exit. Waiting suspends the main actor, allowing
     // process callbacks, UI tasks, and transfer continuations to run promptly.
     func run() async {
-        Trace.setThreadName("Nucleus compositor main")
+        Trace.setThreadName("Bitmeadow compositor main")
 
         while true {
             watchOwners()
@@ -882,7 +882,7 @@ final class CompositorRuntime {
             }
         case .exitSignal:
             if result.isReadable || result.isTerminal {
-                _ = nucleus_compositor_consume_exit_signal(exitSignalFD)
+                _ = bitmeadow_compositor_consume_exit_signal(exitSignalFD)
                 exitRequested = true
             }
         }
@@ -912,11 +912,11 @@ final class CompositorRuntime {
 }
 
 func logRuntime(_ message: String) {
-    NucleusLogger(subsystem: "compositor-runtime").info(message)
+    BitmeadowLogger(subsystem: "compositor-runtime").info(message)
 }
 
 // The composition root's conformer to the inverted session-control seam. The input
-// host (`.nucleus_compositor_substrate`) drives VT resume/pause + exit through
+// host (`.bitmeadow_compositor_substrate`) drives VT resume/pause + exit through
 // the desktop.server's `sessionControl`, installed at bring-up.
 extension CompositorRuntime: CompositorSessionControl {
 }

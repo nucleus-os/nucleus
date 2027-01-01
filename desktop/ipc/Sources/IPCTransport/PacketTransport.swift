@@ -83,14 +83,14 @@ package final class PacketConnection: @unchecked Sendable {
     }
 
     package static func connect(path: String) throws -> PacketConnection {
-        let descriptor = path.withCString { unsafe nucleus_ipc_connect($0) }
+        let descriptor = path.withCString { unsafe bitmeadow_ipc_connect($0) }
         guard descriptor >= 0 else { throw systemError("connect") }
         return PacketConnection(owning: descriptor)
     }
 
     package static func socketPair() throws -> (PacketConnection, PacketConnection) {
         var pair = [Int32](repeating: -1, count: 2)
-        guard unsafe nucleus_ipc_socket_pair(&pair) == 0 else {
+        guard unsafe bitmeadow_ipc_socket_pair(&pair) == 0 else {
             throw systemError("socketpair")
         }
         return (
@@ -100,9 +100,9 @@ package final class PacketConnection: @unchecked Sendable {
     }
 
     package var peerCredentials: IPCPeerCredentials? {
-        var credentials = nucleus_ipc_peer_credentials()
+        var credentials = bitmeadow_ipc_peer_credentials()
         guard
-            unsafe nucleus_ipc_peer_credentials(
+            unsafe bitmeadow_ipc_peer_credentials(
                 fileDescriptor, &credentials) == 0
         else { return nil }
         return IPCPeerCredentials(
@@ -141,7 +141,7 @@ package final class PacketConnection: @unchecked Sendable {
         }
         let result = packet.withUnsafeBytes { rawBytes in
             descriptors.withUnsafeBufferPointer { rawDescriptors in
-                unsafe nucleus_ipc_send(
+                unsafe bitmeadow_ipc_send(
                     fileDescriptor,
                     rawBytes.baseAddress,
                     rawBytes.count,
@@ -165,7 +165,7 @@ package final class PacketConnection: @unchecked Sendable {
         var descriptorCount = 0
         let byteCount = bytes.withUnsafeMutableBytes { rawBytes in
             descriptors.withUnsafeMutableBufferPointer { rawDescriptors in
-                unsafe nucleus_ipc_receive(
+                unsafe bitmeadow_ipc_receive(
                     fileDescriptor,
                     rawBytes.baseAddress,
                     rawBytes.count,
@@ -207,7 +207,7 @@ package final class PacketListener: @unchecked Sendable {
         removesPathOnDeinit: Bool = true
     ) throws {
         let descriptor = path.withCString {
-            unsafe nucleus_ipc_listen($0, mode)
+            unsafe bitmeadow_ipc_listen($0, mode)
         }
         guard descriptor >= 0 else {
             throw PacketConnection.systemError("bind/listen")
@@ -245,7 +245,7 @@ package final class PacketListener: @unchecked Sendable {
     }
 
     package func accept() throws -> PacketConnection {
-        let descriptor = nucleus_ipc_accept(fileDescriptor)
+        let descriptor = bitmeadow_ipc_accept(fileDescriptor)
         guard descriptor >= 0 else {
             throw PacketConnection.systemError("accept")
         }

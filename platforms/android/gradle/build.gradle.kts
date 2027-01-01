@@ -8,24 +8,24 @@ plugins {
 
 // Every Gradle output goes where the caller says, never into the checkout: the
 // identity that runs builds has read-only access to the source it builds.
-val nucleusBuildRoot =
-    providers.gradleProperty("nucleus.buildRoot").map { File(it) }.orNull
+val bitmeadowBuildRoot =
+    providers.gradleProperty("bitmeadow.buildRoot").map { File(it) }.orNull
         ?: layout.projectDirectory.dir("../.gradle-out").asFile
 val requiredGradle = libs.versions.gradle.get()
 check(GradleVersion.current() == GradleVersion.version(requiredGradle)) {
-    "Nucleus Android requires Gradle $requiredGradle; the running version is "
+    "Bitmeadow Android requires Gradle $requiredGradle; the running version is "
         .plus(GradleVersion.current().version)
 }
 val requiredJava = JavaVersion.toVersion(libs.versions.jvm.get())
 check(JavaVersion.current() == requiredJava) {
-    "Nucleus Android requires Java $requiredJava; the running version is "
+    "Bitmeadow Android requires Java $requiredJava; the running version is "
         .plus(JavaVersion.current())
 }
 
 tasks.register("assembleDebug") {
     group = "build"
     description = "Assemble all Android debug scaffold artifacts."
-    dependsOn(":nucleus:assembleDebug", ":smoke-app:assembleDebug")
+    dependsOn(":bitmeadow:assembleDebug", ":smoke-app:assembleDebug")
 }
 
 tasks.register("assembleDebugSigned") {
@@ -38,8 +38,8 @@ tasks.register("verifyDebug") {
     group = "verification"
     description = "Verify all Android debug scaffold artifacts."
     dependsOn(
-        ":nucleus:testDebugUnitTest",
-        ":nucleus:verifyDebugAar",
+        ":bitmeadow:testDebugUnitTest",
+        ":bitmeadow:verifyDebugAar",
         ":smoke-app:verifyDebugPackage",
         ":smoke-app:verifyDebugSignedPackage",
     )
@@ -47,6 +47,6 @@ tasks.register("verifyDebug") {
 
 allprojects {
     layout.buildDirectory.set(
-        File(nucleusBuildRoot, project.path.replace(':', '/').trimStart('/'))
+        File(bitmeadowBuildRoot, project.path.replace(':', '/').trimStart('/'))
     )
 }

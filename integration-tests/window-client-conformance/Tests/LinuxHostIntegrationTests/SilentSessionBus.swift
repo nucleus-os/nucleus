@@ -15,7 +15,7 @@ final class SilentSessionBus {
 
     init() throws {
         directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-silent-bus-\(UUID().uuidString)")
+            .appendingPathComponent("bitmeadow-silent-bus-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: false,
             attributes: [.posixPermissions: 0o700])

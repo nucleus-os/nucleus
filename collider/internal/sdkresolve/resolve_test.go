@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 )
 
 // A mirror answers for the public repository, so the pin counts whatever
@@ -20,13 +20,13 @@ func TestPinnedReadsTheSDKWhereverItCameFrom(t *testing.T) {
 	}
 	lock(`{"pins": [
 		{"identity": "other", "location": "https://example.com/other", "state": {"revision": "a", "version": "1.0.0"}},
-		{"identity": "nucleus-sdk", "location": "file:///mirror/nucleus-sdk.git", "state": {"revision": "b", "version": "0.9999.7"}}
+		{"identity": "bitmeadow-sdk", "location": "file:///mirror/bitmeadow-sdk.git", "state": {"revision": "b", "version": "0.9999.7"}}
 	]}`)
 	pin, err := Pinned(project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (nucleusbuild.Pin{Version: "0.9999.7", Revision: "b"}); pin != want {
+	if want := (bitmeadowbuild.Pin{Version: "0.9999.7", Revision: "b"}); pin != want {
 		t.Errorf("got %+v, want %+v", pin, want)
 	}
 	lock(`{"pins": [{"identity": "other", "state": {"revision": "a", "version": "1.0.0"}}]}`)
@@ -38,7 +38,7 @@ func TestPinnedReadsTheSDKWhereverItCameFrom(t *testing.T) {
 // A platform whose download nothing here can judge fails the release.
 func TestADownloadNothingVerifiesIsRefused(t *testing.T) {
 	directory := t.TempDir()
-	if Installs(t.Context(), directory, "NucleusPlan9.json", filepath.Join(directory, "asset"), directory, nucleusbuild.Pin{}) == nil {
+	if Installs(t.Context(), directory, "BitmeadowPlan9.json", filepath.Join(directory, "asset"), directory, bitmeadowbuild.Pin{}) == nil {
 		t.Error("accepted a download of a platform nothing verifies")
 	}
 }

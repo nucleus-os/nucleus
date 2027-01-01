@@ -2,7 +2,7 @@ import Dispatch
 import ShellAuthWire
 import ShellProcessC
 package import ShellProduct
-package import NucleusTextEditing
+package import BitmeadowTextEditing
 
 #if canImport(Glibc)
 import Glibc
@@ -20,7 +20,7 @@ package final class PamAuthenticator: LockAuthenticator {
         package var fileDescriptor: Int32
     }
 
-    package var service: String = "nucleus"
+    package var service: String = "bitmeadow"
     private let helperPath: String
     private let pollSetDidChange: @MainActor () -> Void
     private let attemptTimeoutNanoseconds: UInt64
@@ -47,7 +47,7 @@ package final class PamAuthenticator: LockAuthenticator {
         attemptTimeoutNanoseconds: UInt64 = 30_000_000_000,
         exitGraceNanoseconds: UInt64 = 1_000_000_000,
         pidFDOpen: @escaping @Sendable (pid_t) -> Int32 = {
-            nucleus_shell_pidfd_open($0)
+            bitmeadow_shell_pidfd_open($0)
         },
         pollSetDidChange: @escaping @MainActor () -> Void = {}
     ) {
@@ -112,7 +112,7 @@ package final class PamAuthenticator: LockAuthenticator {
         }
         let pidFD = openPidFD(spawned.pid)
         guard pidFD >= 0,
-            nucleus_shell_set_nonblocking(spawned.responseFD) == 0
+            bitmeadow_shell_set_nonblocking(spawned.responseFD) == 0
         else {
             if pidFD >= 0 { close(pidFD) }
             close(spawned.responseFD)
@@ -211,8 +211,8 @@ package final class PamAuthenticator: LockAuthenticator {
     private func spawnHelper() -> Spawned? {
         var toHelper: [Int32] = [-1, -1]
         var fromHelper: [Int32] = [-1, -1]
-        guard unsafe nucleus_shell_pipe(&toHelper) == 0 else { return nil }
-        guard unsafe nucleus_shell_pipe(&fromHelper) == 0 else {
+        guard unsafe bitmeadow_shell_pipe(&toHelper) == 0 else { return nil }
+        guard unsafe bitmeadow_shell_pipe(&fromHelper) == 0 else {
             close(toHelper[0])
             close(toHelper[1])
             return nil
@@ -293,7 +293,7 @@ package final class PamAuthenticator: LockAuthenticator {
     private func reapProcess() {
         guard var current = attempt, current.exitCode == nil else { return }
         var exitCode: Int32 = -1
-        let result = unsafe nucleus_shell_reap_nohang(current.pid, &exitCode)
+        let result = unsafe bitmeadow_shell_reap_nohang(current.pid, &exitCode)
         if result == 1 {
             current.exitCode = exitCode
         } else if result < 0 {
@@ -342,7 +342,7 @@ package final class PamAuthenticator: LockAuthenticator {
     private nonisolated static func reapOffMain(_ pid: pid_t) {
         DispatchQueue.global(qos: .utility).async {
             var exitCode: Int32 = -1
-            while unsafe nucleus_shell_reap_nohang(pid, &exitCode) == 0 {
+            while unsafe bitmeadow_shell_reap_nohang(pid, &exitCode) == 0 {
                 usleep(1_000)
             }
         }
@@ -365,13 +365,13 @@ package final class PamAuthenticator: LockAuthenticator {
             guard let base = pointer.baseAddress else { return -1 }
             return unsafe readlink("/proc/self/exe", base, pointer.count - 1)
         }
-        guard count > 0 else { return "NucleusShellPamHelper" }
+        guard count > 0 else { return "BitmeadowShellPamHelper" }
         let executable = String(
             decoding: buffer[..<count].map { UInt8(bitPattern: $0) },
             as: UTF8.self)
         guard let slash = executable.lastIndex(of: "/") else {
-            return "NucleusShellPamHelper"
+            return "BitmeadowShellPamHelper"
         }
-        return String(executable[..<slash]) + "/../libexec/NucleusShellPamHelper"
+        return String(executable[..<slash]) + "/../libexec/BitmeadowShellPamHelper"
     }
 }

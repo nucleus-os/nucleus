@@ -127,10 +127,10 @@ func Unresolved(objects []Object) map[string]bool {
 }
 
 // kept are the prefixes of the names SharedNames leaves.
-var kept = []string{"_Z", "$s", "OBJC_", "nucleus_"}
+var kept = []string{"_Z", "$s", "OBJC_", "bitmeadow_"}
 
 // SharedNames are the C symbols the objects define under names that are not
-// Nucleus's own. An application can bring its own copy of libpng, or its
+// Bitmeadow's own. An application can bring its own copy of libpng, or its
 // own code for a Wayland protocol, so the archive renames these. Weak
 // definitions stay, since a linker folds them, and so do the mangled names
 // of C++, Swift and Objective-C.

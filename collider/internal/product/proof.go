@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	signedType       = "application/vnd.nucleus.signed-task-result"
-	keyAnnotation    = "dev.nucleus.task"
-	slotAnnotation   = "dev.nucleus.output"
-	bundleAnnotation = "dev.nucleus.sigstore"
+	signedType       = "application/vnd.bitmeadow.signed-task-result"
+	keyAnnotation    = "cloud.bitmeadow.task"
+	slotAnnotation   = "cloud.bitmeadow.output"
+	bundleAnnotation = "cloud.bitmeadow.sigstore"
 )
 
 // The subject is the canonical task manifest without the bundle. Only

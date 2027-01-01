@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 #if canImport(Tracy)
 internal import Tracy
 #endif
@@ -58,7 +58,7 @@ package final class AtSPIBridge {
     @discardableResult
     package func publish() -> AccessibilityTreeUpdate {
         #if canImport(Tracy)
-        let zone = Trace.beginZone("nucleus.atspi.publish", color: Trace.Color.blue)
+        let zone = Trace.beginZone("bitmeadow.atspi.publish", color: Trace.Color.blue)
         defer { zone.end() }
         #endif
         var update = AccessibilityTreeUpdate(

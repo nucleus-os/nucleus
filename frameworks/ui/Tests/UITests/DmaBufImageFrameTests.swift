@@ -1,9 +1,9 @@
-import NucleusDmaBuf
+import BitmeadowDmaBuf
 import UITestSupport
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 private let argb8888: UInt32 = 0x3432_5241
 private let linear = DmaBufFormat(fourcc: argb8888, modifier: 0)

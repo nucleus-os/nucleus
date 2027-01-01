@@ -8,7 +8,7 @@ package final class WindowManager {
         package var startRect: WindowRect
     }
 
-    package let server: NucleusCompositorServer
+    package let server: BitmeadowCompositorServer
     package var interaction = InteractionState()
     package var layerShellPolicy = LayerShellPolicy()
     package let backdropResolver = BackdropResolver()
@@ -21,7 +21,7 @@ package final class WindowManager {
     var xwaylandXIDByWindow: [UInt64: UInt64] = [:]
     var activeXwaylandWindowID: UInt64?
 
-    package init(server: NucleusCompositorServer) {
+    package init(server: BitmeadowCompositorServer) {
         self.server = server
     }
 

@@ -1,11 +1,11 @@
-// Touch and pen input as NucleusUI events. Windows reports both through
+// Touch and pen input as BitmeadowUI events. Windows reports both through
 // WM_POINTER messages, whose POINTER_INFO the host reads; the mouse keeps its
 // own messages, which every Windows, Wine included, delivers. Each contact
 // is one sequence, named by Windows' pointer identifier, so a view tracks
 // every finger apart.
 
 #if os(Windows)
-package import NucleusUI
+package import BitmeadowUI
 
 /// What the host reads of one WM_POINTER message.
 package struct WindowsPointerSample: Sendable, Equatable {

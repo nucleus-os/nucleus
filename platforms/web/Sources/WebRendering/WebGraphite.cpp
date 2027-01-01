@@ -16,8 +16,8 @@ void *webDevice() noexcept { return web::currentDevice(); }
 
 void *acquireCanvasTexture() noexcept { return importCanvasTexture(); }
 
-nucleus::skia::RasterImage decodeWebPNG(std::span<const uint8_t> bytes) noexcept {
-    using nucleus::skia::RasterImage;
+bitmeadow::skia::RasterImage decodeWebPNG(std::span<const uint8_t> bytes) noexcept {
+    using bitmeadow::skia::RasterImage;
     png_image png{};
     png.version = PNG_IMAGE_VERSION;
     if (!png_image_begin_read_from_memory(&png, bytes.data(), bytes.size()))
@@ -32,15 +32,15 @@ nucleus::skia::RasterImage decodeWebPNG(std::span<const uint8_t> bytes) noexcept
     if (!png_image_finish_read(&png, nullptr, pixels->writable_data(), 0, nullptr))
         return RasterImage(nullptr);
     auto info = SkImageInfo::Make(png.width, png.height, kRGBA_8888_SkColorType,
-                                  kUnpremul_SkAlphaType, nucleus::skia::workingColorSpace());
+                                  kUnpremul_SkAlphaType, bitmeadow::skia::workingColorSpace());
     auto impl = std::make_shared<RasterImage::Impl>();
     impl->image = SkImages::RasterFromData(info, std::move(pixels), info.minRowBytes());
     return RasterImage(std::move(impl));
 }
 
-nucleus::skia::Surface wrapWebTexture(const void *texture) noexcept {
-    using nucleus::skia::Surface;
-    return nucleus::skia::interopOr(Surface(nullptr), [&] {
+bitmeadow::skia::Surface wrapWebTexture(const void *texture) noexcept {
+    using bitmeadow::skia::Surface;
+    return bitmeadow::skia::interopOr(Surface(nullptr), [&] {
         auto recorder = web::currentRecorder();
         if (!recorder)
             return Surface(nullptr);
@@ -48,7 +48,7 @@ nucleus::skia::Surface wrapWebTexture(const void *texture) noexcept {
         auto impl = std::make_shared<Surface::Impl>();
         impl->surface = SkSurfaces::WrapBackendTexture(
             recorder->recorder.get(), skgpu::graphite::BackendTextures::MakeDawn(handle),
-            nucleus::skia::workingColorSpace(), nullptr);
+            bitmeadow::skia::workingColorSpace(), nullptr);
         if (!impl->surface)
             return Surface(nullptr);
         impl->recorder = std::move(recorder);
@@ -57,13 +57,13 @@ nucleus::skia::Surface wrapWebTexture(const void *texture) noexcept {
 }
 
 bool submitWebPaintings() noexcept {
-    return nucleus::skia::interopOr(false, [] { return web::submitRecording(); });
+    return bitmeadow::skia::interopOr(false, [] { return web::submitRecording(); });
 }
 
 void discardWebPaintings() noexcept {
-    nucleus::skia::interopVoid([] { web::discardRecording(); });
+    bitmeadow::skia::interopVoid([] { web::discardRecording(); });
 }
 
 void freeUnusedWebResources() noexcept {
-    nucleus::skia::interopVoid([] { web::freeUnusedResources(); });
+    bitmeadow::skia::interopVoid([] { web::freeUnusedResources(); });
 }

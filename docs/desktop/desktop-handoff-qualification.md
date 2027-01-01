@@ -37,7 +37,7 @@ against these owners and [sanitizer lanes](../collider/ci-architecture.md#saniti
 | CompositorXwayland, XCB replies and transfer pipes | Property and target limits constrain selection data. Each direction allows 16 transfers with one 64 KiB piece each. Timeout and teardown close pipes. | Run XwaylandPropertyTests and XwaylandSelectionContentTests. Exercise held setup and reply cancellation with XwaylandProcessSecurityTests and run XwaylandTests in virtual KMS. |
 | LinuxDBus and LinuxAccessibility, remote calls | AtSPIWireContract checks the member signature. The bus owner keeps pending calls, registrations and subscriptions alive while sd-bus borrows contexts. Slot release ends the borrow. | DBusConnectionTests and AtSPIWireBoundaryTests cover ownership and numeric boundaries. Recheck cancellation inside callbacks on owner changes. |
 | CompositorWaylandRuntime, capture destination | Screencopy checks the advertised layout and active generation. Cancellation invalidates delivery. GPU, storage and scanout readers retain separate uses. | Run the capture and rejection cases in virtual KMS and the [hardware matrix](compositor/compositor-hardware-qualification.md#display-composition-scenarios). |
-| RendererVulkan and CompositorRendererLinux, external planes and KMS callbacks | Check layout and duplicate the borrowed descriptors before import. Refuse failed imports. Ignore stale flip cookies even when a replacement reuses the CRTC. | DmabufLayoutValidatorTests, NucleusVulkanDmaBufTests, DrmEventsTests and DrmOutputTests cover imports, full-width dispatch and retirement. Repeat replacement on hardware. |
+| RendererVulkan and CompositorRendererLinux, external planes and KMS callbacks | Check layout and duplicate the borrowed descriptors before import. Refuse failed imports. Ignore stale flip cookies even when a replacement reuses the CRTC. | DmabufLayoutValidatorTests, BitmeadowVulkanDmaBufTests, DrmEventsTests and DrmOutputTests cover imports, full-width dispatch and retirement. Repeat replacement on hardware. |
 | Renderer, decoded raster | Decode workers publish immutable pixels. The owner checks handle and generation before upload. DecodedImage assumes immutable pixels. ImageDecodeCompletion derives sendability. | ImageDecodeQueueTests and ImageResourceManagerTests cover cancellation, stale results, exhaustion and recovery. GainmapImageTests checks auxiliary storage. Measure unique physical backing separately. |
 | RenderServerRuntime and LinuxReactor, producer notifications | A single render demand holds no native reference. The control descriptor stays under one lock until close. A pending continuation can be resumed independently of the failed descriptor. | LinuxReactorFaultModelTests inject read and write failure. The Linux and render server thread harnesses exercise descriptor recycling, publication and close. |
 | SessionSupervision and shell, child status and authentication | A readiness packet belongs to one channel. Process and shell generations control admission. PAM calls stay in the helper process. | SessionReadinessTests and the lock and restart cases cover progress. Recheck helper cancellation and secret disposal before the shutdown gate. |
@@ -190,7 +190,7 @@ native codec internals or memory access by another process.
 
 ### Regression checks
 
-Set `NUCLEUS_TEST_DRM_RENDER_NODE` to the RTX 4090's link under
+Set `BITMEADOW_TEST_DRM_RENDER_NODE` to the RTX 4090's link under
 `/dev/dri/by-path`, which names its PCI slot. Render node numbers can
 change at each boot. Run the following with Collider. Use each machine's own role for shared
 rendering changes.
@@ -593,7 +593,7 @@ input and display migrations.
 select pid,t.name,count(*) n,round(percentile(c.value,99)) p99,max(c.value) peak
 from counter c join process_counter_track t on c.track_id=t.id join process using(upid)
 where t.name glob 'Wayland display peak *' or t.name glob 'swift.renderer.decode.*'
-or t.name glob 'swift.nucleus.renderer.capture.*'
+or t.name glob 'swift.bitmeadow.renderer.capture.*'
 or t.name in ('Wayland runnable','Wayland service (ns)','Wayland ready delay (ns)',
   'Wayland SHM commit to pixels (ns)','swift.renderer.frame.gpu_execution_ns',
   'swift.runtime.loop.main_actor_resume_ns','swift.runtime.loop.completion_budget_exhausted')
@@ -657,10 +657,10 @@ work, transfers and signaling before changing the scheduling margin.
 
 ```sql
 select f.flip_ns,f.output,g.serial,g.gpu_ns,s.submit_ns,r.value record_ns,s.atomic_commit_ns
-from nucleus_frames f
-join nucleus_stages s using(upid,output,generation,submission)
-left join nucleus_gpu g using(upid,output,generation,submission)
-left join nucleus_request_points r
+from bitmeadow_frames f
+join bitmeadow_stages s using(upid,output,generation,submission)
+left join bitmeadow_gpu g using(upid,output,generation,submission)
+left join bitmeadow_request_points r
   on r.request_id=s.request_id and r.name='swift.renderer.frame.record_total_ns'
 where f.flip_ns is not null order by f.flip_ns;
 ```

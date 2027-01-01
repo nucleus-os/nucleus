@@ -5,8 +5,8 @@ import Drm
 import FrameExecution
 import Foundation
 import Glibc
-internal import NucleusRendering
-internal import NucleusSynchronization
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 import RenderModel
 import RendererVulkan
 import Testing
@@ -96,14 +96,15 @@ import Testing
         secondArrives: Bool = false, _ body: @MainActor (Fixture) async throws -> Void
     ) async throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let renderNode = environment["NUCLEUS_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
+        guard let renderNode = environment["BITMEADOW_TEST_DRM_RENDER_NODE"], !renderNode.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         let laneNode = try require(
-            environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"], "the lane provisions no virtual display")
+            environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"], "the lane provisions no virtual display"
+        )
         let cards =
             (try? FileManager.default.contentsOfDirectory(atPath: "/sys/devices/faux/vkms/drm"))
             ?? []
@@ -280,7 +281,7 @@ import Testing
         defer { close(uinput) }
         // struct uinput_setup: its ID, then its name.
         var setup = [UInt8](repeating: 0, count: 92)
-        setup.replaceSubrange(8..., with: Array("nucleus-test-1-gone".utf8))
+        setup.replaceSubrange(8..., with: Array("bitmeadow-test-1-gone".utf8))
         setup += [UInt8](repeating: 0, count: 92 - setup.count)
         var name = [UInt8](repeating: 0, count: 64)
         // UI_SET_EVBIT of EV_KEY, UI_SET_KEYBIT of KEY_UNKNOWN,

@@ -1,12 +1,12 @@
 import Glibc
-internal import NucleusUI
+internal import BitmeadowUI
 internal import WindowClientRuntime
 
 /// A transient descriptor returned to the desktop host immediately before `poll`.
 ///
 /// This value borrows the executor's descriptor. It must not be retained across
 /// a call to `processPollResult`, which may complete and close the transfer.
-package struct NucleusDesktopTransferPollDescriptor: Sendable, Equatable {
+package struct BitmeadowDesktopTransferPollDescriptor: Sendable, Equatable {
     package let token: UInt64
     package let fileDescriptor: Int32
     package let events: Int16
@@ -156,7 +156,7 @@ final class DataTransferExecutor {
 
     var activeTransferCount: Int { transfers.count }
 
-    var pollDescriptors: [NucleusDesktopTransferPollDescriptor] {
+    var pollDescriptors: [BitmeadowDesktopTransferPollDescriptor] {
         transfers.compactMap { token, transfer in
             guard transfer.descriptor.isOpen else { return nil }
             let events: Int16
@@ -166,7 +166,7 @@ final class DataTransferExecutor {
             case .write:
                 events = Int16(POLLOUT)
             }
-            return NucleusDesktopTransferPollDescriptor(
+            return BitmeadowDesktopTransferPollDescriptor(
                 token: token,
                 fileDescriptor: transfer.descriptor.borrowedValue,
                 events: events)
@@ -230,7 +230,7 @@ final class DataTransferExecutor {
 
     func processPollResult(
         token: UInt64,
-        result: NucleusWindowClientPollResult,
+        result: BitmeadowWindowClientPollResult,
         nowNanoseconds: UInt64
     ) {
         guard let transfer = transfers[token] else { return }

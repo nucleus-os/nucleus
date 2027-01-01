@@ -24,7 +24,7 @@ final class PrivateAccessibilityBus {
 
     init() throws {
         let runtimeDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-atspi-\(UUID().uuidString)")
+            .appendingPathComponent("bitmeadow-atspi-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: runtimeDirectory,
             withIntermediateDirectories: false,

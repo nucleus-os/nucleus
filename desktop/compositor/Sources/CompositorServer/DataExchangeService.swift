@@ -309,7 +309,7 @@ package final class DataExchangeService {
     ) {
         sourceCreated(handle, ownerKind: .xwayland, client: client)
         if atom != 0 {
-            addMimeType("application/x-nucleus-xselection-\(atom)", to: handle)
+            addMimeType("application/x-bitmeadow-xselection-\(atom)", to: handle)
         }
     }
 

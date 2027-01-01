@@ -1,4 +1,4 @@
-"""Replay Nucleus encoder and native frame captures with RenderDoc's Python API."""
+"""Replay Bitmeadow encoder and native frame captures with RenderDoc's Python API."""
 
 import json
 import os
@@ -19,12 +19,12 @@ def run():
     parser.add_argument("--history", action="store_true", help="probe target writes inside and between repair rectangles")
     parser.add_argument("--baseline", type=Path, help="match every readback to this run")
     args = parser.parse_args()
-    for key in ("RENDERDOC", "NUCLEUS_TEST_DRM_RENDER_NODE"):
+    for key in ("RENDERDOC", "BITMEADOW_TEST_DRM_RENDER_NODE"):
         if not os.environ.get(key):
             parser.error(f"set {key} before replay")
     root = Path(os.environ["RENDERDOC"]).resolve()
     # It may be one of the links under /dev/dri/by-path.
-    node = Path(os.environ["NUCLEUS_TEST_DRM_RENDER_NODE"]).resolve()
+    node = Path(os.environ["BITMEADOW_TEST_DRM_RENDER_NODE"]).resolve()
     gpu = Path("/sys/class/drm", node.name, "device/device").read_text().strip()
     # The portable Linux distribution embeds its Python module in qrenderdoc.
     # Give it a private display and preferences, with no update or usage traffic.
@@ -34,15 +34,15 @@ def run():
         config.write_text(json.dumps(dict(rdocConfigData=1, Analytics_TotalOptOut=True,
                                           Analytics_ManualCheck=True, CheckUpdate_AllowChecks=False)))
         env = dict(HOME=home, PATH="/usr/bin:/bin", QT_QPA_PLATFORM="xcb",
-                   VK_LOADER_DEVICE_ID_FILTER=gpu, NUCLEUS_REPLAY=str(args.directory.resolve()))
+                   VK_LOADER_DEVICE_ID_FILTER=gpu, BITMEADOW_REPLAY=str(args.directory.resolve()))
         if args.passes:
-            env["NUCLEUS_REPLAY_PASSES"] = "1"
+            env["BITMEADOW_REPLAY_PASSES"] = "1"
         if args.bindings:
-            env["NUCLEUS_REPLAY_BINDINGS"] = "1"
+            env["BITMEADOW_REPLAY_BINDINGS"] = "1"
         if args.history:
-            env["NUCLEUS_REPLAY_HISTORY"] = "1"
+            env["BITMEADOW_REPLAY_HISTORY"] = "1"
         if args.baseline:
-            env["NUCLEUS_REPLAY_BASELINE"] = str(args.baseline.resolve())
+            env["BITMEADOW_REPLAY_BASELINE"] = str(args.baseline.resolve())
         result = subprocess.run(["xvfb-run", "-a", "timeout", "180", str(root / "bin/qrenderdoc"),
                                  "--python", str(Path(__file__).resolve())], env=env)
         sys.exit(result.returncode)
@@ -77,10 +77,10 @@ def describe_passes(work, events, structured):
     roles = {}
     for marker in events:
         name = marker.GetName(structured)
-        if not name.startswith("Nucleus context="):
+        if not name.startswith("Bitmeadow context="):
             continue
         match = re.fullmatch(
-            r"Nucleus context=(\d+) recording=(\d+) serial=(\d+) pass=(\d+) (\d+)x(\d+)"
+            r"Bitmeadow context=(\d+) recording=(\d+) serial=(\d+) pass=(\d+) (\d+)x(\d+)"
             r" attachment=(unknown|target|composition|pointer_blend|retained) resource=(\d+)", name)
         if not match:
             raise ValueError(f"invalid pass label: {name}")
@@ -272,8 +272,8 @@ def matches_readback(name, data, suffix=""):
     reference = name.parent / (name.name + suffix + ".rgba")
     if data != reference.read_bytes():
         raise ValueError(f"{name}: replay differs from {reference.name}")
-    if "NUCLEUS_REPLAY_BASELINE" in os.environ:
-        baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"], reference.name)
+    if "BITMEADOW_REPLAY_BASELINE" in os.environ:
+        baseline = Path(os.environ["BITMEADOW_REPLAY_BASELINE"], reference.name)
         if data != baseline.read_bytes():
             raise ValueError(f"{name}: replay differs from {baseline}")
 
@@ -313,7 +313,7 @@ def native(controller, name, events, textures, chunks, meta):
 
     begin = next(i for i, c in enumerate(chunks) if c.name == "Internal::Beginning of Capture")
     labeled = next(i for i in range(begin, len(chunks)) if chunks[i].name == "vkCmdBeginDebugUtilsLabelEXT"
-                   and chunks[i].FindChild("Label").FindChild("pLabelName").AsString().startswith("Nucleus serial="))
+                   and chunks[i].FindChild("Label").FindChild("pLabelName").AsString().startswith("Bitmeadow serial="))
     start = max(i for i in range(begin, labeled) if chunks[i].name == "vkBeginCommandBuffer")
     stop = next(i for i in range(labeled, len(chunks)) if chunks[i].name == "vkQueueSubmit2")
     painted, described = paintings(controller, name, events, textures, chunks, begin, start, stop)
@@ -333,7 +333,7 @@ def native(controller, name, events, textures, chunks, meta):
         c = chunks[index]
         if c.name == "vkCmdBeginDebugUtilsLabelEXT":
             text = c.FindChild("Label").FindChild("pLabelName").AsString()
-            match = re.fullmatch(r"Nucleus serial=(\d+) pass=(\d+) (\d+)x(\d+)"
+            match = re.fullmatch(r"Bitmeadow serial=(\d+) pass=(\d+) (\d+)x(\d+)"
                                  r" attachment=(target|composition|pointer_blend|retained|copy|filtered|blur_level_\d+)",
                                  text)
             if not match or label:
@@ -423,7 +423,7 @@ def native(controller, name, events, textures, chunks, meta):
         c = chunks[index]
         if c.name == "vkCmdBeginDebugUtilsLabelEXT":
             text = c.FindChild("Label").FindChild("pLabelName").AsString()
-            if text.startswith(f"Nucleus serial={min(serials)} "):
+            if text.startswith(f"Bitmeadow serial={min(serials)} "):
                 raise ValueError(f"{name}: a second submission has {text}")
     wrong = {key: (count, meta["work"][key]) for key, count in work.items() if count != meta["work"][key]}
     if wrong:
@@ -460,11 +460,11 @@ def native(controller, name, events, textures, chunks, meta):
     print(f"{name.name:32} {pixels(meta['repair']):7} {written:7} {work['passes']:5} {work['draws']:5}"
           f" {work['barriers']:8} {0:7} {upload_px:7} {area_px:9}"
           f" {len(between):6} {sum(textures[i].byteSize for i in between):10}")
-    if "NUCLEUS_REPLAY_PASSES" in os.environ:
+    if "BITMEADOW_REPLAY_PASSES" in os.environ:
         print("\n".join(lines))
         print(f"  recorded as counted: {', '.join(f'{key} {count}' for key, count in work.items())}")
         print(f"  waits for {waits or 'nothing'}, signals {signals}")
-    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
+    if "BITMEADOW_REPLAY_BINDINGS" in os.environ:
         describe_bindings(controller, events, textures, stop)
 
     def inputs(role):
@@ -494,7 +494,7 @@ def native(controller, name, events, textures, chunks, meta):
     if "written" in meta:
         changed = check_damage(controller, shown, last, meta["written"], shown.width, shown.height)
         print(f"  {changed} target pixels changed, all inside {len(meta['written'])} write rectangles")
-        if "NUCLEUS_REPLAY_HISTORY" in os.environ:
+        if "BITMEADOW_REPLAY_HISTORY" in os.environ:
             check_history(controller, shown.resourceId, last, meta["written"])
     return results
 
@@ -545,7 +545,7 @@ def analyze(controller, name):
     print(f"{name.name:32} {pixels(meta['repair']):7} {written:7} {len(passes):5} {draws:5}"
           f" {barriers:8} {copies:7} {uploads:7} {sum(w * h for w, h in areas):9}"
           f" {len(intermediate):6} {sum(textures[t].byteSize for t in intermediate):10}")
-    if "NUCLEUS_REPLAY_PASSES" in os.environ:
+    if "BITMEADOW_REPLAY_PASSES" in os.environ:
         destinations = describe_passes(work, events, structured)
         submits = sum(c.name in ("vkQueueSubmit", "vkQueueSubmit2") for c in work)
         pipelines = sum(c.name == "vkCmdBindPipeline" for c in work)
@@ -556,13 +556,13 @@ def analyze(controller, name):
             source = sampled_target(controller, events, targets, shown, reads[0].eventId)
             if destinations.get("composition") != source:
                 raise ValueError(f"{name}: composition label disagrees with output input")
-    if "NUCLEUS_REPLAY_BINDINGS" in os.environ:
+    if "BITMEADOW_REPLAY_BINDINGS" in os.environ:
         describe_bindings(controller, events, textures, stop)
     last = max(a.eventId for a in events if a.events and a.events[-1].chunkIndex < stop)
     if "written" in meta:
         changed = check_damage(controller, textures[shown], last, meta["written"], *extent)
         print(f"  {changed} target pixels changed, all inside {len(meta['written'])} write rectangles")
-        if "NUCLEUS_REPLAY_HISTORY" in os.environ:
+        if "BITMEADOW_REPLAY_HISTORY" in os.environ:
             check_history(controller, shown, last, meta["written"])
     return [data]
 
@@ -594,8 +594,8 @@ def report(directory):
     files = recordings(directory)
     if not files:
         raise ValueError("no encoder or native captures in " + str(directory))
-    if "NUCLEUS_REPLAY_BASELINE" in os.environ:
-        baseline = Path(os.environ["NUCLEUS_REPLAY_BASELINE"])
+    if "BITMEADOW_REPLAY_BASELINE" in os.environ:
+        baseline = Path(os.environ["BITMEADOW_REPLAY_BASELINE"])
         if files != recordings(baseline):
             raise ValueError(f"{directory} and {baseline} cover different fixtures")
     # The test itself compares a whole native frame with its redraw.
@@ -611,17 +611,17 @@ def report(directory):
         print(f"  replay matches readbacks, maximum paired channel difference {worst}")
     for frame in sorted(frames):
         replay(directory / frame)
-    if "NUCLEUS_REPLAY_BASELINE" in os.environ:
+    if "BITMEADOW_REPLAY_BASELINE" in os.environ:
         print(f"All {len(files)} captures match the baseline readbacks byte for byte.")
 
 
-if "NUCLEUS_REPLAY" in os.environ and "renderdoc" in sys.modules:
+if "BITMEADOW_REPLAY" in os.environ and "renderdoc" in sys.modules:
     # Return the diagnostic's exit status before Qt starts the interactive UI.
     import traceback
     sys.stdout = os.fdopen(1, "w", buffering=1)
     sys.stderr = os.fdopen(2, "w", buffering=1)
     try:
-        report(Path(os.environ["NUCLEUS_REPLAY"]))
+        report(Path(os.environ["BITMEADOW_REPLAY"]))
     except Exception:
         traceback.print_exc()
         os._exit(1)

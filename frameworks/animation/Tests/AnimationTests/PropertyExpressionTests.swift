@@ -1,4 +1,4 @@
-import NucleusAnimation
+import BitmeadowAnimation
 import Testing
 
 @Suite struct PropertyExpressionTests {

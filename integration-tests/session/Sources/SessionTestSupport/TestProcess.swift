@@ -24,7 +24,7 @@ import Glibc
         _ executable: String, _ arguments: [String]
     ) async throws -> String {
         let log = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-test-command-\(UUID().uuidString)")
+            .appendingPathComponent("bitmeadow-test-command-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: log) }
         let process = try TestProcess(
             executable: executable, arguments: arguments,

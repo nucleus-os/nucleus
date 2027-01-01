@@ -1,6 +1,6 @@
 import CompositorDrmC
 import Glibc
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Tracy
 
 /// The frames waiting to be prepared, and which goes next: the one that has

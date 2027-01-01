@@ -46,7 +46,7 @@ func (g GitHub) Select(ctx context.Context, selector, trust string) (Selection, 
 		if trust != "sha256:"+sum {
 			return s, fmt.Errorf("local SDK %s requires --trust-sdk sha256:%s", path, sum)
 		}
-		tmp, err := os.MkdirTemp("", "nucleus-local-*")
+		tmp, err := os.MkdirTemp("", "bitmeadow-local-*")
 		if err != nil {
 			return s, err
 		}
@@ -104,7 +104,7 @@ func settings(project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "nucleus", "sdk", key+".json"), nil
+	return filepath.Join(root, "bitmeadow", "sdk", key+".json"), nil
 }
 
 func Save(project string, s Selection) error {
@@ -159,14 +159,14 @@ func Load(project string) (Selection, error) {
 		return s, err
 	}
 	if s.ID != hash(s.Index) || s.Index.Format != Format || s.Index.Swift != Swift || (s.Local != "") != (s.Index.Event == "local") {
-		return Selection{}, fmt.Errorf("invalid SDK selection, run nucleus sdk reset")
+		return Selection{}, fmt.Errorf("invalid SDK selection, run bitmeadow sdk reset")
 	}
 	return s, nil
 }
 
 func (s Selection) cacheEntry(platform string) (cache.Store, string, error) {
 	root, err := os.UserCacheDir()
-	return cache.At(filepath.Join(root, "nucleus", "candidates", "archives")), hash([]string{s.ID, platform, Swift}), err
+	return cache.At(filepath.Join(root, "bitmeadow", "candidates", "archives")), hash([]string{s.ID, platform, Swift}), err
 }
 
 func (t Target) intact(path string) bool {

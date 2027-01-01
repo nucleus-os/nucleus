@@ -52,7 +52,7 @@ private final class StagingChurn {
     init(_ session: TestSession, _ images: Images, rounds: Int, corner: Corner) throws {
         self.images = images
         peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
-        let fd = unsafe nucleus_ipc_memfd("nucleus-staging-churn")
+        let fd = unsafe bitmeadow_ipc_memfd("bitmeadow-staging-churn")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         memory = OwnedTestFD(fd)
         let rows = Self.firstHeight + (images == .growing ? rounds * Self.perRound : 0)

@@ -13,7 +13,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
-// A Download is a platform whose SDK the Nucleus CLI installs, and not
+// A Download is a platform whose SDK the Bitmeadow CLI installs, and not
 // SwiftPM: one archive, bound to the SDK's commit by a descriptor in the
 // package.
 type Download struct {

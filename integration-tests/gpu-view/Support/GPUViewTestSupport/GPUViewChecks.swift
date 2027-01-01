@@ -1,7 +1,7 @@
 import Foundation
 import GPUViewScenes
-import NucleusGPUView
-import NucleusUI
+import BitmeadowGPUView
+import BitmeadowUI
 import Testing
 
 /// What a `GPUView` does on every platform: its renderer draws through the

@@ -69,7 +69,7 @@ func windowsTrees() func(role.Baseline, string) (string, error) {
 // tasks would be extracting trees into the checkout meanwhile, and a directory
 // made at the wrong moment stays closed to every container.
 func contained(ctx context.Context, workspace string) error {
-	directory, err := os.MkdirTemp("", "nucleus-contained-*")
+	directory, err := os.MkdirTemp("", "bitmeadow-contained-*")
 	if err != nil {
 		return err
 	}

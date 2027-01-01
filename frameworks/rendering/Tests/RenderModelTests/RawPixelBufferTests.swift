@@ -1,5 +1,5 @@
 import Foundation
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import RenderModel
@@ -267,7 +267,7 @@ extension RawPixelBuffer {
 }
 
 private func propertySeed() -> UInt64 {
-    guard let value = ProcessInfo.processInfo.environment["NUCLEUS_TEST_SEED"]
+    guard let value = ProcessInfo.processInfo.environment["BITMEADOW_TEST_SEED"]
     else { return 0x5241_5750_4958_454c }
     let digits = value.hasPrefix("0x") ? String(value.dropFirst(2)) : value
     return UInt64(digits, radix: 16) ?? 0x5241_5750_4958_454c

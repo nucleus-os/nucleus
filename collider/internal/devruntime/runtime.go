@@ -29,25 +29,25 @@ const sessionPackage = "desktop/session/packaging"
 type executable struct{ module, path string }
 
 var sessionExecutables = []executable{
-	{"NucleusCompositor", "bin/NucleusCompositor"},
+	{"BitmeadowCompositor", "bin/BitmeadowCompositor"},
 	{"SessionCommand", "bin/nucomp"},
 	{"WaylandShmWorker", "bin/WaylandShmWorker"},
 }
 
 var shellExecutables = []executable{
-	{"NucleusShell", "bin/NucleusShell"},
-	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
+	{"BitmeadowShell", "bin/BitmeadowShell"},
+	{"BitmeadowShellPamHelper", "libexec/BitmeadowShellPamHelper"},
 }
 
 type integrationFile struct{ source, path string }
 
 // sessionFiles are copied from the session package into the prefix.
 var sessionFiles = []integrationFile{
-	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
+	{"bitmeadow-wayland.desktop", "share/bitmeadow/host-integration/wayland/bitmeadow.desktop.in"},
 }
 
 var shellFiles = []integrationFile{
-	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
+	{"bitmeadow.pam.in", "share/bitmeadow/host-integration/pam/bitmeadow.pam.in"},
 }
 
 // Selection is how a runtime is built.
@@ -248,11 +248,11 @@ func (s Selection) prefix(build framework.Build, name string, executables []exec
 					return nil, err
 				}
 			}
-			if err := notices.Install(env.Workspace, filepath.Join(stage, "share", "doc", "nucleus"), scope); err != nil {
+			if err := notices.Install(env.Workspace, filepath.Join(stage, "share", "doc", "bitmeadow"), scope); err != nil {
 				return nil, err
 			}
 			metadata := "selection=" + strings.Join(s.arguments(), ",") + "\n"
-			if err := os.WriteFile(filepath.Join(stage, "share/nucleus/runtime-build.txt"), []byte(metadata), 0644); err != nil {
+			if err := os.WriteFile(filepath.Join(stage, "share/bitmeadow/runtime-build.txt"), []byte(metadata), 0644); err != nil {
 				return nil, err
 			}
 			output := filepath.Join(directory, "runtime.tar")

@@ -19,37 +19,37 @@
 #if os(Linux)
 import Foundation
 import Glibc
-internal import NucleusApp
-import NucleusDiagnostics
+internal import BitmeadowApp
+import BitmeadowDiagnostics
 internal import Layers
 import LinuxAccessibility
 import LinuxReactor
 import RenderHost
 import RenderModel
-internal import NucleusUI
-internal import NucleusWindowClientContracts
-internal import NucleusWindowClientHost
+internal import BitmeadowUI
+internal import BitmeadowWindowClientContracts
+internal import BitmeadowWindowClientHost
 import WindowClientInput
 import WindowClientPasteboard
 import WindowClientProcessC
 internal import WindowClientRender
 import WindowClientRuntime
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 
 @MainActor
-final class NucleusLinuxHost: PlatformAppHost {
+final class BitmeadowLinuxHost: PlatformAppHost {
     let lifetime = ApplicationLifetime()
-    private let desktop: NucleusDesktopHost
-    private let renderWake: NucleusDesktopRenderWakeSink
+    private let desktop: BitmeadowDesktopHost
+    private let renderWake: BitmeadowDesktopRenderWakeSink
     private let exitSignalFileDescriptor: Int32
     private let applicationID: String
     private let accessibility: AtSPIService
     private let accessibilityBridge: AtSPIBridge
     private let memoryPressure = LinuxMemoryPressure()
     private var controllers: [SceneID: LinuxSceneController] = [:]
-    private var seat: NucleusDesktopSeat?
-    private let inputRouter: NucleusDesktopInputRouter
-    private var selection: NucleusDesktopSelectionAdapter?
+    private var seat: BitmeadowDesktopSeat?
+    private let inputRouter: BitmeadowDesktopInputRouter
+    private var selection: BitmeadowDesktopSelectionAdapter?
     /// Every scene's clipboard: the one selection of the session.
     private let pasteboard: Pasteboard
     private var running = false
@@ -59,8 +59,8 @@ final class NucleusLinuxHost: PlatformAppHost {
     private var exitStatus: Int32 = 0
 
     init(
-        desktop: NucleusDesktopHost,
-        renderWake: NucleusDesktopRenderWakeSink,
+        desktop: BitmeadowDesktopHost,
+        renderWake: BitmeadowDesktopRenderWakeSink,
         exitSignalFileDescriptor: Int32
     ) {
         self.desktop = desktop
@@ -70,9 +70,9 @@ final class NucleusLinuxHost: PlatformAppHost {
         accessibility = AtSPIService(applicationName: applicationID)
         accessibilityBridge = AtSPIBridge(service: accessibility)
         // A session without input devices is legitimate: windows still render.
-        let seat = NucleusDesktopSeat(client: desktop.wayland)
+        let seat = BitmeadowDesktopSeat(client: desktop.wayland)
         self.seat = seat
-        inputRouter = NucleusDesktopInputRouter(seat: seat, client: desktop.wayland)
+        inputRouter = BitmeadowDesktopInputRouter(seat: seat, client: desktop.wayland)
         pasteboard = Pasteboard(adapter: UnavailablePasteboardAdapter())
         accessibility.onAction = { [weak self] request in
             guard let self, accessibilityBridge.perform(request) else { return false }
@@ -122,7 +122,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             imageSourceResolver: .directResourcesOnly,
             externalImages: desktop.renderer.externalImages,
             diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "linux-host").error(
+                BitmeadowLogger(subsystem: "linux-host").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
     }
@@ -151,10 +151,10 @@ final class NucleusLinuxHost: PlatformAppHost {
         accessibilityBridge.attach(scene)
         controllers[request.id] = controller
         inputRouter.register(window: window, forSurface: controller.surfaceIdentity)
-        // NucleusUI decides which cursor from the tracking areas under the
+        // BitmeadowUI decides which cursor from the tracking areas under the
         // pointer; the seat asks the compositor for it.
         scene.onCursorChange = { [weak self] cursor in
-            self?.seat?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
+            self?.seat?.setCursor(BitmeadowDesktopInputRouter.cursorShape(for: cursor))
         }
         controller.applySurfaceAssociation()
         scene.transition(to: .active)
@@ -195,8 +195,8 @@ final class NucleusLinuxHost: PlatformAppHost {
         guard running else { return false }
         let client = desktop.wayland
 
-        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
-        var deadlines = NucleusWindowClientDeadlineSet()
+        let now = BitmeadowWindowClientMonotonicClock.nowNanoseconds()
+        var deadlines = BitmeadowWindowClientDeadlineSet()
         deadlines.add(relativeNanoseconds: inputRouter.nanosecondsUntilNextRepeat(nowNs: now))
         deadlines.add(
             relativeNanoseconds: selection?.nanosecondsUntilTransferDeadline(nowNanoseconds: now))
@@ -220,7 +220,8 @@ final class NucleusLinuxHost: PlatformAppHost {
         deadlines.add(relativeMicroseconds: accessibility.timeoutMicroseconds())
         let bus = accessibility.fileDescriptor
         let events = accessibility.pollEvents
-        if NucleusWindowClientPollInterestPolicy.shouldRegister(fileDescriptor: bus, events: events)
+        if BitmeadowWindowClientPollInterestPolicy.shouldRegister(
+            fileDescriptor: bus, events: events)
         {
             interests.append(
                 LinuxReactorInterest(
@@ -256,13 +257,13 @@ final class NucleusLinuxHost: PlatformAppHost {
         }
 
         var displayEvents: Int16 = 0
-        let eventTime = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        let eventTime = BitmeadowWindowClientMonotonicClock.nowNanoseconds()
         var accessibilityEvents: Int16 = 0
         for event in batch.events {
             if event.token >> Self.tokenKindShift == Token.selectionTransfer.rawValue {
                 selection?.processPollResult(
                     token: event.token & Self.tokenInstanceMask,
-                    result: NucleusWindowClientPollResult(
+                    result: BitmeadowWindowClientPollResult(
                         revents: event.failureCode == nil ? event.returnedEvents : Int16(POLLERR)),
                     nowNanoseconds: eventTime)
                 continue
@@ -273,7 +274,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             case .renderWake:
                 if renderWake.drain() { requestRender() }
             case .exitSignal:
-                _ = nucleus_window_client_consume_exit_signal(exitSignalFileDescriptor)
+                _ = bitmeadow_window_client_consume_exit_signal(exitSignalFileDescriptor)
                 stop(status: 0, nil)
             case .accessibility:
                 accessibilityEvents |=
@@ -298,7 +299,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             return false
         }
         // Finish the display read before dispatching actions that can change a scene.
-        if NucleusWindowClientPollResult(revents: accessibilityEvents).isTerminal {
+        if BitmeadowWindowClientPollResult(revents: accessibilityEvents).isTerminal {
             accessibility.transportDidFail(operation: "polling AT-SPI")
         } else if accessibilityEvents != 0 || accessibility.timeoutMicroseconds() == 0 {
             // A question is about what the display shows now.
@@ -306,7 +307,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             if moved.contains(true) { accessibilityBridge.publish() }
             _ = accessibility.process()
         }
-        let afterDispatch = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        let afterDispatch = BitmeadowWindowClientMonotonicClock.nowNanoseconds()
         selection?.expireTransfers(nowNanoseconds: afterDispatch)
         if inputRouter.nanosecondsUntilNextRepeat(nowNs: afterDispatch) == 0 {
             inputRouter.advanceKeyRepeat(nowNs: afterDispatch)
@@ -348,7 +349,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         // Each scene runs its frame at its own window's target, where the
         // renderer also evaluates its layer animations. A scene without a
         // rendered surface yet presents as soon as it can.
-        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        let now = BitmeadowWindowClientMonotonicClock.nowNanoseconds()
         for controller in due {
             controller.prepareFrame(
                 target: controller.presentedOutputID.flatMap { targets[$0] } ?? .immediate(now))
@@ -368,7 +369,7 @@ final class NucleusLinuxHost: PlatformAppHost {
     }
 
     private func stop(status: Int32, _ reason: String?) {
-        if let reason { NucleusLogger(subsystem: "linux-host").error(reason) }
+        if let reason { BitmeadowLogger(subsystem: "linux-host").error(reason) }
         if running { exitStatus = status }
         running = false
     }
@@ -387,11 +388,11 @@ final class NucleusLinuxHost: PlatformAppHost {
 
     /// Rebind what depends on a global the compositor replaced: the seat and
     /// everything scoped to it, or the data device the clipboard rides.
-    private func waylandGlobalChanged(_ kind: NucleusDesktopCapabilityKind) {
+    private func waylandGlobalChanged(_ kind: BitmeadowDesktopCapabilityKind) {
         guard running else { return }
         switch kind {
         case .seat:
-            let replacement = NucleusDesktopSeat(client: desktop.wayland)
+            let replacement = BitmeadowDesktopSeat(client: desktop.wayland)
             seat = replacement
             inputRouter.replaceSeat(replacement, client: desktop.wayland)
             configureSelection()
@@ -407,7 +408,7 @@ final class NucleusLinuxHost: PlatformAppHost {
     private func configureSelection() {
         selection?.shutdown()
         selection = seat.flatMap { seat in
-            NucleusDesktopSelectionAdapter(
+            BitmeadowDesktopSelectionAdapter(
                 client: desktop.wayland,
                 seat: seat,
                 pollSetDidChange: { [reactor = desktop.reactor] in reactor.wake() },

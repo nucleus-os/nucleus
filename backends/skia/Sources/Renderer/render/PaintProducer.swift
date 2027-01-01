@@ -1,17 +1,17 @@
 package import FrameExecution
-package import NucleusGraphics
+package import BitmeadowGraphics
 package import RenderModel
 import SkiaGraphiteBridge
 
 /// An image that frames sample, confined to its recorder. Skia keeps the
 /// backing for submitted uses after its last owner lets go.
 @safe package struct SampledImage {
-    let image: nucleus.skia.Image
+    let image: bitmeadow.skia.Image
     /// What a `FrameComposer` samples the same pixels through; nil for an image
     /// that only Graphite can draw.
     package let native: AnyObject?
 
-    package init(_ image: nucleus.skia.Image, native: AnyObject? = nil) {
+    package init(_ image: bitmeadow.skia.Image, native: AnyObject? = nil) {
         unsafe self.image = image
         self.native = native
     }
@@ -23,7 +23,7 @@ import SkiaGraphiteBridge
     ///
     /// Swift does not import a declaration of another module that has a
     /// dictionary of C++ values in its type, so `show` sets them there.
-    var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
+    var pictures: [UInt64: bitmeadow.skia.Image] = unsafe [:]
     /// The sources of the effects they draw with.
     package var effects: [UInt64: RuntimeEffectSource]
     private let compiled: CompiledEffects
@@ -51,7 +51,7 @@ import SkiaGraphiteBridge
         unsafe pictures[handle] = unsafe picture?.image
     }
 
-    func effect(_ handle: UInt64) -> nucleus.skia.RuntimeEffect? {
+    func effect(_ handle: UInt64) -> bitmeadow.skia.RuntimeEffect? {
         effects[handle].flatMap { compiled.program(handle, of: $0) }
     }
 
@@ -72,12 +72,12 @@ import SkiaGraphiteBridge
 /// and how long each is kept.
 @safe package enum PaintProducer {
     @safe private final class Glyphs: AtlasRun {
-        let run: nucleus.skia.LabelRun
+        let run: bitmeadow.skia.LabelRun
         let count: Int
         let color: Color
 
         init?(_ command: PaintCommand, scale: Float) {
-            unsafe self.run = nucleus.skia.LabelRun(
+            unsafe self.run = bitmeadow.skia.LabelRun(
                 command.textLayoutHandle, command.w * scale, scale)
             count = unsafe Int(run.count())
             color = command.color
@@ -109,7 +109,7 @@ import SkiaGraphiteBridge
 
     package static func drawGlyph(
         _ glyph: AtlasDrawing,
-        at area: RegionRect, on canvas: nucleus.skia.Canvas
+        at area: RegionRect, on canvas: bitmeadow.skia.Canvas
     ) -> Bool {
         guard let glyphs = glyph.run as? Glyphs else { return false }
         let color = PaintRasterizer.paintColor(glyphs.color)
@@ -130,7 +130,7 @@ import SkiaGraphiteBridge
     package static func draw(
         _ production: PaintProduction, as key: PaintKey,
         over previous: (image: SampledImage, damage: PlanRect)?, from sources: PaintSources,
-        on canvas: nucleus.skia.Canvas
+        on canvas: bitmeadow.skia.Canvas
     ) {
         let held = key.held
         unsafe canvas.save()
@@ -147,11 +147,11 @@ import SkiaGraphiteBridge
     /// rest. What `area` holds goes first, unless it `isClear`.
     package static func draw(
         _ production: PaintProduction, as key: PaintKey, at area: RegionRect, isClear: Bool,
-        from sources: PaintSources, on canvas: nucleus.skia.Canvas
+        from sources: PaintSources, on canvas: bitmeadow.skia.Canvas
     ) {
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
-        let bounds = nucleus.skia.RectF(
+        let bounds = bitmeadow.skia.RectF(
             x: Float(area.x), y: Float(area.y), width: Float(area.width),
             height: Float(area.height))
         unsafe canvas.clipRect(bounds, false)
@@ -182,7 +182,7 @@ import SkiaGraphiteBridge
     private static func rasterize(
         _ production: PaintProduction, as key: PaintKey, within damage: PlanRect?,
         movedBy offset: (x: Int32, y: Int32), from sources: PaintSources,
-        on canvas: nucleus.skia.Canvas
+        on canvas: bitmeadow.skia.Canvas
     ) {
         if offset != (0, 0) {
             let place: [Float] = [1, 0, Float(offset.x), 0, 1, Float(offset.y), 0, 0, 1]
@@ -198,8 +198,8 @@ import SkiaGraphiteBridge
     }
 
     /// Leaves nothing where it draws.
-    private static var clearing: nucleus.skia.Paint {
-        var paint = nucleus.skia.Paint()
+    private static var clearing: bitmeadow.skia.Paint {
+        var paint = bitmeadow.skia.Paint()
         paint.color.a = 0
         paint.alpha = 1
         paint.blend = .src
@@ -212,20 +212,20 @@ import SkiaGraphiteBridge
     /// The damage clips the complete command list, so nested save, restore and
     /// clip commands cannot escape it.
     static func repaint(
-        _ canvas: nucleus.skia.Canvas, over previous: (image: SampledImage, damage: PlanRect)?,
-        width: Int32, height: Int32, draw: (nucleus.skia.Canvas, PlanRect?) -> Void
+        _ canvas: bitmeadow.skia.Canvas, over previous: (image: SampledImage, damage: PlanRect)?,
+        width: Int32, height: Int32, draw: (bitmeadow.skia.Canvas, PlanRect?) -> Void
     ) {
-        var clear = nucleus.skia.Color()
+        var clear = bitmeadow.skia.Color()
         clear.a = 0
         unsafe canvas.clear(clear)
         guard let previous else {
             unsafe draw(canvas, nil)
             return
         }
-        let full = nucleus.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
+        let full = bitmeadow.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
         unsafe canvas.drawImage(previous.image.image, full, 1)
         unsafe canvas.save()
-        let damage = nucleus.skia.RectF(
+        let damage = bitmeadow.skia.RectF(
             x: previous.damage.x, y: previous.damage.y, width: previous.damage.w,
             height: previous.damage.h)
         unsafe canvas.clipRect(damage, false)

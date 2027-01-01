@@ -7,17 +7,18 @@ import Tracy
 /// compiled once, and its uniforms are bound at every draw.
 @safe package final class CompiledEffects {
     /// One that does not compile stays, so that it is not tried again.
-    private var programs: [UInt64: nucleus.skia.RuntimeEffect] = [:]
+    private var programs: [UInt64: bitmeadow.skia.RuntimeEffect] = [:]
 
     package init() {}
 
     /// The program of `source`; nil when it does not compile.
-    func program(_ handle: UInt64, of source: RuntimeEffectSource) -> nucleus.skia.RuntimeEffect? {
+    func program(_ handle: UInt64, of source: RuntimeEffectSource) -> bitmeadow.skia.RuntimeEffect?
+    {
         if let known = programs[handle] { return known.isValid() ? known : nil }
         let compile = Trace.beginZone("renderer.runtime_effect_compile")
         defer { compile.end() }
         let bytes = Array(source.sksl.utf8)
-        let program = nucleus.skia.makeRuntimeEffect(bytes.span)
+        let program = bitmeadow.skia.makeRuntimeEffect(bytes.span)
         programs[handle] = program
         return program.isValid() ? program : nil
     }

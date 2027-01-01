@@ -5,7 +5,7 @@ package import CompositorServer
 internal import CompositorWaylandRuntime
 internal import CompositorWindowScene
 package import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 
 /// What the control socket's `windows`, `frames`, and `watch` read: the
 /// desktop's windows, each output's presentation record, and the events that
@@ -32,7 +32,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var previous: ControlPlane?
     }
 
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let sceneAuthor: WindowSceneAuthor
     private let wayland: WaylandRuntime
 
@@ -55,7 +55,8 @@ package final class DesktopObservation: DesktopModelObserver {
     /// Events ready to send, oldest first.
     private var ready: [ControlEvent] = []
 
-    init(server: NucleusCompositorServer, sceneAuthor: WindowSceneAuthor, wayland: WaylandRuntime) {
+    init(server: BitmeadowCompositorServer, sceneAuthor: WindowSceneAuthor, wayland: WaylandRuntime)
+    {
         self.server = server
         self.sceneAuthor = sceneAuthor
         self.wayland = wayland

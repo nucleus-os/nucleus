@@ -29,7 +29,7 @@ protocol CaptureSources: DesktopEvents {
     func renderDevice(drawing outputID: UInt64?) -> RenderDeviceFacts?
 }
 
-extension NucleusCompositorServer: ToplevelInventory, CaptureSources {
+extension BitmeadowCompositorServer: ToplevelInventory, CaptureSources {
     func listedWindow(id: WindowID) -> ListedWindow? {
         guard let window = window(id: id), window.mapped, window.isManagedAppWindow()
         else { return nil }
@@ -55,7 +55,7 @@ enum WorkspaceRequest {
 /// output at commit. A lock acquired after enqueue revokes the batch.
 @MainActor
 struct WorkspaceProjection {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let gate: SessionLockGate
 
     init(_ model: RouterModel) {

@@ -8,13 +8,13 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-int nucleus_session_pidfd_send_signal(int pidfd, int signal) {
+int bitmeadow_session_pidfd_send_signal(int pidfd, int signal) {
   return (int)syscall(SYS_pidfd_send_signal, pidfd, signal, NULL, 0);
 }
 
-pid_t nucleus_session_pidfd_getpid(int pidfd) { return pidfd_getpid(pidfd); }
+pid_t bitmeadow_session_pidfd_getpid(int pidfd) { return pidfd_getpid(pidfd); }
 
-int nucleus_session_spawnattr_setcgroup(posix_spawnattr_t *attributes, int cgroup) {
+int bitmeadow_session_spawnattr_setcgroup(posix_spawnattr_t *attributes, int cgroup) {
   short flags = 0;
   int result = posix_spawnattr_getflags(attributes, &flags);
   if (result != 0) return result;
@@ -23,7 +23,7 @@ int nucleus_session_spawnattr_setcgroup(posix_spawnattr_t *attributes, int cgrou
   return posix_spawnattr_setflags(attributes, flags | POSIX_SPAWN_SETCGROUP);
 }
 
-int nucleus_session_pidfd_spawnp(int *pidfd, const char *file,
+int bitmeadow_session_pidfd_spawnp(int *pidfd, const char *file,
                                  const posix_spawn_file_actions_t *actions,
                                  const posix_spawnattr_t *attributes,
                                  char *const arguments[],

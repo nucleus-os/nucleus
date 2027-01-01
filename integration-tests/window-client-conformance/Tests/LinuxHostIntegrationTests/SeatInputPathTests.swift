@@ -6,21 +6,21 @@ import CompositorServer
 import CompositorServerTypes
 import CompositorWaylandRuntime
 import RenderServerTestSupport
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import WindowClientInput
 import WindowClientPasteboard
 import WindowClientRuntime
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 
-import class NucleusUI.Window
-import struct NucleusUI.Point
-import struct NucleusUI.Rect
+import class BitmeadowUI.Window
+import struct BitmeadowUI.Point
+import struct BitmeadowUI.Rect
 
 /// Every input path an application window has, end to end: a device's event
 /// enters the headless compositor's seat, crosses the Wayland protocol to a
-/// client, and reaches a NucleusUI view through the input router, as it does
+/// client, and reaches a BitmeadowUI view through the input router, as it does
 /// for an application on the Linux host.
 @MainActor
 @Suite(.serialized, .uiContext)
@@ -41,8 +41,8 @@ struct SeatInputPathTests {
     private struct Harness {
         let fixture: WaylandRouterTestFixture
         let client: ShmClient
-        let seat: NucleusDesktopSeat
-        let router: NucleusDesktopInputRouter
+        let seat: BitmeadowDesktopSeat
+        let router: BitmeadowDesktopInputRouter
         let scene: WindowScene
         let window: Window
         /// The compositor's frame of the window on the output: its titlebar
@@ -92,8 +92,8 @@ struct SeatInputPathTests {
         try client.present(
             width: 400, height: 300, logicalWidth: 400, logicalHeight: 300,
             color: [0x40, 0x80, 0xC0, 0xFF])
-        let seat = try #require(NucleusDesktopSeat(client: client.connection))
-        let router = NucleusDesktopInputRouter(seat: seat, client: client.connection)
+        let seat = try #require(BitmeadowDesktopSeat(client: client.connection))
+        let router = BitmeadowDesktopInputRouter(seat: seat, client: client.connection)
         let scene = WindowScene(inMemoryWindows: [])
         let (window, content) = scene.uiContext.construct {
             let content = make()
@@ -130,11 +130,11 @@ struct SeatInputPathTests {
     }
 
     private func requireRenderNode() throws -> String {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         return node
@@ -233,16 +233,16 @@ struct SeatInputPathTests {
     }
 
     private func selection(
-        _ connection: NucleusDesktopConnection, seat: NucleusDesktopSeat
-    ) throws -> NucleusDesktopSelectionAdapter {
-        let adapter = NucleusDesktopSelectionAdapter(
+        _ connection: BitmeadowDesktopConnection, seat: BitmeadowDesktopSeat
+    ) throws -> BitmeadowDesktopSelectionAdapter {
+        let adapter = BitmeadowDesktopSelectionAdapter(
             client: connection, seat: seat, pollSetDidChange: {},
             diagnosticHandler: { _, _ in })
         return try #require(adapter)
     }
 
     /// Move whatever transfer bytes are ready, in either direction.
-    private func serveTransfers(_ adapters: [NucleusDesktopSelectionAdapter]) {
+    private func serveTransfers(_ adapters: [BitmeadowDesktopSelectionAdapter]) {
         for adapter in adapters {
             for descriptor in adapter.pollDescriptors {
                 var ready = pollfd(
@@ -250,7 +250,7 @@ struct SeatInputPathTests {
                 guard unsafe poll(&ready, 1, 0) > 0 else { continue }
                 adapter.processPollResult(
                     token: descriptor.token,
-                    result: NucleusWindowClientPollResult(revents: ready.revents),
+                    result: BitmeadowWindowClientPollResult(revents: ready.revents),
                     nowNanoseconds: 1)
             }
         }
@@ -279,7 +279,7 @@ struct SeatInputPathTests {
         try other.present(
             width: 200, height: 100, logicalWidth: 200, logicalHeight: 100,
             color: [0x20, 0x20, 0x20, 0xFF])
-        let otherSeat = try #require(NucleusDesktopSeat(client: other.connection))
+        let otherSeat = try #require(BitmeadowDesktopSeat(client: other.connection))
         let destination = try selection(other.connection, seat: otherSeat)
         defer { destination.shutdown() }
         let end = harness.fixture.nowNs + 1_000_000_000

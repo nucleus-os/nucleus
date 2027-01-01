@@ -37,7 +37,7 @@ type Command struct {
 	DeviceEvents bool
 	// Delegated runs the command as a transient service of the user's
 	// systemd manager, with the service's cgroup delegated to it: what a
-	// Nucleus session needs to own its processes. The service runs the
+	// Bitmeadow session needs to own its processes. The service runs the
 	// command in its sandbox with exactly its environment, directory, and
 	// standard streams, and systemd-run reports its exit status and stops
 	// it when stopped itself.

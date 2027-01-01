@@ -99,7 +99,7 @@ func undeliveredCommand() *cobra.Command {
 			"is planned or built.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			revisions, err := firstParents(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), within)
+			revisions, err := firstParents(cmd.Context(), os.Getenv("BITMEADOW_WORKSPACE_ROOT"), within)
 			if err != nil {
 				return err
 			}
@@ -159,7 +159,7 @@ func assembleCommand() *cobra.Command {
 			} else if host != role.Linux {
 				return fmt.Errorf("a release is assembled on the %s role", role.Linux)
 			}
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			revisions, err := firstParents(ctx, workspace, 1)
 			if err != nil {
 				return err
@@ -208,7 +208,7 @@ func assembleCommand() *cobra.Command {
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	flags.BoolVar(&githubOutput, "github-output", false, "Also write this step's output: the digest of the release")
 	flags.StringVar(&rehearsing.verdict, "rehearse", "", "Join whichever platforms the verdict in this file qualified or passed, for no numbered version")
-	flags.StringVar(&rehearsing.index, "index", "", "Write to this file the index the Nucleus CLI finds the rehearsed packages by")
+	flags.StringVar(&rehearsing.index, "index", "", "Write to this file the index the Bitmeadow CLI finds the rehearsed packages by")
 	flags.BoolVar(&rehearsing.publish, "publish", false, "Keep the rehearsed release and its check in the product store, on a protected push")
 	asked.leavingOut(command)
 	asked.because(command)
@@ -247,7 +247,7 @@ func rehearsed(path, revision string) (judged, cijobs.Rehearsal, error) {
 type rehearsal struct {
 	// verdict is the file that holds what collider ci verdict printed.
 	verdict string
-	// index is where the packages are named for the Nucleus CLI, if
+	// index is where the packages are named for the Bitmeadow CLI, if
 	// anywhere.
 	index   string
 	publish bool
@@ -358,7 +358,7 @@ type resolved struct {
 // version.
 func (records storeRecords) joining(log io.Writer, wanted assembly) (plan.Options, []task.Task, error) {
 	options := plan.Options{
-		Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Repository: records.repository, Verifier: records.verifier,
+		Workspace: os.Getenv("BITMEADOW_WORKSPACE_ROOT"), Repository: records.repository, Verifier: records.verifier,
 		Log: log, DeclaredKeys: true, Expect: map[string]string{},
 	}
 	tasks := catalog.Tasks(framework.Release)

@@ -4,7 +4,7 @@
 // tools, and recipe files that changed first.
 //
 // A checkout remembers each task's last accepted identity under
-// .nucleus/identity, so a plan can explain a miss against it. The memory is
+// .bitmeadow/identity, so a plan can explain a miss against it. The memory is
 // evidence about earlier runs, never an input to one: deleting it only loses
 // explanations.
 package explain
@@ -394,7 +394,7 @@ func (explanation Explanation) Write(output io.Writer) error {
 }
 
 // directory is where a checkout remembers its tasks' identities.
-func directory(workspace string) string { return filepath.Join(workspace, ".nucleus", "identity") }
+func directory(workspace string) string { return filepath.Join(workspace, ".bitmeadow", "identity") }
 
 // Remember keeps record as its task's last accepted identity in the
 // checkout at workspace.

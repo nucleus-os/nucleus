@@ -17,7 +17,7 @@ const fillsCache = "fills-cache"
 
 // rootCommand builds Collider's command tree.
 func rootCommand() *cobra.Command {
-	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
+	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Bitmeadow repository", SilenceUsage: true}
 	root.AddCommand(
 		buildCommand(), testCommand(), affectedCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), protonCommand(), setupCommand(),
 		runsCommand(), logsCommand(), locksCommand(), reportCommand(), explainCommand(), cacheCommand(), environmentCommand(), ciCommand(),

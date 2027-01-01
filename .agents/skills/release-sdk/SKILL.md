@@ -1,6 +1,6 @@
 ---
 name: release-sdk
-description: Release a version of the Nucleus SDK, publish a preview of a pull request's SDK, list what is unreleased, or recover a release that failed. Use when the user asks to publish, ship or release the SDK, to share an unmerged branch with SDK users, asks what is unreleased, or when an SDK delivery run failed.
+description: Release a version of the Bitmeadow SDK, publish a preview of a pull request's SDK, list what is unreleased, or recover a release that failed. Use when the user asks to publish, ship or release the SDK, to share an unmerged branch with SDK users, asks what is unreleased, or when an SDK delivery run failed.
 ---
 
 # Release the SDK
@@ -75,10 +75,10 @@ it, and needs the user's word like any other.
 ## Confirm
 
 - `collider ci versions` lists the version with its promotion.
-- `gh release view VERSION --repo nucleus-os/nucleus-sdk` shows one release,
+- `gh release view VERSION --repo bitmeadowhq/bitmeadow-sdk` shows one release,
   neither a draft nor a pre-release, with the downloads of every platform it
   carries.
-- The [Samples run](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml)
+- The [Samples run](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/workflows/samples.yml)
   named for the version passes. It starts from the version's tag and judges
   the samples apart from the release.
 
@@ -123,5 +123,5 @@ completes what the last one left.
 cannot write workflows. An owner pushes that file to the SDK repository's
 `main` first.
 
-Never push a version, tag or release to `nucleus-os/nucleus-sdk` by hand, and
+Never push a version, tag or release to `bitmeadowhq/bitmeadow-sdk` by hand, and
 never delete one. Fix a bad version by releasing the next.

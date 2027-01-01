@@ -39,7 +39,7 @@ type hostedRun struct {
 // without executing.
 func planHosted(ctx context.Context, log io.Writer, trustedRoot string) (*hostedRun, error) {
 	hosted := &hostedRun{options: plan.HostedPlan()}
-	hosted.options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+	hosted.options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 	hosted.options.Log = log
 	var err error
 	if hosted.options.Repository, err = productRepository(productStore); err != nil {

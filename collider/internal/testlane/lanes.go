@@ -47,7 +47,7 @@ type Lane struct {
 	// seat to them; 0 builds none. The count names the device.
 	VirtualDisplay int
 	// Runtime is a development runtime task whose prefix the runs read from
-	// NUCLEUS_TEST_SESSION_RUNTIME; it also opens the test seats to them,
+	// BITMEADOW_TEST_SESSION_RUNTIME; it also opens the test seats to them,
 	// where they build their own virtual displays and share out the tests. Their sessions hear
 	// udev's device events, as a session on a seat does, so they stay off
 	// the network through a socket filter rather than a network namespace.
@@ -56,7 +56,7 @@ type Lane struct {
 	Shell string
 	// OwnSeat runs the Runtime's sessions on this machine's own GPU,
 	// connectors, and seat0, each from a VT with a logind session through
-	// tools/session-testing's nucleus-test-session@ unit, instead of on the
+	// tools/session-testing's bitmeadow-test-session@ unit, instead of on the
 	// test seat. The lane takes over the user's display while it runs, so it
 	// runs only when named and confirmed, and it brings the session that was
 	// in front back afterwards.
@@ -164,7 +164,7 @@ type run struct {
 	Product string `json:"product"`
 	// Suite runs it as a Swift Testing runner, which takes the selection.
 	Suite bool `json:"suite,omitempty"`
-	// StartsSessions lets the run start Nucleus sessions.
+	// StartsSessions lets the run start Bitmeadow sessions.
 	StartsSessions bool `json:"startsSessions,omitempty"`
 }
 
@@ -320,7 +320,7 @@ func (lane Lane) Task() task.Task {
 			}
 			runs, err := json.Marshal(described)
 			arguments := []string{string(runs), string(selection)}
-			if label := os.Getenv("NUCLEUS_BENCHMARK_RUN"); lane.Measure && label != "" {
+			if label := os.Getenv("BITMEADOW_BENCHMARK_RUN"); lane.Measure && label != "" {
 				arguments = append(arguments, "measurement="+label)
 			}
 			if lane.OwnSeat {
@@ -362,22 +362,22 @@ func (lane Lane) Task() task.Task {
 				if err := sessionprefix.Install(prefix, archived, shell); err != nil {
 					return nil, err
 				}
-				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix)
+				variables = append(variables, "BITMEADOW_TEST_SESSION_RUNTIME="+prefix)
 				if lane.OwnSeat {
 					restore, err := holdOwnSeat(ctx)
 					if err != nil {
 						return nil, fmt.Errorf("%s: %w", lane.Name, err)
 					}
 					defer restore()
-					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=seat")
+					variables = append(variables, "BITMEADOW_TEST_SESSION_TIER=seat")
 					if display := lane.waylandFixture(); display != "" {
 						variables = append(variables, display)
 					}
 					if env.Attended {
-						variables = append(variables, "NUCLEUS_TEST_ATTENDED=1")
+						variables = append(variables, "BITMEADOW_TEST_ATTENDED=1")
 					}
 				} else {
-					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=kms", "LIBSEAT_BACKEND=noop")
+					variables = append(variables, "BITMEADOW_TEST_SESSION_TIER=kms", "LIBSEAT_BACKEND=noop")
 				}
 			}
 			if lane.VirtualDisplay > 0 {
@@ -388,8 +388,8 @@ func (lane Lane) Task() task.Task {
 				defer remove()
 				// The test seat has no logind seat: its devices open through
 				// libseat's noop backend, as a session on it opens them.
-				variables = append(variables, "NUCLEUS_TEST_DRM_DISPLAY_NODE="+card,
-					"NUCLEUS_TEST_SEAT="+testSeat(1), "LIBSEAT_BACKEND=noop")
+				variables = append(variables, "BITMEADOW_TEST_DRM_DISPLAY_NODE="+card,
+					"BITMEADOW_TEST_SEAT="+testSeat(1), "LIBSEAT_BACKEND=noop")
 			}
 			// A product fetched rather than linked here finds its libraries
 			// only once their trees are extracted where its run paths look.
@@ -585,7 +585,7 @@ func testMounts(command process.Command) []process.Mount {
 // The foreign compositor fixture alone opens this explicitly named socket.
 // Never inherit the developer's display as the tests' default connection.
 func (lane Lane) waylandFixture() string {
-	const name = "NUCLEUS_TEST_WAYLAND_DISPLAY"
+	const name = "BITMEADOW_TEST_WAYLAND_DISPLAY"
 	if display := os.Getenv(name); lane.OwnSeat && filepath.IsAbs(display) {
 		return name + "=" + display
 	}
@@ -610,9 +610,9 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 		variables = append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed,swift-backtrace="+backtracer)
 	}
 	if seed := env.Test.Seed; seed != 0 {
-		variables = append(variables, fmt.Sprintf("NUCLEUS_TEST_SEED=0x%x", seed))
+		variables = append(variables, fmt.Sprintf("BITMEADOW_TEST_SEED=0x%x", seed))
 	} else if sanitizer != "" {
-		variables = append(variables, "NUCLEUS_TEST_SEED=0x4e55434c455553")
+		variables = append(variables, "BITMEADOW_TEST_SEED=0x4e55434c455553")
 	}
 	if sanitizer != "" {
 		variables = append(variables, sanitizerOptions[sanitizer]...)
@@ -659,7 +659,7 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 			return nil, fmt.Errorf("%s: read the Swift version: %w", lane.Name, err)
 		}
 		first, _, _ := strings.Cut(string(reported), "\n")
-		variables = append(variables, "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
+		variables = append(variables, "BITMEADOW_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
 	}
 	return variables, nil
 }
@@ -669,7 +669,7 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 const testSeats = 4
 
 // testSeat names a test seat, counted from 1.
-func testSeat(number int) string { return fmt.Sprintf("seat-nucleus-test-%d", number) }
+func testSeat(number int) string { return fmt.Sprintf("seat-bitmeadow-test-%d", number) }
 
 // acrossSeats runs a session suite once on each test seat at the same time.
 // Each run goes through the whole suite one test at a time and claims a test
@@ -681,7 +681,7 @@ func acrossSeats(run task.Action, claims string) []task.Action {
 		seat := run
 		seat.Name = fmt.Sprintf("%s.seat-%d", run.Name, number)
 		seat.Command.Env = append(slices.Clone(run.Command.Env),
-			"NUCLEUS_TEST_SEAT="+testSeat(number), "NUCLEUS_TEST_CLAIMS="+claims)
+			"BITMEADOW_TEST_SEAT="+testSeat(number), "BITMEADOW_TEST_CLAIMS="+claims)
 		runs = append(runs, seat)
 	}
 	return runs
@@ -703,7 +703,7 @@ func holdOwnSeat(ctx context.Context) (func(), error) {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer cancel()
-		_ = exec.CommandContext(ctx, "systemctl", "--no-ask-password", "stop", "nucleus-test-session@*.service").Run()
+		_ = exec.CommandContext(ctx, "systemctl", "--no-ask-password", "stop", "bitmeadow-test-session@*.service").Run()
 		if previous != "" {
 			_ = exec.CommandContext(ctx, "loginctl", "activate", previous).Run()
 		}
@@ -712,7 +712,7 @@ func holdOwnSeat(ctx context.Context) (func(), error) {
 
 // testSeatStamp is where tools/session-testing/install records the
 // sha256sum lines of the sources it installed.
-const testSeatStamp = "/usr/local/share/nucleus/test-seat.sha256"
+const testSeatStamp = "/usr/local/share/bitmeadow/test-seat.sha256"
 
 // TestSeatReady reports why this machine cannot run the lanes that use the
 // test seat: vkms not loaded, /dev/uinput not writable, or an installation
@@ -742,11 +742,11 @@ func TestSeatReady(workspace string) error {
 }
 
 // virtualDisplay builds the first test seat's vkms device through
-// the nucleus-vkms@ unit tools/session-testing/install provides, and returns
+// the bitmeadow-vkms@ unit tools/session-testing/install provides, and returns
 // its primary node once udev has granted it, and a function that removes the
 // device.
 func virtualDisplay(ctx context.Context, connectors int) (string, func(), error) {
-	unit := fmt.Sprintf("nucleus-vkms@1-%d.service", connectors)
+	unit := fmt.Sprintf("bitmeadow-vkms@1-%d.service", connectors)
 	systemctl := func(ctx context.Context, verb string) error {
 		output, err := exec.CommandContext(ctx, "systemctl", "--no-ask-password", verb, unit).CombinedOutput()
 		if err != nil {
@@ -762,7 +762,7 @@ func virtualDisplay(ctx context.Context, connectors int) (string, func(), error)
 		defer cancel()
 		_ = systemctl(ctx, "stop")
 	}
-	pattern := fmt.Sprintf("/sys/devices/faux/nucleus-test-1-%d/drm/card*", connectors)
+	pattern := fmt.Sprintf("/sys/devices/faux/bitmeadow-test-1-%d/drm/card*", connectors)
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		cards, _ := filepath.Glob(pattern)
 		if len(cards) != 1 {

@@ -101,7 +101,7 @@ import VulkanC
     /// image and memory `VkOwned`; every one of them retains the device.
     static func runScanoutGPU(
         device: VulkanDeviceLifetime,
-        context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
+        context: bitmeadow.skia.GraphiteContext, recorder: bitmeadow.skia.Recorder
     ) throws {
         let dispatch = device.dispatch
         let graphicsFamily = device.graphicsQueueFamily
@@ -194,17 +194,17 @@ import VulkanC
             // Clear to an opaque known color, then draw a rect in the same color
             // over a sub-region (exercises the Paint/drawRect path on a wrapped RT).
             let canvas = unsafe surface.getCanvas()
-            var color = nucleus.skia.Color()
+            var color = bitmeadow.skia.Color()
             color.r = 0.25
             color.g = 0.5
             color.b = 0.75
             color.a = 1
             unsafe canvas.clear(color)
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = color
             paint.alpha = 1
             unsafe canvas.drawRect(
-                nucleus.skia.RectF(x: 8, y: 8, width: 16, height: 16), paint)
+                bitmeadow.skia.RectF(x: 8, y: 8, width: 16, height: 16), paint)
 
             let recording = unsafe recorder.snapRecording()
             let submissionCompleted = unsafe submitGraphiteAndWait(

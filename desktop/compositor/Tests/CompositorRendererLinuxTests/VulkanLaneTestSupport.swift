@@ -5,7 +5,7 @@ import Glibc
 import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 import Vulkan
 import VulkanC
@@ -69,11 +69,11 @@ enum VulkanLaneTestFailure: Error, CustomStringConvertible {
 func requireProvisionedDrmRenderNode() throws -> String {
     guard
         let path = ProcessInfo.processInfo.environment[
-            "NUCLEUS_TEST_DRM_RENDER_NODE"],
+            "BITMEADOW_TEST_DRM_RENDER_NODE"],
         !path.isEmpty
     else {
         try Test.cancel(
-            "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+            "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
         )
     }
     return path
@@ -154,8 +154,8 @@ func withRequiredVulkanGraphite<Result>(
     queueFamilyQualification: VulkanQueuePresentationProbe? = nil,
     _ body: (
         VulkanDeviceLifetime,
-        nucleus.skia.GraphiteContext,
-        nucleus.skia.Recorder
+        bitmeadow.skia.GraphiteContext,
+        bitmeadow.skia.Recorder
     ) throws -> Result
 ) throws -> Result {
     try requiredVulkanGraphiteGate.withLock {

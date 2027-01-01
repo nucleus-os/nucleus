@@ -1,6 +1,6 @@
-package import NucleusRendering
+package import BitmeadowRendering
 
-extension NucleusCompositorServer {
+extension BitmeadowCompositorServer {
     /// The cursor's hot spot lies on the pixel the pointer is in, which is the
     /// one a press reaches. Either edge can intersect a display even when the
     /// pointer is on its neighbor.

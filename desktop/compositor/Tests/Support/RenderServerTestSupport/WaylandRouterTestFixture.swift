@@ -2,7 +2,7 @@ import Glibc
 package import CompositorRenderRuntime
 internal import CompositorServer
 @testable package import CompositorWaylandRuntime
-package import NucleusConfig
+package import BitmeadowConfig
 package import RenderServerRuntime
 package import Renderer
 

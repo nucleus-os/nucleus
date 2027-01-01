@@ -40,7 +40,7 @@ func TestReachableFollowsReferences(t *testing.T) {
 // Only a strong C definition under another's name can clash with an
 // application's.
 func TestSharedNamesAreStrongCSymbols(t *testing.T) {
-	o := fake("png", []string{"png_read", "_ZN5SkBmpC1Ev", "$s12Nucleus_Body1AV", "nucleus_draw", "OBJC_CLASS_$_View"})
+	o := fake("png", []string{"png_read", "_ZN5SkBmpC1Ev", "$s12Bitmeadow_Body1AV", "bitmeadow_draw", "OBJC_CLASS_$_View"})
 	o.Defined["inline"] = false
 	if got, want := SharedNames([]Object{o}), []string{"png_read"}; !slices.Equal(got, want) {
 		t.Errorf("renames %v, want %v", got, want)

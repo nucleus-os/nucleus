@@ -22,9 +22,9 @@ missing boundary.
 | Owner | Responsibility |
 | --- | --- |
 | Document or application | Stable content identity, revisions, reading order, text retrieval, permitted operations and edits |
-| NucleusTextEditing | Directional UTF-16 selections, grapheme movement, composition and undo in each editor |
+| BitmeadowTextEditing | Directional UTF-16 selections, grapheme movement, composition and undo in each editor |
 | Typography and text backend | Shaped lines, hit testing, caret positions and range rectangles |
-| NucleusUI | Selection across views, command routing, search sessions, reveal, focus and semantic updates |
+| BitmeadowUI | Selection across views, command routing, search sessions, reveal, focus and semantic updates |
 | Platform host | Input methods, clipboard transfers, native menus, assistive technology and browser integration |
 | Renderer | Paint highlights, glyphs and carets from the same layout and transforms |
 
@@ -54,7 +54,7 @@ distinct application Find command for complete document search. Revisit
 on browser API or projection changes. Never infer the user's query from
 scrolling or focus.
 
-Use [TextSelection](../../frameworks/typography/Sources/NucleusTextEditing/TextEditorModel.swift)
+Use [TextSelection](../../frameworks/typography/Sources/BitmeadowTextEditing/TextEditorModel.swift)
 inside an editor. Across content, identify each endpoint by document,
 stable content identity and local UTF-16 offset. Preserve anchor and head
 direction, plus caret affinity at ambiguous line boundaries. Associate

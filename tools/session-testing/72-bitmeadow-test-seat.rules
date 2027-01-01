@@ -1,0 +1,19 @@
+# Bitmeadow session tests: vkms displays and the tests' uinput devices belong to
+# the test seats, never seat0, so the desktop on seat0 neither shows on them nor
+# reads them, and to the developer running the tests.
+#
+# It runs after systemd's 71-seat.rules and takes back the seat tags that file
+# adds: a card tagged master-of-seat makes logind create the seat, and a
+# display manager then starts a greeter on it and takes the card.
+#
+# There are four seats, so four sessions run at once and none reads another's
+# keyboard. A device's name starts with its seat's number; the module's
+# default device is on the first.
+SUBSYSTEM=="drm", KERNEL=="card*", KERNELS=="vkms*|bitmeadow-test-1-*", ENV{ID_SEAT}="seat-bitmeadow-test-1", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", OWNER="@USER@", MODE="0600"
+SUBSYSTEM=="input", ATTRS{name}=="bitmeadow-test-1-*", ENV{ID_SEAT}="seat-bitmeadow-test-1", TAG-="seat", TAG-="uaccess"
+SUBSYSTEM=="drm", KERNEL=="card*", KERNELS=="bitmeadow-test-2-*", ENV{ID_SEAT}="seat-bitmeadow-test-2", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", OWNER="@USER@", MODE="0600"
+SUBSYSTEM=="input", ATTRS{name}=="bitmeadow-test-2-*", ENV{ID_SEAT}="seat-bitmeadow-test-2", TAG-="seat", TAG-="uaccess"
+SUBSYSTEM=="drm", KERNEL=="card*", KERNELS=="bitmeadow-test-3-*", ENV{ID_SEAT}="seat-bitmeadow-test-3", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", OWNER="@USER@", MODE="0600"
+SUBSYSTEM=="input", ATTRS{name}=="bitmeadow-test-3-*", ENV{ID_SEAT}="seat-bitmeadow-test-3", TAG-="seat", TAG-="uaccess"
+SUBSYSTEM=="drm", KERNEL=="card*", KERNELS=="bitmeadow-test-4-*", ENV{ID_SEAT}="seat-bitmeadow-test-4", TAG-="seat", TAG-="master-of-seat", TAG-="uaccess", OWNER="@USER@", MODE="0600"
+SUBSYSTEM=="input", ATTRS{name}=="bitmeadow-test-4-*", ENV{ID_SEAT}="seat-bitmeadow-test-4", TAG-="seat", TAG-="uaccess"

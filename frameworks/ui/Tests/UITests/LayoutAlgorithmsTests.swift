@@ -1,6 +1,6 @@
 import Testing
 import UITestSupport
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct LayoutAlgorithmsTests {

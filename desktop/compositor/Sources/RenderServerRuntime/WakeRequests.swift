@@ -1,5 +1,5 @@
 import LinuxDBus
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 /// The applications that asked for the display to stay on, each until it
 /// takes its request back or leaves the bus.
@@ -125,7 +125,7 @@ final class WakeRequests {
     }
 
     private static func report(_ problem: String) {
-        NucleusLogger(subsystem: "wake-requests").error("\(problem)")
+        BitmeadowLogger(subsystem: "wake-requests").error("\(problem)")
     }
 
     private static let introspection = """

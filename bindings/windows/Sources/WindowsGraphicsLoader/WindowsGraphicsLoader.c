@@ -23,7 +23,7 @@ static FARPROC resolve(const char *entry) {
     return GetProcAddress(loaded, entry);
 }
 
-void nucleus_windows_graphics_loader(void) {}
+void bitmeadow_windows_graphics_loader(void) {}
 
 #define VK(name) ((PFN_##name)resolve(#name))
 PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {

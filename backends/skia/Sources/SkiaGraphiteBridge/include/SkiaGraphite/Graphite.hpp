@@ -27,13 +27,13 @@
 #if defined(__has_feature) &&                                               \
     (__has_feature(bounds_attributes) ||                                    \
      __has_feature(bounds_safety_attributes))
-#define NUCLEUS_COUNTED_BY_OR_NULL(count)                                     \
+#define BITMEADOW_COUNTED_BY_OR_NULL(count)                                     \
     __attribute__((__counted_by_or_null__(count)))
 #else
-#define NUCLEUS_COUNTED_BY_OR_NULL(count)
+#define BITMEADOW_COUNTED_BY_OR_NULL(count)
 #endif
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 struct GraphiteInternalAccess;
 
@@ -41,7 +41,7 @@ struct GraphiteInternalAccess;
 // eligibility to classify imported values and can then omit both retain
 // and release. A user-provided destructor makes ownership visible to the
 // importer. Preserve the ordinary shared_ptr copy and move operations.
-#define NUCLEUS_SKIA_OWNED_VALUE(Type)                 \
+#define BITMEADOW_SKIA_OWNED_VALUE(Type)                 \
     Type(const Type &) noexcept = default;             \
     Type(Type &&) noexcept = default;                  \
     Type &operator=(const Type &) noexcept = default;  \
@@ -75,10 +75,10 @@ struct VulkanContextDescriptor {
     uint32_t graphicsQueueIndex = 0;
     uint32_t maxApiVersion = 0;
     uint32_t instanceExtensionCount = 0;
-    const char *const * NUCLEUS_COUNTED_BY_OR_NULL(instanceExtensionCount)
+    const char *const * BITMEADOW_COUNTED_BY_OR_NULL(instanceExtensionCount)
         instanceExtensions = nullptr;
     uint32_t deviceExtensionCount = 0;
-    const char *const * NUCLEUS_COUNTED_BY_OR_NULL(deviceExtensionCount)
+    const char *const * BITMEADOW_COUNTED_BY_OR_NULL(deviceExtensionCount)
         deviceExtensions = nullptr;
     /// The VkPhysicalDeviceFeatures2 chain the device was created with.
     /// Graphite uses no feature it does not name. Read during the make call
@@ -97,7 +97,7 @@ struct VulkanContextDescriptor {
 };
 #endif
 
-#undef NUCLEUS_COUNTED_BY_OR_NULL
+#undef BITMEADOW_COUNTED_BY_OR_NULL
 
 /// Typed result of a fallible façade operation.
 enum class Status : int32_t {
@@ -254,7 +254,7 @@ struct Paint {
     float miter = 4;
 };
 
-/// Validate stable Nucleus wire values before forming façade enums. These are
+/// Validate stable Bitmeadow wire values before forming façade enums. These are
 /// the only entry points paint-command rasterization uses for enum lowering;
 /// an unknown value leaves `paint` unchanged and returns false.
 bool setPaintBlend(Paint &paint, int32_t raw) noexcept;
@@ -290,7 +290,7 @@ enum class TransferKind : uint8_t {
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(ColorSpace)
+    BITMEADOW_SKIA_OWNED_VALUE(ColorSpace)
     ColorSpace() noexcept;
     explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -329,7 +329,7 @@ ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noesc
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RasterImage {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(RasterImage)
+    BITMEADOW_SKIA_OWNED_VALUE(RasterImage)
     RasterImage() noexcept;
     explicit RasterImage(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -395,7 +395,7 @@ struct EncodedImageMetadata {
 class Image {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Image)
+    BITMEADOW_SKIA_OWNED_VALUE(Image)
     explicit Image(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     int32_t width() const noexcept;
@@ -418,7 +418,7 @@ private:
 class Shader {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Shader)
+    BITMEADOW_SKIA_OWNED_VALUE(Shader)
     explicit Shader(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -471,7 +471,7 @@ enum class PathVerb : uint8_t {
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED Path {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Path)
+    BITMEADOW_SKIA_OWNED_VALUE(Path)
     explicit Path(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -496,7 +496,7 @@ Path makePath(
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeChildren {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(RuntimeChildren)
+    BITMEADOW_SKIA_OWNED_VALUE(RuntimeChildren)
     RuntimeChildren() noexcept;
     /// Append `image` as the next child.
     void addImage(const Image &image, bool linear, bool repeat) noexcept;
@@ -513,7 +513,7 @@ private:
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeEffect {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(RuntimeEffect)
+    BITMEADOW_SKIA_OWNED_VALUE(RuntimeEffect)
     explicit RuntimeEffect(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
 
@@ -587,7 +587,7 @@ struct PositionedGlyph {
 class LabelRun {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(LabelRun)
+    BITMEADOW_SKIA_OWNED_VALUE(LabelRun)
     LabelRun(uint64_t layout, float width, float scale) noexcept;
     int32_t count() const noexcept;
     PositionedGlyph at(int32_t index) const noexcept;
@@ -606,7 +606,7 @@ private:
 class Canvas {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Canvas)
+    BITMEADOW_SKIA_OWNED_VALUE(Canvas)
     explicit Canvas(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     void clear(Color color) const noexcept;
@@ -696,7 +696,7 @@ RasterImage makeRasterImageRGBA(
 class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RasterPixels {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(RasterPixels)
+    BITMEADOW_SKIA_OWNED_VALUE(RasterPixels)
     RasterPixels() noexcept;
     explicit RasterPixels(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
@@ -785,7 +785,7 @@ struct VulkanImageDescriptor {
 class VulkanImageLayout {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(VulkanImageLayout)
+    BITMEADOW_SKIA_OWNED_VALUE(VulkanImageLayout)
     explicit VulkanImageLayout(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     /// The `VkImageLayout` that the last submission leaves it in. A recording
@@ -802,7 +802,7 @@ private:
 class Surface {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Surface)
+    BITMEADOW_SKIA_OWNED_VALUE(Surface)
     explicit Surface(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     int32_t width() const noexcept;
@@ -863,7 +863,7 @@ inline constexpr uint32_t namedFrameAttachments =
 class Recording {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Recording)
+    BITMEADOW_SKIA_OWNED_VALUE(Recording)
     explicit Recording(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     /// Associate an encoded destination with this recording before insertion.
@@ -880,7 +880,7 @@ private:
 class SurfaceReadback {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(SurfaceReadback)
+    BITMEADOW_SKIA_OWNED_VALUE(SurfaceReadback)
     explicit SurfaceReadback(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     bool isComplete() const noexcept;
@@ -916,7 +916,7 @@ enum class ScanoutColorType : int32_t {
 class Recorder {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(Recorder)
+    BITMEADOW_SKIA_OWNED_VALUE(Recorder)
     explicit Recorder(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     /// The longest side a texture can have. One within it that cannot be made
@@ -977,7 +977,7 @@ struct RenderPassTime {
 class GraphiteContext {
 public:
     struct Impl;
-    NUCLEUS_SKIA_OWNED_VALUE(GraphiteContext)
+    BITMEADOW_SKIA_OWNED_VALUE(GraphiteContext)
     explicit GraphiteContext(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     /// Let go of the context, which leaves this value invalid. The context
@@ -1111,6 +1111,6 @@ GraphiteContext makeGraphiteVulkanContext(
     const VulkanContextDescriptor &descriptor) noexcept;
 #endif
 
-#undef NUCLEUS_SKIA_OWNED_VALUE
+#undef BITMEADOW_SKIA_OWNED_VALUE
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia

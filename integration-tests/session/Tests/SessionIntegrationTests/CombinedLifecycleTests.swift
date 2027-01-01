@@ -76,7 +76,7 @@ extension SessionTests {
                     try session.outputs().first { $0.id != output }
                         .flatMap { session.connectorNames.firstIndex(of: $0.name) })
                 let pressure = try DeliveryPressure(session)
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
 
                 var held: [[String: Int]] = []
                 for cycle in 0..<8 {
@@ -115,7 +115,7 @@ extension SessionTests {
                 }
                 let counts = held.map { $0.values.reduce(0, +) }
                 print("descriptors after each cycle: \(counts)")
-                #expect(session.processID(of: "NucleusCompositor") == compositor)
+                #expect(session.processID(of: "BitmeadowCompositor") == compositor)
                 // The display keeps up to two spare images of a client that
                 // stays, as many as its copies happened to overlap. What six
                 // cycles leave behind is more than those.
@@ -131,7 +131,7 @@ extension SessionTests {
                     session, width: 320, height: 200, verifyPixels: false,
                     fill: Self.leavingColor, gpu: true)
                 let locker = try LockingClient(session)
-                try session.signal("NucleusCompositor", SIGTERM)
+                try session.signal("BitmeadowCompositor", SIGTERM)
                 let deadline = Date().addingTimeInterval(20)
                 while !session.log.contains("locked=true"), Date() < deadline {
                     try await Task.sleep(for: .milliseconds(50))

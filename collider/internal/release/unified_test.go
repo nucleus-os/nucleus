@@ -107,7 +107,7 @@ func unify(t *testing.T, packages map[string]string, order []string, site string
 }
 
 // downloadPackage assembles, as its task does, the package of a platform
-// whose SDK the Nucleus CLI installs.
+// whose SDK the Bitmeadow CLI installs.
 func downloadPackage(t *testing.T, platform, asset, descriptor string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -145,7 +145,7 @@ func altered(t *testing.T, pkg string, change func(root string)) string {
 }
 
 func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
-	shared := map[string]string{"README.md": "Nucleus\n", "LICENSE": "Apache-2.0\n"}
+	shared := map[string]string{"README.md": "Bitmeadow\n", "LICENSE": "Apache-2.0\n"}
 	with := func(own map[string]string) map[string]string {
 		files := map[string]string{}
 		for _, group := range []map[string]string{shared, own} {
@@ -156,7 +156,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		return files
 	}
 	macOS := platformPackage(t, sdk.MacOS, role.MacOS, shared,
-		map[string]string{sdk.MacOS.Asset(): "nucleus"})
+		map[string]string{sdk.MacOS.Asset(): "bitmeadow"})
 	linux := platformPackage(t, sdk.Linux, role.Linux, with(map[string]string{"Sources/Wayland/Client.swift": "// client\n"}),
 		map[string]string{sdk.Linux.Asset(): "skia", sdk.Slang.Asset(): "slang"})
 	windows := platformPackage(t, sdk.Windows, role.Windows, shared,
@@ -165,7 +165,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if err := os.WriteFile(site, []byte("documentation"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	android := downloadPackage(t, "Android", "Android.zip", "NucleusAndroid.json")
+	android := downloadPackage(t, "Android", "Android.zip", "BitmeadowAndroid.json")
 	packages := map[string]string{
 		"sdk.package.macos": macOS, "sdk.package.linux": linux, "sdk.package.windows": windows, "sdk.package.android": android,
 	}
@@ -209,14 +209,14 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		}
 		sections = append(sections, part.Section)
 	}
-	wanted := "#if os(macOS)\n" + sections[0] + "#elseif os(Linux)\n" + sections[1] + "#elseif os(Windows)\n" + sections[2] + "#else\n#error(\"This Nucleus SDK supports macOS and Linux and Windows\")\n#endif\n"
+	wanted := "#if os(macOS)\n" + sections[0] + "#elseif os(Linux)\n" + sections[1] + "#elseif os(Windows)\n" + sections[2] + "#else\n#error(\"This Bitmeadow SDK supports macOS and Linux and Windows\")\n#endif\n"
 	if !strings.Contains(manifest, wanted) {
 		t.Errorf("the version's manifest does not give each platform its package's section:\n%s", manifest)
 	}
 	// The sources and descriptors are the union of the packages', and
 	// nothing a slice held in place for a local consumer.
 	for name, text := range map[string]string{
-		"package/README.md": "Nucleus\n", "package/NucleusAndroid.json": "Android descriptor", "package/Sources/Wayland/Client.swift": "// client\n",
+		"package/README.md": "Bitmeadow\n", "package/BitmeadowAndroid.json": "Android descriptor", "package/Sources/Wayland/Client.swift": "// client\n",
 	} {
 		if got := read(release, name); got != text {
 			t.Errorf("%s holds %q", name, got)
@@ -268,7 +268,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if read(release, DocsAsset) == "" {
 		t.Error("the version carries no documentation")
 	}
-	if want := []string{"LICENSE", "NucleusAndroid.json", "Package.swift", "README.md", "Sources", "abi"}; !slices.Equal(joined.PackageEntries, want) {
+	if want := []string{"BitmeadowAndroid.json", "LICENSE", "Package.swift", "README.md", "Sources", "abi"}; !slices.Equal(joined.PackageEntries, want) {
 		t.Errorf("the version records the entries %v, want %v", joined.PackageEntries, want)
 	}
 
@@ -292,7 +292,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		}
 	}
 	refused("a shared path the packages disagree on", replacing("sdk.package.linux", altered(t, linux, func(root string) {
-		write(filepath.Join(root, "package/README.md"), "Nucleus for Linux\n")
+		write(filepath.Join(root, "package/README.md"), "Bitmeadow for Linux\n")
 	})), order, site, "the packages disagree on README.md")
 	refused("a platform two packages declare", replacing("sdk.package.linux", macOS), order, site,
 		"another package already declares macOS")
@@ -302,10 +302,10 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 		}
 	})), order, site, "neither a manifest nor a descriptor declares "+sdk.Linux.Asset())
 	refused("a package that lost its descriptor", replacing("sdk.package.android", altered(t, android, func(root string) {
-		if err := os.Remove(filepath.Join(root, "package/NucleusAndroid.json")); err != nil {
+		if err := os.Remove(filepath.Join(root, "package/BitmeadowAndroid.json")); err != nil {
 			t.Fatal(err)
 		}
-	})), order, site, "it lost NucleusAndroid.json")
+	})), order, site, "it lost BitmeadowAndroid.json")
 	refused("a download that is not the bytes its record names", replacing("sdk.package.macos", altered(t, macOS, func(root string) {
 		write(filepath.Join(root, sdk.MacOS.Asset()), "another build")
 	})), order, site, sdk.MacOS.Asset()+" is not the download its record names")
@@ -341,7 +341,7 @@ func TestAVersionIsExactlyThePackagesEachPlatformAssembles(t *testing.T) {
 	if strings.Contains(partialManifest, sdk.MacOS.Asset()) {
 		t.Error("the release without macOS downloads its binary")
 	}
-	if want := "#elseif os(macOS)\n#error(\"This version of the Nucleus SDK does not include macOS. The newest version that does is 0.0.2.\")\n"; !strings.Contains(partialManifest, want) {
+	if want := "#elseif os(macOS)\n#error(\"This version of the Bitmeadow SDK does not include macOS. The newest version that does is 0.0.2.\")\n"; !strings.Contains(partialManifest, want) {
 		t.Errorf("the manifest does not tell a Mac which version to use:\n%s", partialManifest)
 	}
 	if _, err := unify(t, packages, order, site, omission); err == nil || !strings.Contains(err.Error(), "the release leaves macOS out") {

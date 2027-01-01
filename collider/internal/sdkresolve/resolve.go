@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
@@ -34,7 +34,7 @@ let package = Package(name: "Joined", dependencies: [
 // is public. The archive becomes a repository the public URL mirrors to, so
 // an empty package resolves its version requirement against exactly that
 // tree, with the archive's own binaries and no network. The lockfile must
-// hold it, and what the Nucleus CLI installs must match its descriptors at
+// hold it, and what the Bitmeadow CLI installs must match its descriptors at
 // that commit. Nothing is built: applications belong to the samples and
 // other external projects. The output is the record of the release that
 // resolved.
@@ -85,7 +85,7 @@ func Joined(name, release string) task.Task {
 				return nil, err
 			}
 			if pin.Version != staged.Version {
-				return nil, fmt.Errorf("Package.resolved pins nucleus-sdk as %+v, not as the joined release %s", pin, staged.Version)
+				return nil, fmt.Errorf("Package.resolved pins bitmeadow-sdk as %+v, not as the joined release %s", pin, staged.Version)
 			}
 			for _, asset := range staged.Installed {
 				if err := Installs(ctx, Checkout(state), asset.Descriptor, filepath.Join(staged.Directory, asset.Name), filepath.Join(directory, "installed"), pin); err != nil {
@@ -100,47 +100,47 @@ func Joined(name, release string) task.Task {
 // Checkout is where SwiftPM checks the SDK out when sdkrepo.SwiftPMPaths
 // keeps its state in the directory state.
 func Checkout(state string) string {
-	return filepath.Join(state, "scratch", "checkouts", "nucleus-sdk")
+	return filepath.Join(state, "scratch", "checkouts", "bitmeadow-sdk")
 }
 
 // Pinned reads how the lockfile of the package in project holds the SDK,
 // whether a mirror or the public repository answered. An application's own
-// selection must name the public one: that is nucleusbuild.Selection.
-func Pinned(project string) (nucleusbuild.Pin, error) {
+// selection must name the public one: that is bitmeadowbuild.Selection.
+func Pinned(project string) (bitmeadowbuild.Pin, error) {
 	data, err := os.ReadFile(filepath.Join(project, "Package.resolved"))
 	if err != nil {
-		return nucleusbuild.Pin{}, err
+		return bitmeadowbuild.Pin{}, err
 	}
 	var lock struct {
 		Pins []struct {
 			Identity string
-			State    nucleusbuild.Pin
+			State    bitmeadowbuild.Pin
 		}
 	}
 	if err := json.Unmarshal(data, &lock); err != nil {
-		return nucleusbuild.Pin{}, fmt.Errorf("read %s's lockfile: %w", project, err)
+		return bitmeadowbuild.Pin{}, fmt.Errorf("read %s's lockfile: %w", project, err)
 	}
 	for _, pin := range lock.Pins {
-		if pin.Identity == "nucleus-sdk" {
+		if pin.Identity == "bitmeadow-sdk" {
 			return pin.State, nil
 		}
 	}
-	return nucleusbuild.Pin{}, fmt.Errorf("Package.resolved pins no nucleus-sdk")
+	return bitmeadowbuild.Pin{}, fmt.Errorf("Package.resolved pins no bitmeadow-sdk")
 }
 
-// Installs checks that the Nucleus CLI takes the download at asset, which
+// Installs checks that the Bitmeadow CLI takes the download at asset, which
 // the named descriptor of the SDK's checkout describes at the pinned commit.
 // It installs what the CLI does below installed.
-func Installs(ctx context.Context, checkout, descriptor, asset, installed string, pin nucleusbuild.Pin) error {
+func Installs(ctx context.Context, checkout, descriptor, asset, installed string, pin bitmeadowbuild.Pin) error {
 	switch descriptor {
 	case androidapp.DescriptorName:
-		data, err := nucleusbuild.DescriptorAt(ctx, checkout, pin.Revision)
+		data, err := bitmeadowbuild.DescriptorAt(ctx, checkout, pin.Revision)
 		if err != nil {
 			return err
 		}
-		_, err = nucleusbuild.Install(filepath.Join(installed, "android"), pin, data, asset)
+		_, err = bitmeadowbuild.Install(filepath.Join(installed, "android"), pin, data, asset)
 		return err
-	case "NucleusWeb.json":
+	case "BitmeadowWeb.json":
 		_, err := webapp.Verify(asset, filepath.Join(checkout, descriptor))
 		return err
 	}

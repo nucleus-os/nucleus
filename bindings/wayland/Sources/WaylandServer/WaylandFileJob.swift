@@ -1,11 +1,11 @@
 import Dispatch
 import Glibc
-import NucleusSynchronization
+import BitmeadowSynchronization
 import WaylandSocketC
 import Tracy
 
 private let fileQueue = DispatchQueue(
-    label: "org.nucleus.wayland-client-files", qos: .userInitiated, attributes: .concurrent)
+    label: "cloud.bitmeadow.wayland-client-files", qos: .userInitiated, attributes: .concurrent)
 
 /// One scheduler source per admitted read. The worker retains only this
 /// mailbox, never the display or the receiver. Even after teardown a blocked

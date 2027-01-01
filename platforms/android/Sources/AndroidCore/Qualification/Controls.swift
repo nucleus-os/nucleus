@@ -1,6 +1,6 @@
 internal import Android
 internal import AndroidC
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 extension AndroidRegistration {
     static var initial: AndroidRegistration? { nil }
@@ -43,7 +43,7 @@ extension AndroidRenderChannel {
     // Advance only the selected owner to its barrier. Choreographer and
     // lifecycle delivery stay live even when no recording can proceed.
     package func referenceStall(_ stage: Int32) -> Bool {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         guard let mode = ReferenceStall(rawValue: stage) else { return false }
         let wake = state.withLock { state -> AndroidRenderWakeSink? in
             guard state.reference, let lease = state.lease, !state.interruptFirstSubmission,
@@ -68,7 +68,7 @@ extension AndroidRenderChannel {
     }
 
     package func armSurfaceLoss(_ stage: Int32) -> Bool {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         guard let hold = ReferenceHold(rawValue: stage) else { return false }
         return state.withLock {
             guard $0.reference, $0.lease != nil, !$0.interruptFirstSubmission, $0.stall == .none,
@@ -106,7 +106,7 @@ extension AndroidRenderChannel {
     package var referenceHeld: Bool { state.withLock { $0.barrier != nil } }
 
     package func releaseReferenceFrame() {
-        precondition(nucleus_android_current_thread_id() == uiThread)
+        precondition(bitmeadow_android_current_thread_id() == uiThread)
         let barrier = state.withLock { state in
             defer { state.barrier = nil }
             return state.barrier

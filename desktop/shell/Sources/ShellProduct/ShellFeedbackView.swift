@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// Shell-owned transient feedback presented on a privileged layer surface.
 @MainActor
@@ -41,7 +41,7 @@ package final class ShellFeedbackView: View {
         let list = ShortcutList(bindings)
         shortcuts = list
         addSubview(list)
-        titleLabel.text = "Nucleus Keybindings"
+        titleLabel.text = "Bitmeadow Keybindings"
         accessibilityLabel = "Keyboard shortcuts"
         accessibilityChildren = [titleLabel] + list.rows.arrangedSubviews
         setNeedsLayout()

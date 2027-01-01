@@ -1,8 +1,8 @@
 #if os(Windows)
 import Dispatch
-import NucleusDiagnostics
-import NucleusPresentation
-import NucleusRendering
+import BitmeadowDiagnostics
+import BitmeadowPresentation
+import BitmeadowRendering
 import RenderModel
 import Renderer
 import RendererVulkan
@@ -21,7 +21,7 @@ import WindowsImages
     /// The device applications may draw for, once windows present from it.
     private var shared: WindowsWindowDevice?
     private var generation: UInt64 = 0
-    private let log = NucleusLogger(subsystem: "windows-render")
+    private let log = BitmeadowLogger(subsystem: "windows-render")
 
     init?(bridge: WindowsRenderBridge, device: WindowsVulkanDevice) {
         self.bridge = bridge

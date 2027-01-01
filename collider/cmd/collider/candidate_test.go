@@ -34,7 +34,7 @@ func TestAProtectedRunIsItsOwnWorkflowOnMain(t *testing.T) {
 				refuse("GITHUB_WORKFLOW_REF", workflows+other+"@refs/heads/main")
 			}
 			refuse("GITHUB_WORKFLOW_REF", workflows+run.workflow+"@refs/heads/topic")
-			refuse("GITHUB_REPOSITORY", "fork/nucleus")
+			refuse("GITHUB_REPOSITORY", "fork/bitmeadow")
 			refuse("GITHUB_REF", "refs/heads/topic")
 			refuse("GITHUB_EVENT_NAME", "pull_request")
 			refuse("GITHUB_SHA", "main")

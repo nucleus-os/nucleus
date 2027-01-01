@@ -51,7 +51,7 @@ struct ShellReactorBatchOutcome {
 }
 
 func monotonicNowNs() -> UInt64 {
-    NucleusWindowClientMonotonicClock.nowNanoseconds()
+    BitmeadowWindowClientMonotonicClock.nowNanoseconds()
 }
 
 func clampedAdd(_ lhs: UInt64, _ rhs: UInt64) -> UInt64 {

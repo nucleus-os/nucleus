@@ -22,7 +22,7 @@
 
 import Glibc
 internal import CompositorServer
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 @MainActor
 final class WindowTransactions {
@@ -163,7 +163,7 @@ final class WindowTransactions {
     /// record until its content lands. The trace logs what the client sends
     /// meanwhile, the evidence for how a client answers a resize.
     private var traced: [WindowID: UInt64] = [:]
-    private let log = NucleusLogger(subsystem: "window-transactions")
+    private let log = BitmeadowLogger(subsystem: "window-transactions")
 
     private static func monotonicNs() -> UInt64 {
         var time = timespec()

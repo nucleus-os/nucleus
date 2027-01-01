@@ -24,7 +24,7 @@ type stub struct {
 
 // stubName is the link name of a stub. It differs from the library's, so an
 // application that links the library itself finds the whole one.
-func stubName(library string) string { return "NucleusSystem-" + library }
+func stubName(library string) string { return "BitmeadowSystem-" + library }
 
 // readStub describes the part of the library at path that needed names.
 func readStub(path string, needed map[string]bool) (stub, error) {

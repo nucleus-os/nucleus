@@ -8,10 +8,10 @@
 
 #include <lcms2.h>
 
-static const cmsUInt32Number nucleus_lcms_rgb_double = TYPE_RGB_DBL;
-static const cmsUInt32Number nucleus_lcms_rgb_float = TYPE_RGB_FLT;
-static const cmsUInt32Number nucleus_lcms_xyz_double = TYPE_XYZ_DBL;
-static const cmsUInt32Number nucleus_lcms_rgb_16 = TYPE_RGB_16;
-static const cmsUInt32Number nucleus_lcms_lab_16 = TYPE_Lab_16;
+static const cmsUInt32Number bitmeadow_lcms_rgb_double = TYPE_RGB_DBL;
+static const cmsUInt32Number bitmeadow_lcms_rgb_float = TYPE_RGB_FLT;
+static const cmsUInt32Number bitmeadow_lcms_xyz_double = TYPE_XYZ_DBL;
+static const cmsUInt32Number bitmeadow_lcms_rgb_16 = TYPE_RGB_16;
+static const cmsUInt32Number bitmeadow_lcms_lab_16 = TYPE_Lab_16;
 
 #endif

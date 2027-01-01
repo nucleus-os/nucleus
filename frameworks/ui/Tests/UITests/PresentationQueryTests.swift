@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Queries read model values, as Core Animation's do: an animation changes
 /// only what the renderer presents. The one exception is a scroll view in

@@ -1,17 +1,17 @@
 # Configuration system
 
-**Invariant: one configuration service owns the user-edited JSON document, validates it into `NucleusConfiguration`, and publishes typed projections to the render server and shell. Runtime processes never parse competing configuration formats or read the configuration file independently.**
+**Invariant: one configuration service owns the user-edited JSON document, validates it into `BitmeadowConfiguration`, and publishes typed projections to the render server and shell. Runtime processes never parse competing configuration formats or read the configuration file independently.**
 
 ## Authority and ownership
 
-- `desktop/config/Sources/NucleusConfig` owns the resolved model, defaults, validation, and projection types.
+- `desktop/config/Sources/BitmeadowConfig` owns the resolved model, defaults, validation, and projection types.
 - `desktop/config/Sources/ConfigSyntax` prepares JSON and reports source locations.
 - `desktop/config/Sources/ConfigIO` owns file loading, decoding, diagnostics, and export.
 - `desktop/config` owns the active generation and publication lifecycle; the session process hosts it and publishes to the children it starts.
-- `NucleusSessionProtocol` carries `RenderServerConfiguration` and `ShellConfiguration` publications over dedicated session channels.
+- `BitmeadowSessionProtocol` carries `RenderServerConfiguration` and `ShellConfiguration` publications over dedicated session channels.
 - The render server owns input, binds, and output policy. The shell owns shell appearance and product preferences. Neither receives fields it does not own.
 
-The configuration language is JSON with snake-case keys. KDL and TOML are not supported configuration paths. App-local `nucleus.config.json` files are a different boundary: they configure an individual Nucleus application and do not replace the desktop configuration service.
+The configuration language is JSON with snake-case keys. KDL and TOML are not supported configuration paths. App-local `bitmeadow.config.json` files are a different boundary: they configure an individual Bitmeadow application and do not replace the desktop configuration service.
 
 ## Runtime contract
 

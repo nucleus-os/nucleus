@@ -95,7 +95,7 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 			// Only the Linux manifest declares the shader plugin, and only a
 			// prebuilt package, which holds no module's sources, the target
 			// that links its archive.
-			if platform != framework.Linux && strings.HasPrefix(path, "Plugins/NucleusShaders/") || len(modules) > 0 && strings.HasPrefix(path, "Sources/NucleusLink/") {
+			if platform != framework.Linux && strings.HasPrefix(path, "Plugins/BitmeadowShaders/") || len(modules) > 0 && strings.HasPrefix(path, "Sources/BitmeadowLink/") {
 				continue
 			}
 			staged[source.Path] = []string{path}

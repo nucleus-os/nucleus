@@ -57,7 +57,7 @@ final class FrameCallbackScene {
     private let subcompositorObject: UInt32
     let presentationObject: UInt32
 
-    var server: NucleusCompositorServer { graph.server }
+    var server: BitmeadowCompositorServer { graph.server }
 
     init() throws {
         let sink = InMemoryCommitSink()
@@ -172,7 +172,7 @@ final class FrameCallbackScene {
             shm = pool
         }
         let stride = width * 4
-        let fd = unsafe memfd_create("nucleus-frame-callback-toplevel", 0)
+        let fd = unsafe memfd_create("bitmeadow-frame-callback-toplevel", 0)
         try #require(fd >= 0)
         let memory = OwnedTestFD(fd)
         try #require(ftruncate(fd, off_t(stride * height)) == 0)

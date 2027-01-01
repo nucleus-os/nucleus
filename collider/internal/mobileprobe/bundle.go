@@ -17,7 +17,7 @@ import (
 )
 
 const recipe = identity.Module + "/internal/mobileprobe"
-const identifier = "org.nucleus.mobileprobe"
+const identifier = "cloud.bitmeadow.mobileprobe"
 const executable = "MobileProbe"
 
 // Manifest describes both the internal fixture and its public SDK control.

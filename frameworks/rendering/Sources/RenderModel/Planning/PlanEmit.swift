@@ -6,8 +6,8 @@
 
 /// Where a layer's texture content comes from. Mirrors `TextureContentKind`.
 
-internal import struct NucleusGeometry.Rect
-internal import NucleusGraphics
+internal import struct BitmeadowGeometry.Rect
+internal import BitmeadowGraphics
 
 enum TextureContentKind {
     case compositorExternal

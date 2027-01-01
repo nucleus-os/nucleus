@@ -10,7 +10,7 @@ import (
 
 func TestHistoryDetectsInterruptedOwner(t *testing.T) {
 	workspace := t.TempDir()
-	dir := filepath.Join(workspace, ".nucleus", "runs", "test-run")
+	dir := filepath.Join(workspace, ".bitmeadow", "runs", "test-run")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

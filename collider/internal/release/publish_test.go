@@ -119,7 +119,7 @@ func TestPublication(t *testing.T) {
 		if err := os.WriteFile(outputs, nil, 0644); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), "python3", append([]string{"-I", "../../../tools/publish-nucleus-sdk.py", release,
+		cmd := exec.CommandContext(t.Context(), "python3", append([]string{"-I", "../../../tools/publish-bitmeadow-sdk.py", release,
 			"--revision", strings.Repeat("a", 40), "--digest", "sha256:" + named, "--skip-releases", "--remote", repo}, kind...)...)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != succeeds || !strings.Contains(string(out), want) {
@@ -351,16 +351,16 @@ func TestPublication(t *testing.T) {
 	write(descriptor, "{}")
 	publish("", "Android descriptor does not match", false)
 	write(descriptor, string(desc))
-	const web = "NucleusWeb-wasm32.tar.gz"
-	const webDescriptor = "stage/package/NucleusWeb.json"
+	const web = "BitmeadowWeb-wasm32.tar.gz"
+	const webDescriptor = "stage/package/BitmeadowWeb.json"
 	write("stage/"+web, "browser download")
 	webSum, err := sdkformat.SHA256File(filepath.Join(stage, web))
 	if err != nil {
 		t.Fatal(err)
 	}
 	androidRecord := string(data)
-	record.PackageEntries = append(record.PackageEntries, "NucleusWeb.json")
-	record.Assets = append(record.Assets, sdkformat.Asset{Name: web, Checksum: webSum, Platform: "Web", Descriptor: "NucleusWeb.json"})
+	record.PackageEntries = append(record.PackageEntries, "BitmeadowWeb.json")
+	record.Assets = append(record.Assets, sdkformat.Asset{Name: web, Checksum: webSum, Platform: "Web", Descriptor: "BitmeadowWeb.json"})
 	data, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestPublication(t *testing.T) {
 	if git("show", "0.2.1:"+androidapp.DescriptorName) != string(desc) {
 		t.Fatal("SDK tag lost the Android descriptor")
 	}
-	if git("show", "0.2.1:NucleusWeb.json") != webJSON {
+	if git("show", "0.2.1:BitmeadowWeb.json") != webJSON {
 		t.Fatal("SDK tag lost the Web descriptor")
 	}
 	write("stage/"+sdkformat.RecordFile, androidRecord)
@@ -464,14 +464,14 @@ func TestAVersionHasOneRelease(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [
-    {"name": "NucleusMacOS.xcframework.zip", "platform": "macOS"}, {"name": "NucleusLinux.xcframework.zip", "platform": "Linux"},
-    {"name": "NucleusAndroid-arm64-v8a.zip", "platform": "Android"}]}
+record = {"repository": "bitmeadowhq/bitmeadow-sdk", "assets": [
+    {"name": "BitmeadowMacOS.xcframework.zip", "platform": "macOS"}, {"name": "BitmeadowLinux.xcframework.zip", "platform": "Linux"},
+    {"name": "BitmeadowAndroid-arm64-v8a.zip", "platform": "Android"}]}
 if sys.argv[3] == "draft":
     publisher.draft_release(record, pathlib.Path("/bundle"), "0.2.0", sys.argv[2], "token")
 else:
     publisher.publish_release(record, "0.2.0", "token")`
-	const message = "Nucleus SDK 0.2.0\n\nBreaks 0.1.0:\n\n- func Grid.row<Value>(_:) has been removed\n\n" +
+	const message = "Bitmeadow SDK 0.2.0\n\nBreaks 0.1.0:\n\n- func Grid.row<Value>(_:) has been removed\n\n" +
 		"Changes since 0.1.0:\n\n- Use @inline in `the_solver` (bitmeadowhq/bitmeadow@bbbbbbbbbbbb)\n"
 	// released runs one step with the release GitHub has, and returns the
 	// client's calls.
@@ -484,7 +484,7 @@ else:
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", publish, "../../../tools/publish-nucleus-sdk.py", message, step)
+		cmd := exec.CommandContext(t.Context(), "python3", "-I", "-c", publish, "../../../tools/publish-bitmeadow-sdk.py", message, step)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "GH_STATE="+dir)
 		if output, err := cmd.CombinedOutput(); (err == nil) != succeeds {
 			t.Fatalf("%v: %s", err, output)
@@ -496,7 +496,7 @@ else:
 		return string(calls)
 	}
 
-	const apple, linux = "/bundle/NucleusMacOS.xcframework.zip\n", "/bundle/NucleusLinux.xcframework.zip\n"
+	const apple, linux = "/bundle/BitmeadowMacOS.xcframework.zip\n", "/bundle/BitmeadowLinux.xcframework.zip\n"
 	const draft, public = `{"isDraft": true}`, `{"isDraft": false}`
 	const create, remove, edit = "release\ncreate\n0.2.0\n", "release\ndelete\n0.2.0\n", "release\nedit\n0.2.0\n--draft=false\n--latest\n"
 	created := released("draft", "", true)
@@ -504,8 +504,8 @@ else:
 		t.Errorf("a first draft replaces another:\n%s", created)
 	}
 	for _, want := range []string{
-		create + apple + linux + "/bundle/NucleusAndroid-arm64-v8a.zip\n", "--draft\n",
-		`.upToNextMinor(from: "0.2.0")`, "nucleus doctor --platform android --yes",
+		create + apple + linux + "/bundle/BitmeadowAndroid-arm64-v8a.zip\n", "--draft\n",
+		`.upToNextMinor(from: "0.2.0")`, "bitmeadow doctor --platform android --yes",
 		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (bitmeadowhq/bitmeadow@bbbbbbbbbbbb)\n",
 	} {
 		if !strings.Contains(created, want) {
@@ -539,15 +539,15 @@ func TestNotesRequireCompatibleVersions(t *testing.T) {
 spec = importlib.util.spec_from_file_location("publisher", sys.argv[1])
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
-record = {"repository": "nucleus-os/nucleus-sdk", "assets": [{"name": "NucleusLinux.xcframework.zip", "platform": "Linux"}]}
+record = {"repository": "bitmeadowhq/bitmeadow-sdk", "assets": [{"name": "BitmeadowLinux.xcframework.zip", "platform": "Linux"}]}
 notes = publisher.release_notes(record, sys.argv[2], "")
-assert "nucleus doctor" not in notes
+assert "bitmeadow doctor" not in notes
 print(notes)`
 	for version, want := range map[string]string{
-		"0.0.2": `nucleus-sdk", exact: "0.0.2")`,
-		"0.1.0": `nucleus-sdk", .upToNextMinor(from: "0.1.0"))`,
+		"0.0.2": `bitmeadow-sdk", exact: "0.0.2")`,
+		"0.1.0": `bitmeadow-sdk", .upToNextMinor(from: "0.1.0"))`,
 	} {
-		output, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", render, "../../../tools/publish-nucleus-sdk.py", version).CombinedOutput()
+		output, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", render, "../../../tools/publish-bitmeadow-sdk.py", version).CombinedOutput()
 		if err != nil || !strings.Contains(string(output), want) {
 			t.Errorf("the notes of %s lack %s: %v\n%s", version, want, err, output)
 		}
@@ -584,7 +584,7 @@ spec.loader.exec_module(publisher)
 print(publisher.served(sys.argv[2]))`
 	served := func(path string) (string, error) {
 		output, err := exec.CommandContext(t.Context(), "python3", "-I", "-c", read,
-			"../../../tools/publish-nucleus-sdk.py", server.URL+path).CombinedOutput()
+			"../../../tools/publish-bitmeadow-sdk.py", server.URL+path).CombinedOutput()
 		return strings.TrimSpace(string(output)), err
 	}
 

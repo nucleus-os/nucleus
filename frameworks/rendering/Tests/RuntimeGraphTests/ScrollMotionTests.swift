@@ -1,9 +1,9 @@
-import NucleusAnimation
-import NucleusGeometry
+import BitmeadowAnimation
+import BitmeadowGeometry
 @testable import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A scroll in motion belongs to the renderer once a UI frame has published
 /// it: while the UI is busy the content and its indicator keep moving, no

@@ -31,8 +31,8 @@ func environmentCommand() *cobra.Command {
 			"Run it on a Linux host after changing any of those pins.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
-			scratch := filepath.Join(workspace, ".nucleus", "environment-pin")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
+			scratch := filepath.Join(workspace, ".bitmeadow", "environment-pin")
 			defer os.RemoveAll(scratch)
 			lock, err := environment.Relock(cmd.Context(), workspace, scratch, environment.Network{}, func(tree, digest string) {
 				fmt.Fprintf(cmd.OutOrStdout(), "%-24s %s\n", tree, digest)
@@ -69,7 +69,7 @@ func environmentCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			scratch := filepath.Join(checkout.Workspace, ".nucleus", "environment-verify")
+			scratch := filepath.Join(checkout.Workspace, ".bitmeadow", "environment-verify")
 			defer os.RemoveAll(scratch)
 			for _, tree := range trees {
 				if err := checkout.Verify(cmd.Context(), tree, scratch); err != nil {
@@ -128,7 +128,7 @@ func environmentTrees(named []string) (*environment.Checkout, []string, error) {
 	} else if host != role.Linux {
 		return nil, nil, fmt.Errorf("the Linux environment's trees assemble on a Linux host")
 	}
-	checkout, err := environment.Open(os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
+	checkout, err := environment.Open(os.Getenv("BITMEADOW_WORKSPACE_ROOT"))
 	if err != nil {
 		return nil, nil, err
 	}

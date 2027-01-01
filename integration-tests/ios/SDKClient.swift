@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
-import Nucleus
-import NucleusFoundation
+import Bitmeadow
+import BitmeadowFoundation
 import os
 import UIKit
 
@@ -61,7 +61,7 @@ private final class ControlDelegate: UIResponder, UIApplicationDelegate {
 
 @MainActor
 private func compareIdle(_ update: @escaping @MainActor (Bool) -> Void) {
-    let log = OSLog(subsystem: "org.nucleus.mobileprobe", category: .pointsOfInterest)
+    let log = OSLog(subsystem: "cloud.bitmeadow.mobileprobe", category: .pointsOfInterest)
     Task {
         try? await Task.sleep(for: .seconds(3))
         let gaps = [50, 125, 250, 500, 1000, 2000]
@@ -101,7 +101,7 @@ final class ClientView: View {
             x: (bounds.width - size) / 2, y: (bounds.height - size) / 2,
             width: size, height: size)
         guard size > 0, !checked else { return }
-        if CommandLine.arguments.contains("--idle-nucleus") {
+        if CommandLine.arguments.contains("--idle-bitmeadow") {
             checked = true
             compareIdle { [marker] green in
                 marker.backgroundColor =

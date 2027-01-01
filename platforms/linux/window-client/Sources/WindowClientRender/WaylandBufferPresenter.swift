@@ -1,5 +1,5 @@
 internal import DmaBufLayout
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 // One Wayland surface's presentation from buffers the application allocates.
 //
 // GBM allocates every buffer for rendering and scanout in a format and
@@ -21,19 +21,19 @@ internal import NucleusGraphics
 
 #if os(Linux)
 import Dispatch
-internal import NucleusPresentation
+internal import BitmeadowPresentation
 import Glibc
 internal import FrameExecution
-internal import NucleusRendering
+internal import BitmeadowRendering
 internal import RenderModel
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import Drm
 internal import Gbm
 internal import Renderer
 internal import RendererVulkan
 internal import Tracy
 internal import Vulkan
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 internal import WaylandClientDispatch
 import WaylandProtocolTypes
 
@@ -78,7 +78,7 @@ import WaylandProtocolTypes
         /// The point the compositor signals once it no longer reads the
         /// buffer; nil until the buffer is first committed.
         var releasePoint: DrmSyncPoint?
-        var use: NucleusSurfaceUse?
+        var use: BitmeadowSurfaceUse?
         /// Whether a frame was rendered into it, whose pixels it keeps.
         var holdsFrame = false
         private var lastPoint: UInt64 = 0
@@ -195,9 +195,9 @@ import WaylandProtocolTypes
     private var extended = false
     private var opaqueSize: (width: Int32, height: Int32)?
     var state: WaylandRenderState?
-    private var tranches: [NucleusDesktopDmaBufTranche]
+    private var tranches: [BitmeadowDesktopDmaBufTranche]
     private var feedbackDirty = true
-    private let log = NucleusLogger(subsystem: "window-client-present")
+    private let log = BitmeadowLogger(subsystem: "window-client-present")
 
     private var opaqueBacking = false
 
@@ -207,7 +207,7 @@ import WaylandProtocolTypes
     }
 
     /// The clock that paces the surface's frames.
-    let frameClock: NucleusSurfaceFrameClock
+    let frameClock: BitmeadowSurfaceFrameClock
     /// The presentation the frame being rendered aims at, which its commit
     /// asks the compositor to wait for; nil presents as soon as it is ready.
     var frameTarget: FrameTarget?
@@ -247,7 +247,7 @@ import WaylandProtocolTypes
         syncobjSurface = routes.syncSurface.map(endpoint.borrow)
         surfaceColor = routes.color.map(endpoint.borrow)
         compositor = routes.compositor.map(endpoint.borrow)
-        frameClock = NucleusSurfaceFrameClock(
+        frameClock = BitmeadowSurfaceFrameClock(
             surface: surface, presentation: routes.presentation.map(endpoint.borrow))
         self.drmDevice = drmDevice
         self.gbm = gbm
@@ -426,7 +426,7 @@ import WaylandProtocolTypes
         let damage =
             unreported?.rectangles
             ?? [RegionRect(x: 0, y: 0, width: Int32(image.width), height: Int32(image.height))]
-        let use = NucleusSurfaceUse(
+        let use = BitmeadowSurfaceUse(
             bufferID: frame.buffer.buffer.identity, releasePoint: release.point)
         let check = launchCheck
         launchCheck = nil
@@ -518,7 +518,7 @@ import WaylandProtocolTypes
         pool.first { $0.isReleased }
     }
 
-    private func feedbackChanged(_ tranches: [NucleusDesktopDmaBufTranche]) {
+    private func feedbackChanged(_ tranches: [BitmeadowDesktopDmaBufTranche]) {
         feedbackDirty = true
         self.tranches = tranches
     }
@@ -568,7 +568,7 @@ import WaylandProtocolTypes
     /// linear memory, which that GPU must sample. Nil when the two sides
     /// share no layout.
     static func layout(
-        from tranches: [NucleusDesktopDmaBufTranche], format: UInt32, width: Int32,
+        from tranches: [BitmeadowDesktopDmaBufTranche], format: UInt32, width: Int32,
         height: Int32, isOwnDevice: (UInt64) -> Bool, renderable: [UInt64],
         copiesToLinear: Bool
     ) -> Layout? {
@@ -592,7 +592,7 @@ import WaylandProtocolTypes
             guard !modifiers.isEmpty else { return nil }
             return Layout(width: width, height: height, drmFormat: format, modifiers: modifiers)
         }
-        let linear = NucleusDesktopDmaBufFormat(format: format, modifier: linearModifier)
+        let linear = BitmeadowDesktopDmaBufFormat(format: format, modifier: linearModifier)
         guard copiesToLinear, !renderable.isEmpty,
             tranches.contains(where: { !$0.isScanout && $0.formats.contains(linear) })
         else { return nil }
@@ -757,7 +757,7 @@ import WaylandProtocolTypes
 extension OutputColorState {
     /// The display state a preferred description describes, when it is an
     /// SDR space other than sRGB that the final pass encodes; nil otherwise.
-    init?(preferred description: NucleusDesktopImageDescription) {
+    init?(preferred description: BitmeadowDesktopImageDescription) {
         let transfer: OutputTransferFunction
         switch description.transfer {
         case .named(.compoundPower24), .named(.srgb), .named(.extSrgb): transfer = .sRGB

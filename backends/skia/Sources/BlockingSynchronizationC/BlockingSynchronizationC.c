@@ -6,22 +6,22 @@
 #ifdef _WIN32
 #include <windows.h>
 
-struct nucleus_blocking_synchronization {
+struct bitmeadow_blocking_synchronization {
     SRWLOCK mutex;
     CONDITION_VARIABLE condition;
 };
 #else
 #include <pthread.h>
 
-struct nucleus_blocking_synchronization {
+struct bitmeadow_blocking_synchronization {
     pthread_mutex_t mutex;
     pthread_cond_t condition;
 };
 #endif
 
-nucleus_blocking_synchronization *
-nucleus_blocking_synchronization_create(void) {
-    nucleus_blocking_synchronization *synchronization =
+bitmeadow_blocking_synchronization *
+bitmeadow_blocking_synchronization_create(void) {
+    bitmeadow_blocking_synchronization *synchronization =
         calloc(1, sizeof(*synchronization));
     if (synchronization == NULL) {
         return NULL;
@@ -49,8 +49,8 @@ nucleus_blocking_synchronization_create(void) {
     return synchronization;
 }
 
-int nucleus_blocking_synchronization_lock(
-    nucleus_blocking_synchronization *synchronization
+int bitmeadow_blocking_synchronization_lock(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return EINVAL;
@@ -63,8 +63,8 @@ int nucleus_blocking_synchronization_lock(
 #endif
 }
 
-int nucleus_blocking_synchronization_wait(
-    nucleus_blocking_synchronization *synchronization
+int bitmeadow_blocking_synchronization_wait(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return EINVAL;
@@ -79,8 +79,8 @@ int nucleus_blocking_synchronization_wait(
 #endif
 }
 
-int nucleus_blocking_synchronization_signal(
-    nucleus_blocking_synchronization *synchronization
+int bitmeadow_blocking_synchronization_signal(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return EINVAL;
@@ -93,8 +93,8 @@ int nucleus_blocking_synchronization_signal(
 #endif
 }
 
-int nucleus_blocking_synchronization_broadcast(
-    nucleus_blocking_synchronization *synchronization
+int bitmeadow_blocking_synchronization_broadcast(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return EINVAL;
@@ -107,8 +107,8 @@ int nucleus_blocking_synchronization_broadcast(
 #endif
 }
 
-int nucleus_blocking_synchronization_unlock(
-    nucleus_blocking_synchronization *synchronization
+int bitmeadow_blocking_synchronization_unlock(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return EINVAL;
@@ -121,8 +121,8 @@ int nucleus_blocking_synchronization_unlock(
 #endif
 }
 
-void nucleus_blocking_synchronization_destroy(
-    nucleus_blocking_synchronization *synchronization
+void bitmeadow_blocking_synchronization_destroy(
+    bitmeadow_blocking_synchronization *synchronization
 ) {
     if (synchronization == NULL) {
         return;

@@ -1,4 +1,4 @@
-import NucleusGraphics
+import BitmeadowGraphics
 // wp_color_manager_v1 on the router, driven over the wire: what the manager
 // advertises, how image descriptions are made and refused, how a surface's
 // description latches with its commit, and how outputs and surfaces report
@@ -65,7 +65,7 @@ struct ColorManagementTests {
     }
 
     private func memfd(_ bytes: [UInt8]) throws -> OwnedTestFD {
-        let fd = unsafe memfd_create("nucleus-color-test", 0)
+        let fd = unsafe memfd_create("bitmeadow-color-test", 0)
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         let written = bytes.withUnsafeBytes { unsafe write(fd, $0.baseAddress, $0.count) }
         guard written == bytes.count else { throw WaylandWireError.systemCall("write", errno) }

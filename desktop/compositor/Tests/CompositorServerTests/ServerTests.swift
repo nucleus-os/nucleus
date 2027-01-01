@@ -27,7 +27,7 @@ import Testing
 
 @MainActor
 @Test func displayAndWindowABIRoundTrip() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var mode = WireDisplayMode()
@@ -159,7 +159,7 @@ import Testing
 
 @MainActor
 @Test func zeroOutputSuspensionKeepsNonOutputStateAndRejectsOutputCalls() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     #expect(server.outputAvailability == .suspendedNoOutputs)
     #expect(server.spaces.overlayDisplayID(layout: server.layout) == nil)
 
@@ -216,7 +216,7 @@ import Testing
 
 @MainActor
 @Test func spacesHideWindowsOnInactiveWorkspace() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var mode = WireDisplayMode()
@@ -267,7 +267,7 @@ import Testing
     // per-window `spaceHidden` mirror, which the server must keep in sync with the
     // authoritative Spaces.isSpaceHidden on every workspace change — otherwise the
     // mirror stays permanently false and windows are never hidden by workspace.
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var mode = WireDisplayMode()
@@ -304,8 +304,8 @@ import Testing
 
 /// Two outputs side by side, each 1920×1080 with its own workspaces.
 @MainActor
-private func serverWithTwoOutputs() -> NucleusCompositorServer {
-    let server = NucleusCompositorServer()
+private func serverWithTwoOutputs() -> BitmeadowCompositorServer {
+    let server = BitmeadowCompositorServer()
     var mode = WireDisplayMode()
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
@@ -397,7 +397,7 @@ private func serverWithTwoOutputs() -> NucleusCompositorServer {
 
 @MainActor
 @Test func spacesEnsureCreatesWorkspacesOnDemand() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var mode = WireDisplayMode()
@@ -443,7 +443,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     // wl_data_device's in the shared maps), a source-event registry (so a transfer
     // or cancel crosses to the owning source's router), and a selection-change
     // broadcast (so the always-on clipboard view stays current). This pins them.
-    let service = NucleusCompositorServer().dataExchange
+    let service = BitmeadowCompositorServer().dataExchange
     service.reset()
 
     // Handles are unique and non-zero.
@@ -508,7 +508,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 
 @MainActor
 @Test func eventDispatchAdvancesState() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var event = WireEventRecord()
@@ -531,7 +531,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 
 @MainActor
 @Test func seatFocusABIRoundTrip() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     server.seatFocusSetPointer(surfaceID: 0x111)
@@ -586,7 +586,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 
 @MainActor
 @Test func fullscreenOcclusionPredicate() throws {
-    let server = NucleusCompositorServer()
+    let server = BitmeadowCompositorServer()
     server.serverReset()
 
     var mode = WireDisplayMode()

@@ -9,12 +9,12 @@ namespace {
 using TextLayoutBorrowBody =
     void (*)(uintptr_t picture, uintptr_t glyphs, uintptr_t paint, float width, void *bodyContext);
 
-extern "C" bool nucleus_skia_borrow_text_layout(
+extern "C" bool bitmeadow_skia_borrow_text_layout(
     uint64_t handle,
     void *bodyContext,
     TextLayoutBorrowBody body);
 extern "C" uint8_t
-nucleus_skia_install_text_layout_borrow_status(
+bitmeadow_skia_install_text_layout_borrow_status(
     bool (*)(
         uint64_t handle,
         void *bodyContext,
@@ -29,7 +29,7 @@ bool conflictingBorrowProvider(
 
 } // namespace
 
-namespace nucleus::text::testing {
+namespace bitmeadow::text::testing {
 
 struct TextLayoutBorrowBarrier::Impl final {
   std::mutex mutex;
@@ -77,7 +77,7 @@ TextLayoutBorrowBarrier::TextLayoutBorrowBarrier(
   const std::shared_ptr<Impl> impl = impl_;
   impl_->thread = std::thread([impl, handle] {
     const bool succeeded =
-        nucleus_skia_borrow_text_layout(
+        bitmeadow_skia_borrow_text_layout(
             handle,
             impl.get(),
             &blockingBorrowBody);
@@ -151,7 +151,7 @@ bool TextLayoutBorrowBarrier::bodyCompleted() const {
 
 bool borrowInvokesBody(uint64_t handle) {
   bool invoked = false;
-  const bool borrowed = nucleus_skia_borrow_text_layout(
+  const bool borrowed = bitmeadow_skia_borrow_text_layout(
       handle,
       &invoked,
       &markBorrowBody);
@@ -160,14 +160,14 @@ bool borrowInvokesBody(uint64_t handle) {
 
 bool missingProviderIsRejected() {
   constexpr uint8_t missingProvider = 3;
-  return nucleus_skia_install_text_layout_borrow_status(
+  return bitmeadow_skia_install_text_layout_borrow_status(
       nullptr) == missingProvider;
 }
 
 bool conflictingProviderIsRejected() {
   constexpr uint8_t conflictingProvider = 2;
-  return nucleus_skia_install_text_layout_borrow_status(
+  return bitmeadow_skia_install_text_layout_borrow_status(
       &conflictingBorrowProvider) == conflictingProvider;
 }
 
-} // namespace nucleus::text::testing
+} // namespace bitmeadow::text::testing

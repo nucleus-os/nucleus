@@ -8,7 +8,7 @@ import Testing
 /// Release transition gate. Snapshot and mutation bounds are exact ownership
 /// counts and do not depend on frame duration or machine throughput.
 @Suite(.serialized)
-struct NucleusCompositorTransitionStressTests {
+struct BitmeadowCompositorTransitionStressTests {
 
     @MainActor
     @Test func firstMapPublishesAlreadyImportedRootContent() {

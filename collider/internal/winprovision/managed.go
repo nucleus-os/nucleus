@@ -15,7 +15,7 @@ import (
 )
 
 const toolsKey = "swift-" + SwiftVersion + "-msvc-" + winlayout.Toolset + "-sdk-" + winlayout.Kit
-const setup = "run nucleus doctor --platform windows --proton --yes"
+const setup = "run bitmeadow doctor --platform windows --proton --yes"
 
 // CacheRoot is the standalone application's Windows cache, independent of Collider.
 func CacheRoot() (string, error) {
@@ -23,7 +23,7 @@ func CacheRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "nucleus-windows"), nil
+	return filepath.Join(root, "bitmeadow-windows"), nil
 }
 
 func location(env, section, key string) (string, error) {
@@ -66,12 +66,12 @@ func validate(root string) error {
 
 // Tools checks the selected cross tools. Only an explicit install may populate the managed cache.
 func Tools(ctx context.Context, install bool) (string, error) {
-	root, err := location("NUCLEUS_WINDOWS_ROOT", "toolchains", toolsKey)
+	root, err := location("BITMEADOW_WINDOWS_ROOT", "toolchains", toolsKey)
 	if err != nil {
 		return "", err
 	}
 	err = validate(root)
-	if err == nil || os.Getenv("NUCLEUS_WINDOWS_ROOT") != "" {
+	if err == nil || os.Getenv("BITMEADOW_WINDOWS_ROOT") != "" {
 		return root, err
 	}
 	if !install {
@@ -134,13 +134,13 @@ func verifyRunner(root string, override bool) error {
 // Runner verifies the CLI runner or a supplied installation. Only an explicit
 // install may download the pinned archive and replace a damaged managed tree.
 func Runner(ctx context.Context, install bool) (string, error) {
-	root, err := location("NUCLEUS_PROTON_ROOT", "proton", runnerVersion)
+	root, err := location("BITMEADOW_PROTON_ROOT", "proton", runnerVersion)
 	if err != nil {
 		return "", err
 	}
-	if os.Getenv("NUCLEUS_PROTON_ROOT") != "" {
+	if os.Getenv("BITMEADOW_PROTON_ROOT") != "" {
 		if err := verifyRunner(root, true); err != nil {
-			return "", fmt.Errorf("%w; unset NUCLEUS_PROTON_ROOT or supply %s or normalized Proton Experimental 27263902", err, runnerVersion)
+			return "", fmt.Errorf("%w; unset BITMEADOW_PROTON_ROOT or supply %s or normalized Proton Experimental 27263902", err, runnerVersion)
 		}
 		return root, nil
 	}

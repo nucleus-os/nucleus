@@ -1,5 +1,5 @@
 import LinuxDBus
-internal import NucleusUI
+internal import BitmeadowUI
 
 extension AtSPIService {
     // MARK: - Properties
@@ -68,7 +68,7 @@ extension AtSPIService {
         case (AtSPIInterface.action, "version"):
             .uint32(1)
         case (AtSPIInterface.application, "ToolkitName"):
-            .string("NucleusUI")
+            .string("BitmeadowUI")
         case (AtSPIInterface.application, "ToolkitVersion"):
             .string("0.1")
         case (AtSPIInterface.application, "Version"):

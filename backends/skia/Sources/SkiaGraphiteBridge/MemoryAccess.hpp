@@ -17,7 +17,7 @@
 
 #include "include/private/gpu/vk/SkiaVulkan.h"
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 /// The entry points that use device memory from the CPU. Mapping and
 /// unmapping are exclusive; the others may run beside one another.
@@ -108,6 +108,6 @@ private:
     static inline std::shared_mutex blocks;
 };
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia
 
 #endif

@@ -43,7 +43,7 @@ struct VulkanRequirementsTests {
     }
 
     @Test(
-        "A device is used through the newest version it shares with Nucleus",
+        "A device is used through the newest version it shares with Bitmeadow",
         arguments: [
             (VkVersion(major: 1, minor: 3, patch: 280), VkVersion(major: 1, minor: 3)),
             (VkVersion(major: 1, minor: 4, patch: 321), VkVersion(major: 1, minor: 4)),

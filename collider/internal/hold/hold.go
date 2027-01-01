@@ -82,7 +82,7 @@ func Waiting(resource string, holders []Holder) string {
 
 // Checkout takes the checkout at workspace for one command.
 func Checkout(ctx context.Context, workspace string, busy func([]Holder)) (func(), error) {
-	set := Set{root: filepath.Join(workspace, ".nucleus", "holds")}
+	set := Set{root: filepath.Join(workspace, ".bitmeadow", "holds")}
 	return set.Take(ctx, Request{Resource: checkout, Checkout: workspace, Work: strings.Join(append([]string{"collider"}, os.Args[1:]...), " ")}, busy)
 }
 

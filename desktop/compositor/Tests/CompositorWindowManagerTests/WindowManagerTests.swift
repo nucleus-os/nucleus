@@ -7,11 +7,11 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct WindowManagerBehaviorTests {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let windowManager: WindowManager
 
     init() {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         self.server = server
         self.windowManager = WindowManager(server: server)
     }
@@ -52,7 +52,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    private func nucleus_compositor_window_manager_record_configure_sent(
+    private func bitmeadow_compositor_window_manager_record_configure_sent(
         _ windowID: UInt64,
         _ serial: UInt32,
         _ plan: ConfigurePlan
@@ -61,7 +61,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    private func nucleus_compositor_window_manager_report_configure_ack(
+    private func bitmeadow_compositor_window_manager_report_configure_ack(
         _ windowID: UInt64,
         _ ackedSerial: UInt32
     ) -> WindowPendingConfigure? {
@@ -69,7 +69,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    private func nucleus_compositor_window_manager_normalize_output_state(
+    private func bitmeadow_compositor_window_manager_normalize_output_state(
         _ windowID: UInt64,
         _ fallbackOutputID: UInt64,
         _ hasTranslatedRestore: UInt8,
@@ -89,7 +89,7 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
-    @unsafe private func nucleus_compositor_window_manager_migrate_off_output(
+    @unsafe private func bitmeadow_compositor_window_manager_migrate_off_output(
         _ windowID: UInt64,
         _ removedOutputID: UInt64,
         _ hasFallbackOutputID: UInt8,
@@ -520,10 +520,10 @@ struct WindowManagerBehaviorTests {
         )
 
         let queued1 = try #require(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 101, plan))
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 101, plan))
         #expect(queued1.serial == 101)
         let queued2 = try #require(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 102, plan))
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 102, plan))
         #expect(queued2.serial == 102)
         #expect(server.windowPendingConfigureCount(id: windowID) == 2)
     }
@@ -544,11 +544,11 @@ struct WindowManagerBehaviorTests {
         #expect(plan.targetRect.width > 1)
 
         let pending = try #require(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 101, plan))
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 101, plan))
         #expect(pending.serial == 101)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
 
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 101) != nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 101) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
     }
 
@@ -723,10 +723,11 @@ struct WindowManagerBehaviorTests {
         let plan = try #require(windowManager.planConfigure(request))
         #expect(plan.stateMask.contains(.resizing))
 
-        #expect(nucleus_compositor_window_manager_record_configure_sent(windowID, 200, plan) != nil)
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 199) == nil)
+        #expect(
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 200, plan) != nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 199) == nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 200) != nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 200) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
     }
 
@@ -775,7 +776,8 @@ struct WindowManagerBehaviorTests {
         let opening = try #require(windowManager.planConfigure(request))
         #expect(opening.stateMask.contains(.maximized))
         #expect(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 501, opening) != nil)
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 501, opening) != nil
+        )
 
         server.windowClearRequestedSpecial(id: windowID)
         let restoring = try #require(windowManager.planConfigure(request))
@@ -813,7 +815,7 @@ struct WindowManagerBehaviorTests {
 
         #expect(window.restoreRect?.x == 80)
         #expect(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
 
         server.windowClearRequestedSpecial(id: windowID)
         plan = try #require(
@@ -922,7 +924,7 @@ struct WindowManagerBehaviorTests {
         var managed: UInt8 = 0
         var changed: UInt8 = 0
         var specialChanged: UInt8 = 0
-        let migrationResult = unsafe nucleus_compositor_window_manager_migrate_off_output(
+        let migrationResult = unsafe bitmeadow_compositor_window_manager_migrate_off_output(
             windowID,
             7,
             1, 9,
@@ -999,8 +1001,9 @@ struct WindowManagerBehaviorTests {
             windowManager.planConfigure(
                 ConfigureRequest(windowID: windowID, reason: .initialMap)
             ))
-        #expect(nucleus_compositor_window_manager_record_configure_sent(windowID, 300, plan) != nil)
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 299) == nil)
+        #expect(
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 300, plan) != nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 299) == nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
     }
 
@@ -1027,9 +1030,10 @@ struct WindowManagerBehaviorTests {
         )
 
         let before = try server.windowGetGeometry(id: windowID)
-        #expect(nucleus_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
+        #expect(
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 501, plan) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 501) != nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 501) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
 
         // The ack latches the configure's states. The frame is the layout
@@ -1055,7 +1059,8 @@ struct WindowManagerBehaviorTests {
             windowManager.planConfigure(
                 ConfigureRequest(windowID: windowID, reason: .initialMap)
             ))
-        #expect(nucleus_compositor_window_manager_record_configure_sent(windowID, 401, plan) != nil)
+        #expect(
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 401, plan) != nil)
         #expect(server.windowPendingConfigureCount(id: windowID) == 1)
 
         windowManager.xdgDestroyed(windowID: windowID)
@@ -1066,7 +1071,7 @@ struct WindowManagerBehaviorTests {
         #expect(server.windowPendingConfigureCount(id: windowID) == 0)
         #expect(server.window(id: windowID)?.protocolState.latest == nil)
         #expect(server.window(id: windowID)?.protocolState.configure(forAckSerial: 401) == nil)
-        #expect(nucleus_compositor_window_manager_report_configure_ack(windowID, 401) == nil)
+        #expect(bitmeadow_compositor_window_manager_report_configure_ack(windowID, 401) == nil)
     }
 
     @MainActor
@@ -1099,7 +1104,8 @@ struct WindowManagerBehaviorTests {
         translated.width = 400
         translated.height = 300
         #expect(
-            nucleus_compositor_window_manager_normalize_output_state(windowID, 9, 1, translated, 9)
+            bitmeadow_compositor_window_manager_normalize_output_state(
+                windowID, 9, 1, translated, 9)
                 == 1)
 
         #expect(window.currentOutputID == 9)
@@ -1149,7 +1155,7 @@ struct WindowManagerBehaviorTests {
             clearRequestedSpecial: false
         )
         #expect(
-            nucleus_compositor_window_manager_record_configure_sent(windowID, 11, pendingPlan)
+            bitmeadow_compositor_window_manager_record_configure_sent(windowID, 11, pendingPlan)
                 != nil)
 
         var usable = WireUsableArea()
@@ -1164,7 +1170,7 @@ struct WindowManagerBehaviorTests {
         var managed: UInt8 = 0
         var changed: UInt8 = 0
         var specialChanged: UInt8 = 0
-        let migrationResult = unsafe nucleus_compositor_window_manager_migrate_off_output(
+        let migrationResult = unsafe bitmeadow_compositor_window_manager_migrate_off_output(
             windowID,
             7,
             1, 9,

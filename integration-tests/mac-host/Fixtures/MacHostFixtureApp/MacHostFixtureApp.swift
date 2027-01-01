@@ -4,7 +4,7 @@
 // `scene rests` with the step and the time.
 
 import Foundation
-import Nucleus
+import Bitmeadow
 import RendererScenes
 
 @main
@@ -12,7 +12,7 @@ import RendererScenes
 enum MacHostFixtureApp {
     static func main() {
         // Launch Services starts the app without the test's standard streams.
-        if let path = ProcessInfo.processInfo.environment["NUCLEUS_SCENE_REPORT"] {
+        if let path = ProcessInfo.processInfo.environment["BITMEADOW_SCENE_REPORT"] {
             guard let log = FileHandle(forWritingAtPath: path),
                 dup2(log.fileDescriptor, STDOUT_FILENO) >= 0,
                 dup2(log.fileDescriptor, STDERR_FILENO) >= 0
@@ -117,7 +117,7 @@ final class TransitionView: View {
                 x: i % 2 == 0 ? 0 : w - 64, y: i < 2 ? 0 : h - 64, width: 64, height: 64)
         }
         label.frame = Rect(x: w / 2 - 100, y: h / 2 - 16, width: 200, height: 32)
-        label.text = "Nucleus  \(Int(w)) × \(Int(h))  #\(layouts)"
+        label.text = "Bitmeadow  \(Int(w)) × \(Int(h))  #\(layouts)"
     }
 
     func matchesRegions(width: Double, height: Double, top: Double) -> Bool {

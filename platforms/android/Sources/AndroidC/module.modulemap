@@ -1,4 +1,4 @@
 module AndroidC {
-    header "nucleus_android_jni.h"
+    header "bitmeadow_android_jni.h"
     export *
 }

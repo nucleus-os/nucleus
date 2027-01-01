@@ -2,8 +2,8 @@ internal import DmaBufLayout
 import Drm
 import GPUViewScenes
 import GPUViewTestSupport
-import NucleusGPUView
-import NucleusUI
+import BitmeadowGPUView
+import BitmeadowUI
 import RenderModel
 import Testing
 import VulkanC

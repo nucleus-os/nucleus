@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
 )
 
@@ -20,7 +20,7 @@ func TestWebArchiveSelection(t *testing.T) {
 	}
 	root := t.TempDir()
 	project := filepath.Join(root, "client")
-	checkout := filepath.Join(project, ".build", "checkouts", "nucleus-sdk")
+	checkout := filepath.Join(project, ".build", "checkouts", "bitmeadow-sdk")
 	write := func(path string, data []byte) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -59,7 +59,7 @@ site.mkdir()
 	if err != nil || !bytes.Equal(read(outputs["descriptor"]), read(other["descriptor"])) {
 		t.Fatal("unstable browser archive", err)
 	}
-	descriptor := filepath.Join(checkout, "NucleusWeb.json")
+	descriptor := filepath.Join(checkout, "BitmeadowWeb.json")
 	write(descriptor, read(outputs["descriptor"]))
 	git := func(args ...string) string {
 		t.Helper()
@@ -72,20 +72,20 @@ site.mkdir()
 		return strings.TrimSpace(string(data))
 	}
 	git("init", "-q")
-	git("add", "NucleusWeb.json")
+	git("add", "BitmeadowWeb.json")
 	git("-c", "user.name=client", "-c", "user.email=client@example.org", "commit", "--no-gpg-sign", "-qm", "SDK")
 	revision := git("rev-parse", "HEAD")
 	write(descriptor, []byte("modified checkout"))
 	if err := sdkfixture.Lock(project, version, revision); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nucleusbuild.BuildWeb(t.Context(), project, "bad", tree); err == nil || !strings.Contains(err.Error(), "checksum") {
+	if _, err := bitmeadowbuild.BuildWeb(t.Context(), project, "bad", tree); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("substituted archive: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(project, "bad")); !os.IsNotExist(err) {
 		t.Fatal("substituted archive executed")
 	}
-	result, err := nucleusbuild.BuildWeb(t.Context(), project, "site", outputs["archive"])
+	result, err := bitmeadowbuild.BuildWeb(t.Context(), project, "site", outputs["archive"])
 	if err != nil {
 		t.Fatal(err)
 	}

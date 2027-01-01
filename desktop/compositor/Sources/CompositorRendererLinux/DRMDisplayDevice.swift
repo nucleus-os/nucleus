@@ -3,7 +3,7 @@ import CompositorDrmC
 import Drm
 internal import FrameExecution
 import Glibc
-internal import NucleusRendering
+internal import BitmeadowRendering
 import Tracy
 
 /// One output's KMS pipeline, from the modeset that starts it to the one that
@@ -842,7 +842,7 @@ private final class CoveredBuffer {
 
     /// Evidence may outlive the pending flip. Only the ordered drain can
     /// publish it, independently of buffer rotation and clock advancement.
-    func receivedImage(_ image: nucleus_drm_image) {
+    func receivedImage(_ image: bitmeadow_drm_image) {
         let now = rendererMonotonicNowNs()
         for binding in bindings.values where !binding.isStale {
             guard binding.images.receive(image, crtc: binding.drm.crtcId, now: now)

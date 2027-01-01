@@ -1,6 +1,6 @@
 import Glibc
 import ControlTransport
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 import Testing
 
 @testable import RenderServerRuntime
@@ -13,7 +13,7 @@ import Testing
         let pair = try Self.socketPair()
         defer { close(pair[1]) }
         let configuration = try SessionConfiguration(
-            renderDevicePath: "/nonexistent/nucleus-test/renderD999")
+            renderDevicePath: "/nonexistent/bitmeadow-test/renderD999")
 
         weak var releasedRuntime: CompositorRuntime?
         weak var releasedServer: AnyObject?

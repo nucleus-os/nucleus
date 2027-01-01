@@ -1,4 +1,4 @@
-# Nucleus Web platform plan
+# Bitmeadow Web platform plan
 
 Status: active. Phase 1 passed with [Foundation qualification](../../architecture/system-architecture-qualification.md#wasm-portability).
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
@@ -21,7 +21,7 @@ SDK with the same graphics APIs.
 Shared SwiftPM selection and verified CLI builds passed locally with
 the [retained controls](web-platform-qualification.md#retained-controls).
 Protected CI now selects the browser archive and combined release.
-[SDK 0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2)
+[SDK 0.0.2](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.2)
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
 browser coverage remain open. The earlier [Swift module comparison](web-platform-qualification.md#application-module-availability)
@@ -44,14 +44,14 @@ Use the browser animation callback's time for scene sampling. Leave the
 submission deadline unknown. Resume after throttling without replaying
 missed callbacks or adding a timer.
 
-Build the same Swift application with `import Nucleus` for native hosts
+Build the same Swift application with `import Bitmeadow` for native hosts
 and the browser. Keep `App`, scenes, windows, retained views, layout,
 controls, responder behavior, editing, animation and accessibility semantics.
 A browser deployment adds a loader and host integration. It requires no
 JavaScript rewrite, parallel widget hierarchy or application render loop.
 
 Use full Swift. Chromium is the primary qualification environment for
-Nucleus Web. Run portable consumers there against native references,
+Bitmeadow Web. Run portable consumers there against native references,
 starting with the Phase 1 controls in Phase 2. Keep browser scheduling,
 storage, networking, permissions, input, text composition and accessibility
 in the Web host. Use JavaScriptKit for application interop and WebGPU for
@@ -63,8 +63,8 @@ Keep the Swift Web product independent of NitroUI, Hermes and JSI.
 The [optional NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery)
 runs the application, React and the shared mutation renderer in the
 browser's JavaScript engine. Its [generated bindings](../../frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host)
-call Swift NucleusUI in Wasm. Both products retain the same loader,
-JavaScriptKit browser services, threaded host, NucleusUI hierarchy
+call Swift BitmeadowUI in Wasm. Both products retain the same loader,
+JavaScriptKit browser services, threaded host, BitmeadowUI hierarchy
 and WebGPU path. Qualify NitroUI separately after Web Phase 6 and
 NitroUI SDK Phase 4. Changes confined to NitroUI must leave the
 Swift-only build reusable and its downloads unchanged.
@@ -90,13 +90,13 @@ universal GPU interface or browser branch inside portable UI.
 
 The [first comparisons](web-platform-qualification.md#swift-and-collider)
 use full Swift and the matching Wasm SDK to compile
-[physical keys](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift),
-[geometry](../../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift)
+[physical keys](../../../frameworks/foundation/Sources/BitmeadowInput/PhysicalKey.swift),
+[geometry](../../../frameworks/foundation/Sources/BitmeadowGeometry/Geometry.swift)
 and [time arithmetic](../../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift)
 independently. The [paint comparison](web-platform-qualification.md#paint-payload-comparison)
-compiles NucleusGraphics independently of input and checks byte sizes on
+compiles BitmeadowGraphics independently of input and checks byte sizes on
 wasm32. The [headless client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
-imports NucleusFoundation without package access.
+imports BitmeadowFoundation without package access.
 Collider originally ran each linked consumer in WasmKit. Chromium now
 runs these same comparisons, including the single-owner, log receiver
 and disposal checks.
@@ -217,7 +217,7 @@ drawing and full browser services follow independently of desktop scheduling.
 ## Phase 4 — Select and qualify WebGPU drawing
 
 Require drawing in a fresh browser profile with the platform's normal
-graphics settings. Users must be able to open a Nucleus application
+graphics settings. Users must be able to open a Bitmeadow application
 without changing browser flags, graphics backends or desktop sessions.
 Keep forced backend runs as diagnostic controls. The browser's own Skia
 backend is independent of the Graphite instance in the application.
@@ -234,7 +234,7 @@ toolchain inputs or supported upstream fixes for the Swift importer,
 JavaScriptKit, Skia and Emdawn before production adoption. Audit generated
 host imports separately from removal of the Swift WASI SDK.
 
-Nucleus owns one device, queue and frame plan. Draw the final ordered
+Bitmeadow owns one device, queue and frame plan. Draw the final ordered
 group to the current canvas texture when Graphite can produce the
 complete output there. Render into owned textures when a later pass
 needs to sample the result, a cache retains it or composition combines
@@ -300,7 +300,7 @@ independent evidence.
 
 Gate on native offscreen and real browser execution, correctness and
 loss recovery, plus a recorded implementation decision. WebGPU here
-serves the renderer. Support for a public NucleusGPU backend requires
+serves the renderer. Support for a public BitmeadowGPU backend requires
 its own consumer and [GPU review](../../graphics/bitmeadow-gpu-plan.md).
 
 ## Phase 5 — Run a complete application
@@ -313,7 +313,7 @@ operations as host capabilities. Specify focus, attachment, close and
 teardown. Keep process control, raw handles and desktop services in
 their native products.
 
-Translate `KeyboardEvent.code` positions into NucleusInput in the browser
+Translate `KeyboardEvent.code` positions into BitmeadowInput in the browser
 adapter. Keep the logical key and modifier state distinct from text and
 route unknown positions through the same text path. Use a real editing
 element for selection, composition, IME candidate placement, virtual
@@ -328,7 +328,7 @@ keyboard and assistive focus synchronized, including virtualized children.
 Avoid duplicate announcements between the editing element and projection.
 Redact secure content before bridging. Test with real assistive technology.
 The canvas carries pixels. DOM elements serve browser interaction and
-accessibility. NucleusUI remains the layout and behavior authority.
+accessibility. BitmeadowUI remains the layout and behavior authority.
 
 Use the [text interaction experiment](../../frameworks/text-interaction-architecture-plan.md#phase-1--prove-browser-find-and-define-logical-ranges)
 to check browser Find against the canvas application. Chromium found
@@ -369,9 +369,9 @@ before requiring it in shared application sources.
 
 1. Remove the fixture lock from the browser product. Seal the browser
    archive first. The SDK commit carries its name and checksum in
-   `NucleusWeb.json`. Embedding the commit in the archive would make
+   `BitmeadowWeb.json`. Embedding the commit in the archive would make
    the two identities depend on each other.
-2. Have `nucleus build --platform web` read that descriptor at the
+2. Have `bitmeadow build --platform web` read that descriptor at the
    SwiftPM revision and verify the download before executing its builder.
    Test a clean external client with the same manifest and lock on both
    destinations. Reject substituted assets and conflicting selections.
@@ -382,7 +382,7 @@ before requiring it in shared application sources.
 
 After Phase 5 and [native SDK delivery](../../collider/collider-build-qualification.md#native-sdk-delivery),
 publish a separately qualified Web slice from the reviewed public sources.
-Keep the SwiftPM product `Nucleus`. Select target dependencies without
+Keep the SwiftPM product `Bitmeadow`. Select target dependencies without
 resolving native system packages, dynamic libraries or desktop tools.
 Ship a matched toolchain and SDK requirement, runtime and JS bindings,
 loader, Wasm, shaders, fonts and other assets as a coherent, digest-checked
@@ -391,7 +391,7 @@ debug symbols and source maps. Record licenses, MIME types, caching,
 origin, CSP and isolation requirements. Detect mismatched files and
 report startup failures before accepting input.
 
-Complete [NucleusUI graphics effects](../../graphics/ui-graphics-effects-plan.md)
+Complete [BitmeadowUI graphics effects](../../graphics/ui-graphics-effects-plan.md)
 with an external shader and backdrop client.
 Require [application equivalence](web-platform-qualification.md#application-and-delivery)
 on the supported matrix. Gate on a clean version-pinned consumer outside
@@ -399,7 +399,7 @@ the checkout, served from an [isolated origin](#web-deployment). Check
 cold and warm loading, wrong asset versions, update and rollback,
 browser coverage, support documentation and native SDK reuse.
 At cutover update the [SDK guide](../../../sdk/package/README.md),
-[SDK skill](../../../sdk/package/skills/nucleus-sdk/SKILL.md),
+[SDK skill](../../../sdk/package/skills/bitmeadow-sdk/SKILL.md),
 [Web package instructions](../../../platforms/web/Package/README.md)
 and examples together. Replace plain file server instructions with a
 preview that supplies the required response headers.

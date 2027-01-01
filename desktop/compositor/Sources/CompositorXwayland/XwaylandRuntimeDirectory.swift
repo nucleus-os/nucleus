@@ -60,13 +60,13 @@ package final class XwaylandRuntimeDirectory {
             throw XwaylandRuntimeDirectoryError.unsafePermissions
         }
 
-        let creation = "nucleus".withCString {
+        let creation = "bitmeadow".withCString {
             unsafe mkdirat(base, $0, 0o700)
         }
         guard creation == 0 || errno == EEXIST else {
             throw XwaylandRuntimeDirectoryError.childCreationFailed(errno)
         }
-        let child = "nucleus".withCString {
+        let child = "bitmeadow".withCString {
             unsafe openat(
                 base,
                 $0,

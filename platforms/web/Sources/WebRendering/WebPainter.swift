@@ -1,6 +1,6 @@
 import CompositionWebGPU
 internal import FrameExecution
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 import SkiaGraphiteBridge
 
@@ -10,7 +10,7 @@ import SkiaGraphiteBridge
 final class PaintImage {
     let image: WebGPUImage
     fileprivate var previous: SampledImage?
-    fileprivate var canvas: nucleus.skia.Canvas?
+    fileprivate var canvas: bitmeadow.skia.Canvas?
     fileprivate var recording: UInt64 = 0
 
     init(_ image: WebGPUImage) { self.image = image }
@@ -49,7 +49,7 @@ final class WebPainter: ContentPainter {
         recorded.append(image)
     }
 
-    private func open(_ image: PaintImage) -> nucleus.skia.Surface? {
+    private func open(_ image: PaintImage) -> bitmeadow.skia.Surface? {
         let surface = unsafe wrapWebTexture(UnsafeRawPointer(image.image.texture))
         guard unsafe surface.isValid() else { return nil }
         record(image)
@@ -62,7 +62,7 @@ final class WebPainter: ContentPainter {
         let key = drawing.key
         if let place = drawing.place {
             let image: PaintImage
-            let canvas: nucleus.skia.Canvas
+            let canvas: bitmeadow.skia.Canvas
             if let page = place.page {
                 guard let existing = unsafe page.canvas else { return .unsupported }
                 record(page)
@@ -75,7 +75,7 @@ final class WebPainter: ContentPainter {
                         on: device))
                 guard let surface = unsafe open(image) else { return .unavailable }
                 unsafe canvas = surface.getCanvas()
-                unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+                unsafe canvas.clear(bitmeadow.skia.Color(r: 0, g: 0, b: 0, a: 0))
                 unsafe image.canvas = canvas
             }
             unsafe PaintProducer.draw(
@@ -104,7 +104,7 @@ final class WebPainter: ContentPainter {
     }
 
     /// An image with the pixels of `raster`, for paintings and frames to sample.
-    func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+    func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
         let image = PaintImage(
             WebGPUImage(
                 CompositionFormat(

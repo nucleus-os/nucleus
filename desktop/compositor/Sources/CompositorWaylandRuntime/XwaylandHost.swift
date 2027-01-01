@@ -4,7 +4,7 @@ import CompositorXwayland
 // subprocess (XwaylandProcess), and the in-process window manager (XwaylandXWM).
 //
 // The compositor reactor loop (CompositorRuntime) drives this through the
-// nucleus_xwm_host_* crossings: bring-up binds the display + exports DISPLAY; the
+// bitmeadow_xwm_host_* crossings: bring-up binds the display + exports DISPLAY; the
 // xwayland_listen token's first-client edge spawns Xwayland; the xwayland_ready token
 // hands the WM fd to the XWM; the xwayland_xwm token pumps XCB events. The live XWM is
 // reachable for the router's reverse crossings (configure, set_serial) via
@@ -12,7 +12,7 @@ import CompositorXwayland
 
 internal import Tracy
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import CompositorServer
 import WaylandServer
 
@@ -130,7 +130,7 @@ final class XwaylandHost {
     /// Xwayland is ready: take the WM fd and bring the XWM up.
     func handleReadyReadable() {
         guard let p = process else { return }
-        let log = NucleusLogger(subsystem: "xwayland")
+        let log = BitmeadowLogger(subsystem: "xwayland")
         switch p.pollStartup() {
         case .pending:
             return
@@ -159,7 +159,7 @@ final class XwaylandHost {
     func dispatch() -> Bool {
         guard xwm != nil else { return false }
         if xwm?.dispatchReadable() == true { return true }
-        NucleusLogger(subsystem: "xwayland").info("the X server exited")
+        BitmeadowLogger(subsystem: "xwayland").info("the X server exited")
         serverEnded(ran: xwm?.connectedToServer == true)
         return false
     }

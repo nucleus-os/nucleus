@@ -9,29 +9,29 @@ import Testing
     @Test func localizedRepaintPreservesPixelsOutsideTheDamageClip() {
         let width: Int32 = 8
         let height: Int32 = 4
-        let previous = unsafe nucleus.skia.makeRasterSurface(width, height)
+        let previous = unsafe bitmeadow.skia.makeRasterSurface(width, height)
         let previousCanvas = unsafe previous.getCanvas()
-        var red = nucleus.skia.Color()
+        var red = bitmeadow.skia.Color()
         red.r = 1
         red.a = 1
         unsafe previousCanvas.clear(red)
         let previousImage = unsafe previous.snapshotImage()
 
-        let next = unsafe nucleus.skia.makeRasterSurface(width, height)
+        let next = unsafe bitmeadow.skia.makeRasterSurface(width, height)
         unsafe PaintProducer.repaint(
             next.getCanvas(),
             over: (SampledImage(previousImage), PlanRect(x: 2, y: 0, w: 2, h: 4)),
             width: width,
             height: height
         ) { canvas, _ in
-            var blue = nucleus.skia.Color()
+            var blue = bitmeadow.skia.Color()
             blue.b = 1
             blue.a = 1
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = blue
             paint.blend = .src
             unsafe canvas.drawRect(
-                nucleus.skia.RectF(
+                bitmeadow.skia.RectF(
                     x: 0,
                     y: 0,
                     width: Float(width),

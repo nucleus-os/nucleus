@@ -3,7 +3,7 @@ import Vulkan
 package import VulkanC
 
 /// The selected GPU and the driver behind it: qualification evidence that a
-/// session reports. Nucleus never branches on any of it.
+/// session reports. Bitmeadow never branches on any of it.
 package struct VulkanDeviceIdentity: Sendable, Equatable, CustomStringConvertible {
     package var deviceName: String
     package var vendorID: UInt32

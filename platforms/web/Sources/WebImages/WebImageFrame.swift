@@ -1,7 +1,7 @@
 // Textures for `ExternalImageView`. A producer draws on the page's own GPU
 // device and queue, so the window samples its texture directly: the browser
 // runs both in the order they were submitted.
-package import NucleusUI
+package import BitmeadowUI
 
 /// A document-side identity. A device handle only exists on the render worker.
 package final class WebWindowDevice: Equatable, Sendable {

@@ -57,7 +57,7 @@ private func dbusPendingCallHandler(
             handler(
                 .failure(
                     DBusError(
-                        name: "org.nucleus.DBus.Error.InvalidReply",
+                        name: "cloud.bitmeadow.DBus.Error.InvalidReply",
                         message: "The asynchronous D-Bus call returned no reply")))
             return 1
         }
@@ -104,13 +104,13 @@ private func dbusPendingCallHandler(
     }
 
     package var methodError: DBusError? {
-        guard unsafe nucleus_dbus_message_is_error(raw) != 0 else {
+        guard unsafe bitmeadow_dbus_message_is_error(raw) != 0 else {
             return nil
         }
         let name = unsafe String(
-            cString: nucleus_dbus_message_error_name(raw))
+            cString: bitmeadow_dbus_message_error_name(raw))
         let message = unsafe String(
-            cString: nucleus_dbus_message_error_message(raw))
+            cString: bitmeadow_dbus_message_error_message(raw))
         return DBusError(name: name, message: message)
     }
 
@@ -291,7 +291,7 @@ private func dbusPendingCallHandler(
     package func replyError(name: String, message: String) -> Int32 {
         name.withCString { namePointer in
             message.withCString { messagePointer in
-                unsafe nucleus_dbus_reply_error(
+                unsafe bitmeadow_dbus_reply_error(
                     raw, namePointer, messagePointer)
             }
         }
@@ -843,17 +843,17 @@ struct SDBusEventLoopOperations {
                 errno: encoded, while: "encoding \(interface).\(member)")
         }
         var error = unsafe sd_bus_error()
-        unsafe nucleus_dbus_error_init(&error)
+        unsafe bitmeadow_dbus_error_init(&error)
         defer { unsafe sd_bus_error_free(&error) }
         var rawReply: OpaquePointer?
         let result = unsafe sd_bus_call(bus, rawMessage, 0, &error, &rawReply)
         guard result >= 0, let rawReply = unsafe rawReply else {
-            if unsafe nucleus_dbus_error_is_set(&error) != 0 {
+            if unsafe bitmeadow_dbus_error_is_set(&error) != 0 {
                 throw DBusError(
                     name: unsafe String(
-                        cString: nucleus_dbus_error_name(&error)),
+                        cString: bitmeadow_dbus_error_name(&error)),
                     message: unsafe String(
-                        cString: nucleus_dbus_error_message(&error)))
+                        cString: bitmeadow_dbus_error_message(&error)))
             }
             throw DBusError(
                 errno: result < 0 ? result : -EIO,
@@ -862,7 +862,7 @@ struct SDBusEventLoopOperations {
         defer { unsafe sd_bus_message_unref(rawReply) }
         guard let value = decode(unsafe SDBusMessage(rawReply)) else {
             throw DBusError(
-                name: "org.nucleus.DBus.Error.InvalidReply",
+                name: "cloud.bitmeadow.DBus.Error.InvalidReply",
                 message: "\(interface).\(member) replied with an unexpected body")
         }
         return value

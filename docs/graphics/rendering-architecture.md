@@ -364,7 +364,7 @@ When an anchored label moves and its lines change together, publication
 can send both placement and paint replacement in the same transaction.
 Implicit actions and general property changes still need a snapshot.
 
-The paragraph keeps one plain [appearance](../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
+The paragraph keeps one plain [appearance](../../frameworks/ui/Sources/BitmeadowUI/ViewPaintCache.swift)
 for its last color, anchor and reflow limits. The view, traversal and
 publisher share its immutable recording and registration dimensions by
 reference. Both the paint-only change and the complete snapshot capture
@@ -385,7 +385,7 @@ For a bounded paragraph, lay out at the requested width directly.
 Only an unbounded request needs a pass to find its intrinsic width.
 Compare a width probe to the saved lines in place, stopping at the
 first difference. A probe can leave the paragraph at the width needed
-for reflow. The [native result](../../backends/skia/Sources/TextBackendNative/include/nucleus/text/TextLayoutBuilder.hpp)
+for reflow. The [native result](../../backends/skia/Sources/TextBackendNative/include/bitmeadow/text/TextLayoutBuilder.hpp)
 returns the bounds and identity of the ink actually registered. It
 includes single-line metrics by value. For longer paragraphs Swift
 allocates the exact count and asks for all lines in one borrow.
@@ -738,7 +738,7 @@ and predicts for a second. Where it predicts nothing, work starts at once.
 Predictions schedule work. A receipt alone dates completion. The driver's image
 observation tells applications when their frame appeared and enforces an
 earliest time a client asked for. The display adapter
-matches events and publishes immutable evidence. Nucleus chooses the
+matches events and publishes immutable evidence. Bitmeadow chooses the
 target, lead, client cutoff and latest authorized work. Applications
 receive [opportunities](../architecture/bitmeadow-runtime-architecture.md#frame-opportunities)
 and feedback through their host. Ordinary Wayland clients need no

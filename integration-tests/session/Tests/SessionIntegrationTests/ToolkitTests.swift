@@ -1,7 +1,7 @@
 import ControlProtocol
 import Foundation
-import NucleusConfig
-import NucleusPresentation
+import BitmeadowConfig
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -336,7 +336,7 @@ extension SessionTests {
             static let y: UInt16 = 21
             /// "=" on a US layout and an acute accent on a German one.
             static let acute: UInt16 = 13
-            /// "nucleus" on the keys of a US layout.
+            /// "bitmeadow" on the keys of a US layout.
             static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
         }
 
@@ -365,7 +365,7 @@ extension SessionTests {
                         for key in Key.word { session.keyboard.strike(key) }
                         session.keyboard.strike(Key.enter)
                         _ = try await session.awaitWindow {
-                            Toolkit.Report($0.title, of: toolkit)?.word == "nucleus" && $0.focused
+                            Toolkit.Report($0.title, of: toolkit)?.word == "bitmeadow" && $0.focused
                         }
 
                         // Closed without a word.
@@ -670,7 +670,7 @@ extension SessionTests {
         /// Run `body` with a directory of its own, removed afterwards.
         private static func withScratch(_ body: (URL) async throws -> Void) async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-toolkit-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-toolkit-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             try await body(scratch)

@@ -1,6 +1,6 @@
 package import Layers
 
-internal import NucleusComposition
+internal import BitmeadowComposition
 
 /// Single Swift authority for backdrop dynamics, material identity, state,
 /// appearance, accessibility, visibility, occlusion, and grouping. The caller

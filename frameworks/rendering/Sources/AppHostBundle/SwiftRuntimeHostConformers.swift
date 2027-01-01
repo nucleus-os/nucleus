@@ -2,12 +2,12 @@
 // display-link present-report source, and client surface bind/lifecycle.
 //
 // They are pure logic (an id allocator, a monotonic-clock present report,
-// an identity bind, no-op lifecycle). `nucleus_app_host_bundle_install_production`
+// an identity bind, no-op lifecycle). `bitmeadow_app_host_bundle_install_production`
 // constructs them directly alongside the `SwiftResourceHost`-backed conformers.
 
-import NucleusComposition
-import NucleusGraphics
-internal import NucleusSynchronization
+import BitmeadowComposition
+import BitmeadowGraphics
+internal import BitmeadowSynchronization
 
 #if canImport(Glibc)
 import Glibc

@@ -1,5 +1,5 @@
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import PaintingVulkan
 @testable import RenderModel
 import RendererVulkan
@@ -128,14 +128,14 @@ final class HeldProducer {
     private(set) var counted: [String: Int] = [:]
     /// What was drawn for redraws. Neither changes once it has a key.
     private var paintings: [PaintKey: CompositionImage] = [:]
-    let context: nucleus.skia.GraphiteContext
-    let recorder: nucleus.skia.Recorder
+    let context: bitmeadow.skia.GraphiteContext
+    let recorder: bitmeadow.skia.Recorder
     /// What each painter records with. The first one's bound is the renderer's.
     let drivers: [FrameDriver]
 
     init(
-        _ gpu: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
-        _ recorder: nucleus.skia.Recorder, showing scene: Transaction, side: UInt32,
+        _ gpu: VulkanDeviceLifetime, _ context: bitmeadow.skia.GraphiteContext,
+        _ recorder: bitmeadow.skia.Recorder, showing scene: Transaction, side: UInt32,
         scale: Double = 1, limits: ImageStorage.Limits = .init(deviceBytes: 0, stackSaving: 1)
     ) throws {
         self.gpu = gpu
@@ -201,7 +201,7 @@ final class HeldProducer {
     func show(_ picture: UInt64, width: Int32, _ rgba: [UInt8]) throws {
         let height = Int32(rgba.count / 4) / width
         let texture = unsafe recorder.makeTextureImage(
-            nucleus.skia.makeRasterImageRGBA(width, height, rgba.span))
+            bitmeadow.skia.makeRasterImageRGBA(width, height, rgba.span))
         try requireTrue(
             unsafe submitGraphiteAndWait(
                 context: context, recording: recorder.snapRecording(), serial: nextSerial()),

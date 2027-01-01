@@ -1,8 +1,8 @@
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
-import enum NucleusGraphics.PaintCommandKind
+import enum BitmeadowGraphics.PaintCommandKind
 
 @MainActor
 @Suite(.uiContext) struct ViewStyleTests {

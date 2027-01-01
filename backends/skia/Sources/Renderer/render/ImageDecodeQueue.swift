@@ -1,5 +1,5 @@
 package import FrameExecution
-package import NucleusRendering
+package import BitmeadowRendering
 package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -19,7 +19,7 @@ import Darwin
 /// before publishing it, and consumers only query dimensions or move it into a
 /// render-thread upload, so concurrent mutation is impossible.
 @safe package struct DecodedImage: @unchecked Sendable {
-    package var image: nucleus.skia.RasterImage
+    package var image: bitmeadow.skia.RasterImage
 
     package var isValid: Bool { image.isValid() }
     package var width: Int32 { image.width() }

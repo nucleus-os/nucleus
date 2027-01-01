@@ -9,7 +9,7 @@ import WaylandServerDispatch
 // production protocol implementation types.
 @MainActor
 extension XdgShell {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             XdgWmBaseServer.global(
                 implementation: self,
@@ -22,7 +22,7 @@ extension XdgShell {
 
 @MainActor
 extension XdgDecorationManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZxdgDecorationManagerV1Server.global(
                 implementation: self, advertisedVersion: 2))
@@ -31,7 +31,7 @@ extension XdgDecorationManager {
 
 @MainActor
 extension WlDataDeviceManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             WlDataDeviceManagerServer.global(
                 implementation: self, advertisedVersion: 3))
@@ -40,7 +40,7 @@ extension WlDataDeviceManager {
 
 @MainActor
 extension ZwlrLayerShell {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZwlrLayerShellV1Server.global(
                 implementation: self, advertisedVersion: 4))
@@ -49,7 +49,7 @@ extension ZwlrLayerShell {
 
 @MainActor
 extension ZwlrForeignToplevelManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZwlrForeignToplevelManagerV1Server.global(
                 implementation: self,
@@ -63,7 +63,7 @@ extension ZwlrForeignToplevelManager {
 
 @MainActor
 extension ExtForeignToplevelList {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ExtForeignToplevelListV1Server.global(
                 implementation: self,
@@ -76,7 +76,7 @@ extension ExtForeignToplevelList {
 
 @MainActor
 extension ZwlrGammaControlManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZwlrGammaControlManagerV1Server.global(
                 implementation: self))
@@ -85,7 +85,7 @@ extension ZwlrGammaControlManager {
 
 @MainActor
 extension WpLinuxDrmSyncobjManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             WpLinuxDrmSyncobjManagerV1Server.global(
                 implementation: self))
@@ -94,7 +94,7 @@ extension WpLinuxDrmSyncobjManager {
 
 @MainActor
 extension XdgOutputManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZxdgOutputManagerV1Server.global(
                 implementation: self, advertisedVersion: 3))
@@ -103,7 +103,7 @@ extension XdgOutputManager {
 
 @MainActor
 extension SessionLockManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ExtSessionLockManagerV1Server.global(
                 implementation: self))
@@ -112,7 +112,7 @@ extension SessionLockManager {
 
 @MainActor
 extension WpPresentation {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             WpPresentationServer.global(
                 implementation: self,
@@ -125,7 +125,7 @@ extension WpPresentation {
 
 @MainActor
 extension XdgActivationManager {
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             XdgActivationV1Server.global(
                 implementation: self))

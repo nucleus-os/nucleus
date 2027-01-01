@@ -1,10 +1,10 @@
-// AppKit input to NucleusUI events. The view reads the values below from each
+// AppKit input to BitmeadowUI events. The view reads the values below from each
 // `NSEvent` as it arrives — the only step that touches AppKit — and translation
 // is a pure function over them, so it runs and is tested without a window
 // server.
 
 #if os(macOS)
-package import NucleusUI
+package import BitmeadowUI
 
 /// The AppKit event kinds the host translates, after `NSEvent.EventType`.
 package enum MacInputKind: Sendable, Equatable {
@@ -135,7 +135,7 @@ package enum MacInputTranslation {
         scene.receiveInput(event)
     }
 
-    /// The NucleusUI event for one AppKit event, or `nil` for one that carries
+    /// The BitmeadowUI event for one AppKit event, or `nil` for one that carries
     /// nothing the framework models — a gesture's `mayBegin` touch-down, which
     /// AppKit follows with `began` or `cancelled`.
     package static func event(_ record: MacInputRecord) -> Event? {
@@ -203,7 +203,7 @@ package enum MacInputTranslation {
     }
 
     /// A scroll. AppKit reports how far content moves (positive down), while a
-    /// NucleusUI scroll delta is how far the scroll offset moves, so both axes
+    /// BitmeadowUI scroll delta is how far the scroll offset moves, so both axes
     /// flip. Gesture scrolling carries AppKit's phase and momentum phase, and
     /// AppKit's own momentum replaces the deceleration a scroll view would
     /// otherwise synthesize. A line-based wheel reports lines, which become

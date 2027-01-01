@@ -1,4 +1,4 @@
-public import NucleusUI
+public import BitmeadowUI
 
 public enum BaselineSemanticID: String, CaseIterable, Sendable {
     case primaryWindow
@@ -67,7 +67,7 @@ public enum BaselineRetainedSceneFactory {
             root.frame = Rect(x: 0, y: 0, width: 720, height: 520)
             root.backgroundColor = Color(0.06, 0.07, 0.10, 1)
 
-            let title = Label("Nucleus foundation")
+            let title = Label("Bitmeadow foundation")
             title.frame = Rect(x: 20, y: 16, width: 260, height: 28)
             root.addSubview(title)
 

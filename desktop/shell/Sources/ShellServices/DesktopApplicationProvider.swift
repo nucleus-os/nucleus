@@ -183,7 +183,7 @@ package final class DesktopApplicationProvider: ApplicationProvider {
 
     nonisolated private static func currentCEnvironmentValue(_ key: String) -> String? {
         #if os(Linux)
-        // Nucleus treats the process environment as immutable after bring-up.
+        // Bitmeadow treats the process environment as immutable after bring-up.
         // `getenv` therefore returns a live NUL-terminated value for the duration
         // of this immediate copy; tests inject `currentValue` instead of mutating it.
         guard let value = unsafe getenv(key) else { return nil }

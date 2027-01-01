@@ -1,9 +1,9 @@
-import NucleusApplicationEvents
-import NucleusPresentation
-import NucleusGeometry
+import BitmeadowApplicationEvents
+import BitmeadowPresentation
+import BitmeadowGeometry
 import Testing
 
-@testable import NucleusWindowClientWayland
+@testable import BitmeadowWindowClientWayland
 
 /// A `wl_pointer.frame` groups the events of one logical pointer event.
 @Suite struct PointerFrameTests {
@@ -14,7 +14,7 @@ import Testing
     }
 
     @Test func aFramesScrollOnBothAxesIsOneScroll() {
-        let grouped = NucleusDesktopSeat.groupPointerFrame([
+        let grouped = BitmeadowDesktopSeat.groupPointerFrame([
             axis(y: 10, detentsY: 1), axis(x: 4),
         ])
         #expect(grouped.count == 1)
@@ -25,7 +25,7 @@ import Testing
     @Test func aFramesAxisStopsAreOneScrollEnding() {
         var stop = ApplicationInputEvent(kind: .pointerAxis)
         stop.scrollPhase = .ended
-        let grouped = NucleusDesktopSeat.groupPointerFrame([stop, stop])
+        let grouped = BitmeadowDesktopSeat.groupPointerFrame([stop, stop])
         #expect(grouped.map(\.scrollPhase) == [.ended])
     }
 
@@ -34,19 +34,19 @@ import Testing
         let early = ApplicationInputEvent(kind: .pointerMotion, location: Point(x: 1, y: 1))
         let late = ApplicationInputEvent(kind: .pointerMotion, location: Point(x: 2, y: 2))
         let down = ApplicationInputEvent(kind: .pointerButtonDown)
-        let grouped = NucleusDesktopSeat.groupPointerFrame([enter, early, late, down])
+        let grouped = BitmeadowDesktopSeat.groupPointerFrame([enter, early, late, down])
         #expect(grouped.map(\.kind) == [.pointerEnter, .pointerMotion, .pointerButtonDown])
         #expect(grouped[1].location == Point(x: 2, y: 2))
     }
 
     @Test func aReceiptCannotDateAnInputEffect() {
-        let receipt = NucleusSurfaceFrameClock.evidence(
+        let receipt = BitmeadowSurfaceFrameClock.evidence(
             time: 10, output: 4, sequence: 0, refresh: 0, hardwareClock: false,
             fixed: false, variable: false)
         #expect(receipt.source == .receipt)
         #expect(receipt.refresh == .unknown)
         #expect(receipt.sequence == nil)
-        let projected = NucleusSurfaceFrameClock.evidence(
+        let projected = BitmeadowSurfaceFrameClock.evidence(
             time: 100, output: 4, sequence: 2, refresh: 10, hardwareClock: false,
             fixed: true, variable: false)
         #expect(projected.source == .estimated)

@@ -8,24 +8,24 @@
 extern "C" {
 #endif
 
-int nucleus_linux_reactor_create_event_fd(void);
-int nucleus_linux_reactor_create_timer_fd(void);
-int nucleus_linux_reactor_signal(int fd);
-int nucleus_linux_reactor_drain_counter(int fd);
-int nucleus_linux_reactor_program_timer(int fd, uint64_t nanoseconds,
+int bitmeadow_linux_reactor_create_event_fd(void);
+int bitmeadow_linux_reactor_create_timer_fd(void);
+int bitmeadow_linux_reactor_signal(int fd);
+int bitmeadow_linux_reactor_drain_counter(int fd);
+int bitmeadow_linux_reactor_program_timer(int fd, uint64_t nanoseconds,
                                         int enabled);
-int nucleus_linux_reactor_create_pipe(int descriptors[2]);
+int bitmeadow_linux_reactor_create_pipe(int descriptors[2]);
 
 // Whether the calling thread is the process's main thread.
-int nucleus_linux_is_main_thread(void);
+int bitmeadow_linux_is_main_thread(void);
 
 // The eventfd libdispatch signals when its main queue gains work. libdispatch
 // owns it.
-int nucleus_linux_main_queue_handle(void);
+int bitmeadow_linux_main_queue_handle(void);
 
 // Run what libdispatch's main queue holds on the calling thread, which must be
 // the main thread.
-void nucleus_linux_drain_main_queue(void);
+void bitmeadow_linux_drain_main_queue(void);
 
 #ifdef __cplusplus
 }

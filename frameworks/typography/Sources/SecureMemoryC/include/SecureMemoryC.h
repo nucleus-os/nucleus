@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-void nucleus_secure_zero(void *bytes, size_t count);
+void bitmeadow_secure_zero(void *bytes, size_t count);
 
 #ifdef __cplusplus
 }

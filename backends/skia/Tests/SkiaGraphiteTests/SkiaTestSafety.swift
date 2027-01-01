@@ -3,10 +3,10 @@ import SkiaGraphiteBridge
 /// Test-only safe view over pixels a caller writes in place. The bytes are
 /// lent only inside `withBytes`, while the wrapper keeps the pixels unfinished.
 @safe struct RasterFixturePixels {
-    private var pixels: nucleus.skia.RasterPixels
+    private var pixels: bitmeadow.skia.RasterPixels
 
     init(width: Int32, height: Int32) {
-        pixels = nucleus.skia.makeRasterPixelsRGBA(width, height)
+        pixels = bitmeadow.skia.makeRasterPixelsRGBA(width, height)
     }
 
     var isValid: Bool { pixels.isValid() }
@@ -27,9 +27,9 @@ import SkiaGraphiteBridge
 /// Test-only safe view over an immutable C++ raster image. The wrapper never
 /// exposes the RAII value, and readback validates the live byte span it lends.
 @safe struct RasterFixtureImage {
-    private let image: nucleus.skia.RasterImage
+    private let image: bitmeadow.skia.RasterImage
 
-    init(_ image: nucleus.skia.RasterImage) {
+    init(_ image: bitmeadow.skia.RasterImage) {
         self.image = image
     }
 
@@ -75,9 +75,9 @@ import SkiaGraphiteBridge
 
 /// Test-only owned path; its C++ value is immutable after construction.
 @safe struct RasterFixturePath {
-    fileprivate let value: nucleus.skia.Path
+    fileprivate let value: bitmeadow.skia.Path
 
-    init(_ value: nucleus.skia.Path) {
+    init(_ value: bitmeadow.skia.Path) {
         self.value = value
     }
 
@@ -86,9 +86,9 @@ import SkiaGraphiteBridge
 
 /// Test-only owned shader; its C++ value is immutable after construction.
 @safe struct RasterFixtureShader {
-    fileprivate let value: nucleus.skia.Shader
+    fileprivate let value: bitmeadow.skia.Shader
 
-    init(_ value: nucleus.skia.Shader) {
+    init(_ value: bitmeadow.skia.Shader) {
         unsafe self.value = unsafe value
     }
 
@@ -97,11 +97,11 @@ import SkiaGraphiteBridge
 
 /// Test-only compiled effect whose methods return safe shader wrappers.
 @safe struct RasterFixtureEffect {
-    private let value: nucleus.skia.RuntimeEffect
+    private let value: bitmeadow.skia.RuntimeEffect
 
     init(_ source: String) {
         let sourceBytes = Array(source.utf8)
-        value = nucleus.skia.makeRuntimeEffect(sourceBytes.span)
+        value = bitmeadow.skia.makeRuntimeEffect(sourceBytes.span)
     }
 
     func isValid() -> Bool { value.isValid() }
@@ -113,28 +113,28 @@ import SkiaGraphiteBridge
 
 /// Canvas access is confined to the synchronous raster-render closure.
 @safe struct RasterFixtureCanvas {
-    private let value: nucleus.skia.Canvas
+    private let value: bitmeadow.skia.Canvas
 
-    init(_ value: nucleus.skia.Canvas) {
+    init(_ value: bitmeadow.skia.Canvas) {
         unsafe self.value = value
     }
 
-    func drawPath(_ path: RasterFixturePath, _ paint: nucleus.skia.Paint) {
+    func drawPath(_ path: RasterFixturePath, _ paint: bitmeadow.skia.Paint) {
         unsafe value.drawPath(path.value, paint)
     }
 
     func drawPathWithShader(
         _ path: RasterFixturePath,
         _ shader: RasterFixtureShader,
-        _ paint: nucleus.skia.Paint
+        _ paint: bitmeadow.skia.Paint
     ) {
         unsafe value.drawPathWithShader(path.value, shader.value, paint)
     }
 
     func drawRRect(
-        _ rect: nucleus.skia.RectF,
-        _ radii: nucleus.skia.RRectRadii,
-        _ paint: nucleus.skia.Paint
+        _ rect: bitmeadow.skia.RectF,
+        _ radii: bitmeadow.skia.RRectRadii,
+        _ paint: bitmeadow.skia.Paint
     ) {
         unsafe value.drawRRect(rect, radii, paint)
     }
@@ -155,30 +155,30 @@ func makeRasterFixturePath(
     evenOdd: Bool = false
 ) -> RasterFixturePath {
     RasterFixturePath(
-        nucleus.skia.makePath(verbs.span, points.span, evenOdd))
+        bitmeadow.skia.makePath(verbs.span, points.span, evenOdd))
 }
 
 func makeLinearGradientFixture(
-    colors: [nucleus.skia.Color],
+    colors: [bitmeadow.skia.Color],
     x0: Float,
     y0: Float,
     x1: Float,
     y1: Float
 ) -> RasterFixtureShader {
     unsafe RasterFixtureShader(
-        nucleus.skia.makeLinearGradient(
+        bitmeadow.skia.makeLinearGradient(
             x0, y0, x1, y1, colors.span, [Float]().span, .clamp))
 }
 
 func makeSweepGradientFixture(
-    colors: [nucleus.skia.Color],
+    colors: [bitmeadow.skia.Color],
     centerX: Float,
     centerY: Float,
     start: Float,
     end: Float
 ) -> RasterFixtureShader {
     unsafe RasterFixtureShader(
-        nucleus.skia.makeSweepGradient(
+        bitmeadow.skia.makeSweepGradient(
             centerX, centerY, start, end,
             colors.span, [Float]().span, .clamp))
 }
@@ -188,10 +188,10 @@ func renderRasterFixture(
     height: Int32,
     _ body: (RasterFixtureCanvas) -> Void
 ) -> [UInt8] {
-    let surface = unsafe nucleus.skia.makeRasterSurface(width, height)
+    let surface = unsafe bitmeadow.skia.makeRasterSurface(width, height)
     guard unsafe surface.isValid() else { return [] }
     let canvas = unsafe surface.getCanvas()
-    var clear = nucleus.skia.Color()
+    var clear = bitmeadow.skia.Color()
     clear.a = 1
     unsafe canvas.clear(clear)
     body(unsafe RasterFixtureCanvas(canvas))

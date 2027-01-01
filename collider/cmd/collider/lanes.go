@@ -164,7 +164,7 @@ func compareLanes(ctx context.Context, workspace string, selected []string, sinc
 // job's summary. It reports what the records hold and succeeds whatever
 // they hold.
 func reportLanes(cmd *cobra.Command, selected []string, since time.Duration, budget int, asJSON bool) error {
-	report, err := compareLanes(cmd.Context(), os.Getenv("NUCLEUS_WORKSPACE_ROOT"), selected, since, budget, storeProducers())
+	report, err := compareLanes(cmd.Context(), os.Getenv("BITMEADOW_WORKSPACE_ROOT"), selected, since, budget, storeProducers())
 	if err != nil {
 		return err
 	}

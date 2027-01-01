@@ -26,9 +26,9 @@ var (
 // Open verifies a local snapshot override or leases the pinned download.
 func (input Input) Open(ctx context.Context, root string) (string, func(), error) {
 	if input == Swift {
-		path := os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE")
+		path := os.Getenv("BITMEADOW_WEB_SWIFT_ARCHIVE")
 		if path == "" {
-			path = filepath.Join(root, ".nucleus/snapshot.tar.gz")
+			path = filepath.Join(root, ".bitmeadow/snapshot.tar.gz")
 		}
 		file, err := os.Open(path)
 		if err == nil {
@@ -42,7 +42,7 @@ func (input Input) Open(ctx context.Context, root string) (string, func(), error
 			}
 			return path, func() {}, nil
 		}
-		if !os.IsNotExist(err) || os.Getenv("NUCLEUS_WEB_SWIFT_ARCHIVE") != "" {
+		if !os.IsNotExist(err) || os.Getenv("BITMEADOW_WEB_SWIFT_ARCHIVE") != "" {
 			return "", nil, err
 		}
 	}

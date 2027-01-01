@@ -10,10 +10,10 @@ import (
 func (a application) objects() []string {
 	names := slices.Clone(a.Frame)
 	names = append(names, a.UI...)
-	names = append(names, strings.Fields("TraceBridge SystemTraceMarkers Secure NucleusUI")...)
+	names = append(names, strings.Fields("TraceBridge SystemTraceMarkers Secure BitmeadowUI")...)
 	names = append(names, a.App...)
 	// The host composites application textures whether or not one draws any.
-	names = append(names, "Nucleus", "WebImages")
+	names = append(names, "Bitmeadow", "WebImages")
 	return frameworkObjects(names)
 }
 

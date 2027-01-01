@@ -2,7 +2,7 @@
 
 ## Invariant
 
-NucleusUI owns one platform-neutral accessibility tree with stable semantic
+BitmeadowUI owns one platform-neutral accessibility tree with stable semantic
 identity, immutable snapshots, incremental updates, typed actions, text/range
 state, relationships, live regions, and virtualized children. Platform hosts
 translate that tree into their native assistive-technology contract. Rendering
@@ -15,7 +15,7 @@ authority.
 
 ## Scene publication
 
-`NucleusUI` publishes `AccessibilityTreeSnapshot` and
+`BitmeadowUI` publishes `AccessibilityTreeSnapshot` and
 `AccessibilityTreeUpdate` from retained views and virtual elements. It supports
 stable IDs, roles, traits, state, values, text selection, relationships,
 announcements, focus, actions, and incremental subtree reuse. Each scene
@@ -65,11 +65,11 @@ the accessibility bus. It owns:
 - every item of a virtualized collection, by child index or object path, with
   the manages-descendants state telling clients not to cache them. An item
   that scrolls in or out of view raises no children event;
-- action dispatch into the NucleusUI tree;
+- action dispatch into the BitmeadowUI tree;
 - bounded disconnected-event buffering and reconnect registration;
 - one reactor-integrated bus connection per UI host.
 
-A Nucleus session owns its accessibility bus, as it owns its private session
+A Bitmeadow session owns its accessibility bus, as it owns its private session
 bus. `nucomp session` runs a `dbus-daemon` with AT-SPI's own bus
 configuration on `at-spi-bus` in the session's runtime directory, exports it as
 `AT_SPI_BUS_ADDRESS`, and answers `org.a11y.Bus` and `org.a11y.Status` on the
@@ -103,7 +103,7 @@ signal subscriptions. Keep the exported state current and preserve
 
 ## NitroUI mapping
 
-NitroUI views' accessibility properties lower into the same NucleusUI semantic
+NitroUI views' accessibility properties lower into the same BitmeadowUI semantic
 model. Their roles, labels, hints, values, state, actions, relationships, live
 regions, focus, and text semantics do not create a second accessibility tree.
 Missing properties are added to the shared vocabulary only when they have a
@@ -131,14 +131,14 @@ action. The [interaction checks](../../platforms/ios/ios-app-host-qualification.
 cover identity, order, property writes and action lifetime.
 
 AppKit observes accessibility display settings. The [Mac host plan](../../platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
-owns the pending NSAccessibility projection of Nucleus controls.
+owns the pending NSAccessibility projection of Bitmeadow controls.
 Android accessibility nodes and actions remain future work.
 The Windows host answers UI Automation from the published snapshot on any
 thread. A list there offers the items the snapshot describes, each with its
 position and the size of the set, and reaches the others by moving focus or
 scrolling. Offering them through the ItemContainer and VirtualizedItem
 patterns remains open. Each bridge is a separate
-platform target with conformance fixtures; none changes the NucleusUI tree
+platform target with conformance fixtures; none changes the BitmeadowUI tree
 contract to expose native object types.
 
 The [browser host](../../platforms/web/bitmeadow-web-platform-plan.md#phase-5--run-a-complete-application)
@@ -155,7 +155,7 @@ projection and diagnostics.
 The native shell and applications complete semantic labels, focus order,
 keyboard navigation, reduced motion, increased contrast, reduced transparency,
 and text scaling as ordinary product work. AT-SPI compatibility allows Orca and
-other Linux assistive technologies to consume Nucleus applications.
+other Linux assistive technologies to consume Bitmeadow applications.
 
 [Desktop magnification](../../desktop/compositor/compositor-navigation-plan.md#phase-6--magnify-a-display)
 belongs to compositor presentation and input mapping. It adds no

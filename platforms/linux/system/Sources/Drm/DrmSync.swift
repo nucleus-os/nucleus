@@ -143,14 +143,14 @@ package struct DrmSyncPoint: Sendable {
     /// so a driver that implements fence deadlines raises its clocks to meet
     /// it. A point no fence has reached yet takes none.
     package func setDeadline(_ deadlineNs: UInt64) {
-        _ = nucleus_drm_syncobj_set_deadline(
+        _ = bitmeadow_drm_syncobj_set_deadline(
             timeline.device.fileDescriptor, timeline.handle, point, deadlineNs)
     }
 
     /// An eventfd that becomes readable once the point signals, including a
     /// point no fence has reached yet; the caller owns it.
     package func signalDescriptor() -> FenceFd? {
-        let event = nucleus_drm_eventfd()
+        let event = bitmeadow_drm_eventfd()
         guard event >= 0 else { return nil }
         guard
             drmSyncobjEventfd(timeline.device.fileDescriptor, timeline.handle, point, event, 0)
@@ -175,7 +175,7 @@ package enum DmaBufSync {
     /// Export a sync_file from a DMA-BUF's implicit reservation for the
     /// access direction `flags`.
     package static func exportSyncFile(dmabufFd: Int32, flags: UInt32 = read) -> FenceFd? {
-        let fd = nucleus_drm_dmabuf_export_sync_file(dmabufFd, flags)
+        let fd = bitmeadow_drm_dmabuf_export_sync_file(dmabufFd, flags)
         guard fd >= 0 else { return nil }
         return FenceFd(owning: fd)
     }
@@ -184,13 +184,13 @@ package enum DmaBufSync {
     /// `CLOCK_MONOTONIC`. Success means the kernel accepted the ioctl.
     /// The fence owner may ignore the hint.
     package static func setDeadline(syncFile fd: Int32, _ deadlineNs: UInt64) -> Bool {
-        nucleus_drm_sync_file_set_deadline(fd, deadlineNs) == 0
+        bitmeadow_drm_sync_file_set_deadline(fd, deadlineNs) == 0
     }
 
     /// Attach a sync_file fence to a DMA-BUF's implicit reservation. The
     /// caller keeps `syncFd`.
     package static func importSyncFile(dmabufFd: Int32, flags: UInt32, syncFd: Int32) -> Bool {
-        nucleus_drm_dmabuf_import_sync_file(dmabufFd, flags, syncFd) == 0
+        bitmeadow_drm_dmabuf_import_sync_file(dmabufFd, flags, syncFd) == 0
     }
 }
 #endif

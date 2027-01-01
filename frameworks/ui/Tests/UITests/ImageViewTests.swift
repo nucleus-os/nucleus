@@ -3,8 +3,8 @@ import Testing
 
 // A selective import: Layers carries its own `Size`/`Rect`, and a plain
 // import would make every geometry mention below ambiguous. Qualifying does not
-// help — NucleusUI declares an inner `NucleusUI` enum that shadows the module
-// name, so `NucleusUI.Size` does not resolve either.
+// help — BitmeadowUI declares an inner `BitmeadowUI` enum that shadows the module
+// name, so `BitmeadowUI.Size` does not resolve either.
 import protocol Layers.CommitSink
 import class Layers.Context
 import struct Layers.ContextID
@@ -12,7 +12,7 @@ import enum Layers.LayerError
 import class Layers.LayerRuntimeHost
 import struct Layers.LayerTransactionBatch
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// A commit sink that reports a real resource host, which is what registration
 /// requires: a handle it cannot release is one it should not take.

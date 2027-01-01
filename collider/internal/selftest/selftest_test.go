@@ -57,19 +57,19 @@ func newCheckout(t *testing.T) checkout {
 		c.write(path, "first\n")
 	}
 	plain := "package here\n\nfunc Here() {}\n"
-	for _, name := range []string{"cmd/collider", "cmd/nucleus", "cmd/nucleuspackage", "internal/framework", "internal/nucleusinstall", "internal/release"} {
+	for _, name := range []string{"cmd/collider", "cmd/bitmeadow", "cmd/bitmeadowpackage", "internal/framework", "internal/bitmeadowinstall", "internal/release"} {
 		c.write("collider/"+name+"/here.go", plain)
 	}
 	c.write(".agents/skills/collider/SKILL.md", "first\n")
-	c.write("tools/publish-nucleus-cli.py", "first\n")
-	c.write("tools/publish-nucleus-sdk.py", "first\n")
+	c.write("tools/publish-bitmeadow-cli.py", "first\n")
+	c.write("tools/publish-bitmeadow-sdk.py", "first\n")
 	c.write("frameworks/Value.swift", "let value = 1\n")
 
 	const module = "github.com/bitmeadowhq/bitmeadow/collider/"
 	asks := "package here\n\nimport (\n\t\"runtime\"\n\t\"testing\"\n)\n\nfunc TestHere(t *testing.T) { t.Log(runtime.GOOS) }\n"
 	// These ask which system they run on.
 	c.write("collider/cmd/collider/here_test.go", asks)
-	c.write("collider/internal/nucleusinstall/here_test.go", asks)
+	c.write("collider/internal/bitmeadowinstall/here_test.go", asks)
 	// base is the same everywhere, and files is built apart on Windows.
 	c.write("collider/internal/base/base.go", plain)
 	c.write("collider/internal/base/embedded.txt", "first\n")
@@ -96,16 +96,16 @@ func newCheckout(t *testing.T) checkout {
 func TestAChangeReachesTheTestsThatReadIt(t *testing.T) {
 	t.Parallel()
 	const (
-		collider, install, files, signals = "cmd/collider", "internal/nucleusinstall", "internal/files", "internal/signals"
+		collider, install, files, signals = "cmd/collider", "internal/bitmeadowinstall", "internal/files", "internal/signals"
 	)
 	// Windows builds no test of signals, so it has none to run.
-	every, everyWindows := []string{collider, files, install, signals}, []string{collider, files, install}
+	every, everyWindows := []string{collider, install, files, signals}, []string{collider, install, files}
 	for _, test := range []struct {
 		change       string
 		mac, windows []string
 	}{
 		{"frameworks/Value.swift", nil, nil},
-		{"tools/publish-nucleus-sdk.py", nil, nil},
+		{"tools/publish-bitmeadow-sdk.py", nil, nil},
 		{"collider/go.sum", every, everyWindows},
 		{"collider/toolchain/declared", every, everyWindows},
 		{".github/actions/collider-check/declared", every, everyWindows},
@@ -121,7 +121,7 @@ func TestAChangeReachesTheTestsThatReadIt(t *testing.T) {
 		{"collider/internal/files/files_windows.go", nil, []string{files}},
 		{"collider/internal/files/files_unix.go", []string{files}, nil},
 		{"collider/internal/helper/helper.go", []string{signals}, nil},
-		{"collider/cmd/nucleus/here.go", []string{install}, []string{install}},
+		{"collider/cmd/bitmeadow/here.go", []string{install}, []string{install}},
 	} {
 		t.Run(test.change, func(t *testing.T) {
 			t.Parallel()

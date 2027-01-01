@@ -1,7 +1,7 @@
 // Hardware buffers and sync files as a window on Vulkan takes them.
 #if os(Android)
 import Android
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 package import Vulkan
 import VulkanC
 
@@ -17,7 +17,7 @@ extension VulkanClientImage {
             makeImage: { device in
                 device.importHardwareBuffer(
                     buffer, usage: VK_IMAGE_USAGE_SAMPLED_BIT.rawValue,
-                    report: { NucleusLogger(subsystem: "hardware-buffer").error($0) })
+                    report: { BitmeadowLogger(subsystem: "hardware-buffer").error($0) })
             },
             makeAcquire: { VulkanLentAcquire(device: $0, syncFile: ready) },
             giveBack: giveBack)

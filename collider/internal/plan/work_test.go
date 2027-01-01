@@ -24,7 +24,7 @@ import (
 // stays: its task's directory, or that of a task no command executes again.
 func TestATaskExecutesInOneDirectoryOfItsCheckout(t *testing.T) {
 	root, baseline := planWorkspace(t)
-	work := filepath.Join(root, ".nucleus", "work")
+	work := filepath.Join(root, ".bitmeadow", "work")
 	for _, left := range []string{"recipe", "renamed"} {
 		if err := os.MkdirAll(filepath.Join(work, left, "objects"), 0700); err != nil {
 			t.Fatal(err)

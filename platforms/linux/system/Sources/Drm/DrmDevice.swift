@@ -23,7 +23,7 @@ import DrmC
 
     /// Open the DRM node at `path`, closing it with `close(2)`.
     package convenience init?(openingNode path: String) {
-        let opened = path.withCString { unsafe nucleus_drm_open_device($0) }
+        let opened = path.withCString { unsafe bitmeadow_drm_open_device($0) }
         guard opened >= 0 else { return nil }
         self.init(adopting: opened) { Glibc.close($0) }
     }
@@ -31,7 +31,7 @@ import DrmC
     /// Open the render node of the DRM device `deviceID`, the `dev_t` DMA-BUF
     /// feedback names it by, closing it with `close(2)`.
     package convenience init?(renderNodeOf deviceID: UInt64) {
-        let opened = nucleus_drm_open_render_node(deviceID)
+        let opened = bitmeadow_drm_open_render_node(deviceID)
         guard opened >= 0 else { return nil }
         self.init(adopting: opened) { Glibc.close($0) }
     }

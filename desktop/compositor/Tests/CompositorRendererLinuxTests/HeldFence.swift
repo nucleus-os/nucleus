@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 @testable import CompositorRendererLinux
 

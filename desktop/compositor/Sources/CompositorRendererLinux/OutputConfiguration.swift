@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {

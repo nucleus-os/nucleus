@@ -1,17 +1,17 @@
-package import NucleusConfig
+package import BitmeadowConfig
 package import ConfigIO
-package import NucleusSessionProtocol
+package import BitmeadowSessionProtocol
 
 package struct ConfigurationServiceSnapshot: Equatable, Sendable {
     package var epoch: ConfigurationServiceEpoch
     package var generation: ConfigurationGeneration
-    package var configuration: NucleusConfiguration
+    package var configuration: BitmeadowConfiguration
     package var diagnostics: [ConfigurationDiagnosticPublication]
 
     package init(
         epoch: ConfigurationServiceEpoch,
         generation: ConfigurationGeneration,
-        configuration: NucleusConfiguration,
+        configuration: BitmeadowConfiguration,
         diagnostics: [ConfigurationDiagnosticPublication]
     ) {
         self.epoch = epoch

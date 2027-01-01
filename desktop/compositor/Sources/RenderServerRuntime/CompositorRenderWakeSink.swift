@@ -1,5 +1,5 @@
-internal import NucleusRendering
-internal import NucleusSynchronization
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 
 /// Workers publish their results before requesting a frame. This latch
 /// carries only demand, never a result or a descriptor. The reactor owns

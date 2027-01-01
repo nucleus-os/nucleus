@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// How a shader takes a client's colors to the working space: premultiplied,
 /// in extended sRGB. The shaders read it as it lies here.

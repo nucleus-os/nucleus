@@ -1,6 +1,6 @@
 import CompositorDisplayPlanning
 internal import DmaBufLayout
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import CompositorRendererLinux
@@ -13,7 +13,7 @@ import Testing
     @Test func scanoutChecksTheRunningDriverOnEveryCrtc() throws {
         let path = "/dev/dri/card-test"
         let clock = DrmPropertyEntry(
-            id: 10, value: 1, name: "NV_NUCLEUS_VBLANK_CLOCK", immutable: true)
+            id: 10, value: 1, name: "NV_BITMEADOW_VBLANK_CLOCK", immutable: true)
         var writable = clock
         writable.immutable = false
         var disabled = clock
@@ -45,11 +45,11 @@ import Testing
         }
         #expect(throws: failure) { try admit("nvidia-drm", [[clock]], monotonic: false) }
         let image = DrmPropertyEntry(
-            id: 11, value: 1, name: "NV_NUCLEUS_IMAGE_ABI", immutable: true)
+            id: 11, value: 1, name: "NV_BITMEADOW_IMAGE_ABI", immutable: true)
         let observe = DrmPropertyEntry(
-            id: 12, value: 0, name: "NV_NUCLEUS_OBSERVE", range: 0...1)
+            id: 12, value: 0, name: "NV_BITMEADOW_OBSERVE", range: 0...1)
         let earliest = DrmPropertyEntry(
-            id: 13, value: 0, name: "NV_NUCLEUS_EARLIEST_PTIMER", range: 0...UInt64.max)
+            id: 13, value: 0, name: "NV_BITMEADOW_EARLIEST_PTIMER", range: 0...UInt64.max)
         let complete = [clock, image, observe, earliest]
         for index in complete.indices {
             var missing = complete
@@ -94,7 +94,7 @@ import Testing
         #expect(rebound.imageTiming?.observe == 52)
         #expect(rebound.imageTiming?.earliest == 53)
         let motion = DrmPropertyEntry(
-            id: 14, value: 1, name: "NV_NUCLEUS_TIMED_CURSOR_ABI", immutable: true, range: 0...1)
+            id: 14, value: 1, name: "NV_BITMEADOW_TIMED_CURSOR_ABI", immutable: true, range: 0...1)
         let qualified = try #require(discover(complete + [motion]).imageTiming)
         let mode = DrmModeInfo(
             clock: 1_188_000, hdisplay: 3840, htotal: 4400,

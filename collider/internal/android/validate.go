@@ -42,7 +42,7 @@ func validate(library string, contract []byte, bindings string) error {
 	for _, symbol := range exported {
 		if symbol.Section != elf.SHN_UNDEF && elf.ST_TYPE(symbol.Info) == elf.STT_FUNC {
 			exports[symbol.Name] = true
-			if strings.HasPrefix(symbol.Name, "Java_dev_nucleus_android_AndroidHost__") {
+			if strings.HasPrefix(symbol.Name, "Java_cloud_bitmeadow_android_AndroidHost__") {
 				thunks++
 			}
 		}
@@ -55,7 +55,7 @@ func validate(library string, contract []byte, bindings string) error {
 		failures = append(failures, "the Kotlin contract declares no external functions")
 	}
 	for _, function := range functions {
-		if name := "Java_dev_nucleus_android_NucleusNative_" + string(function[1]); !exports[name] {
+		if name := "Java_cloud_bitmeadow_android_BitmeadowNative_" + string(function[1]); !exports[name] {
 			failures = append(failures, "exports no "+name)
 		}
 	}

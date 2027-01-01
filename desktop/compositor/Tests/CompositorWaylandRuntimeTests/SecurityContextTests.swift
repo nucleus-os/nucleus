@@ -96,7 +96,7 @@ import WaylandTestSupport
     private func makeListener(
         _ display: WaylandDisplay, manager: SecurityContextManager
     ) throws -> (listenPath: String, closeWrite: Int32) {
-        let path = "/tmp/nucleus-sec-\(UInt64.random(in: 0..<UInt64.max)).sock"
+        let path = "/tmp/bitmeadow-sec-\(UInt64.random(in: 0..<UInt64.max)).sock"
         let listen = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)

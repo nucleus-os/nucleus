@@ -14,7 +14,7 @@ internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
 internal import CompositorWindowScene
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import WaylandServer
 
 /// The compositor state every part of the router graph reads: the window
@@ -22,7 +22,7 @@ import WaylandServer
 /// nothing that is built on it.
 @MainActor
 final class RouterModel: SeatInputState {
-    let server: NucleusCompositorServer
+    let server: BitmeadowCompositorServer
     let windowManager: WindowManager
     let diagnostics: WaylandRuntimeDiagnostics
     /// Window-manager layout changes waiting for their clients, applied at the
@@ -33,7 +33,7 @@ final class RouterModel: SeatInputState {
     let sessionLockGate: SessionLockGate
 
     init(
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         windowManager: WindowManager,
         diagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics()
     ) {
@@ -46,7 +46,7 @@ final class RouterModel: SeatInputState {
 
     func traceProtocol(_ message: String) {
         guard diagnostics.traceProtocolEffects else { return }
-        NucleusLogger(subsystem: "wayland-protocol").debug(message)
+        BitmeadowLogger(subsystem: "wayland-protocol").debug(message)
     }
 }
 
@@ -69,7 +69,7 @@ package final class RouterHost {
     private(set) var xwaylandHost: XwaylandHost?
     private var trustedSyntheticInputClient: WaylandManagedClient?
 
-    var server: NucleusCompositorServer { model.server }
+    var server: BitmeadowCompositorServer { model.server }
 
     init?(model: RouterModel, author: WindowSceneAuthor) {
         self.model = model

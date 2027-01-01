@@ -1,10 +1,10 @@
-import NucleusPresentation
+import BitmeadowPresentation
 import Testing
 
 #if os(macOS)
 @testable import ApplePresentation
 #else
-@testable import NucleusWindowClientWayland
+@testable import BitmeadowWindowClientWayland
 #endif
 
 /// Drive the native clocks and feedback conversions from one script. The
@@ -42,7 +42,7 @@ import Testing
             Double(time) / 1e9, display: output, refresh: variable ? .variable : .fixed(period))
         #else
         return .presented(
-            NucleusSurfaceFrameClock.evidence(
+            BitmeadowSurfaceFrameClock.evidence(
                 time: time, output: output, sequence: variable ? 0 : time / period,
                 refresh: period, hardwareClock: true, fixed: !variable, variable: variable))
         #endif
@@ -139,7 +139,7 @@ import Testing
         let event = Probe.Event.retired(time: 10 * period, success: true)
         #else
         let event = Probe.Event.presented(
-            NucleusSurfaceFrameClock.evidence(
+            BitmeadowSurfaceFrameClock.evidence(
                 time: 10 * period, output: 9, sequence: 0, refresh: 0,
                 hardwareClock: false, fixed: false, variable: false))
         #endif

@@ -6,7 +6,7 @@ extern "C" {
 #endif
 
 /// Retain the lazy graphics entry points in the link image.
-void nucleus_windows_graphics_loader(void);
+void bitmeadow_windows_graphics_loader(void);
 
 #ifdef __cplusplus
 }

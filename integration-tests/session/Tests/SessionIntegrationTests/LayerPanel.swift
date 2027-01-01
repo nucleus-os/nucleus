@@ -56,7 +56,7 @@ final class LayerPanel {
     ) throws {
         self.size = size
         peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
-        let fd = unsafe nucleus_ipc_memfd("nucleus-layer-panel")
+        let fd = unsafe bitmeadow_ipc_memfd("bitmeadow-layer-panel")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         memory = OwnedTestFD(fd)
         let bytes = size.width * size.height * 4 * Self.drawings
@@ -216,7 +216,7 @@ final class LayerPanel {
         let format = try #require(copy?.format)
 
         let bytes = format.stride * format.height
-        let fd = unsafe nucleus_ipc_memfd("nucleus-screenshot")
+        let fd = unsafe bitmeadow_ipc_memfd("bitmeadow-screenshot")
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         let memory = OwnedTestFD(fd)
         try #require(ftruncate(fd, off_t(bytes)) == 0)

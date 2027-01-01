@@ -3,7 +3,7 @@
 Status: active. Phases 1 through 5 supply the application host and
 external GPU composition. [Swift SDK distribution](../../distribution/swift-sdk-distribution.md)
 supersedes Phase 6. Phase 7 requires the keymap in Phase 1 of the
-[NucleusUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md).
+[BitmeadowUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md).
 Repeat the [frame delivery checks](../../graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
 when changing scheduling or transitions.
 Phase 8 follows Phase 7. The [NitroUI platform plan](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
@@ -11,7 +11,7 @@ owns integration of NitroUI applications.
 
 ## Invariant
 
-A Nucleus application builds for macOS 27 on Apple silicon from the same
+A Bitmeadow application builds for macOS 27 on Apple silicon from the same
 `App`, `Scene`, and view source that runs on Linux and Android. It renders its
 self-drawn UI through the shared Metal renderer into one `CAMetalLayer` per
 window. The [Metal composer](../../graphics/native-render-qualification.md#metal-composition-of-applications)
@@ -30,7 +30,7 @@ Metal device and queue operations also serve offscreen targets without
 AppKit. Preserve Linux and Android behavior as these responsibilities move.
 
 macOS products build natively on the host with the Xcode toolchain through
-Collider. The Mac runs no containers, and macOS needs no Nucleus-built Swift
+Collider. The Mac runs no containers, and macOS needs no Bitmeadow-built Swift
 SDK.
 
 ## Decisions
@@ -40,7 +40,7 @@ SDK.
   window server, extended dynamic range, ProMotion pacing, and unmediated
   Xcode GPU tooling.
 - **One `CAMetalLayer` per window.** The render core already composites the
-  retained layer tree, computes damage, and plans frames. Mapping every Nucleus
+  retained layer tree, computes damage, and plans frames. Mapping every Bitmeadow
   layer to a `CALayer` would duplicate that compositor. `CALayer` children
   appear only for externally produced content such as video `IOSurface`s.
   [Rotating window surfaces](../../frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
@@ -53,7 +53,7 @@ SDK.
   images are per platform; geometry golden images are shared.
 - **Hard requirements.** The Metal device must support `MTLGPUFamily.apple7`
   and `metal4`. Device bring-up fails on anything older. Native composition
-  and `NucleusGPU` use Metal 4 alone. Graphite keeps a classic queue, which
+  and `BitmeadowGPU` use Metal 4 alone. Graphite keeps a classic queue, which
   shared events order against them.
 - **No JIT.** The hardened runtime carries no JIT entitlement. Only
   applications that select NitroUI need Hermes and application bytecode.
@@ -68,10 +68,10 @@ targets whose linker settings have no condition today. macOS link settings use l
 
 Make the portable closure compile against Darwin:
 
-- `NucleusFoundation`, `NucleusDiagnostics`, `NucleusGraphics`,
-  `NucleusAnimation`, `NucleusComposition`, `NucleusPresentation` and `NucleusRendering`;
-- `Layers`, `NucleusUI`, `RenderModel`, `RenderHost`;
-- `NucleusApp`, `UIEmbedder`, `AppHostBundle`, `Tracy`.
+- `BitmeadowFoundation`, `BitmeadowDiagnostics`, `BitmeadowGraphics`,
+  `BitmeadowAnimation`, `BitmeadowComposition`, `BitmeadowPresentation` and `BitmeadowRendering`;
+- `Layers`, `BitmeadowUI`, `RenderModel`, `RenderHost`;
+- `BitmeadowApp`, `UIEmbedder`, `AppHostBundle`, `Tracy`.
 
 The core component gains a `macos-arm64` lane. It runs as a host Swift action
 on `ExecutionPlatform.macOSARM64Native`, invokes SwiftPM with the `swiftbuild`
@@ -93,7 +93,7 @@ Status: complete.
   through the `host.debug` SwiftPM context. `SwiftTestScope.product` runs one
   `swift test --test-product` per named bundle, because the rest of the package
   does not build for Darwin.
-- Evidence: `collider test macos` ran all six bundles as `nucleus-builder`,
+- Evidence: `collider test macos` ran all six bundles as `bitmeadow-builder`,
   85 tests passing. Both Collider host packages pass `swift test`. The Linux
   and Android core lanes pass in protected-main verification of `6b3a6d4b`
   and `12f31781`.
@@ -105,7 +105,7 @@ and per-target arguments. A new host-native action builds Skia for macOS with
 `target_os="mac"`, `target_cpu="arm64"`, `skia_enable_graphite=true`,
 `skia_use_metal=true`, `skia_use_vulkan=false`, `skia_use_fontconfig=false`,
 and the CoreText font host. It stages the finished libraries and public
-headers into `~/.cache/nucleus/nucleus-native-sdk/macos-arm64/render`. DEPS
+headers into `~/.cache/bitmeadow/bitmeadow-native-sdk/macos-arm64/render`. DEPS
 acquisition remains the existing host step.
 
 `TextRegistry.cpp` creates its platform font manager with
@@ -142,7 +142,7 @@ Status: complete. Linux and Android pass in protected-main verification of
   `third_party` is rebuilt as real directories of per-file links, because
   Skia's third-party build files reach `../externals` and a linked directory
   resolves that against the checkout. `core.native-sdk.macos-arm64` publishes
-  the archives and include links to `nucleus-native-sdk/macos-arm64/render`.
+  the archives and include links to `bitmeadow-native-sdk/macos-arm64/render`.
 - The container targets keep their exact GN argument string and archive list,
   so their Skia task identities are unchanged.
 - The `macos.arm64.debug` SwiftPM context adds the SDK's Skia headers and the
@@ -162,7 +162,7 @@ Status: complete. Linux and Android pass in protected-main verification of
   properties of the Linux fonts: one now expects the condensed face SF
   supplies, and caret navigation starts where any sans font gives the same
   answer.
-- Evidence: `collider test macos`, as `nucleus-builder`, builds Skia through
+- Evidence: `collider test macos`, as `bitmeadow-builder`, builds Skia through
   the graph and passes all six bundles, including the 50
   `SkiaGraphiteTests` (`MetalGraphiteTests` among them) and the 743
   `UITests`. Both Collider host packages pass `swift test`.
@@ -184,10 +184,10 @@ window moves or closes. Keep these guarantees across
 
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
-Status: complete. The user qualified `NucleusMacSample` on the Mac. It now
+Status: complete. The user qualified `BitmeadowMacSample` on the Mac. It now
 lives on as the cross-platform UI sample in `bitmeadowhq/samples`.
 `MacHost` is the first production `PlatformAppHost` and presents
-through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
+through `RenderCore<MetalRenderGPU>`. The `Bitmeadow` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
 host wins. Wayland does not yet produce `magnify` or `rotate`, because the
 window client receives no pointer-gesture events. Native frame pacing
@@ -227,15 +227,15 @@ test on the Skia text stack.
     [coverage checks](../../graphics/application-render-qualification.md#mac-window-transitions)
     when changing system controls, screen geometry or exit handling.
 - **Pointer and scroll input.** `NSEvent` pointer events translate into
-  NucleusUI events. Scroll events forward their phase and momentum phase, so
+  BitmeadowUI events. Scroll events forward their phase and momentum phase, so
   momentum comes from AppKit.
-- **Magnify and rotate.** NucleusUI gains `magnify` and `rotate` event types
+- **Magnify and rotate.** BitmeadowUI gains `magnify` and `rotate` event types
   carrying `magnification` and `rotation`. AppKit's events and the Wayland
   pointer-gestures protocol both produce them.
 - **Keyboard.** The [Mac host](../../../platforms/macos/Sources/MacHost/MacVirtualKey.swift)
   maps virtual key codes to `PhysicalKey` and forwards composed text separately.
 - **Cursor and appearance.**
-  - NucleusUI `Cursor` values map to `NSCursor`.
+  - BitmeadowUI `Cursor` values map to `NSCursor`.
   - The effective appearance and accent color feed the color scheme.
 - **Per-frame callback.** `View` gains a public per-frame callback. A view
   registers with `requestFrames(_:)`, and every presented frame calls it with
@@ -245,9 +245,9 @@ test on the Skia text stack.
 - **Tabular digits.** `FontDescriptor` gains a tabular-digits feature, which
   SkParagraph applies as the OpenType `tnum` feature.
 
-The `Nucleus` product's macOS closure includes `MacHost`. On macOS the
-umbrella resolves the AppKit host as the default for `App.main()`. `NucleusApp`
-depends on no platform host. A `NucleusMacSample` executable target exercises
+The `Bitmeadow` product's macOS closure includes `MacHost`. On macOS the
+umbrella resolves the AppKit host as the default for `App.main()`. `BitmeadowApp`
+depends on no platform host. A `BitmeadowMacSample` executable target exercises
 the host.
 
 Gate:
@@ -257,7 +257,7 @@ Gate:
   session.
 - The per-frame callback passes behavior tests against `InMemoryAppHost`.
 
-The user then runs `NucleusMacSample` to qualify window presentation, live
+The user then runs `BitmeadowMacSample` to qualify window presentation, live
 resize, and trackpad scrolling and magnification.
 
 ## Phase 5 — Composite external GPU content
@@ -272,12 +272,12 @@ which qualifies the GPU lanes on that hardware by hand.
 
 Achieved on macOS:
 
-- `ExternalImageView` (NucleusUI) owns one client surface from the host's
+- `ExternalImageView` (BitmeadowUI) owns one client surface from the host's
   package `ExternalImageService`, allocated with the first frame and returned
   when the view leaves its hierarchy. Each frame republishes the layer's
   content as `.external(surface)`, which damages it; the view draws nothing
   itself.
-- `NucleusMetal`, re-exported by the umbrella on macOS, holds the public
+- `BitmeadowMetal`, re-exported by the umbrella on macOS, holds the public
   `MetalImageFrame` and `ExternalImageView.metalDevice` /
   `present(_:)`. `present` rejects a frame whose size is not the view's
   `pixelSize`.
@@ -296,7 +296,7 @@ Achieved on macOS:
 
 Achieved on Linux:
 
-- `NucleusDmaBuf`, re-exported by the umbrella on Linux, holds the public
+- `BitmeadowDmaBuf`, re-exported by the umbrella on Linux, holds the public
   `DmaBufImageFrame` and `ExternalImageView.dmaBufTarget` / `present(_:)`. A
   frame borrows its plane descriptors and acquire sync_file; `present` rejects a
   size other than `pixelSize` and a format outside the target's sampled table
@@ -325,12 +325,12 @@ Achieved on Linux:
   completion as a sync_file and the fixture checks that composition consumes
   each imported acquire. The headless lane has no DMA-BUF import.
 
-NucleusUI gains a public `ExternalImageView`. It displays frames that a
+BitmeadowUI gains a public `ExternalImageView`. It displays frames that a
 producer outside the UI renderer renders on the same GPU, and it composites
 them in the view tree like any other content, beneath and above sibling views.
 
 - **The Metal frame.** On macOS a frame is a `MetalImageFrame`, public in a
-  module the `Nucleus` umbrella re-exports on Apple platforms. It carries an
+  module the `Bitmeadow` umbrella re-exports on Apple platforms. It carries an
   `MTLTexture`, an `MTLSharedEvent`, a ready value, and a release value.
   - The Metal backend imports the texture as a Graphite backend image.
   - The recording waits on the ready value as a Graphite wait semaphore before
@@ -358,7 +358,7 @@ Gate:
   - resize.
 - **Linux.** The same tests pass on the `gpu-drm` lane.
 
-## Phase 6 — Consume Nucleus from an external package
+## Phase 6 — Consume Bitmeadow from an external package
 
 Status: superseded by [Swift SDK distribution](../../distribution/swift-sdk-distribution.md).
 External packages consume a generated, published SDK package rather than this
@@ -380,7 +380,7 @@ window placement. Exercise these conversions after resize and a screen change.
     and application shortcuts, pass remaining text events through
     [AppKit key interpretation](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/EventOverview/HandlingKeyEvents/HandlingKeyEvents.html)
     using `interpretKeyEvents`. Route supported `doCommand(by:)`
-    selectors through the focused Nucleus responder chain. Map movement,
+    selectors through the focused Bitmeadow responder chain. Map movement,
     selection and deletion explicitly. Preserve the order of multiple
     callbacks from one interpretation. Never redispatch the original
     event or invoke an arbitrary selector on the editor. Give unsupported
@@ -393,9 +393,9 @@ window placement. Exercise these conversions after resize and a screen change.
   `AccessibilityTreeSnapshot` and `AccessibilityTreeUpdate` and posts
   notifications for changes. Actions return through the owning `UIContext` on
   the main actor. Secure content is redacted before projection.
-- **Menus.** The host builds the main `NSMenu` from NucleusApp's command menus
+- **Menus.** The host builds the main `NSMenu` from BitmeadowApp's command menus
   of Phase 1 of the
-  [NucleusUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
+  [BitmeadowUI desktop foundations plan](../../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
   including the standard application and Edit menus. Each item validates its
   command at the key window's responder chain and shows the keymap's binding.
 

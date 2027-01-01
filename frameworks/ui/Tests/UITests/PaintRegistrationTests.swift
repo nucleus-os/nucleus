@@ -1,7 +1,7 @@
-import NucleusGraphics
-internal import NucleusSynchronization
+import BitmeadowGraphics
+internal import BitmeadowSynchronization
 import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 import TextBackend
 import UITestSupport
 import Testing
@@ -21,7 +21,7 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: [NucleusGraphics.PaintCommand],
+        commands: [BitmeadowGraphics.PaintCommand],
         payload: [UInt8],
         anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
@@ -236,7 +236,7 @@ private final class PayloadPaintView: View {
     @Test func republishingUnchangedTextDoesNotReRegister() throws {
         let (registrar, context) = makeCountingContext()
         let window = Window(title: "Text gate")
-        let label = Label("Nucleus")
+        let label = Label("Bitmeadow")
         label.frame = Rect(x: 0, y: 0, width: 120, height: 20)
         window.setContentView(label)
         window.orderFront()

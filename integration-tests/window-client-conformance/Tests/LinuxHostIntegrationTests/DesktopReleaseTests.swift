@@ -2,8 +2,8 @@
 import Glibc
 import CompositorRenderRuntime
 import RenderServerTestSupport
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 
 /// Releasing the desktop is its only teardown: with a client connected and a
@@ -16,11 +16,11 @@ struct DesktopReleaseTests {
     // instances in a process without an X display, and this suite's process
     // already makes that many.
     @Test func gpuDRM_releasingTheDesktopMidFrameReleasesItsGraph() async throws {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         await #expect(processExitsWith: .success) { [node = node as String] in

@@ -5,7 +5,7 @@ import Foundation
 package enum RowImage {
     package static func write(count: Int) -> [String] {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-scrolling-list")
+            .appendingPathComponent("bitmeadow-scrolling-list")
         try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return (0..<count).map { index in
             let file = directory.appendingPathComponent("\(index).png")

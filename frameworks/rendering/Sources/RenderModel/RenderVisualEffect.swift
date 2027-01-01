@@ -1,4 +1,4 @@
-internal import NucleusComposition
+internal import BitmeadowComposition
 
 //
 // Producers ship backdrop identity (material + appearance + state + emphasized +
@@ -10,7 +10,7 @@ internal import NucleusComposition
 
 /// Renderer-owned helpers for applying catalog-backed visual effects.
 package enum RenderVisualEffect: Sendable {
-    /// Nucleus-native blending mode (AppKit `NSVisualEffectView.BlendingMode`
+    /// Bitmeadow-native blending mode (AppKit `NSVisualEffectView.BlendingMode`
     /// shape).
     package enum Blending: Sendable {
         case behindWindow

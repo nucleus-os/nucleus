@@ -27,7 +27,7 @@ permissions:
 # Previews take turns, since each reads the number the last one took. A
 # delivery takes no part: a preview moves nothing it reads.
 concurrency:
-  group: nucleus-sdk-preview
+  group: bitmeadow-sdk-preview
   cancel-in-progress: false
 
 jobs:
@@ -65,7 +65,7 @@ jobs:
     needs: select
     runs-on: ubuntu-26.04
     timeout-minutes: 60
-    environment: nucleus-sdk
+    environment: bitmeadow-sdk
     permissions:
       actions: read
       contents: read
@@ -76,7 +76,7 @@ jobs:
       - name: Check out the publisher
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          sparse-checkout: tools/publish-nucleus-sdk.py
+          sparse-checkout: tools/publish-bitmeadow-sdk.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Receive what the pull request's run joined
@@ -90,9 +90,9 @@ jobs:
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: publisher
         with:
-          client-id: ${{ vars.NUCLEUS_SDK_PUBLISHER_CLIENT_ID }}
-          private-key: ${{ secrets.NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY }}
-          repositories: nucleus-sdk
+          client-id: ${{ vars.BITMEADOW_SDK_PUBLISHER_CLIENT_ID }}
+          private-key: ${{ secrets.BITMEADOW_SDK_PUBLISHER_PRIVATE_KEY }}
+          repositories: bitmeadow-sdk
       - name: Publish the preview
         id: publish
         env:
@@ -101,7 +101,7 @@ jobs:
           NAME: ${{ needs.select.outputs.name }}
           PULL_REQUEST: ${{ inputs.pull-request }}
         run: |
-          python3 -I tools/publish-nucleus-sdk.py "$RUNNER_TEMP/joined/release.tar" --revision "$REVISION" \
+          python3 -I tools/publish-bitmeadow-sdk.py "$RUNNER_TEMP/joined/release.tar" --revision "$REVISION" \
             --digest "$(jq -r .release "$RUNNER_TEMP/joined/joined.json")" \
             --preview "$NAME" --pull-request "$PULL_REQUEST"
 
@@ -122,6 +122,6 @@ jobs:
           trees: swift
       - name: Resolve the public preview as an application does
         env:
-          NUCLEUS_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
-          NUCLEUS_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
+          BITMEADOW_SDK_VERSION: ${{ needs.publish-sdk.outputs.version }}
+          BITMEADOW_SDK_COMMIT: ${{ needs.publish-sdk.outputs.commit }}
         run: tools/collider --go-tool test -v -count=1 -timeout 15m -run '^TestPublishedSDK$' ./internal/fixture

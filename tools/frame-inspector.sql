@@ -4,7 +4,7 @@
 -- The renderer, the display and the desktop record at the same time, each on
 -- its own thread. A counter track names only its process, so read the mark
 -- each thread wrote: C|process|name|value.
-CREATE PERFETTO TABLE nucleus_points AS
+CREATE PERFETTO TABLE bitmeadow_points AS
 WITH marks AS (
   SELECT ts, utid, extract_arg(arg_set_id, 'buf') AS mark
   FROM ftrace_event WHERE name = 'print'
@@ -18,7 +18,7 @@ FROM counters c JOIN thread th ON th.utid = c.utid
 WHERE c.name GLOB 'frame.*' OR c.name GLOB 'swift.renderer.*'
    OR c.name GLOB 'swift.producer.*' OR c.name GLOB 'swift.owner.*';
 
-CREATE PERFETTO TABLE nucleus_spans AS
+CREATE PERFETTO TABLE bitmeadow_spans AS
 SELECT s.id, s.ts, s.dur, s.name, th.upid, tt.utid
 FROM slice s JOIN thread_track tt ON tt.id = s.track_id
 JOIN thread th ON th.utid = tt.utid
@@ -28,15 +28,15 @@ WHERE s.dur >= 0
                      'runtime.input_read','runtime.render_answers','runtime.completion_drain',
                      'runtime.ioring_wait','runtime.render_turn'));
 
-CREATE PERFETTO TABLE nucleus_events AS
+CREATE PERFETTO TABLE bitmeadow_events AS
 WITH stream AS (
-  SELECT ts, upid, utid, id, name, dur, NULL AS value FROM nucleus_spans
+  SELECT ts, upid, utid, id, name, dur, NULL AS value FROM bitmeadow_spans
   WHERE name IN ('desktop.accept','desktop.flip','desktop.discard','desktop.sample',
                  'desktop.surface_commit','desktop.apply','renderer.buffer_probe','renderer.buffer_import',
                  'renderer.capture_import','display.commit','display.flip','display.image',
                  'display.feedback','display.fence_deadline','desktop.cursor')
   UNION ALL
-  SELECT ts, upid, utid, NULL, name, NULL, value FROM nucleus_points
+  SELECT ts, upid, utid, NULL, name, NULL, value FROM bitmeadow_points
   WHERE name GLOB 'frame.*'
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts, id IS NULL) AS event
@@ -118,37 +118,37 @@ GROUP BY s.id;
 
 -- Cursor-only flips carry no frame submission. Match the callback even
 -- when an earlier image delays delivery past another DRM completion.
-CREATE PERFETTO VIEW nucleus_cursor AS
+CREATE PERFETTO VIEW bitmeadow_cursor AS
 SELECT f.upid,f.output,f.generation,f.flip_order,f.cursor_start_ns,f.raw_ns,
        f.raw_sequence,f.rejection,f.event_ns,f.received_ns,f.period_ns,f.vrr,
        c.present,c.receipt_marker,c.feedback,c.cursor_x,c.cursor_y,f.id AS flip_id
-FROM nucleus_events f LEFT JOIN nucleus_events c
+FROM bitmeadow_events f LEFT JOIN bitmeadow_events c
   ON c.name='desktop.cursor' AND c.upid=f.upid AND c.output=f.output
  AND c.generation=f.generation AND c.flip_order=f.flip_order
 WHERE f.name='display.flip' AND f.cursor_only=1;
 
 -- Count each end independently so a missing generation, duplicate or
 -- orphan stays visible. Cursor updates have no desktop submission.
-CREATE PERFETTO VIEW nucleus_commit_audit AS
+CREATE PERFETTO VIEW bitmeadow_commit_audit AS
 SELECT upid, output, generation, submission,
        sum(name='display.commit') AS commits,
        sum(name='desktop.accept') AS accepts,
        sum(name='display.flip') AS completions,
        sum(name='desktop.flip') AS flips,
        sum(name='desktop.discard') AS discards
-FROM nucleus_events
+FROM bitmeadow_events
 WHERE submission IS NOT NULL AND name IN
   ('display.commit','desktop.accept','display.flip','desktop.flip','desktop.discard')
 GROUP BY upid, output, generation, submission;
 
 -- Shadow only. Count absent records and never turn a projection into feedback.
-CREATE PERFETTO VIEW nucleus_image_audit AS
+CREATE PERFETTO VIEW bitmeadow_image_audit AS
 WITH results AS (
   SELECT upid, output, generation, submission, count(*) AS records,
          max(image_status) AS status, max(begun) AS begun, max(raster) AS raster,
          max(active_ns) AS active_ns, max(error_ns) AS error_ns,
          max(received_ns) AS received_ns, max(crtc) AS crtc
-  FROM nucleus_events WHERE name='display.image'
+  FROM bitmeadow_events WHERE name='display.image'
   GROUP BY upid, output, generation, submission
 )
 SELECT f.upid,f.output,f.generation,f.submission,f.crtc,coalesce(r.records,0) AS records,
@@ -156,20 +156,20 @@ SELECT f.upid,f.output,f.generation,f.submission,f.crtc,coalesce(r.records,0) AS
        r.begun,r.raster,r.received_ns-f.received_ns AS delivery_delta_ns,
        CASE WHEN r.records=1 AND r.status=1 AND f.crtc=r.crtc THEN r.active_ns END AS projected_ns,
        r.error_ns
-FROM nucleus_events f LEFT JOIN results r USING(upid,output,generation,submission)
+FROM bitmeadow_events f LEFT JOIN results r USING(upid,output,generation,submission)
 WHERE f.name='display.flip' AND f.cursor_only=0;
 
 -- A missing end is unresolved, including teardown and truncated recordings.
 -- Keep the reported estimate but exclude receipt times from latency.
 -- Older traces lack a receipt marker and reported the original event.
-CREATE PERFETTO INDEX event_lookup ON nucleus_events(upid,surface,commit_id,name);
-CREATE PERFETTO TABLE nucleus_frames AS
+CREATE PERFETTO INDEX event_lookup ON bitmeadow_events(upid,surface,commit_id,name);
+CREATE PERFETTO TABLE bitmeadow_frames AS
 WITH ends AS (
   SELECT upid, output, generation, submission, count(*) AS matches,
          max(name) AS outcome, max(present) AS presented, max(ready) AS ready_at,
          max(receipt_marker) AS fallback, max(feedback) AS dispatched,
          max(deadline_marker) AS missed
-  FROM nucleus_events WHERE name IN ('desktop.flip','desktop.discard')
+  FROM bitmeadow_events WHERE name IN ('desktop.flip','desktop.discard')
   GROUP BY upid, output, generation, submission
 )
 SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
@@ -187,15 +187,15 @@ SELECT a.*, CASE WHEN matches=1 THEN outcome ELSE 'unresolved' END AS terminal,
        CASE WHEN matches=1 THEN a.target-ready_at END AS ready_margin_ns,
        a.target-a.submit AS submit_margin_ns, a.latch-a.scheduled AS wake_delay_ns,
        a.scene-a.latch AS latch_ns, a.submit-a.scene AS scene_to_submit_ns
-FROM nucleus_events a LEFT JOIN ends USING (upid,output,generation,submission)
+FROM bitmeadow_events a LEFT JOIN ends USING (upid,output,generation,submission)
 WHERE a.name='desktop.accept';
 
 -- Timestamps sampled before posting and before dispatch. Posting includes
 -- queue admission and waking the main thread. Older traces lack the offer.
-CREATE PERFETTO VIEW nucleus_feedback AS
+CREATE PERFETTO VIEW bitmeadow_feedback AS
 WITH offers AS (
   SELECT upid,output,generation,submission,count(*) AS offers,max(offered_ns) AS stamp
-  FROM nucleus_events WHERE name='display.feedback'
+  FROM bitmeadow_events WHERE name='display.feedback'
   GROUP BY upid,output,generation,submission
 )
 SELECT f.upid,f.output,f.generation,f.submission,f.receipt_only,f.feedback_ns,
@@ -203,23 +203,23 @@ SELECT f.upid,f.output,f.generation,f.submission,f.receipt_only,f.feedback_ns,
        CASE WHEN o.offers=1 THEN o.stamp END AS offered_ns,
        CASE WHEN o.offers=1 THEN o.stamp-f.flip_ns END AS display_delay_ns,
        CASE WHEN o.offers=1 THEN f.feedback_ns-o.stamp END AS handoff_ns
-FROM nucleus_frames f LEFT JOIN offers o USING(upid,output,generation,submission);
+FROM bitmeadow_frames f LEFT JOIN offers o USING(upid,output,generation,submission);
 
 -- What the kernel dated each completed frame with, and the dated refresh its
 -- target was predicted from. A completion dated with the refresh before the
 -- one that shows it says nothing of its own presentation, which only the
 -- driver's image observation tells.
-CREATE PERFETTO VIEW nucleus_refresh AS
+CREATE PERFETTO VIEW bitmeadow_refresh AS
 WITH anchors AS (
   SELECT upid,output,generation,CASE rejection WHEN 0 THEN event_ns ELSE raw_ns END AS dated_ns,
          min(cursor_only) AS cursor_only
-  FROM nucleus_events
+  FROM bitmeadow_events
   WHERE name='display.flip' AND (rejection=0 OR rejection=10 AND monotonic=1)
   GROUP BY 1,2,3,4
 ), flips AS (
   SELECT *, lag(event_ns) OVER w AS previous_ns, lag(rejection) OVER w AS previous_rejection,
          lag(flip_order) OVER w AS previous_order
-  FROM nucleus_events WHERE name='display.flip' AND cursor_only=0
+  FROM bitmeadow_events WHERE name='display.flip' AND cursor_only=0
   WINDOW w AS (PARTITION BY upid,output,generation ORDER BY flip_order)
 )
 SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
@@ -244,27 +244,27 @@ SELECT d.upid,d.output,d.generation,d.submission,d.crtc,d.flip_order,
        f.ready_margin_ns,f.terminal,f.flip_ns-f.target AS target_error_ns,
        CASE WHEN d.rejection=0 AND d.previous_rejection=0
                  AND d.previous_order+1=d.flip_order THEN d.event_ns-d.previous_ns END AS interval_ns
-FROM flips d LEFT JOIN nucleus_frames f USING(upid,output,generation,submission)
-LEFT JOIN nucleus_image_audit i USING(upid,output,generation,submission)
+FROM flips d LEFT JOIN bitmeadow_frames f USING(upid,output,generation,submission)
+LEFT JOIN bitmeadow_image_audit i USING(upid,output,generation,submission)
 LEFT JOIN anchors a ON a.upid=f.upid AND a.output=f.output AND a.generation=f.generation
                    AND a.dated_ns=f.phase_ns;
 
-CREATE PERFETTO TABLE nucleus_views AS
+CREATE PERFETTO TABLE bitmeadow_views AS
 WITH released_groups AS (
-  SELECT upid, value AS group_id, min(ts) AS released FROM nucleus_points
+  SELECT upid, value AS group_id, min(ts) AS released FROM bitmeadow_points
   WHERE name='frame.release_group' AND value>0 GROUP BY upid,value HAVING count(*)=1
 ), releases AS (
-  SELECT upid, value AS use, min(ts) AS released FROM nucleus_points
+  SELECT upid, value AS use, min(ts) AS released FROM bitmeadow_points
   WHERE name='frame.release_use' AND value>0 GROUP BY upid,value HAVING count(*)=1
 )
 SELECT f.upid, f.output, f.generation, f.submission, f.revision, f.terminal, f.flip_ns,
        v.surface, v.commit_id, v.content, v.views, v.backdrop, c.use, c.acquire, c.group_id, b.released AS buffer_release_ns,
        c.ts AS commit_ns, a.ts AS applied_ns, a.attachment, r.released AS release_ns,
        f.latch-c.ts AS commit_to_latch_ns, f.flip_ns-c.ts AS commit_to_flip_ns
-FROM nucleus_events v JOIN nucleus_frames f USING (upid,output,generation,submission)
-LEFT JOIN nucleus_events c ON c.upid=v.upid AND c.surface=v.surface
+FROM bitmeadow_events v JOIN bitmeadow_frames f USING (upid,output,generation,submission)
+LEFT JOIN bitmeadow_events c ON c.upid=v.upid AND c.surface=v.surface
   AND c.commit_id=v.commit_id AND c.name='desktop.surface_commit'
-LEFT JOIN nucleus_events a ON a.upid=v.upid AND a.surface=v.surface
+LEFT JOIN bitmeadow_events a ON a.upid=v.upid AND a.surface=v.surface
   AND a.commit_id=v.commit_id AND a.name='desktop.apply'
 LEFT JOIN released_groups b ON b.upid=c.upid AND b.group_id=c.group_id
 LEFT JOIN releases r ON r.upid=c.upid AND r.use=c.use
@@ -272,11 +272,11 @@ WHERE v.name='desktop.sample';
 
 -- The renderer serves one request at a time. Limit producer accounting to
 -- that request, even when the next attempt is unchanged or fails.
-CREATE PERFETTO TABLE nucleus_request_points AS
+CREATE PERFETTO TABLE bitmeadow_request_points AS
 WITH stream AS (
-  SELECT ts, upid, utid, id, name, NULL AS value FROM nucleus_spans
+  SELECT ts, upid, utid, id, name, NULL AS value FROM bitmeadow_spans
   WHERE name IN ('renderer.output_request','window-client.renderer.frame')
-  UNION ALL SELECT ts, upid, utid, NULL, name, value FROM nucleus_points
+  UNION ALL SELECT ts, upid, utid, NULL, name, value FROM bitmeadow_points
 ), marked AS (
   SELECT *, max(id) OVER (PARTITION BY utid ORDER BY ts,id IS NULL) AS req FROM stream
 )
@@ -286,17 +286,17 @@ WHERE m.ts>=s.ts AND m.ts<s.ts+s.dur;
 
 -- Work waiting for a renderer's or a display's thread as each piece starts,
 -- the piece itself included, and how long that piece waited.
-CREATE PERFETTO TABLE nucleus_queues AS
+CREATE PERFETTO TABLE bitmeadow_queues AS
 SELECT ts, upid, utid,
        max(CASE WHEN name GLOB '*.queue_depth' THEN value END) AS depth,
        max(CASE WHEN name GLOB '*.queue_wait_ns' THEN value END) AS wait_ns
 FROM (SELECT *, sum(name GLOB '*.queue_depth') OVER (PARTITION BY utid ORDER BY ts, name) AS piece
-      FROM nucleus_points WHERE name GLOB 'swift.owner.*')
+      FROM bitmeadow_points WHERE name GLOB 'swift.owner.*')
 GROUP BY upid, utid, piece;
 
 -- Reports are atomic process-track instants. Include submissions without
 -- a display receipt and never use the time of a report as a join key.
-CREATE PERFETTO TABLE nucleus_reports AS
+CREATE PERFETTO TABLE bitmeadow_reports AS
 SELECT t.upid,s.ts AS reported_ns,s.name,s.arg_set_id,
        extract_arg(s.arg_set_id,'debug.renderer') AS renderer,
        extract_arg(s.arg_set_id,'debug.attempt') AS attempt,
@@ -315,21 +315,21 @@ WHERE s.dur=0 AND s.name IN ('renderer.frame.started','renderer.frame.submitted'
 
 -- What became of each submission on the device. An unobserved one lost its
 -- context first. A missing or repeated report leaves no row.
-CREATE PERFETTO TABLE nucleus_completions AS
+CREATE PERFETTO TABLE bitmeadow_completions AS
 SELECT upid,context,serial,reported_ns AS completed_ns,
        extract_arg(arg_set_id,'debug.observed') AS observed,
        extract_arg(arg_set_id,'debug.gpu_ns') AS gpu_ns
-FROM nucleus_reports WHERE name='renderer.frame.completed'
+FROM bitmeadow_reports WHERE name='renderer.frame.completed'
 GROUP BY upid,context,serial HAVING count(*)=1;
 
 -- Every report that an attempt made a submission. An attempt makes one at
 -- most and no two share one, so a row with several submissions or claimants
 -- is evidence of a fault and identifies nothing.
-CREATE PERFETTO TABLE nucleus_claims AS
+CREATE PERFETTO TABLE bitmeadow_claims AS
 SELECT upid,renderer,attempt,context,serial,reported_ns AS submitted_ns,
        count(*) OVER (PARTITION BY upid,renderer,attempt) AS submissions,
        count(*) OVER (PARTITION BY upid,context,serial) AS claimants
-FROM nucleus_reports WHERE name='renderer.frame.submitted';
+FROM bitmeadow_reports WHERE name='renderer.frame.submitted';
 
 -- One row per attempt to show a revision on an output, in the compositor and
 -- in applications alike. An end or a completion the recording lacks, or
@@ -338,22 +338,22 @@ FROM nucleus_reports WHERE name='renderer.frame.submitted';
 -- `submitted` reads the two together: 'once', 'none', 'missing' for a
 -- submission only the end reports, 'ambiguous' for reports that disagree
 -- or repeat, and 'unresolved' without one end to go by.
-CREATE PERFETTO TABLE nucleus_attempts AS
+CREATE PERFETTO TABLE bitmeadow_attempts AS
 WITH starts AS (
   SELECT upid,renderer,attempt,output,reported_ns AS started_ns,
          extract_arg(arg_set_id,'debug.revision') AS revision
-  FROM nucleus_reports WHERE name='renderer.frame.started'
+  FROM bitmeadow_reports WHERE name='renderer.frame.started'
   GROUP BY upid,renderer,attempt HAVING count(*)=1
 ), claims AS (
   SELECT upid,renderer,attempt,min(context) AS context,min(serial) AS serial,
          min(submitted_ns) AS submitted_ns,
          max(submissions)=1 AND max(claimants)=1 AS is_only
-  FROM nucleus_claims GROUP BY upid,renderer,attempt
+  FROM bitmeadow_claims GROUP BY upid,renderer,attempt
 ), ends AS (
   SELECT upid,renderer,attempt,context,serial,reported_ns AS ended_ns,
          extract_arg(arg_set_id,'debug.ending') AS ending,
          extract_arg(arg_set_id,'debug.submitted') AS submitted
-  FROM nucleus_reports WHERE name='renderer.frame.ended'
+  FROM bitmeadow_reports WHERE name='renderer.frame.ended'
   GROUP BY upid,renderer,attempt HAVING count(*)=1
 ), evidence AS (
   SELECT s.upid,s.renderer,s.attempt,
@@ -385,25 +385,25 @@ JOIN evidence v USING(upid,renderer,attempt)
 LEFT JOIN ends e USING(upid,renderer,attempt)
 LEFT JOIN claims c ON c.upid=s.upid AND c.renderer=s.renderer AND c.attempt=s.attempt
   AND v.submitted='once'
-LEFT JOIN nucleus_completions d ON d.upid=c.upid AND d.context=c.context AND d.serial=c.serial;
+LEFT JOIN bitmeadow_completions d ON d.upid=c.upid AND d.context=c.context AND d.serial=c.serial;
 
 -- What a Wayland compositor told an application of each frame it committed.
 -- The times are the compositor's, on its presentation clock. Join
--- nucleus_attempts by upid, context and serial, never another process.
-CREATE PERFETTO TABLE nucleus_surface_receipts AS
+-- bitmeadow_attempts by upid, context and serial, never another process.
+CREATE PERFETTO TABLE bitmeadow_surface_receipts AS
 WITH commits AS (
   SELECT upid,context,serial,reported_ns AS committed_ns,
          extract_arg(arg_set_id,'debug.outcome') AS outcome,
          extract_arg(arg_set_id,'debug.buffer') AS buffer,
          extract_arg(arg_set_id,'debug.release_point') AS release_point
-  FROM nucleus_reports WHERE name='wayland.surface.commit'
+  FROM bitmeadow_reports WHERE name='wayland.surface.commit'
   GROUP BY upid,context,serial HAVING count(*)=1
 ), answers AS (
   SELECT upid,context,serial,reported_ns AS answered_ns,
          extract_arg(arg_set_id,'debug.outcome') AS outcome,
          extract_arg(arg_set_id,'debug.presented_ns') AS presented_ns,
          extract_arg(arg_set_id,'debug.target_ns') AS target_ns
-  FROM nucleus_reports WHERE name='wayland.surface.feedback'
+  FROM bitmeadow_reports WHERE name='wayland.surface.feedback'
   GROUP BY upid,context,serial HAVING count(*)=1
 )
 SELECT c.upid,c.context,c.serial,c.buffer,c.release_point,c.committed_ns,
@@ -414,9 +414,9 @@ SELECT c.upid,c.context,c.serial,c.buffer,c.release_point,c.committed_ns,
        a.answered_ns,a.presented_ns,a.target_ns
 FROM commits c LEFT JOIN answers a USING(upid,context,serial);
 
-CREATE PERFETTO TABLE nucleus_compositions AS
+CREATE PERFETTO TABLE bitmeadow_compositions AS
 WITH unique_reports AS (
-  SELECT * FROM nucleus_reports WHERE name IN ('renderer.composition','renderer.retained')
+  SELECT * FROM bitmeadow_reports WHERE name IN ('renderer.composition','renderer.retained')
   GROUP BY upid,context,serial,name HAVING count(*)=1
 )
 SELECT p.upid,p.context,p.serial,p.output,p.reported_ns,
@@ -441,10 +441,10 @@ WHERE p.name='renderer.composition';
 -- last drawing is the one shown. A request without an accepted frame keeps
 -- its attempt and has no submission. A window names its output at recording
 -- and has no desktop request. Follow its context and serial to Wayland.
-CREATE PERFETTO TABLE nucleus_stages AS
+CREATE PERFETTO TABLE bitmeadow_stages AS
 WITH commits AS (
   SELECT upid, output, frame_request, max(dur) AS atomic_commit_ns
-  FROM nucleus_events WHERE name='display.commit' AND submission IS NOT NULL
+  FROM bitmeadow_events WHERE name='display.commit' AND submission IS NOT NULL
   GROUP BY upid, output, frame_request HAVING count(*)=1
 ), requests AS (
   SELECT request_id, upid, utid, ts, dur AS dispatch_ns,
@@ -485,7 +485,7 @@ WITH commits AS (
        max(CASE WHEN name='swift.renderer.frame.fence_export_ns' THEN value END) AS fence_export_ns,
        sum(CASE WHEN name='swift.producer.paint.hit_ns' THEN value ELSE 0 END) AS paint_hit_ns,
        sum(CASE WHEN name='swift.producer.paint.miss_ns' THEN value ELSE 0 END) AS paint_miss_ns
-  FROM nucleus_request_points GROUP BY request_id
+  FROM bitmeadow_request_points GROUP BY request_id
 ), attempts AS (
   SELECT *, CASE WHEN frame_request IS NOT NULL THEN
     request_id = max(request_id) OVER (PARTITION BY upid,output,frame_request) END AS last_drawing
@@ -497,22 +497,22 @@ SELECT r.*,p.operations,p.drawn_operations,p.clear_pixels,p.draw_pixels,
        c.atomic_commit_ns, f.generation, f.submission, f.direct, f.terminal, f.flip_ns,
        f.ready_margin_ns, f.submit_to_flip_ns
 FROM attempts r
-LEFT JOIN nucleus_compositions p USING(upid,output,context,serial)
-LEFT JOIN nucleus_frames f ON f.upid=r.upid AND f.output=r.output
+LEFT JOIN bitmeadow_compositions p USING(upid,output,context,serial)
+LEFT JOIN bitmeadow_frames f ON f.upid=r.upid AND f.output=r.output
   AND f.frame_request=r.frame_request AND r.last_drawing
 LEFT JOIN commits c ON c.upid=r.upid AND c.output=r.output
   AND c.frame_request=r.frame_request AND r.last_drawing;
 
 -- Use the monotonic input and last verified flip to bound the search.
 -- Pass zero for an unknown visual. Multiple changed commits are ambiguous.
-CREATE PERFETTO FUNCTION nucleus_response(input_ns LONG, through_ns LONG, visual LONG)
+CREATE PERFETTO FUNCTION bitmeadow_response(input_ns LONG, through_ns LONG, visual LONG)
 RETURNS TABLE (outcome STRING, surface LONG, commit_id LONG, commit_ns LONG, applied_ns LONG,
                submission LONG, flip_ns LONG, release_ns LONG, ready_margin_ns LONG)
 AS
 WITH candidates AS (
   SELECT upid,output,generation,surface,commit_id,commit_ns,applied_ns,release_ns,
          min(flip_ns) AS first_flip
-  FROM nucleus_views
+  FROM bitmeadow_views
   WHERE commit_ns >= $input_ns AND flip_ns BETWEEN $input_ns AND $through_ns
     AND ($visual=0 OR surface=$visual)
   GROUP BY upid,output,generation,surface,commit_id
@@ -523,17 +523,17 @@ SELECT CASE WHEN f.submission IS NULL THEN 'unresolved' ELSE 'presented' END AS 
        c.surface,c.commit_id,c.commit_ns,c.applied_ns,f.submission,c.first_flip AS flip_ns,
        c.release_ns,f.ready_margin_ns
 FROM (SELECT 1) LEFT JOIN unique_match c ON true
-LEFT JOIN nucleus_frames f ON f.upid=c.upid AND f.output=c.output
+LEFT JOIN bitmeadow_frames f ON f.upid=c.upid AND f.output=c.output
    AND f.generation=c.generation AND f.flip_ns=c.first_flip;
 
 -- Per-output nearest-rank tails. Filter by a measured interval first for
 -- matched comparisons. Never pool across sessions or hardware.
-CREATE PERFETTO VIEW nucleus_stage_distributions AS
+CREATE PERFETTO VIEW bitmeadow_stage_distributions AS
 WITH shown AS (
-  SELECT * FROM nucleus_stages WHERE terminal='desktop.flip' AND flip_ns IS NOT NULL AND direct=0
+  SELECT * FROM bitmeadow_stages WHERE terminal='desktop.flip' AND flip_ns IS NOT NULL AND direct=0
 ), samples AS (
   SELECT s.upid,s.output,s.generation,p.name,p.value
-  FROM shown s JOIN nucleus_request_points p USING (request_id,upid)
+  FROM shown s JOIN bitmeadow_request_points p USING (request_id,upid)
   WHERE p.name GLOB 'swift.renderer.frame.*_ns'
   UNION ALL
   SELECT upid,output,generation,'display.commit_ns',atomic_commit_ns
@@ -553,7 +553,7 @@ FROM ranked GROUP BY upid,output,generation,name;
 -- A completion has an identity even when the display has no usable timestamp.
 -- The offer follows GPU submission. Subtracting the entire measured GPU span
 -- gives only a lower bound on time outside that span between offer and signal.
-CREATE PERFETTO TABLE nucleus_gpu AS
+CREATE PERFETTO TABLE bitmeadow_gpu AS
 WITH reports AS (
   SELECT *, count(*) OVER (PARTITION BY upid,output,generation,submission) AS reports,
          extract_arg(arg_set_id,'debug.acquires') AS acquires,
@@ -561,7 +561,7 @@ WITH reports AS (
          extract_arg(arg_set_id,'debug.offered_ns') AS offered_ns,
          extract_arg(arg_set_id,'debug.accepted_ns') AS accepted_ns,
          extract_arg(arg_set_id,'debug.render_complete_ns') AS render_complete_ns
-  FROM nucleus_reports WHERE name='renderer.presented'
+  FROM bitmeadow_reports WHERE name='renderer.presented'
 )
 SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_margin_ns,
        g.context,d.gpu_ns,g.acquires,g.offered_ns,g.accepted_ns,g.render_complete_ns,
@@ -569,8 +569,8 @@ SELECT f.upid,f.output,f.generation,f.submission,f.serial,f.flip_ns,f.ready_marg
        g.render_complete_ns-g.accepted_ns AS fence_after_submit_ns,
        g.render_complete_ns-g.offered_ns AS fence_after_offer_ns,
        max(0,g.render_complete_ns-g.offered_ns-d.gpu_ns) AS outside_gpu_min_ns
-FROM reports g JOIN nucleus_frames f USING(upid,output,generation,submission,serial)
-LEFT JOIN nucleus_completions d USING(upid,context,serial)
+FROM reports g JOIN bitmeadow_frames f USING(upid,output,generation,submission,serial)
+LEFT JOIN bitmeadow_completions d USING(upid,context,serial)
 WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 
 -- For a composed frame, keep the display's hint separate from the
@@ -578,7 +578,7 @@ WHERE g.reports=1 AND f.direct=0 AND f.serial>0;
 -- The kernel trace has no sync_file ID. Report a candidate only for one
 -- fence created in the exporting dispatch and one unambiguous signal.
 -- Compare the signal with the sync_file timestamp before attribution.
-CREATE PERFETTO VIEW nucleus_render_fences AS
+CREATE PERFETTO VIEW bitmeadow_render_fences AS
 WITH events AS (
   SELECT ts,utid,name,extract_arg(arg_set_id,'context') AS ctx,
          extract_arg(arg_set_id,'seqno') AS seq,
@@ -592,30 +592,30 @@ WITH events AS (
 ), candidates AS (
   SELECT s.request_id,max(e.ctx) AS ctx,max(e.seq) AS seq,
          max(e.ts) AS init_ns,max(e.driver) AS driver,max(e.timeline) AS timeline
-  FROM nucleus_stages s JOIN events e ON e.utid=s.utid AND e.name='dma_fence_init'
+  FROM bitmeadow_stages s JOIN events e ON e.utid=s.utid AND e.name='dma_fence_init'
     AND e.ts>=s.ts AND e.ts<s.ts+s.dispatch_ns
   WHERE s.fence_export_ns>0 AND s.direct=0 GROUP BY s.request_id HAVING count(*)=1
 ), hints AS (
   SELECT d.upid,d.output,d.generation,d.submission,
          max(h.ts) AS hint_ns,max(h.ts+h.dur) AS hint_end_ns,
          max(h.fence_deadline_ns) AS deadline_ns,max(h.fence_ioctl_ok) AS ioctl_ok
-  FROM nucleus_events d JOIN nucleus_events h USING(upid,output,generation,frame_request,offered_ns)
+  FROM bitmeadow_events d JOIN bitmeadow_events h USING(upid,output,generation,frame_request,offered_ns)
   WHERE d.name='display.commit' AND h.name='display.fence_deadline' AND d.submission IS NOT NULL
   GROUP BY d.upid,d.output,d.generation,d.submission HAVING count(*)=1
 )
 SELECT g.upid,g.output,g.generation,g.submission,g.offered_ns,g.render_complete_ns,
        c.driver,c.timeline,c.ctx,c.seq,c.init_ns,c.signal_ns,
        h.hint_ns,h.hint_end_ns,h.deadline_ns,h.ioctl_ok
-FROM nucleus_gpu g JOIN nucleus_stages s USING(upid,output,generation,submission)
+FROM bitmeadow_gpu g JOIN bitmeadow_stages s USING(upid,output,generation,submission)
 LEFT JOIN (SELECT * FROM candidates JOIN signals USING(ctx,seq)
            WHERE signal_ns>=init_ns) c USING(request_id)
 LEFT JOIN hints h USING(upid,output,generation,submission);
 
 -- Bind roles per submission. Surface IDs can recur with a different role.
 -- Keep missing or ambiguous bindings out of the attribution.
-CREATE PERFETTO TABLE nucleus_attachments AS
+CREATE PERFETTO TABLE bitmeadow_attachments AS
 WITH bindings AS (
-  SELECT upid,context,serial,arg_set_id FROM nucleus_reports
+  SELECT upid,context,serial,arg_set_id FROM bitmeadow_reports
   WHERE name='renderer.attachments'
   GROUP BY upid,context,serial HAVING count(*)=1
 ), surfaces AS (
@@ -631,7 +631,7 @@ SELECT * FROM surfaces GROUP BY upid,context,serial,resource HAVING count(*)=1;
 -- A recording identifies actual Vulkan passes even when Graphite splits
 -- or merges the scene's draws. The native renderer's passes have none.
 -- Never infer a pass role from its extent.
-CREATE PERFETTO TABLE nucleus_pass_reports AS
+CREATE PERFETTO TABLE bitmeadow_pass_reports AS
 SELECT s.upid,s.reported_ns,s.context,s.serial,
        extract_arg(s.arg_set_id,'debug.recording') AS recording,
        nullif(extract_arg(s.arg_set_id,'debug.resource'),0) AS resource,
@@ -640,17 +640,17 @@ SELECT s.upid,s.reported_ns,s.context,s.serial,
        extract_arg(s.arg_set_id,'debug.width') AS width,
        extract_arg(s.arg_set_id,'debug.height') AS height,
        extract_arg(s.arg_set_id,'debug.elapsed_ns') AS pass_ns
-FROM nucleus_reports s WHERE s.name='renderer.vulkan.pass';
+FROM bitmeadow_reports s WHERE s.name='renderer.vulkan.pass';
 
 -- A dropped, repeated or inconsistent report invalidates the set. Join
--- nucleus_gpu or nucleus_attempts by upid, context and serial. The display's
+-- bitmeadow_gpu or bitmeadow_attempts by upid, context and serial. The display's
 -- names for the frame stay null where it sent no receipt, or several.
 -- A native frame can follow the paintings Graphite drew for it, under one
 -- serial. The two number their images apart, and the frame's roles are its own.
-CREATE PERFETTO TABLE nucleus_passes AS
+CREATE PERFETTO TABLE bitmeadow_passes AS
 WITH complete AS (
   SELECT upid,context,serial,count(recording)<count(*) AS native
-  FROM nucleus_pass_reports
+  FROM bitmeadow_pass_reports
   GROUP BY upid,context,serial
   HAVING count(*)=min(passes) AND max(passes)=count(*)
      AND count(DISTINCT pass)=count(*) AND min(pass)=1 AND max(pass)=count(*)
@@ -660,30 +660,30 @@ WITH complete AS (
                         AND width>0 AND height>0 AND pass_ns>=0 THEN 1 ELSE 0 END)
 ), shown AS (
   SELECT upid,context,serial,output,generation,submission
-  FROM nucleus_reports WHERE name='renderer.presented'
+  FROM bitmeadow_reports WHERE name='renderer.presented'
   GROUP BY upid,context,serial HAVING count(*)=1
 )
-SELECT p.*,s.output,s.generation,s.submission,a.attachment FROM nucleus_pass_reports p
+SELECT p.*,s.output,s.generation,s.submission,a.attachment FROM bitmeadow_pass_reports p
 JOIN complete c USING(upid,context,serial)
 LEFT JOIN shown s USING(upid,context,serial)
-LEFT JOIN nucleus_attachments a
+LEFT JOIN bitmeadow_attachments a
   ON a.upid=p.upid AND a.context=p.context AND a.serial=p.serial AND a.resource=p.resource
   AND c.native=(p.recording IS NULL);
 
 -- How long a native frame took to have what Graphite painted for it ready to be
 -- sampled. That comes before its first pass, and belongs to its GPU time.
-CREATE PERFETTO TABLE nucleus_handoffs AS
+CREATE PERFETTO TABLE bitmeadow_handoffs AS
 SELECT upid,context,serial,extract_arg(arg_set_id,'debug.elapsed_ns') AS handoff_ns
-FROM nucleus_reports WHERE name='renderer.vulkan.handoff'
+FROM bitmeadow_reports WHERE name='renderer.vulkan.handoff'
 GROUP BY upid,context,serial HAVING count(*)=1;
 
 -- A client upload may retire after a later frame begins. The tracing
 -- callback reports the sequence of the first image in the submission.
-CREATE PERFETTO TABLE nucleus_transfers AS
+CREATE PERFETTO TABLE bitmeadow_transfers AS
 WITH facts AS (
   SELECT *,sum(name='swift.renderer.transfer.completed')
        OVER (PARTITION BY utid ORDER BY ts ROWS UNBOUNDED PRECEDING) AS report
-  FROM nucleus_points WHERE name IN
+  FROM bitmeadow_points WHERE name IN
     ('swift.renderer.transfer.completed','swift.renderer.transfer.gpu_ns')
 ), retired AS (
   SELECT upid, min(ts) AS retired_ns,
@@ -694,63 +694,63 @@ WITH facts AS (
   SELECT upid, request_id,
     max(CASE WHEN name='swift.renderer.transfer.batch' THEN value END) AS batch,
     max(CASE WHEN name='swift.renderer.transfer.bytes' THEN value END) AS bytes
-  FROM nucleus_request_points WHERE name GLOB 'swift.renderer.transfer.*'
+  FROM bitmeadow_request_points WHERE name GLOB 'swift.renderer.transfer.*'
   GROUP BY upid,request_id HAVING count(CASE WHEN name='swift.renderer.transfer.batch' THEN 1 END)=1
 ), unique_batches AS (
   SELECT * FROM issued GROUP BY upid,batch HAVING count(*)=1
 )
 SELECT i.*,r.retired_ns,r.transfer_ns,s.output,s.generation,s.submission,s.flip_ns
 FROM unique_batches i LEFT JOIN retired r USING (upid,batch)
-JOIN nucleus_stages s USING (upid,request_id);
+JOIN bitmeadow_stages s USING (upid,request_id);
 
 -- Work before or during a rendering turn can overlap the frame. Keep
 -- these component times apart instead of summing inclusive durations.
-CREATE PERFETTO VIEW nucleus_request_spans AS
+CREATE PERFETTO VIEW bitmeadow_request_spans AS
 SELECT r.upid,r.output,r.generation,r.submission,r.request_id,s.ts,s.dur,s.name
-FROM nucleus_stages r JOIN nucleus_spans s
+FROM bitmeadow_stages r JOIN bitmeadow_spans s
   ON s.utid=r.utid AND s.ts>=r.ts AND s.ts+s.dur<=r.ts+r.dispatch_ns
 WHERE s.name IN ('renderer.client_upload_batch','renderer.runtime_effect_compile',
    'renderer.image_adoption','renderer.snapshot_capture');
 
 -- Exclusive wall-time attribution on the dispatch thread. Require coverage
 -- before interpreting the totals. A sleep alone cannot identify a lock.
-CREATE PERFETTO VIEW nucleus_dispatch_windows AS
-SELECT ts,dur,utid,id AS request_id FROM nucleus_spans
+CREATE PERFETTO VIEW bitmeadow_dispatch_windows AS
+SELECT ts,dur,utid,id AS request_id FROM bitmeadow_spans
 WHERE name IN ('renderer.output_request','window-client.renderer.frame');
-CREATE VIRTUAL TABLE nucleus_schedule USING SPAN_JOIN(
-  nucleus_dispatch_windows PARTITIONED utid, thread_state PARTITIONED utid);
-CREATE PERFETTO TABLE nucleus_dispatch_cost AS
+CREATE VIRTUAL TABLE bitmeadow_schedule USING SPAN_JOIN(
+  bitmeadow_dispatch_windows PARTITIONED utid, thread_state PARTITIONED utid);
+CREATE PERFETTO TABLE bitmeadow_dispatch_cost AS
 SELECT request_id, sum(dur) AS covered_ns,
        sum(CASE WHEN state='Running' THEN dur ELSE 0 END) AS running_ns,
        sum(CASE WHEN state IN ('R','R+') THEN dur ELSE 0 END) AS runnable_ns,
        sum(CASE WHEN state NOT IN ('Running','R','R+') THEN dur ELSE 0 END) AS blocked_ns
-FROM nucleus_schedule GROUP BY request_id;
+FROM bitmeadow_schedule GROUP BY request_id;
 
 -- Scope to the known client process and one verified input interval.
 -- Nested intervals overlap. Ambiguous or incomplete publication stays null.
-CREATE PERFETTO TABLE nucleus_client_spans AS
+CREATE PERFETTO TABLE bitmeadow_client_spans AS
 SELECT th.upid,s.ts,s.dur,s.name
 FROM slice s JOIN thread_track tt ON s.track_id=tt.id
 JOIN thread th USING (utid)
-WHERE s.dur>=0 AND s.name IN ('nucleus.window_scene.publish','nucleus.view_layer.publish',
+WHERE s.dur>=0 AND s.name IN ('bitmeadow.window_scene.publish','bitmeadow.view_layer.publish',
   'window-client.renderer.frame','Snap Recording','CreateGraphicsPipeline-CacheLookupOrCompile',
   'renderer.runtime_effect_compile','renderer.image_adoption');
 
-CREATE PERFETTO FUNCTION nucleus_client(client LONG, handler_ns LONG, commit_ns LONG)
+CREATE PERFETTO FUNCTION bitmeadow_client(client LONG, handler_ns LONG, commit_ns LONG)
 RETURNS TABLE (publication_ns LONG, handler_to_snapshot_ns LONG, snapshot_to_commit_ns LONG,
                frame_ns LONG, snap_ns LONG, pipeline_ns LONG, effect_ns LONG)
 AS
 WITH work AS (
-  SELECT name,ts,dur FROM nucleus_client_spans
+  SELECT name,ts,dur FROM bitmeadow_client_spans
   WHERE upid=$client AND ts >= $handler_ns AND ts+dur <= $commit_ns
 ), sample AS (
-  SELECT max(CASE WHEN name='nucleus.window_scene.publish' THEN ts+dur END) AS published,
+  SELECT max(CASE WHEN name='bitmeadow.window_scene.publish' THEN ts+dur END) AS published,
      max(CASE WHEN name='window-client.renderer.frame' THEN ts END) AS start,
      max(CASE WHEN name='window-client.renderer.frame' THEN dur END) AS frame,
      sum(CASE WHEN name='Snap Recording' THEN dur END) AS snap,
      sum(CASE WHEN name='CreateGraphicsPipeline-CacheLookupOrCompile' THEN dur END) AS pipeline,
      sum(CASE WHEN name='renderer.runtime_effect_compile' THEN dur END) AS effect
-  FROM work HAVING sum(name='nucleus.window_scene.publish')=1 AND sum(name='window-client.renderer.frame')=1
+  FROM work HAVING sum(name='bitmeadow.window_scene.publish')=1 AND sum(name='window-client.renderer.frame')=1
 )
 SELECT published AS publication_ns,published-$handler_ns AS handler_to_snapshot_ns,
        $commit_ns-published AS snapshot_to_commit_ns,frame AS frame_ns,snap AS snap_ns,
@@ -759,7 +759,7 @@ FROM (SELECT 1) LEFT JOIN sample ON published<=start;
 
 -- A resume delay is a service observation. It does not prove a specific
 -- key was ready. Keep the observed interval for overlap with frame stages.
-CREATE PERFETTO VIEW nucleus_service_waits AS
+CREATE PERFETTO VIEW bitmeadow_service_waits AS
 SELECT extract_arg(t.dimension_arg_set_id,'upid') AS upid, t.name, c.ts,
        cast(c.value AS integer) AS dur
 FROM counter c JOIN counter_track t ON t.id=c.track_id
@@ -772,29 +772,29 @@ WHERE t.name IN ('swift.runtime.loop.main_actor_resume_ns','Wayland ready delay 
 -- the buffer object kept, idle or held by another attachment, and duplicates
 -- the descriptors the creation took. A probe's import serves the buffer's
 -- first attachment.
-CREATE PERFETTO TABLE nucleus_imports AS
+CREATE PERFETTO TABLE bitmeadow_imports AS
 WITH probes AS (
   SELECT upid,buffer_id,ts AS probe_ts,dur AS probe_ns,created AS probe_created
-  FROM nucleus_events
+  FROM bitmeadow_events
   WHERE name='renderer.buffer_probe' AND imported=1 AND buffer_id>0
   GROUP BY upid,buffer_id HAVING count(*)=1
 )
 SELECT i.upid,i.buffer_id,i.use,i.ts,i.dur AS import_ns,i.imported,p.probe_ns,
        p.probe_created,i.created,i.reused,i.duplicates,
        row_number() OVER (PARTITION BY i.upid,i.buffer_id ORDER BY i.ts) AS observed_use
-FROM nucleus_events i LEFT JOIN probes p
+FROM bitmeadow_events i LEFT JOIN probes p
   ON p.upid=i.upid AND p.buffer_id=i.buffer_id AND p.probe_ts<i.ts
 WHERE i.name='renderer.buffer_import' AND i.buffer_id>0;
 
 -- One row per capture into a client's buffer: created counts a new import
 -- of the destination, reused the one its buffer object kept.
-CREATE PERFETTO VIEW nucleus_capture_imports AS
+CREATE PERFETTO VIEW bitmeadow_capture_imports AS
 SELECT upid,buffer_id,ts,dur AS import_ns,created,reused,duplicates
-FROM nucleus_events WHERE name='renderer.capture_import' AND buffer_id>0;
+FROM bitmeadow_events WHERE name='renderer.capture_import' AND buffer_id>0;
 
 -- Name only the first observed boundary beyond target. Later work may
 -- overlap. In particular, a late fence does not identify a slow shader.
-CREATE PERFETTO VIEW nucleus_deadlines AS
+CREATE PERFETTO VIEW bitmeadow_deadlines AS
 SELECT f.upid,f.output,f.generation,f.submission,f.target,f.ready_margin_ns,
        f.flip_ns-f.target AS flip_error_ns,
        CASE WHEN f.terminal='desktop.discard' THEN 'discarded'
@@ -809,12 +809,12 @@ SELECT f.upid,f.output,f.generation,f.submission,f.target,f.ready_margin_ns,
             WHEN f.ready_ns>f.target THEN 'render fence'
             ELSE 'ready by target' END AS boundary,
        g.acquire_after_submit_ns,g.gpu_ns,g.outside_gpu_min_ns
-FROM nucleus_frames f LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission);
+FROM bitmeadow_frames f LEFT JOIN bitmeadow_gpu g USING(upid,output,generation,submission);
 
 -- A duration must exceed the whole scene budget to establish an overrun
 -- on its own. GPU execution can begin before KMS accepts the frame and
 -- can include an external wait. A queue residual proves neither cause.
-CREATE PERFETTO FUNCTION nucleus_render_evidence(
+CREATE PERFETTO FUNCTION bitmeadow_render_evidence(
     budget LONG, accepted LONG, ready LONG, producer LONG,
     acquires LONG, acquire LONG, gpu LONG
 ) RETURNS STRING AS
@@ -828,7 +828,7 @@ SELECT CASE
     ELSE 'unresolved' END;
 
 -- Atomic acceptance can follow a render fence by an arbitrary interval.
-CREATE PERFETTO VIEW nucleus_render_controls AS
+CREATE PERFETTO VIEW bitmeadow_render_controls AS
 WITH samples AS (
   SELECT f.upid,f.output,f.generation,f.submission,f.serial,d.boundary,
          f.target-f.scene AS budget_ns,
@@ -836,13 +836,13 @@ WITH samples AS (
          f.ready_ns-f.scene AS ready_ns,
          s.paint_hit_ns+s.paint_miss_ns AS producer_ns,
          g.acquires,g.acquire_after_submit_ns,g.gpu_ns,s.damage_pixels,s.conversion,f.pipelines
-  FROM nucleus_frames f JOIN nucleus_deadlines d USING(upid,output,generation,submission)
-  LEFT JOIN nucleus_gpu g USING(upid,output,generation,submission)
-  LEFT JOIN nucleus_stages s USING(upid,output,generation,submission)
+  FROM bitmeadow_frames f JOIN bitmeadow_deadlines d USING(upid,output,generation,submission)
+  LEFT JOIN bitmeadow_gpu g USING(upid,output,generation,submission)
+  LEFT JOIN bitmeadow_stages s USING(upid,output,generation,submission)
   WHERE f.direct=0
 )
 SELECT *, CASE WHEN boundary IN ('submit','render fence','ready by target') THEN
-    nucleus_render_evidence(budget_ns,accepted_ns,ready_ns,producer_ns,
+    bitmeadow_render_evidence(budget_ns,accepted_ns,ready_ns,producer_ns,
                             acquires,accepted_ns+acquire_after_submit_ns,gpu_ns)
     ELSE 'unresolved' END AS evidence
 FROM samples;
@@ -850,7 +850,7 @@ FROM samples;
 -- Select a single session by its primary submissions, including covered
 -- and direct scanout. Cross-check the returned keys against the watch.
 -- Receipts and unscored images still belong to the transition.
-CREATE PERFETTO FUNCTION nucleus_transition(
+CREATE PERFETTO FUNCTION bitmeadow_transition(
     output_id LONG, binding LONG, first_id LONG, last_id LONG, expected_frames LONG
 ) RETURNS TABLE (
     upid LONG, output LONG, generation LONG, submission LONG, flip_ns LONG,
@@ -860,7 +860,7 @@ CREATE PERFETTO FUNCTION nucleus_transition(
 ) AS
 WITH candidates AS (
   SELECT upid,output,generation
-  FROM nucleus_frames
+  FROM bitmeadow_frames
   WHERE output=$output_id AND generation=$binding AND submission BETWEEN $first_id AND $last_id
   GROUP BY upid,output,generation
   HAVING min(submission)=$first_id AND max(submission)=$last_id
@@ -872,8 +872,8 @@ SELECT f.upid,f.output,f.generation,f.submission,f.flip_ns,f.receipt_only,f.miss
        f.flip_ns-lag(f.flip_ns) OVER (ORDER BY f.submission) AS interval_ns,
        f.ready_margin_ns,d.boundary,d.gpu_ns,s.dispatch_ns,
        CASE WHEN c.covered_ns=s.dispatch_ns THEN c.blocked_ns END AS blocked_ns
-FROM candidates JOIN nucleus_frames f USING(upid,output,generation)
-LEFT JOIN nucleus_deadlines d USING(upid,output,generation,submission)
-LEFT JOIN nucleus_stages s USING(upid,output,generation,submission)
-LEFT JOIN nucleus_dispatch_cost c USING(request_id)
+FROM candidates JOIN bitmeadow_frames f USING(upid,output,generation)
+LEFT JOIN bitmeadow_deadlines d USING(upid,output,generation,submission)
+LEFT JOIN bitmeadow_stages s USING(upid,output,generation,submission)
+LEFT JOIN bitmeadow_dispatch_cost c USING(request_id)
 WHERE (SELECT count(*) FROM candidates)=1 AND f.submission BETWEEN $first_id AND $last_id;

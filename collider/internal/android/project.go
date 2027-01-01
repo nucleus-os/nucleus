@@ -42,7 +42,7 @@ func AAR() task.Task {
 }
 
 func licenses(root string) map[string]string {
-	return map[string]string{"Nucleus": filepath.Join(root, "LICENSE"), "SwiftJava": filepath.Join(root, javapackage.Source, "LICENSE.txt"), "SwiftJavaJNICore": filepath.Join(root, javapackage.Core, "LICENSE.txt")}
+	return map[string]string{"Bitmeadow": filepath.Join(root, "LICENSE"), "SwiftJava": filepath.Join(root, javapackage.Source, "LICENSE.txt"), "SwiftJavaJNICore": filepath.Join(root, javapackage.Core, "LICENSE.txt")}
 }
 
 func gradleProject(name, host string, release bool) task.Task {
@@ -52,7 +52,7 @@ func gradleProject(name, host string, release bool) task.Task {
 		paths = []string{project + "/build.gradle.kts", project + "/settings.gradle.kts",
 			project + "/gradle.properties", project + "/gradle/libs.versions.toml",
 			project + "/gradle/verification-metadata.xml", project + "/smoke-app/build.gradle.kts",
-			project + "/nucleus/build.gradle.kts", project + "/nucleus/src/main"}
+			project + "/bitmeadow/build.gradle.kts", project + "/bitmeadow/src/main"}
 	}
 	inputs := append(paths, javapackage.Source)
 
@@ -122,7 +122,7 @@ func gradleProject(name, host string, release bool) task.Task {
 			)
 			tree = filepath.Join(linuxroot.Checkout, extracted)
 			if release {
-				goal = ":nucleus:verifyReleaseAar"
+				goal = ":bitmeadow:verifyReleaseAar"
 				tree = filepath.Join(tree, "application")
 			}
 			build := filepath.Join(work, "gradle")
@@ -150,11 +150,11 @@ func gradleProject(name, host string, release bool) task.Task {
 						goal, "--no-daemon", "--offline", "--no-build-cache", "--init-script", script,
 						"--project-cache-dir", filepath.Join(build, "project-cache"),
 						"-Pkotlin.project.persistent.dir=" + filepath.Join(build, "kotlin"),
-						"-Pnucleus.buildRoot=" + filepath.Join(build, "projects"),
-						"-Pnucleus.androidNdk=" + linuxroot.NDKRoot,
-						"-Pnucleus.nativeLibraries=" + libraries,
-						"-Pnucleus.runtimeAssets=" + filepath.Join(tree, "assets"),
-						"-Pnucleus.generatedJava=" + filepath.Join(tree, "java"),
+						"-Pbitmeadow.buildRoot=" + filepath.Join(build, "projects"),
+						"-Pbitmeadow.androidNdk=" + linuxroot.NDKRoot,
+						"-Pbitmeadow.nativeLibraries=" + libraries,
+						"-Pbitmeadow.runtimeAssets=" + filepath.Join(tree, "assets"),
+						"-Pbitmeadow.generatedJava=" + filepath.Join(tree, "java"),
 					},
 				},
 			}}); err != nil {
@@ -164,7 +164,7 @@ func gradleProject(name, host string, release bool) task.Task {
 			if release {
 				variant = "release"
 			}
-			aar := filepath.Join(directory, "gradle", "projects", "nucleus", "outputs", "aar", "nucleus-"+variant+".aar")
+			aar := filepath.Join(directory, "gradle", "projects", "bitmeadow", "outputs", "aar", "bitmeadow-"+variant+".aar")
 			if _, err := os.Stat(aar); err != nil {
 				return nil, fmt.Errorf("%s left no AAR: %w", goal, err)
 			}

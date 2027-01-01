@@ -1,5 +1,5 @@
-package import NucleusPresentation
-package import NucleusWindowing
+package import BitmeadowPresentation
+package import BitmeadowWindowing
 
 /// One appearance in output pixels. A missing source rectangle maps
 /// the entire image onto the destination. A backdrop can depend on

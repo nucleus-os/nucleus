@@ -3,7 +3,7 @@
 // adapter wired to every shell global by the live router host.
 //
 // It owns the toplevel→WindowID identity table and turns xdg-shell events into
-// NucleusCompositorServer / WindowManager operations, reusing the live ConfigurePolicy serial
+// BitmeadowCompositorServer / WindowManager operations, reusing the live ConfigurePolicy serial
 // machine end to end:
 //   configure(initial:false) → WindowManager.planConfigure  (size + states)
 //   toplevelConfigureSent     → WindowManager.recordConfigureSent (queue the serial)
@@ -19,7 +19,7 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 internal import Layers
 import RenderModel
 import WaylandProtocolTypes
@@ -51,7 +51,7 @@ func xdgCommittedContentSize(
 final class RouterWindowDriver {
     private let model: RouterModel
     private var windowManager: WindowManager { model.windowManager }
-    private var server: NucleusCompositorServer { model.server }
+    private var server: BitmeadowCompositorServer { model.server }
     private let seatDriver: RouterSeatDriver
     /// Re-resolves surfaces by nominal ID at the model/indexing boundary.
     private let compositor: WlCompositor
@@ -357,7 +357,7 @@ final class RouterWindowDriver {
             window.setFrame(WindowRect(x: x, y: y, width: frameSize.w, height: frameSize.h))
             // A freshly-mapped toplevel takes keyboard focus.
             seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
-            NucleusLogger(subsystem: "xdg-window").info(
+            BitmeadowLogger(subsystem: "xdg-window").info(
                 "map surface=\(surfaceID) content=\(contentW)x\(contentH) "
                     + "surface=\(surfaceLogicalWidth)x\(surfaceLogicalHeight) "
                     + "frame=\(frameSize.w)x\(frameSize.h) "

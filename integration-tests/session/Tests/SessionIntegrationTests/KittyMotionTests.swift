@@ -1,7 +1,7 @@
 import Foundation
-import NucleusConfig
+import BitmeadowConfig
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -124,7 +124,7 @@ extension SessionTests {
 
         /// Both tiers: every frame of every tile, recorded and judged. A
         /// failing tile keeps its recording under the temporary directory's
-        /// `nucleus-session-recordings`.
+        /// `bitmeadow-session-recordings`.
         @Test func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)

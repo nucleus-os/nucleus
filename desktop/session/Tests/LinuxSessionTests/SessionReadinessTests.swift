@@ -1,5 +1,5 @@
 import Glibc
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 import Testing
 
 @Suite struct SessionReadinessTests {
@@ -11,7 +11,7 @@ import Testing
             traceDrmDemand: true,
             displayDevicePaths: ["/dev/dri/card0", "/dev/dri/card3"],
             renderDevicePath: "/dev/dri/renderD129",
-            seat: "seat-nucleus-test",
+            seat: "seat-bitmeadow-test",
             wallpaperPath: "~/Pictures/wallpaper.jpeg",
             xwaylandExecutablePath: "/usr/bin/Xwayland")
         #expect(try SessionConfiguration(encoded: expected.encoded) == expected)
@@ -35,12 +35,12 @@ import Testing
                 _ = try SessionConfiguration(displayDevicePaths: paths)
             }
         }
-        for seat in ["", "nucleus-test", "seat/0", "seat 1"] {
+        for seat in ["", "bitmeadow-test", "seat/0", "seat 1"] {
             #expect(throws: SessionConfigurationFailure.self) {
                 _ = try SessionConfiguration(seat: seat)
             }
         }
-        let truncated = try SessionConfiguration(seat: "seat-nucleus-test").encoded.dropLast()
+        let truncated = try SessionConfiguration(seat: "seat-bitmeadow-test").encoded.dropLast()
         #expect(throws: SessionConfigurationFailure.self) {
             _ = try SessionConfiguration(encoded: Array(truncated))
         }

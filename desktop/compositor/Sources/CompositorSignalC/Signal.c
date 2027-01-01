@@ -5,7 +5,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
-int nucleus_compositor_create_exit_signal_fd(void) {
+int bitmeadow_compositor_create_exit_signal_fd(void) {
   sigset_t mask;
   /* The compositor writes to peers that can go away first: the X server, and
    * the pipe of a clipboard transfer. Such a write fails with EPIPE; it never
@@ -21,7 +21,7 @@ int nucleus_compositor_create_exit_signal_fd(void) {
   return signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
 }
 
-int nucleus_compositor_consume_exit_signal(int fd) {
+int bitmeadow_compositor_consume_exit_signal(int fd) {
   struct signalfd_siginfo info;
   return read(fd, &info, sizeof(info)) == sizeof(info) ? (int)info.ssi_signo : -1;
 }

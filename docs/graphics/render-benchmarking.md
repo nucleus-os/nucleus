@@ -50,18 +50,18 @@ callback.
 
 Add `--repeat <n>` to repeat a filtered test, and the trace flags of the
 [recording contract](#recording-contract). Export records below
-`.nucleus/` and never check them in.
+`.bitmeadow/` and never check them in.
 
 ```sh
 lane=benchmark.core.linux-x86_64
-NUCLEUS_BENCHMARK_RUN=base-a taskset --cpu-list 6 collider build "$lane" \
-  --results .nucleus/base-a.json --output "$lane:results=.nucleus/base-a.tar"
+BITMEADOW_BENCHMARK_RUN=base-a taskset --cpu-list 6 collider build "$lane" \
+  --results .bitmeadow/base-a.json --output "$lane:results=.bitmeadow/base-a.tar"
 ```
 
 `--results` writes the task inputs and `--output` a named product: a
 lane's `results`, or the `tree` of a benchmark executable. Collider
 reuses a recorded result for identical inputs, so give each observation
-a fresh `NUCLEUS_BENCHMARK_RUN` label and check the run record before
+a fresh `BITMEADOW_BENCHMARK_RUN` label and check the run record before
 counting a trial. The records pin the core lanes to CPU 6 and the
 Wayland lanes to CPU 2. A measurement fails unless every run of a
 workload has the same structure and checksum and every count is within
@@ -84,7 +84,7 @@ Distinguish the first response after idle from sustained work.
 | Question | Recording | Evidence |
 | --- | --- | --- |
 | Did the image meet its target? | Physical fixture without capture flags | Clock verdict, path and ready time per primary, checked against the output counters |
-| What ran or waited on the host? | `--trace --trace-markers=false` | Perfetto scheduling, DRM, fence and display events without Nucleus markers or compositor GPU timers |
+| What ran or waited on the host? | `--trace --trace-markers=false` | Perfetto scheduling, DRM, fence and display events without Bitmeadow markers or compositor GPU timers |
 | Which work led to this submission? | `--trace` | The [frame inspector](#frame-inspector), application and kernel events and aggregate GPU duration |
 | What did each GPU pass cost? | Add `--trace-passes` | Vulkan timestamp queries change the command stream. Compare against a separate aggregate trace |
 | Did a stack or GPU state explain a stall? | Add `--trace-stacks` or `--trace-gpu-state` separately | Samples perturb the work. Keep them out of deadline comparisons |
@@ -108,22 +108,22 @@ logs, plan, toolchain and driver beside its trace. Load
 collider test session-seat.linux-x86_64 --trace --filter nativeFrameResponse
 trace_processor server unix --name frames --daemonize "$trace"
 trace_processor query --remote frames -f tools/frame-inspector.sql
-trace_processor query --remote frames "SELECT * FROM nucleus_response($input,$latest,$surface)"
+trace_processor query --remote frames "SELECT * FROM bitmeadow_response($input,$latest,$surface)"
 ```
 
 | View | Answers |
 | --- | --- |
-| `nucleus_response(input, latest, surface)`, `nucleus_client(client, handler, commit)` | Which commit and flip answered an input, and the client publication behind it. Times are monotonic ns from the native response log. Pass zero for an unknown surface |
-| `nucleus_attempts`, `nucleus_claims` | Every attempt to show a scene revision, by process, `renderer` and `attempt`. Only `submitted = once` joins other reports by `context` and `serial`. Never count `unresolved` as a success |
-| `nucleus_frames`, `nucleus_views`, `nucleus_stages`, `nucleus_gpu`, `nucleus_transfers` | One submission's stages, damage, draws, passes, retained-group reads and writes and GPU time. Join by `upid`, output, generation and submission, and a request's three intervals by `frame_request` |
-| `nucleus_commit_audit`, `nucleus_image_audit` | Commits, accepts, completions, flips and discards: a shown frame counts `1, 1, 1, 1, 0`. Independent image records, where only status 1 supplies `projected_ns` |
-| `nucleus_feedback`, `nucleus_refresh`, `nucleus_events` | Display delay and desktop handoff per offer, DRM frame completions and cursor-only events. Only `receipt_only=1` marks feedback excluded from latency |
-| `nucleus_deadlines`, `nucleus_render_controls`, `nucleus_render_fences` | The first boundary past the target, and the acceptance, readiness, budget and fences of composed frames |
-| `nucleus_transition(output, generation, first, last, count)` | The frames of one window transition, to compare with the run log |
-| `nucleus_surface_receipts`, `nucleus_compositions` | An application's buffer use, surface commit and presentation feedback, and every reported composition |
-| `nucleus_passes`, `nucleus_pass_reports`, `nucleus_attachments`, `nucleus_handoffs` | Vulkan passes under `--trace-passes`, the sets excluded from them, their destinations and the handoff of painted images |
-| `nucleus_imports`, `nucleus_capture_imports` | Creations, reuses and duplicated descriptors per client DMA-BUF attachment and capture |
-| `nucleus_dispatch_cost`, `nucleus_request_spans`, `nucleus_service_waits` | Dispatch scheduling. Use it only with full scheduler coverage |
+| `bitmeadow_response(input, latest, surface)`, `bitmeadow_client(client, handler, commit)` | Which commit and flip answered an input, and the client publication behind it. Times are monotonic ns from the native response log. Pass zero for an unknown surface |
+| `bitmeadow_attempts`, `bitmeadow_claims` | Every attempt to show a scene revision, by process, `renderer` and `attempt`. Only `submitted = once` joins other reports by `context` and `serial`. Never count `unresolved` as a success |
+| `bitmeadow_frames`, `bitmeadow_views`, `bitmeadow_stages`, `bitmeadow_gpu`, `bitmeadow_transfers` | One submission's stages, damage, draws, passes, retained-group reads and writes and GPU time. Join by `upid`, output, generation and submission, and a request's three intervals by `frame_request` |
+| `bitmeadow_commit_audit`, `bitmeadow_image_audit` | Commits, accepts, completions, flips and discards: a shown frame counts `1, 1, 1, 1, 0`. Independent image records, where only status 1 supplies `projected_ns` |
+| `bitmeadow_feedback`, `bitmeadow_refresh`, `bitmeadow_events` | Display delay and desktop handoff per offer, DRM frame completions and cursor-only events. Only `receipt_only=1` marks feedback excluded from latency |
+| `bitmeadow_deadlines`, `bitmeadow_render_controls`, `bitmeadow_render_fences` | The first boundary past the target, and the acceptance, readiness, budget and fences of composed frames |
+| `bitmeadow_transition(output, generation, first, last, count)` | The frames of one window transition, to compare with the run log |
+| `bitmeadow_surface_receipts`, `bitmeadow_compositions` | An application's buffer use, surface commit and presentation feedback, and every reported composition |
+| `bitmeadow_passes`, `bitmeadow_pass_reports`, `bitmeadow_attachments`, `bitmeadow_handoffs` | Vulkan passes under `--trace-passes`, the sets excluded from them, their destinations and the handoff of painted images |
+| `bitmeadow_imports`, `bitmeadow_capture_imports` | Creations, reuses and duplicated descriptors per client DMA-BUF attachment and capture |
+| `bitmeadow_dispatch_cost`, `bitmeadow_request_spans`, `bitmeadow_service_waits` | Dispatch scheduling. Use it only with full scheduler coverage |
 
 Inspect the visual and the checked pixel before accepting a match. More
 than one changed commit in the interval is unresolved. Check dropped
@@ -225,7 +225,7 @@ Exclude the last 300 ms of a glide, which moves under a pixel a refresh.
 
 Run each fixture once untraced and once traced before collecting pairs.
 Match every `Transition frame` row to the output counters and to
-`nucleus_transition`. Only the original fixed grid scores a deadline.
+`bitmeadow_transition`. Only the original fixed grid scores a deadline.
 
 | Fixture | Filter | Covers and must show |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ edits and check that the last reader returns all charges.
 | Window motion cadence | Tile opaque and translucent kitty windows across halves and corners. Report the longest interval during motion, skipped refreshes and intervals relative to the output period from presentation feedback. The [pixel checks](../../integration-tests/window-client-conformance/Tests/LinuxHostIntegrationTests/KittyWindowMotionTests.swift) keep timing out of their criteria |
 | Pacing output | The [pacing fixture](../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/SurfacePacingTests.swift) spans 60 and 144 Hz outputs. Reject oscillation and dependence on loop order. Retaining two thirds of the largest logical area switches at 61 units outward and 39 on return in either order |
 | Display paths | Record the unmodified path, change one decision per comparison and repeat the winner without overrides. Report the fraction of eligible frames promoted and of displayed frames needing no compositor GPU submission. Label width × height × bytes × rate as nominal payload |
-| Client imports | `collider test session-seat.linux-x86_64 --trace --filter ClientImportTests`. Count a buffer's first use as cold, and read `frame.created`, `frame.reused` and `frame.duplicates` per attachment in `nucleus_imports` |
+| Client imports | `collider test session-seat.linux-x86_64 --trace --filter ClientImportTests`. Count a buffer's first use as cold, and read `frame.created`, `frame.reused` and `frame.duplicates` per attachment in `bitmeadow_imports` |
 | Frame copies and live scheduling | `--trace --filter 'aRecordingHoldsEveryFrameKittyTilesThrough\|inputPresentationAndCapture'`. A recording of every frame costs the output no refresh. Correctness tests use bounded waits and injected times in `PresentationGridTests`, never wall-clock budgets |
 
 ### Wayland protocol measurements
@@ -285,7 +285,7 @@ The Swift server is the production baseline. The comparison with
 libwayland-server is closed. Investigate a reproducible stall, missed
 deadline or resource regression on the Swift server with the affected
 workload. Run `benchmark.wayland.linux-x86_64` into a fresh directory
-below `.nucleus/wayland-reference/` and keep the executable tree, task
+below `.bitmeadow/wayland-reference/` and keep the executable tree, task
 inputs and results together. The driver runs the production handlers on
 one pinned thread against one socketpair client. Its batches are sync,
 32-region churn, input, descriptors, 16 registries, SHM import and

@@ -2,7 +2,7 @@
 ///
 /// This deliberately does not reuse a Wayland protocol record. The runtime
 /// projects whichever compositor protocol supplies the desktop model into this
-/// value, and product views remain ordinary Swift/NucleusUI consumers.
+/// value, and product views remain ordinary Swift/BitmeadowUI consumers.
 package struct ShellWindowSnapshot: Identifiable, Sendable, Equatable {
     package let id: UInt64
     package var title: String

@@ -1,7 +1,7 @@
 import Dispatch
 @unsafe import Glibc
 @unsafe import CompositorXcbC
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 package enum XwaylandObservation: Sendable {
     case queueDepth(Int)
@@ -195,7 +195,7 @@ final class XIO {
         guard let channel = XChannel(fd, observe: observe) else { close(fd); return nil }
         self.channel = channel
         // The first command is setup. Events cannot arrive before its ack.
-        DispatchQueue(label: "org.nucleus.xwayland").async { [weak self] in
+        DispatchQueue(label: "cloud.bitmeadow.xwayland").async { [weak self] in
             channel.run(
                 fd, ready: { [weak self] in self?.ready?($0) },
                 event: { [weak self] in self?.event?($0) })

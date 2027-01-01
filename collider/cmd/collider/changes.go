@@ -81,7 +81,7 @@ func changesCommand() *cobra.Command {
 			if err := archive.Extract(args[0], candidate); err != nil {
 				return err
 			}
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			message, err := past.git(ctx, "log", "-1", "--format=%B", result.Follows)
 			if err != nil {
 				return fmt.Errorf("read the message of %s: %w", result.Follows, err)

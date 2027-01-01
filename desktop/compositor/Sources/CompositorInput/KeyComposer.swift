@@ -4,7 +4,7 @@
 
 import CompositorInputC
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 @MainActor
 @safe package final class KeyComposer {
@@ -40,7 +40,7 @@ import NucleusDiagnostics
                 context, locale, XKB_COMPOSE_COMPILE_NO_FLAGS)
         else {
             unsafe xkb_context_unref(context)
-            NucleusLogger(subsystem: "input").warning("no compose sequences for \(locale)")
+            BitmeadowLogger(subsystem: "input").warning("no compose sequences for \(locale)")
             return nil
         }
         guard let state = unsafe xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS) else {

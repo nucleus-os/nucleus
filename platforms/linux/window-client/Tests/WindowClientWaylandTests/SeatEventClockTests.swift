@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusWindowClientWayland
+@testable import BitmeadowWindowClientWayland
 
 @Suite struct SeatEventClockTests {
     private static let second: UInt64 = 1_000_000_000

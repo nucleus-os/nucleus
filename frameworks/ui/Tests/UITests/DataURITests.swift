@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// `data:` URIs, which applications put in icon fields where a path is expected.
 @Suite(.uiContext) struct DataURITests {

@@ -38,7 +38,7 @@ type generatorPackage struct{ root, manifest string }
 // which the generation and the package's tests share. It rewrites only what
 // changed, so SwiftPM rebuilds only that.
 func stageGenerator(ctx context.Context, env *task.Env) (generatorPackage, error) {
-	root := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "wayland-generator")
+	root := filepath.Join(env.Workspace, ".bitmeadow", "swiftpm", "wayland-generator")
 	staged := generatorPackage{root: root, manifest: filepath.Join(root, "generator")}
 	sources, err := identity.GitSources(ctx, env.Workspace, []string{Generator})
 	if err != nil {

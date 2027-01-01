@@ -1,12 +1,12 @@
 import CompositorDrmC
 internal import DmaBufLayout
 import Drm
-internal import NucleusRendering
+internal import BitmeadowRendering
 import FrameExecution
 import Foundation
 import Glibc
 @testable import RenderModel
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import CompositorRendererLinux
@@ -27,7 +27,7 @@ import Testing
         DRMScanoutPresenter, RetainedTreeStore, ConnectedOutput
     ) {
         let displayNode = try requireValue(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         let (presenter, store) = try await makePresenter(on: [displayNode])
         #expect(presenter.displays[0]?.copiesFrames == true, "vkms is not the GPU's own display")
@@ -533,7 +533,7 @@ import Testing
     /// another output's.
     @Test func gpuDRM_anOutputAwaitingItsFlipHoldsUpNoOther() async throws {
         let displayNode = try requireValue(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         let (presenter, store) = try await makePresenter(on: [displayNode])
         let ids = try await attachOutputs(of: presenter).map(\.id)
@@ -883,7 +883,7 @@ import Testing
     /// in one pass.
     @Test func gpuDRM_oneRendererDrivesTwoDisplayDevices() async throws {
         let laneNode = try requireValue(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         let cards =
             (try? FileManager.default.contentsOfDirectory(
@@ -1111,7 +1111,7 @@ import Testing
     @Test(arguments: [DrmFourcc.nv12, DrmFourcc.p010])
     func gpuDRM_aPlaneDecodesVideoAsItsClientDeclares(_ format: UInt32) async throws {
         let path = try requireValue(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_DISPLAY_NODE"],
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_DISPLAY_NODE"],
             "the lane provisions no virtual display")
         let (presenter, store) = try await makePresenter(on: [path])
         let output = try await attachOutput(of: presenter)

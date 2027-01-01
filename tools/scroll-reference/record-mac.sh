@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 app="$work/ScrollRecorder.app"
 mkdir -p "$app/Contents/MacOS"
 plutil -create xml1 "$app/Contents/Info.plist"
-plutil -insert CFBundleIdentifier -string dev.nucleus.scrollrecorder "$app/Contents/Info.plist"
+plutil -insert CFBundleIdentifier -string cloud.bitmeadow.scrollrecorder "$app/Contents/Info.plist"
 plutil -insert CFBundleExecutable -string ScrollRecorder "$app/Contents/Info.plist"
 plutil -insert NSHighResolutionCapable -bool true "$app/Contents/Info.plist"
 xcrun swiftc -O -swift-version 5 "$source/Mac/main.swift" -o "$app/Contents/MacOS/ScrollRecorder" || exit 1

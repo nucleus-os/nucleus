@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// One output's retained wallpaper hierarchy.
 @MainActor

@@ -1,6 +1,6 @@
-internal import NucleusConfig
-import NucleusDiagnostics
-internal import NucleusSessionProtocol
+internal import BitmeadowConfig
+import BitmeadowDiagnostics
+internal import BitmeadowSessionProtocol
 
 extension CompositorRuntime {
     func installShellPolicyPublication() {
@@ -47,7 +47,7 @@ extension CompositorRuntime {
             logRuntime("shell session: installed policy generation")
         } catch {
             // The supervisor relaunches a shell whose attachment failed.
-            NucleusLogger(subsystem: "compositor-runtime").warning(
+            BitmeadowLogger(subsystem: "compositor-runtime").warning(
                 "shell policy attachment failed: \(error)")
             revokeShellSession()
         }

@@ -17,11 +17,11 @@ struct FrameLoopTests {
     /// wakes it, as a spring's invisible last steps did at 120 Hz. The
     /// renderer decides what is new, so this runs on a render node.
     @Test func gpuDRM_anAnimationThatDrawsNothingNewKeepsTheLoopAwakeUntilItEnds() throws {
-        guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+        guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
         else {
             try Test.cancel(
-                "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
             )
         }
         let fixture = try #require(

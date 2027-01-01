@@ -117,7 +117,7 @@ package struct XCursor: Sendable {
         wmWindow = wid
         changeProperty8(
             window: wid, property: atoms[._NET_WM_NAME], type: atoms[.UTF8_STRING],
-            bytes: Array("Nucleus".utf8))
+            bytes: Array("Bitmeadow".utf8))
     }
 
     private func enableCompositeRedirect() {
@@ -139,7 +139,7 @@ package struct XCursor: Sendable {
         }
         changeProperty8(
             window: wmWindow, property: atoms[._NET_WM_NAME], type: atoms[.UTF8_STRING],
-            bytes: Array("Nucleus".utf8))
+            bytes: Array("Bitmeadow".utf8))
 
         let supported: [xcb_atom_t] = [
             atoms[._NET_ACTIVE_WINDOW], atoms[._NET_SUPPORTING_WM_CHECK],
@@ -169,7 +169,7 @@ package struct XCursor: Sendable {
         }
         unsafe free(verReply)
         var present: UInt8 = 0
-        let base = unsafe nucleus_xcb_xfixes_event_base(conn, &present)
+        let base = unsafe bitmeadow_xcb_xfixes_event_base(conn, &present)
         guard present != 0 else {
             return
         }

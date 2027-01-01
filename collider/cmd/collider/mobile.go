@@ -103,13 +103,13 @@ func developmentTeam(data []byte) (string, error) {
 
 func stageMobile(cmd *cobra.Command, device string, check, loginSession, client, simulator bool) error {
 	ctx := cmd.Context()
-	root := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+	root := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 	run := func(name string, args ...string) error {
 		c := exec.CommandContext(ctx, name, args...)
 		c.Stdout, c.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 		return c.Run()
 	}
-	destination, bundle := "generic/platform=iOS", "org.nucleus.mobileprobe"
+	destination, bundle := "generic/platform=iOS", "cloud.bitmeadow.mobileprobe"
 	signing := []string{"CODE_SIGNING_ALLOWED=NO"}
 	if device != "" {
 		data, err := exec.CommandContext(ctx, "xcrun", "devicectl", "list", "devices", "--quiet", "--json-output", "-").Output()
@@ -173,7 +173,7 @@ func stageMobile(cmd *cobra.Command, device string, check, loginSession, client,
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(filepath.Join(root, ".nucleus"), "mobile-")
+	dir, err := os.MkdirTemp(filepath.Join(root, ".bitmeadow"), "mobile-")
 	if err != nil {
 		return err
 	}

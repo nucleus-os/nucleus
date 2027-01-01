@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusTextEditing
+@testable import BitmeadowTextEditing
 
 /// `SecureBytes` and the credential exit path. These exist because a Swift
 /// `String` cannot be scrubbed, so the guarantee has to live somewhere that can.

@@ -1,11 +1,11 @@
-// Win32 input to NucleusUI events. `WindowsInputState.record` reads one
+// Win32 input to BitmeadowUI events. `WindowsInputState.record` reads one
 // window message, with the pointer and keyboard state it needs, into a
 // record: the only step that touches Windows. Translation is a pure function
 // over the record.
 
 #if os(Windows)
-package import NucleusInput
-package import NucleusUI
+package import BitmeadowInput
+package import BitmeadowUI
 package import WinSDK
 
 /// What one window message says about input.
@@ -216,7 +216,7 @@ package struct WindowsInputState {
 }
 
 package enum WindowsInputTranslation {
-    /// The NucleusUI events for one record: a pointer's first move over the
+    /// The BitmeadowUI events for one record: a pointer's first move over the
     /// window enters it before it moves.
     package static func events(_ record: WindowsInputRecord) -> [Event] {
         let location = record.location
@@ -260,7 +260,7 @@ package enum WindowsInputTranslation {
             ]
         case .wheel(let vertical, let horizontal):
             // A detent away from the user scrolls content back, toward its
-            // start, which a NucleusUI scroll reports as a negative delta.
+            // start, which a BitmeadowUI scroll reports as a negative delta.
             let detentsY = -vertical
             let detentsX = horizontal
             return [

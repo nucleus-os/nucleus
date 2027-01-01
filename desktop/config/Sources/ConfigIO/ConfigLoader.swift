@@ -1,12 +1,12 @@
 import Foundation
-package import NucleusConfig
+package import BitmeadowConfig
 import ConfigSyntax
 
 /// The result of reading one configuration source.
 package enum ConfigLoadOutcome: Sendable {
     /// Usable configuration. Warnings do not block it — an ignored unknown key
     /// should not cost a user their whole desktop configuration.
-    case loaded(NucleusConfiguration, warnings: [ConfigDiagnostic])
+    case loaded(BitmeadowConfiguration, warnings: [ConfigDiagnostic])
     /// Unusable. The caller keeps whatever it already had and surfaces these.
     case failed([ConfigDiagnostic])
 }
@@ -33,9 +33,9 @@ package enum ConfigLoader {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
 
-        let part: NucleusConfigurationPart
+        let part: BitmeadowConfigurationPart
         do {
-            part = try decoder.decode(NucleusConfigurationPart.self, from: data)
+            part = try decoder.decode(BitmeadowConfigurationPart.self, from: data)
         } catch let error as DecodingError {
             return .failed([diagnostic(for: error, in: source)])
         } catch {
@@ -47,17 +47,17 @@ package enum ConfigLoader {
 
         var warnings = auditUnknownKeys(in: data)
         if let declared = part.configVersion,
-            declared > NucleusConfiguration.currentVersion
+            declared > BitmeadowConfiguration.currentVersion
         {
             warnings.append(
                 ConfigDiagnostic(
                     severity: .warning,
                     message: "config_version \(declared) is newer than this build "
-                        + "understands (\(NucleusConfiguration.currentVersion)); "
+                        + "understands (\(BitmeadowConfiguration.currentVersion)); "
                         + "unrecognized settings are ignored",
                     keyPath: ["config_version"]))
         }
-        let resolved = NucleusConfiguration.defaults.applying(part)
+        let resolved = BitmeadowConfiguration.defaults.applying(part)
         warnings.append(
             contentsOf: resolved.validate().map(ConfigDiagnostic.init))
         return .loaded(resolved, warnings: warnings)
@@ -150,7 +150,7 @@ package enum ConfigLoader {
         let decoder = JSONDecoder()
         guard
             let referenceData = try? encoder.encode(
-                NucleusConfiguration.schemaReference),
+                BitmeadowConfiguration.schemaReference),
             let reference = try? decoder.decode(
                 JSONValue.self, from: referenceData),
             let actual = try? decoder.decode(JSONValue.self, from: data)

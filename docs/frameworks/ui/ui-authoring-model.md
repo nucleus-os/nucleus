@@ -1,13 +1,13 @@
 # The UI authoring model
 
-**Invariant: NucleusUI stays retained and imperative. Views are objects a surface holds and
+**Invariant: BitmeadowUI stays retained and imperative. Views are objects a surface holds and
 mutates. A declarative layer may describe how a subtree is *built*; it never describes how it is
 *updated*, and there is no reconciler on the first-party path.**
 
 A reconciler exists in exactly one place: where a tree of UI arrives as data from outside the
 process's own code — a script runtime, a JavaScript bundle — and must be matched against retained
 views it cannot hold references to. That is a boundary property, not an authoring style, and
-NitroUI's renderer solves it over NucleusUI's retained views.
+NitroUI's renderer solves it over BitmeadowUI's retained views.
 
 ## What Noctalia actually does
 
@@ -46,11 +46,11 @@ reconciler bolted on only at the untrusted-script boundary, where nothing else w
 
 ## The decision
 
-NucleusUI keeps the AppKit shape it already has. A control is a class with properties; a surface
+BitmeadowUI keeps the AppKit shape it already has. A control is a class with properties; a surface
 holds its controls as stored properties and mutates them when its data changes. `Slider.value` is a
 settable property, not a prop diffed out of a tree.
 
-Nucleus does not build a reconciler for the native shell. The case that justifies one is already
+Bitmeadow does not build a reconciler for the native shell. The case that justifies one is already
 covered: NitroUI's renderer is precisely a reconciler over retained `View`s. If scripted plugins
 arrive later, that path is the precedent to follow, and the vocabulary to reuse is `PaintRecording` and the view tree — not a second diffing
 engine.

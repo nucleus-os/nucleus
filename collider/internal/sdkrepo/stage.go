@@ -18,7 +18,7 @@ type Staged struct {
 	Mirror string
 	// Version is the one its tag names.
 	Version string
-	// Installed are the downloads the Nucleus CLI installs, which SwiftPM
+	// Installed are the downloads the Bitmeadow CLI installs, which SwiftPM
 	// does not fetch, as files under Directory.
 	Installed []sdkformat.Asset
 	Directory string
@@ -48,7 +48,7 @@ func Stage(ctx context.Context, path, directory, cache string) (Staged, error) {
 	if staged.Version, err = Materialize(ctx, tree, repository); err != nil {
 		return Staged{}, err
 	}
-	staged.Mirror, err = fileURL(filepath.Join(repository, "nucleus-sdk.git"))
+	staged.Mirror, err = fileURL(filepath.Join(repository, "bitmeadow-sdk.git"))
 	return staged, err
 }
 

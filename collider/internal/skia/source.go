@@ -13,7 +13,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 )
 
-// Remote is the fork the gitlink pins a commit of. Its nucleus branch holds an
+// Remote is the fork the gitlink pins a commit of. Its bitmeadow branch holds an
 // upstream revision and our fixes to it.
 const Remote = "https://github.com/bitmeadowhq/skia.git"
 

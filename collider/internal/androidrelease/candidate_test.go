@@ -87,7 +87,7 @@ func TestAndroidPackage(t *testing.T) {
 		t.Fatal("accepted a descriptor for a different inner manifest")
 	}
 	write(meta, desc)
-	write(filepath.Join(bundle, "nucleus.aar"), []byte("replacement"))
+	write(filepath.Join(bundle, "bitmeadow.aar"), []byte("replacement"))
 	if err := archive.WriteZip(bundle, asset); err != nil {
 		t.Fatal(err)
 	}

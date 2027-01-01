@@ -2,7 +2,7 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 @MainActor
 extension InputDispatch {
@@ -51,7 +51,7 @@ extension InputDispatch {
             inputRouteDiagnosticsRemaining -= 1
             let source =
                 windowDriver?.windowSource(forSurfaceId: UInt32(truncatingIfNeeded: surfaceID)) ?? 0
-            NucleusLogger(subsystem: "input-route").debug(
+            BitmeadowLogger(subsystem: "input-route").debug(
                 "focus old=\(old) new=\(surfaceID) source=\(source) local=\(sx),\(sy)")
         }
         if old != 0 { seatDelivery.pointerLeave(surfaceID: old) }

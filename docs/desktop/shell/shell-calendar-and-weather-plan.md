@@ -61,7 +61,7 @@ bounded input: events, time zones, recurrence rules expanded within a
 window, exceptions and alarms. Merge the same event seen through two
 sources and keep a sealed cache.
 
-Google accounts need an OAuth client that Nucleus has registered. They are
+Google accounts need an OAuth client that Bitmeadow has registered. They are
 not part of this phase.
 
 Gate: fixture servers cover discovery, authentication failure, a changed

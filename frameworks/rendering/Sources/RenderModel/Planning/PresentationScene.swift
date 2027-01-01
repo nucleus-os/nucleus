@@ -1,7 +1,7 @@
 // The per-layer geometric lowering between the retained tree and the plan's
 // operations: world matrix, clip, visible rect and combined opacity.
 
-internal import struct NucleusGeometry.Rect
+internal import struct BitmeadowGeometry.Rect
 // MARK: - Per-layer geometric lowering
 
 /// The resolved per-layer geometry the rest of lowering consumes. Mirrors

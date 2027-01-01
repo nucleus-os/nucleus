@@ -16,7 +16,7 @@ Each looper closes its own confined Swift arena. Handwritten Surface and
 AssetManager entry points use the weak monotonic `AndroidHostRegistry`; the ID
 is never a native memory address, never reused, and never extends host lifetime.
 Kotlin owns the Android view and lifecycle integration while Swift owns retained
-Nucleus state and rendering.
+Bitmeadow state and rendering.
 
 The source migration, Gradle tasks, generated bindings, JNI library packaging,
 and registry implementation are complete. This plan owns end-to-end
@@ -47,13 +47,13 @@ exercise a missing transitive library and conflicting providers.
 
 Applications that use the SDK belong to the
 [samples](https://github.com/bitmeadowhq/samples), whose CI builds them with
-the CLI. In a signed APK of one that imports only Nucleus, expect no full
+the CLI. In a signed APK of one that imports only Bitmeadow, expect no full
 Foundation, FoundationInternationalization or `lib_FoundationICU.so`:
 SwiftJava loads FoundationEssentials. One that imports Foundation carries
 them. Keep the runtime resolver driven by ELF dependencies for both cases.
 
 For a dependency audit, inspect `.swift1_autolink_entries` and undefined
-symbols in `libNucleus.a`, then compare `assets/nucleus-runtime.json`
+symbols in `libBitmeadow.a`, then compare `assets/bitmeadow-runtime.json`
 and the compressed and uncompressed entries in each signed APK.
 The archive can request a library even when the app never uses the
 corresponding feature. Image header reads now use libc on Android and
@@ -73,8 +73,8 @@ Export the distribution candidate independently of the fixture.
 
 ```sh
 collider build android.distribution \
-  --output android.distribution:zip=.nucleus/NucleusAndroid-arm64-v8a.zip \
-  --output android.distribution:descriptor=.nucleus/NucleusAndroid.json
+  --output android.distribution:zip=.bitmeadow/BitmeadowAndroid-arm64-v8a.zip \
+  --output android.distribution:descriptor=.bitmeadow/BitmeadowAndroid.json
 ```
 
 Compare the ZIP and inner manifest digests with the descriptor. Require
@@ -85,7 +85,7 @@ For [tool provisioning](../../distribution/bitmeadow-command-line-tool-plan.md#a
 use a private cache and the exported candidate with a sample.
 Keep a JDK 17 available and omit the host Swift and Android tools from
 discovery. Confirm inspection reports missing dependencies without
-installing them. Allow network access for `nucleus doctor --platform
+installing them. Allow network access for `bitmeadow doctor --platform
 android --yes`. Repeat the command with networking disabled, then build
 Beacon offline with a fresh home and only the managed cache, application,
 candidate and host prerequisites available. The Linux x86_64 check
@@ -95,12 +95,12 @@ the candidate when delivery carries the Android descriptor.
 For the [installed CLI](../../distribution/bitmeadow-command-line-tool-plan.md#standalone-cli-distribution)
 check, pin a local Git commit containing the exported descriptor in
 the application's `Package.resolved`. Stage that commit in the SDK checkout and
-install the matching ZIP with `nucleus sdk install`. Stage only pinned
+install the matching ZIP with `bitmeadow sdk install`. Stage only pinned
 download inputs acquired on the host. Start without unpacked tools,
-Gradle state, signing keys, developer credentials or a Nucleus source
+Gradle state, signing keys, developer credentials or a Bitmeadow source
 tree. Give the offline environment a JDK 17 and access to the authorized
-ADB server through a local socket. Run `nucleus doctor --platform android --yes`
-and `nucleus run --platform android --device SERIAL --check --json`.
+ADB server through a local socket. Run `bitmeadow doctor --platform android --yes`
+and `bitmeadow run --platform android --device SERIAL --check --json`.
 Repeat the run in fresh processes after each of two asset edits.
 Keep the consumer and its home across runs. Check each packaged asset,
 installed digest, new focused process, presented buffer and retained file.
@@ -122,7 +122,7 @@ SurfaceFlinger frame timeline instead. Match a presented buffer record to
 the process ID and the current SDK activity's SurfaceView buffer layer ID.
 Reject dropped records, stale layers and changes in process or focus.
 
-On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/dev/nucleus/android/smoke/SmokeActivity.kt)'s
+On launch, compare the [smoke activity](../../../platforms/android/gradle/smoke-app/src/main/kotlin/cloud/bitmeadow/android/smoke/SmokeActivity.kt)'s
 process mappings with the runtime manifest. Count each file once across
 all mapped segments. Require one Swift core and one concurrency provider,
 one SwiftJava library, one application image and the packaged NDK libc++.
@@ -204,7 +204,7 @@ arena's retirement callback before stopping the process. The Vulkan
 audit checks each acquisition, submission and presentation separately.
 
 With explicit permission, connect a dedicated unlocked Android 17 arm64
-device, authorize ADB and set `NUCLEUS_TEST_ANDROID_SERIAL` to its serial.
+device, authorize ADB and set `BITMEADOW_TEST_ANDROID_SERIAL` to its serial.
 Run `collider test android-device.linux-x86_64` and confirm screen takeover.
 The lane requires `adb` on PATH, refuses an existing smoke package,
 injects touch and Home, and removes the package on exit. Inspect the
@@ -213,18 +213,18 @@ no screenshots. It scales the button tap using the current view density
 and requires a newer settled revision after touch.
 
 With permission to capture an unlocked test device, set
-`NUCLEUS_TEST_ANDROID_CAPTURE=1` for that command.
+`BITMEADOW_TEST_ANDROID_CAPTURE=1` for that command.
 Use a full-screen portrait fixture and silence notifications first.
 The lane takes screenshots of the whole display with Android's `screencap`
 before and after selection. It checks activity focus around each one,
 checks fixture colors and screen dimensions, and saves matched PNGs under
-`.nucleus/android-screen-*`. A Pixel 7 Pro stores Display P3 pixels, so
+`.bitmeadow/android-screen-*`. A Pixel 7 Pro stores Display P3 pixels, so
 the lane converts them to sRGB by the profile in the PNG before comparing. Review the title, coastal artwork, system indicators
 and sky switch. Screen captures can contain notifications. Keep them local.
 
 Boot a pinned headless Android 17 guest using KVM and a private ADB server.
 Check arm64 library loading and Vulkan before accepting any render result.
-Install the smoke APK, create and resize the Nucleus view, exercise
+Install the smoke APK, create and resize the Bitmeadow view, exercise
 generated API calls, Surface replacement,
 AssetManager access, pause/resume, process recreation, and repeated teardown.
 
@@ -257,16 +257,16 @@ Require fresh evidence after each stage marker on the same view and PID.
 ### Physical presentation
 
 For the confirmed physical lane above, put Perfetto v59.1
-`trace_processor` on PATH and set `NUCLEUS_TEST_ANDROID_PERFETTO=1`.
+`trace_processor` on PATH and set `BITMEADOW_TEST_ANDROID_PERFETTO=1`.
 Keep screen recording off. Record display mode, GPU, scanout, clock
 policy, thermal state and load. The lane streams five seconds of system
 tracing over ADB on each launch before input. Traces include system
 process and scheduling activity. Keep the private trace and CSV under
-`.nucleus/android-profile-*` local.
+`.bitmeadow/android-profile-*` local.
 
 Leave refresh selection to Android. Compare consecutive SurfaceView
 present fences to the median SurfaceFlinger vsync interval within the
-overlap with complete Nucleus render callbacks and scheduler coverage.
+overlap with complete Bitmeadow render callbacks and scheduler coverage.
 An interval above one
 and a half periods indicates a possible skipped refresh. Investigate
 changes of mode separately. Reject missing tracks and lost data.
@@ -274,7 +274,7 @@ Scheduled CPU time is the intersection of the render callback with
 its thread's running intervals. Wall time includes waits. SurfaceFlinger's
 GPU track measures buffer queue to acquire fence, including waits.
 The reference presenter publishes the frame's Vulkan timestamp duration
-as `Nucleus.gpu_ns` when the submission completes. The counter's timestamp
+as `Bitmeadow.gpu_ns` when the submission completes. The counter's timestamp
 records observation, so do not assign the value to the callback reading
 it. Allow the two in-flight slots at the ends of the trace window.
 These separate distributions cannot be added to infer latency.
@@ -310,7 +310,7 @@ timestamp queries around its submitted work. They can overlap work on the CPU. R
 cadence after changing callback scheduling or submission behavior.
 
 For device diagnosis, follow the app's SurfaceView layer separately
-from the activity window. Correlate the Nucleus Render thread with
+from the activity window. Correlate the Bitmeadow Render thread with
 BufferQueue, fences and SurfaceFlinger activity in Perfetto. Check which
 tracks the device exposes before interpreting a capture. A queue depth
 alone cannot establish latency or a missed frame. See the Android
@@ -328,7 +328,7 @@ at instance creation. The layer stays out of the library, the ordinary
 smoke APK and device settings. Read the report after device teardown.
 Require zero errors after the interrupted submission and recovery on
 both animated views, including replacement, rotation and close. Inspect
-the smoke process's `NucleusVulkan` log on failure. Run profiling separately.
+the smoke process's `BitmeadowVulkan` log on failure. Run profiling separately.
 
 Both launches retired six devices each without errors. Each launch
 reported one performance advisory when the presentation engine rotated
@@ -382,7 +382,7 @@ Implement it in this order.
 4. Return structured JSON and meaningful exit codes without requiring
    an interactive terminal. Capture a PNG, viewport and density, current
    target and presentation counters, and app-scoped logs since the last
-   step under `.nucleus/`. Return artifact paths on failure. Support
+   step under `.bitmeadow/`. Return artifact paths on failure. Support
    pixel probes and region comparisons with a diff image. Expose native
    scene semantics when available because a SurfaceView alone cannot
    describe the controls it draws.

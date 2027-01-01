@@ -1,0 +1,11 @@
+# Connector INDEX of the running bitmeadow-test-SEAT-CONNECTORS vkms device, as
+# instance SEAT-CONNECTORS-INDEX, unplugged for Bitmeadow session tests. Starting it
+# disconnects the connector; stopping it connects it again.
+[Unit]
+Description=Unplugged connector of a vkms device for Bitmeadow session tests (%i)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/bitmeadow-vkms-device unplug %i
+ExecStop=/usr/local/libexec/bitmeadow-vkms-device plug %i

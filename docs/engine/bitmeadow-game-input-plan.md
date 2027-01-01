@@ -1,21 +1,21 @@
-# Nucleus game input plan
+# Bitmeadow game input plan
 
 Status: active. Phases 1 and 2 follow Phase 2 of the
 [Linux application host plan](../platforms/linux/linux-app-host-plan.md). Phase 3 follows
 Phases 5 and 8 of the [NitroUI platform plan](../frameworks/nitro-ui/nitro-ui-platform-plan.md),
 whose focusable views a controller navigates and whose Worklets runtimes read
 controllers and pointer movement on an engine's render thread, and Phase 4 of
-the [NucleusUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
+the [BitmeadowUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
 whose fullscreen windows it exposes.
 
 ## Invariant
 
 A game reads controllers, locks the pointer, and fills the screen through
-NucleusUI and the `@nucleus-os` modules over it, with no engine involved.
+BitmeadowUI and the `@bitmeadow` modules over it, with no engine involved.
 Input belongs to the platform, so a game's menus, its plain NitroUI screens,
 and an engine's frame listeners read the same devices.
 
-- **Controllers are platform input.** NucleusUI reports each connected
+- **Controllers are platform input.** BitmeadowUI reports each connected
   controller in the standard gamepad layout of the W3C Gamepad
   specification, which Linux's kernel gamepad layout and Apple's extended
   gamepad profile both map onto: face and shoulder buttons, analog triggers,
@@ -71,7 +71,7 @@ user qualifies an Xbox controller and a DualSense on both hosts.
   window receives relative motion until the application unlocks it or the
   window loses focus. On Linux this is `zwp_pointer_constraints_v1`'s locked
   pointer with `zwp_relative_pointer_v1`'s unaccelerated motion, which the
-  Nucleus compositor already implements. On macOS the host detaches the
+  Bitmeadow compositor already implements. On macOS the host detaches the
   cursor with `CGAssociateMouseAndMouseCursorPosition` and reads `NSEvent`'s
   deltas.
 - **Ordering.** Follow the [seat input rules](../desktop/desktop-handoff-qualification.md#input-acquisition).
@@ -97,8 +97,8 @@ event stream within each generation.
 
 ## Phase 3 — Reach input from JavaScript
 
-`@nucleus-os/input` exposes this plan's input as Nitro objects, and
-`@nucleus-os/window` gains fullscreen:
+`@bitmeadow/input` exposes this plan's input as Nitro objects, and
+`@bitmeadow/window` gains fullscreen:
 
 - **Controllers.** `GameControllers` lists the connected controllers and
   reports connection and disconnection. A controller is a hybrid object whose

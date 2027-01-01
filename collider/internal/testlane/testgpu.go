@@ -13,7 +13,7 @@ import (
 
 // testGPUVariable names the DRM render node of the GPU tests use, or a link
 // to it, overriding the one testGPU picks.
-const testGPUVariable = "NUCLEUS_TEST_DRM_RENDER_NODE"
+const testGPUVariable = "BITMEADOW_TEST_DRM_RENDER_NODE"
 
 // gpu is the GPU a machine's tests render on: its DRM render node and the
 // PCI device ID Vulkan reports for it.

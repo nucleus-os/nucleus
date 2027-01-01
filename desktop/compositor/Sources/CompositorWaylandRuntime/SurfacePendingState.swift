@@ -1,7 +1,7 @@
 import CompositorServer
 import CompositorServerTypes
-import NucleusGraphics
-import NucleusWindowing
+import BitmeadowGraphics
+import BitmeadowWindowing
 import WaylandServer
 import WaylandServerDispatch
 

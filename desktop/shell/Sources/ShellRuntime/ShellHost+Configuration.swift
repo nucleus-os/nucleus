@@ -1,5 +1,5 @@
-internal import NucleusSessionProtocol
-internal import NucleusWindowClientWayland
+internal import BitmeadowSessionProtocol
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 extension ShellHost {
@@ -16,7 +16,7 @@ extension ShellHost {
                 let projection = publication.shellConfiguration
             else {
                 Self.log.warning(
-                    "nucleus-shell: unexpected configuration publication")
+                    "bitmeadow-shell: unexpected configuration publication")
                 return
             }
             if publication.epoch == configurationEpoch {
@@ -41,7 +41,7 @@ extension ShellHost {
             try configurationChannel.acknowledge(publication)
         } catch {
             Self.log.error(
-                "nucleus-shell: configuration subscription failed: \(error)")
+                "bitmeadow-shell: configuration subscription failed: \(error)")
         }
     }
 
@@ -55,7 +55,7 @@ extension ShellHost {
                         cursorTheme: liveConfiguration.cursorTheme))
             } catch {
                 Self.log.error(
-                    "nucleus-shell: cursor preference publication failed: \(error)")
+                    "bitmeadow-shell: cursor preference publication failed: \(error)")
                 running = false
             }
         }
@@ -67,7 +67,7 @@ extension ShellHost {
         guard liveConfiguration.idleTimeoutSeconds > 0,
             liveConfiguration.idleTimeoutSeconds
                 <= UInt32.max / 1000,
-            let notification = NucleusDesktopIdleNotification(
+            let notification = BitmeadowDesktopIdleNotification(
                 client: client,
                 timeoutMilliseconds:
                     liveConfiguration.idleTimeoutSeconds * 1000)
@@ -100,7 +100,7 @@ extension ShellHost {
                 ? ""
                 : diagnostic.keyPath.joined(separator: ".") + ": "
             Self.log.warning(
-                "nucleus-shell: config: \(path)\(diagnostic.message)")
+                "bitmeadow-shell: config: \(path)\(diagnostic.message)")
         }
     }
 }

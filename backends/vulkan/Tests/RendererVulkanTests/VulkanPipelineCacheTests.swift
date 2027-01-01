@@ -28,7 +28,7 @@ import Glibc
 
     /// An empty cache directory.
     private static func directory() throws -> VulkanPipelineCache {
-        var template = Array("/tmp/nucleus-pipeline-source-XXXXXX".utf8CString)
+        var template = Array("/tmp/bitmeadow-pipeline-source-XXXXXX".utf8CString)
         let made = template.withUnsafeMutableBufferPointer { buffer in
             unsafe buffer.baseAddress.flatMap { unsafe mkdtemp($0) }.map {
                 unsafe String(cString: $0)

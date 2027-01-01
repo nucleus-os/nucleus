@@ -1,7 +1,7 @@
-internal import NucleusGeometry
-package import NucleusAnimation
-package import NucleusComposition
-package import NucleusGraphics
+internal import BitmeadowGeometry
+package import BitmeadowAnimation
+package import BitmeadowComposition
+package import BitmeadowGraphics
 
 package struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
     package var rawValue: UInt64
@@ -13,12 +13,12 @@ package struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
 
 // Values that pass unchanged through authoring and commit use the shared leaf
 // vocabulary. Producer-owned composites remain in Layers.
-package typealias LayerKind = NucleusComposition.LayerKind
-package typealias LayerRole = NucleusComposition.LayerRole
-package typealias ActionPolicy = NucleusComposition.ActionPolicy
-package typealias ForegroundVibrancyMode = NucleusComposition.ForegroundVibrancyMode
-package typealias AutoresizingMask = NucleusComposition.AutoresizingMask
-package typealias LayerResizing = NucleusComposition.LayerResizing
+package typealias LayerKind = BitmeadowComposition.LayerKind
+package typealias LayerRole = BitmeadowComposition.LayerRole
+package typealias ActionPolicy = BitmeadowComposition.ActionPolicy
+package typealias ForegroundVibrancyMode = BitmeadowComposition.ForegroundVibrancyMode
+package typealias AutoresizingMask = BitmeadowComposition.AutoresizingMask
+package typealias LayerResizing = BitmeadowComposition.LayerResizing
 
 package struct LayerDescriptor: Sendable, Equatable {
     package var kind: LayerKind

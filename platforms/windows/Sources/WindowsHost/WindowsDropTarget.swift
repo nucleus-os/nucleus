@@ -5,7 +5,7 @@
 // content types when it enters and reads the chosen one when it drops.
 
 #if os(Windows)
-import NucleusUI
+import BitmeadowUI
 import WindowsCOM
 import WindowsTranslation
 import WindowsUI

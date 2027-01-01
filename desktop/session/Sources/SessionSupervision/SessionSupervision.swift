@@ -1,10 +1,10 @@
 import Foundation
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxDBus
 import LinuxReactor
 import LinuxSessionC
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 /// Run a session, then exit with its status.
 ///
@@ -21,7 +21,7 @@ import NucleusSessionProtocol
 /// every later thread inherits the mask.
 @MainActor
 package func runSession(_ options: SessionOptions, executableDirectory: String) -> Never {
-    let log = NucleusLogger(subsystem: "session")
+    let log = BitmeadowLogger(subsystem: "session")
     let status = SessionStatusPublisher(path: options.statusFile)
     func fail(_ reason: SessionFailureReason, _ error: any Error) -> Never {
         log.error("\(error)")
@@ -38,7 +38,7 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
     do {
         do {
             manager = try SystemdUserManager()
-            let ownProcess = nucleus_session_pidfd_open(getpid())
+            let ownProcess = bitmeadow_session_pidfd_open(getpid())
             guard ownProcess >= 0 else {
                 throw SessionLaunchFailure("opening this process's pidfd failed: errno \(errno)")
             }
@@ -47,7 +47,7 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
                 let unit = try manager.unit(ofProcess: ownProcess)
                 if try manager.isDelegated(unit) {
                     delegatedUnit = unit
-                } else if unit.name.hasPrefix("nucleus-session-") {
+                } else if unit.name.hasPrefix("bitmeadow-session-") {
                     // A session service the manager did not delegate would
                     // launch itself again without end.
                     fail(
@@ -106,18 +106,18 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
 }
 
 /// The ID the launched session runs under, as ``SessionEnvironment`` derives
-/// it: `NUCLEUS_SESSION_ID`, the supplied runtime directory's name, or this
+/// it: `BITMEADOW_SESSION_ID`, the supplied runtime directory's name, or this
 /// process's ID. It names the session's unit, so it is restricted to the
 /// characters a unit name carries unescaped.
 private func launchedSessionID() throws -> String {
     let environment = ProcessInfo.processInfo.environment
-    let suppliedRuntime = environment["NUCLEUS_SESSION_RUNTIME_DIR"].map {
+    let suppliedRuntime = environment["BITMEADOW_SESSION_RUNTIME_DIR"].map {
         ($0 as NSString).lastPathComponent
     }
     let sessionID =
-        environment["NUCLEUS_SESSION_ID"]
+        environment["BITMEADOW_SESSION_ID"]
         ?? suppliedRuntime.flatMap {
-            $0.hasPrefix("nucleus-") ? String($0.dropFirst("nucleus-".count)) : nil
+            $0.hasPrefix("bitmeadow-") ? String($0.dropFirst("bitmeadow-".count)) : nil
         }
         ?? String(getpid())
     let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")

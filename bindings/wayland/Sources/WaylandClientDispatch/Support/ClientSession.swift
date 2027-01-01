@@ -1,6 +1,6 @@
 #if os(Linux)
 import Glibc
-import NucleusSynchronization
+import BitmeadowSynchronization
 import WaylandClientC
 
 typealias Request = @Sendable (NativeClient) throws(WaylandProxyError) -> Void

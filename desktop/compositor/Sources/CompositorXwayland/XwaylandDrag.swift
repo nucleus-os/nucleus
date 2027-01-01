@@ -178,7 +178,7 @@ enum XdndMessage {
                 UInt16(XCB_WINDOW_CLASS_INPUT_ONLY.rawValue), 0,
                 XCB_CW_OVERRIDE_REDIRECT.rawValue, &values)
             // Chrome finds only windows that have a name.
-            let name = "Nucleus"
+            let name = "Bitmeadow"
             _ = unsafe xcb_change_property(
                 conn, UInt8(XCB_PROP_MODE_REPLACE.rawValue), cover,
                 xcb_atom_t(XCB_ATOM_WM_NAME.rawValue), xcb_atom_t(XCB_ATOM_STRING.rawValue), 8,

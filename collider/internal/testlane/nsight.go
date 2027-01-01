@@ -28,7 +28,7 @@ func NewNsightCapture(workspace, frame string, patterns []string, selection task
 	}
 	return &task.NsightCapture{
 		Launcher: launcher, Frame: frame,
-		Directory: filepath.Join(workspace, ".nucleus", "nsight", time.Now().UTC().Format("20060102T150405.000000000Z")),
+		Directory: filepath.Join(workspace, ".bitmeadow", "nsight", time.Now().UTC().Format("20060102T150405.000000000Z")),
 	}, nil
 }
 
@@ -55,7 +55,7 @@ func nsightAction(test task.Action, capture *task.NsightCapture) (task.Action, e
 	command := test.Command
 	// ngfx prepends its Vulkan manifests to XDG_DATA_DIRS. Supply the XDG
 	// defaults explicitly so the loader can still find the ICD and validation.
-	command.Env = append(slices.Clone(command.Env), "NUCLEUS_NSIGHT_FRAME="+capture.Frame, "XDG_DATA_DIRS=/usr/local/share:/usr/share")
+	command.Env = append(slices.Clone(command.Env), "BITMEADOW_NSIGHT_FRAME="+capture.Frame, "XDG_DATA_DIRS=/usr/local/share:/usr/share")
 	command.Args = []string{"--exe", command.Path, "--no-hud", "--no-bundle-replayer",
 		"--delimiter-graphics-capture-api", "--terminate-after-capture",
 		"--output-dir", capture.Directory, "--output-file", capture.Frame,

@@ -49,7 +49,7 @@ func mobileJob(dir, label string, args []string) []byte {
 func mobileLoginBuild(parent context.Context, dir string, args []string, log io.Writer) (err error) {
 	const launchctl = "/bin/launchctl"
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	label := "org.nucleus." + filepath.Base(dir)
+	label := "cloud.bitmeadow." + filepath.Base(dir)
 	path := filepath.Join(dir, label+".plist")
 	if err := os.WriteFile(path, mobileJob(dir, label, args), 0600); err != nil {
 		return err

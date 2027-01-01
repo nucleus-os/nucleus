@@ -295,13 +295,13 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 			t.Errorf("%s belongs to %s, want %s", name, owners[name], want)
 		}
 	}
-	for _, name := range []string{"framework.NucleusUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
+	for _, name := range []string{"framework.BitmeadowUI.sdk.windows-x86_64", "sdk.slice.windows", "sdk.surface.windows-x86_64", "sdk.release-check.windows-x86_64"} {
 		if owners[name] != "windows" {
 			t.Errorf("%s belongs to %s, want the Windows job", name, owners[name])
 		}
 	}
-	if got := owners["framework.NucleusUI.release.windows-x86_64"]; got != "windows" {
-		t.Errorf("Windows release NucleusUI belongs to %s, want the Windows job", got)
+	if got := owners["framework.BitmeadowUI.release.windows-x86_64"]; got != "windows" {
+		t.Errorf("Windows release BitmeadowUI belongs to %s, want the Windows job", got)
 	}
 }
 

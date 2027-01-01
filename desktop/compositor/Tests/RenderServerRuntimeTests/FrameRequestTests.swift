@@ -2,7 +2,7 @@ import CompositorRenderRuntime
 import CompositorServer
 import CompositorServerTypes
 @testable import CompositorWaylandRuntime
-import NucleusGraphics
+import BitmeadowGraphics
 import RenderModel
 @testable import RenderServerRuntime
 import RenderServerTestSupport

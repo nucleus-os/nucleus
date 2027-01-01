@@ -116,17 +116,17 @@ function observeDrawing(name) {
             write.apply(console, values)
         }
     }
-    globalThis.nucleusReport = failures => {
+    globalThis.bitmeadowReport = failures => {
         if (sent) return
         sent = true
         const type = failures ? "text/plain" : "application/octet-stream"
         const body = failures && [failures, "The page's last output:", ...lines].join("\n")
         fetch(report, { method: "POST", headers: { "Content-Type": type }, body })
     }
-    window.addEventListener("error", event => nucleusReport(event.error?.stack || event.message || "Script failed to load"))
-    window.addEventListener("unhandledrejection", event => nucleusReport(event.reason?.stack ?? String(event.reason)))
+    window.addEventListener("error", event => bitmeadowReport(event.error?.stack || event.message || "Script failed to load"))
+    window.addEventListener("unhandledrejection", event => bitmeadowReport(event.reason?.stack ?? String(event.reason)))
     const status = document.querySelector("aside")
     new MutationObserver(() => {
-        if (!status.hidden && status.textContent.startsWith("Could not")) nucleusReport(status.textContent)
+        if (!status.hidden && status.textContent.startsWith("Could not")) bitmeadowReport(status.textContent)
     }).observe(status, { attributes: true, childList: true, subtree: true })
 })()

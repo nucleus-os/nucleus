@@ -1,6 +1,6 @@
 @testable import RenderModel
 import SkiaGraphiteBridge
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 @testable import Renderer
@@ -22,10 +22,10 @@ private enum PaintFixtureResources {
     scaleY: Float = 1,
     resources: PaintFixtureResources = .none
 ) -> [UInt8] {
-    let surface = unsafe nucleus.skia.makeRasterSurface(width, height)
+    let surface = unsafe bitmeadow.skia.makeRasterSurface(width, height)
     guard unsafe surface.isValid() else { return [] }
     let canvas = unsafe surface.getCanvas()
-    var clear = nucleus.skia.Color()
+    var clear = bitmeadow.skia.Color()
     clear.r = 0
     clear.g = 0
     clear.b = 0
@@ -39,8 +39,8 @@ private enum PaintFixtureResources {
             scaleX: scaleX, scaleY: scaleY,
             resolveImage: { _ in nil }, resolveEffect: { _ in nil })
     case .redImage(let handle):
-        let imageSurface = unsafe nucleus.skia.makeRasterSurface(2, 2)
-        var red = nucleus.skia.Color()
+        let imageSurface = unsafe bitmeadow.skia.makeRasterSurface(2, 2)
+        var red = bitmeadow.skia.Color()
         red.r = 1
         red.a = 1
         unsafe imageSurface.getCanvas().clear(red)
@@ -54,7 +54,7 @@ private enum PaintFixtureResources {
             resolveEffect: { _ in nil })
     case .runtimeEffect(let handle, let source):
         let sourceBytes = Array(source.utf8)
-        let effect = nucleus.skia.makeRuntimeEffect(sourceBytes.span)
+        let effect = bitmeadow.skia.makeRuntimeEffect(sourceBytes.span)
         unsafe PaintRasterizer.draw(
             commands: commands, payload: payload, onto: canvas,
             scaleX: scaleX, scaleY: scaleY,
@@ -162,8 +162,8 @@ private enum PaintFixtureResources {
                 of: .init(commands: [], width: 5, height: 5), width: 8, height: 8, scale: 1.5))
 
         func draw(_ commands: [PaintCommand]) -> [UInt8] {
-            let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
-            var black = nucleus.skia.Color()
+            let surface = unsafe bitmeadow.skia.makeRasterSurface(8, 8)
+            var black = bitmeadow.skia.Color()
             black.a = 1
             unsafe surface.getCanvas().clear(black)
             unsafe PaintRasterizer.draw(
@@ -197,16 +197,16 @@ private enum PaintFixtureResources {
             PaintEdges(
                 of: .init(commands: [], width: length, height: length), width: Int32(side),
                 height: Int32(side), scale: Double(scale)))
-        let imageSurface = unsafe nucleus.skia.makeRasterSurface(2, 2)
-        var opaque = nucleus.skia.Color()
+        let imageSurface = unsafe bitmeadow.skia.makeRasterSurface(2, 2)
+        var opaque = bitmeadow.skia.Color()
         (opaque.r, opaque.g, opaque.b, opaque.a) = (1, 1, 1, 1)
         unsafe imageSurface.getCanvas().clear(opaque)
         let image = unsafe imageSurface.snapshotImage()
 
         /// Which pixels `commands` cover.
         func cover(_ commands: [PaintCommand], _ payload: [UInt8] = []) throws -> [[Bool]] {
-            let surface = unsafe nucleus.skia.makeRasterSurface(Int32(side), Int32(side))
-            var black = nucleus.skia.Color()
+            let surface = unsafe bitmeadow.skia.makeRasterSurface(Int32(side), Int32(side))
+            var black = bitmeadow.skia.Color()
             black.a = 1
             unsafe surface.getCanvas().clear(black)
             unsafe PaintRasterizer.draw(
@@ -680,13 +680,13 @@ private enum PaintFixtureResources {
             kind: .rect, x: 0, y: 0, w: 8, h: 8, color: Color(r: 1, g: 1, b: 1, a: 1))
 
         for unbalanced in [[clip], [save, clip], [save, save, clip], [restore, restore, clip]] {
-            let surface = unsafe nucleus.skia.makeRasterSurface(8, 8)
+            let surface = unsafe bitmeadow.skia.makeRasterSurface(8, 8)
             let canvas = unsafe surface.getCanvas()
-            var black = nucleus.skia.Color()
+            var black = bitmeadow.skia.Color()
             black.a = 1
             unsafe canvas.clear(black)
             unsafe canvas.save()
-            unsafe canvas.clipRect(nucleus.skia.RectF(x: 0, y: 0, width: 6, height: 8), false)
+            unsafe canvas.clipRect(bitmeadow.skia.RectF(x: 0, y: 0, width: 6, height: 8), false)
             for commands in [unbalanced, [fill]] {
                 unsafe PaintRasterizer.draw(
                     commands: commands, payload: payload, onto: canvas, scaleX: 1, scaleY: 1,

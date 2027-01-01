@@ -26,7 +26,7 @@ package final class SystemdUserManager {
 
     /// A unit of the manager.
     package struct Unit: Sendable, Equatable {
-        /// The unit's name, such as `nucleus-session-2.service`.
+        /// The unit's name, such as `bitmeadow-session-2.service`.
         package var name: String
         /// The unit's object path on the manager.
         package var path: String

@@ -1,6 +1,6 @@
 import Foundation
 import Glibc
-import NucleusConfig
+import BitmeadowConfig
 import ControlProtocol
 import SessionTestSupport
 import Testing
@@ -20,7 +20,7 @@ extension SessionTests {
             let fixture = products.appendingPathComponent("SessionFixture")
             try await TestSession.run(shell: fixture.path) { session in
                 #expect(session.processID(of: "SessionFixture") != nil)
-                #expect(session.processID(of: "NucleusShell") == nil)
+                #expect(session.processID(of: "BitmeadowShell") == nil)
                 let app = try session.launch(
                     products.appendingPathComponent("LinuxHostFixtureApp").path)
                 let window = try await session.awaitWindow {
@@ -32,20 +32,21 @@ extension SessionTests {
                     try await Task.sleep(for: .milliseconds(20))
                 }
                 #expect(app.log.contains("thread main window first"), "\(app.log)")
-                #expect(session.processID(of: "NucleusShell") == nil)
+                #expect(session.processID(of: "BitmeadowShell") == nil)
             }
         }
 
         @Test func aMissingSelectionRecoversWithTheInstalledNativeShell() async throws {
-            try await TestSession.run(shell: "/nonexistent/nucleus-test/MissingShell") { session in
-                #expect(session.processID(of: "NucleusShell") != nil)
-                #expect(session.processID(of: "NucleusCompositor") != nil)
+            try await TestSession.run(shell: "/nonexistent/bitmeadow-test/MissingShell") {
+                session in
+                #expect(session.processID(of: "BitmeadowShell") != nil)
+                #expect(session.processID(of: "BitmeadowCompositor") != nil)
             }
         }
 
         /// Before anything is launched, the supervisor's children are the
         /// session bus, the accessibility bus, the compositor, and the shell,
-        /// and no other Nucleus program runs; each bus starts the services
+        /// and no other Bitmeadow program runs; each bus starts the services
         /// asked of it.
         @Test func theSupervisorRunsTheBusesTheCompositorAndTheShell() async throws {
             try await TestSession.run { session in
@@ -55,12 +56,12 @@ extension SessionTests {
                 let children = Self.children(of: supervisor).filter { $0.name != "(sd-pam)" }
                 #expect(
                     children.map(\.name).sorted()
-                        == ["NucleusComposit", "NucleusShell", "dbus-daemon", "dbus-daemon"],
+                        == ["BitmeadowComposit", "BitmeadowShell", "dbus-daemon", "dbus-daemon"],
                     "the supervisor's children: \(children)")
                 let others = session.sessionProcesses.filter {
                     $0 != supervisor && !children.map(\.pid).contains($0)
-                }.map(Self.name(of:)).filter { $0.lowercased().hasPrefix("nucleus") }
-                #expect(others.isEmpty, "more Nucleus programs: \(others)")
+                }.map(Self.name(of:)).filter { $0.lowercased().hasPrefix("bitmeadow") }
+                #expect(others.isEmpty, "more Bitmeadow programs: \(others)")
             }
         }
 
@@ -88,7 +89,7 @@ extension SessionTests {
                 let membership = try String(
                     contentsOfFile: "/proc/\(found)/cgroup", encoding: .utf8)
                 #expect(
-                    membership.contains("/app-graphical.slice/app-nucleus-sh@"),
+                    membership.contains("/app-graphical.slice/app-bitmeadow-sh@"),
                     "the helper's cgroup: \(membership)")
             }
             if let helper {
@@ -101,7 +102,7 @@ extension SessionTests {
         /// contract requires: `nucomp session --validate` passes in it.
         @Test func aLaunchedProgramValidatesTheSessionContract() async throws {
             let file = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-validate-\(UUID().uuidString)")
+                .appendingPathComponent("bitmeadow-validate-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
             try await TestSession.run { session in
                 let nucomp = session.runtimePrefix + "/bin/nucomp"
@@ -129,7 +130,7 @@ extension SessionTests {
         @Test func theShellIdlesOnceSettled() async throws {
             try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
-                let shell = try #require(session.processID(of: "NucleusShell"))
+                let shell = try #require(session.processID(of: "BitmeadowShell"))
                 try await session.awaitQuiet(output, quiet: 1)
                 // The bar's clock redraws on each minute: the window starts
                 // with the next minute more than its length away.

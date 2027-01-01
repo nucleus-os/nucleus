@@ -2,7 +2,7 @@ internal import CompositorRendererLinux
 internal import CompositorServer
 internal import DmaBufLayout
 internal import FrameExecution
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 package import Renderer
 internal import RendererVulkan

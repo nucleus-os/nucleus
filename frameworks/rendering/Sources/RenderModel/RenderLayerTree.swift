@@ -1,6 +1,6 @@
 // Retained-layer nodes and the authoritative structural tree store.
 
-package import NucleusComposition
+package import BitmeadowComposition
 
 // MARK: - Node identity + role
 
@@ -9,9 +9,9 @@ package enum LayerId: Equatable, Sendable {
     case rasterPhase(groupId: UInt64, phaseIndex: UInt32)
 }
 
-package typealias LayerRole = NucleusComposition.LayerRole
-package typealias LayerResizing = NucleusComposition.LayerResizing
-package typealias AutoresizingMask = NucleusComposition.AutoresizingMask
+package typealias LayerRole = BitmeadowComposition.LayerRole
+package typealias LayerResizing = BitmeadowComposition.LayerResizing
+package typealias AutoresizingMask = BitmeadowComposition.AutoresizingMask
 
 // MARK: - Damage
 

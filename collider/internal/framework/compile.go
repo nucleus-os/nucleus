@@ -129,7 +129,7 @@ func (build Build) compilation(module Module) compilation {
 			}
 		}
 		if c.Kind == Library && !c.Public && !c.Client && build.Configuration.PrivateNames {
-			c.Flags = append(slices.Clone(c.Flags), "-module-abi-name", "Nucleus_"+c.Module)
+			c.Flags = append(slices.Clone(c.Flags), "-module-abi-name", "Bitmeadow_"+c.Module)
 		}
 		if c.Kind == Library && c.Package == "" && build.Configuration.Bundled {
 			c.Bundled, c.BinaryImports = true, true
@@ -230,7 +230,7 @@ func (c compilation) loaded() []compile.Import {
 func (c compilation) keyed() []compile.Import {
 	imports := c.loaded()
 	// Shipping code can inline and use layouts across modules inside
-	// Nucleus. Only the loaded modules capture these changes.
+	// Bitmeadow. Only the loaded modules capture these changes.
 	if c.program() || c.BinaryImports {
 		return imports
 	}
@@ -657,10 +657,10 @@ func (c compilation) swiftFlags(chain toolchain) []string {
 		flags = append(flags, "-sanitize="+c.Sanitizer)
 	}
 	if c.Client {
-		flags = append(flags, "-package-name", "NucleusClient", "-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures")
+		flags = append(flags, "-package-name", "BitmeadowClient", "-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures")
 	} else if c.Package == "" {
 		flags = append(flags,
-			"-package-name", "Nucleus",
+			"-package-name", "Bitmeadow",
 			"-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures",
 			// Clients in the package load a framework's package interface,
 			// which reaches its package declarations; the compiler loads it

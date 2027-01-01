@@ -141,7 +141,7 @@ summary lists the lanes it left for after merge.
 
 Gate:
 
-- A pull request that changes NucleusUI runs the macOS lanes.
+- A pull request that changes BitmeadowUI runs the macOS lanes.
 - One that changes the compositor runs the Linux lanes.
 - One that changes the Android library builds Android on the Linux role.
 - One that changes the Linux SDK slice joins those bytes into its release,

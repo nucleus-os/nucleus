@@ -14,9 +14,9 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: |
-          ~/.cache/nucleus/collider/toolchains
-          ~/Library/Caches/Nucleus/Collider/toolchains
-          ~/AppData/Local/nucleus/collider/toolchains
+          ~/.cache/bitmeadow/collider/toolchains
+          ~/Library/Caches/Bitmeadow/Collider/toolchains
+          ~/AppData/Local/bitmeadow/collider/toolchains
           ~/go/pkg/mod
         key: go-inputs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
     # Finish the shared input entry before any test or build can write to it.
@@ -28,9 +28,9 @@ runs:
       if: inputs.populate == 'true' && steps.deps.outputs.cache-hit != 'true'
       with:
         path: |
-          ~/.cache/nucleus/collider/toolchains
-          ~/Library/Caches/Nucleus/Collider/toolchains
-          ~/AppData/Local/nucleus/collider/toolchains
+          ~/.cache/bitmeadow/collider/toolchains
+          ~/Library/Caches/Bitmeadow/Collider/toolchains
+          ~/AppData/Local/bitmeadow/collider/toolchains
           ~/go/pkg/mod
         key: go-inputs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

@@ -1,7 +1,7 @@
 internal import DmaBufLayout
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import RenderModel
 import Testing
 import Vulkan

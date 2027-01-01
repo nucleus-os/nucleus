@@ -10,29 +10,29 @@
 // maps nothing.
 
 #if os(Linux)
-internal import NucleusApp
-import NucleusPresentation
-import NucleusDiagnostics
-internal import NucleusUI
-internal import NucleusWindowClientContracts
-internal import NucleusWindowClientHost
+internal import BitmeadowApp
+import BitmeadowPresentation
+import BitmeadowDiagnostics
+internal import BitmeadowUI
+internal import BitmeadowWindowClientContracts
+internal import BitmeadowWindowClientHost
 internal import WindowClientRender
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import WaylandClientDispatch
 
 @MainActor
 final class LinuxSceneController {
-    private let renderer: NucleusWindowClientRenderEngine
+    private let renderer: BitmeadowWindowClientRenderEngine
     private let onFrameRequest: () -> Void
     private let onClose: (LinuxSceneController) -> Void
     let request: ScenePresentationRequest
     let scene: WindowScene
     let window: Window
-    private let desktopWindow: NucleusDesktopWindow
+    private let desktopWindow: BitmeadowDesktopWindow
     /// The `wl_surface` the window presents: the identity seat events and
     /// text-input geometry name.
     let surfaceIdentity: UInt
-    private var renderOutput: NucleusWindowClientRenderOutput?
+    private var renderOutput: BitmeadowWindowClientRenderOutput?
     private var logicalWidth: Int32 = 800
     private var logicalHeight: Int32 = 600
     private var scale = 1.0
@@ -47,14 +47,14 @@ final class LinuxSceneController {
     /// when the scene first has work for its next frame, and `onClose` when
     /// the scene closes.
     init(
-        desktop: NucleusDesktopHost,
+        desktop: BitmeadowDesktopHost,
         request: ScenePresentationRequest,
         scene: WindowScene,
         window: Window,
         applicationID: String,
         onFrameRequest: @escaping () -> Void,
         onClose: @escaping (LinuxSceneController) -> Void
-    ) throws(NucleusDesktopWindowError) {
+    ) throws(BitmeadowDesktopWindowError) {
         renderer = desktop.renderer
         self.onFrameRequest = onFrameRequest
         self.onClose = onClose
@@ -62,7 +62,7 @@ final class LinuxSceneController {
         self.scene = scene
         self.window = window
         desktopWindow = try desktop.createWindow(
-            configuration: NucleusDesktopWindowConfiguration(
+            configuration: BitmeadowDesktopWindowConfiguration(
                 title: request.title.isEmpty ? applicationID : request.title,
                 applicationID: applicationID))
         surfaceIdentity = desktopWindow.surface.identity
@@ -77,7 +77,8 @@ final class LinuxSceneController {
             do {
                 try self.desktopWindow.setFullscreen(active)
             } catch {
-                NucleusLogger(subsystem: "linux-host").error("fullscreen request failed: \(error)")
+                BitmeadowLogger(subsystem: "linux-host").error(
+                    "fullscreen request failed: \(error)")
             }
         }
         window.orderFront()
@@ -85,7 +86,7 @@ final class LinuxSceneController {
 
     // MARK: Toplevel events
 
-    private func handle(_ event: NucleusDesktopWindowEvent) {
+    private func handle(_ event: BitmeadowDesktopWindowEvent) {
         guard !isClosed else { return }
         switch event {
         case .configured(let width, let height, _):
@@ -117,7 +118,7 @@ final class LinuxSceneController {
         do {
             try desktopWindow.setDestinationSize(width: logicalWidth, height: logicalHeight)
         } catch {
-            NucleusLogger(subsystem: "linux-host").error(
+            BitmeadowLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) viewport failed: \(error)")
         }
 
@@ -132,7 +133,7 @@ final class LinuxSceneController {
                 scale: scale,
                 presentationContextID: scene.visualContext.id.rawValue)
             if renderOutput == nil {
-                NucleusLogger(subsystem: "linux-host").error(
+                BitmeadowLogger(subsystem: "linux-host").error(
                     "scene \(request.id.rawValue) has no rendered surface")
             }
             // The compositor's preferred description names the display's
@@ -196,7 +197,7 @@ final class LinuxSceneController {
                     frame.inputTimestampsNanoseconds, forSurface: renderOutputID)
             }
         } catch {
-            NucleusLogger(subsystem: "linux-host").error(
+            BitmeadowLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
         }
     }
@@ -218,7 +219,7 @@ final class LinuxSceneController {
         do {
             try scene.disconnect()
         } catch {
-            NucleusLogger(subsystem: "linux-host").error(
+            BitmeadowLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
         scene.uiContext.imageRequests.shutdown()

@@ -14,9 +14,9 @@ matching one without uninstalling the sample.
 
 ## Invariant
 
-A developer with a clean checkout of [Nucleus samples](https://github.com/bitmeadowhq/samples)
+A developer with a clean checkout of [Bitmeadow samples](https://github.com/bitmeadowhq/samples)
 can build, install and launch an application on Android using published
-artifacts. The checkout needs no Nucleus sources, Collider, private
+artifacts. The checkout needs no Bitmeadow sources, Collider, private
 credentials, generated files from a developer machine or local Skia build.
 The first build host is Linux x86_64. The application targets Android
 arm64. Keep the [Pixel 7 Pro baseline](../platforms/android/android-render-stack-plan.md#phase-5--qualify-devices)
@@ -26,16 +26,16 @@ The planned workflow starts in the samples repository.
 
 ```sh
 cd cape-solis
-nucleus doctor --platform android
-nucleus devices
-nucleus run --platform android --device "$SERIAL"
+bitmeadow doctor --platform android
+bitmeadow devices
+bitmeadow run --platform android --device "$SERIAL"
 ```
 
 The same package runs with `swift run` on Linux and macOS. Its application
 entry point uses the public SDK.
 
 ```swift
-import Nucleus
+import Bitmeadow
 
 @main
 struct CapeSolisApp: App {
@@ -49,7 +49,7 @@ struct CapeSolisApp: App {
 
 [Cape Solis](../../platforms/android/Sources/CapeSolis/CapeSolisApp.swift)
 and [Color Switch](../../platforms/android/Sources/ColorSwitch/ColorSwitchApp.swift)
-each declare an `@main` application using only `Nucleus`.
+each declare an `@main` application using only `Bitmeadow`.
 [Collider](../../collider/internal/android/host.go) generates a typed
 registration function in each consumer module and gives each Swift entry
 symbol a distinct name. The [qualification assembly](../../platforms/android/Sources/AndroidDeployment/AndroidDeployment.swift)
@@ -78,7 +78,7 @@ The candidate coordinates three artifacts from one revision.
 
 | Artifact | Responsibility |
 |---|---|
-| Native SDK | Prebuilt arm64 Nucleus and Skia code, public Swift modules, required C and C++ headers, module maps and link inputs |
+| Native SDK | Prebuilt arm64 Bitmeadow and Skia code, public Swift modules, required C and C++ headers, module maps and link inputs |
 | Host AAR | Activity and view integration, generated Java bindings, lifecycle and input adapters, theme, manifest and Java dependencies |
 | Build integration | Resolve the matching artifacts, compile consumer Swift, connect registration, package resources and assemble and sign the APK through Gradle |
 
@@ -88,8 +88,8 @@ The candidate coordinates three artifacts from one revision.
 verified one launch per host. Keep destination changes inside the existing
 window and deliver platform events to that window.
 
-Link one app-owned `libnucleus-android.so` from the consumer objects and
-one optimized, position-independent `libNucleus.a`. The native SDK owns
+Link one app-owned `libbitmeadow-android.so` from the consumer objects and
+one optimized, position-independent `libBitmeadow.a`. The native SDK owns
 that archive, the public Swift interfaces and the link inputs. Gradle
 packages the final library in the application. The reusable AAR contains
 no application library or native runtime. Editing Swift application code
@@ -127,9 +127,9 @@ conflicting transitive providers. This checks the in-tree build only.
 
 ### Compile the SDK and register the app
 
-The internal `android.sdk` archive contains the Nucleus and AndroidJNI
+The internal `android.sdk` archive contains the Bitmeadow and AndroidJNI
 implementation closure and reachable Skia members. Its 12 public interfaces
-come from Nucleus alone. The [binding generator](../../collider/internal/androidjni/bindings.go)
+come from Bitmeadow alone. The [binding generator](../../collider/internal/androidjni/bindings.go)
 and SwiftPM select the same application sources. The qualification assembly
 alone adds the app selector, diagnostic probes, smoke reads, submission
 interruptions and input barriers. It shares the production launch path.
@@ -267,10 +267,10 @@ without requiring a copy of the host.
 **Gate.** Run the existing Android lanes after extraction. Exercise
 the standalone Go CLI and SDK candidates together before publication.
 Use a disposable Linux environment with a fresh home, host JDK 17 and
-the consumer checkout. Exclude the Nucleus checkout, Collider, private
+the consumer checkout. Exclude the Bitmeadow checkout, Collider, private
 registry credentials, developer caches and machine-specific paths.
-Stage candidate artifacts explicitly. Run `nucleus doctor --platform android --yes`
-and `nucleus run --platform android --device SERIAL`. After separate
+Stage candidate artifacts explicitly. Run `bitmeadow doctor --platform android --yes`
+and `bitmeadow run --platform android --device SERIAL`. After separate
 approval and publication of each product, repeat from public sources
 without staged artifacts.
 Run a public-API consumer on an authorized phone and a managed emulator.
@@ -284,7 +284,7 @@ path before making a sample depend on the new distribution.
 
 [Cape Solis](https://github.com/bitmeadowhq/samples/tree/main/cape-solis)
 has its own manifest, sources, tests and README in the samples repository.
-It imports `Nucleus` through the published package. Preserve the custom coastal
+It imports `Bitmeadow` through the published package. Preserve the custom coastal
 drawing, animated boat, water and lighthouse, sky transition, scrollable
 waypoints and trail note. Make the note persist across launches. Use
 the full-window theme, safe areas and keyboard insets. Keep platform
@@ -295,7 +295,7 @@ through the same registration path. Preserve coverage for custom drawing,
 text and images, input and IME, held UI delivery, recording and retirement,
 recovery, bounded queues, frame pacing and teardown. Move pixel probes to
 the new fixture and establish its own physical baseline. Remove the old
-artwork and guide-specific diagnostics from Nucleus. Keep test-only
+artwork and guide-specific diagnostics from Bitmeadow. Keep test-only
 controls and injected failures out of the public sample.
 
 **Gate.** Build and run Cape Solis on macOS, Linux and Android from the
@@ -334,6 +334,6 @@ Keep Web-only samples scoped to the APIs they require.
 **Gate.** A clean samples job resolves only public artifacts, builds
 signed debug APKs and verifies launch and interaction on a disposable
 emulator. Save revision, target, logs and failure captures. Preserve the
-separate physical qualification for GPU timing and pacing. Nucleus CI
+separate physical qualification for GPU timing and pacing. Bitmeadow CI
 builds no application against the SDK and never checks out
 the samples repository.

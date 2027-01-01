@@ -1,8 +1,8 @@
 internal import Android
 internal import AndroidImages
 internal import Dispatch
-internal import NucleusSynchronization
-internal import NucleusUI
+internal import BitmeadowSynchronization
+internal import BitmeadowUI
 internal import RendererVulkan
 internal import Vulkan
 

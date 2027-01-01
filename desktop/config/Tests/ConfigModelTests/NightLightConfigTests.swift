@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 
 @Suite struct NightLightConfigTests {
     @Test func aFileSetsNightLightOverTheDefaults() throws {
@@ -9,8 +9,8 @@ import Testing
             #"{"night_light": {"enabled": true, "schedule": {"from": "21:30", "to": "06:45"}}}"#
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let part = try decoder.decode(NucleusConfigurationPart.self, from: Data(file.utf8))
-        let resolved = NucleusConfiguration.defaults.applying(part)
+        let part = try decoder.decode(BitmeadowConfigurationPart.self, from: Data(file.utf8))
+        let resolved = BitmeadowConfiguration.defaults.applying(part)
         #expect(
             resolved.nightLight
                 == NightLightConfig(
@@ -21,7 +21,7 @@ import Testing
     }
 
     @Test func outOfRangeTemperaturesAndMalformedTimesAreRejected() {
-        var configuration = NucleusConfiguration.defaults
+        var configuration = BitmeadowConfiguration.defaults
         configuration.nightLight = NightLightConfig(
             enabled: true, temperature: 800,
             schedule: NightLightSchedule(from: "9:00", to: "24:00"))

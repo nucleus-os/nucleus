@@ -1,10 +1,10 @@
 #if os(Linux)
 import Glibc
-import NucleusPresentation
-import NucleusSynchronization
+import BitmeadowPresentation
+import BitmeadowSynchronization
 import RenderServerTestSupport
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClient
 import WaylandClientDispatch
@@ -15,20 +15,21 @@ enum ShmClientFailure: Error { case mapping }
 /// An in-process client with one xdg_toplevel presenting wl_shm buffers.
 @MainActor
 @safe final class ShmClient {
-    let connection: NucleusDesktopConnection
-    let window: NucleusDesktopWindow
-    private var clock: NucleusSurfaceFrameClock?
+    let connection: BitmeadowDesktopConnection
+    let window: BitmeadowDesktopWindow
+    private var clock: BitmeadowSurfaceFrameClock?
     private var endpoint: WaylandRenderEndpoint?
     private let events = Lock<[(UInt, WaylandRenderEvent)]>([])
 
-    func startClock(_ presentation: WaylandProxy<WpPresentationClient>) -> NucleusSurfaceFrameClock
+    func startClock(_ presentation: WaylandProxy<WpPresentationClient>)
+        -> BitmeadowSurfaceFrameClock
     {
         let surface = WaylandRenderReference(window.surface)
         let endpoint = WaylandRenderEndpoint(surface: surface) { [events] id, event in
             events.withLock { $0.append((id, event)) }
         }
         self.endpoint = endpoint
-        let clock = NucleusSurfaceFrameClock(
+        let clock = BitmeadowSurfaceFrameClock(
             surface: endpoint.borrow(surface),
             presentation: endpoint.borrow(.init(presentation)))
         self.clock = clock
@@ -51,13 +52,13 @@ enum ShmClientFailure: Error { case mapping }
                 0, &sockets) == 0)
         try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
         connection = try #require(
-            NucleusDesktopConnection(connectedFileDescriptor: sockets[1]))
+            BitmeadowDesktopConnection(connectedFileDescriptor: sockets[1]))
         for _ in 0..<2 {
             try #require(Self.roundTrip(connection, fixture))
         }
         window = try connection.createWindow(
-            configuration: NucleusDesktopWindowConfiguration(
-                title: title, applicationID: "dev.nucleus.\(title)"))
+            configuration: BitmeadowDesktopWindowConfiguration(
+                title: title, applicationID: "cloud.bitmeadow.\(title)"))
     }
 
     /// Fill a `width` × `height` buffer of `format` (XRGB8888, or ARGB8888
@@ -130,7 +131,7 @@ enum ShmClientFailure: Error { case mapping }
             self?.outcome = $0
         }
         if let clock, let endpoint, surface === window.surface {
-            let use = NucleusSurfaceUse(bufferID: buffer.identity, releasePoint: 0)
+            let use = BitmeadowSurfaceUse(bufferID: buffer.identity, releasePoint: 0)
             let image = endpoint.borrow(WaylandRenderReference(buffer))
             try clock.commit(
                 try #require(surface.renderState), use: use, target: FrameTarget.immediate(0),
@@ -177,7 +178,7 @@ enum ShmClientFailure: Error { case mapping }
     /// Drive the same-actor server through an ordered barrier. A poll
     /// timeout only gives the peer another chance to service requests.
     private static func roundTrip(
-        _ connection: NucleusDesktopConnection, _ fixture: WaylandRouterTestFixture
+        _ connection: BitmeadowDesktopConnection, _ fixture: WaylandRouterTestFixture
     ) -> Bool {
         guard let barrier: WaylandSync = try? connection.synchronize() else { return false }
         let deadline = ContinuousClock.now + .seconds(5)

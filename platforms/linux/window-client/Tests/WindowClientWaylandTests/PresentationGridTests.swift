@@ -1,7 +1,7 @@
-import NucleusPresentation
+import BitmeadowPresentation
 import Testing
 
-@testable import NucleusWindowClientWayland
+@testable import BitmeadowWindowClientWayland
 
 /// A Wayland surface's frame targets come from the refresh grid its
 /// presentation feedback reports.

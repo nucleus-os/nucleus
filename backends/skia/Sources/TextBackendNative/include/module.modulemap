@@ -1,5 +1,5 @@
 module TextBackendNative {
     requires cplusplus
-    header "nucleus/text/TextLayoutBuilder.hpp"
+    header "bitmeadow/text/TextLayoutBuilder.hpp"
     export *
 }

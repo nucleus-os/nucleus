@@ -49,7 +49,7 @@ final class GPUDeliveryImages {
     /// `modifiers` are the layouts the compositor takes ``format`` in.
     init(width: Int, height: Int, modifiers: [UInt64]) throws {
         let path = try #require(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_RENDER_NODE"])
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_RENDER_NODE"])
         var node = stat()
         try #require(unsafe stat(path, &node) == 0)
         var device = try VulkanDevice(

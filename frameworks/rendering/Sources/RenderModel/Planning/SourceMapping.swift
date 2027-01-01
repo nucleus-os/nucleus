@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// How an operation's image lies over the output. Cutting the operation into
 /// pieces leaves this alone, so a piece samples what the whole would there.

@@ -1,0 +1,4 @@
+{
+  "name": "bitmeadow-lsp",
+  "description": "SourceKit-LSP for the Bitmeadow checkout, serving its frameworks through collider bsp"
+}

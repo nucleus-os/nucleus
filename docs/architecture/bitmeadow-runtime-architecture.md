@@ -1,10 +1,10 @@
-# Nucleus runtime architecture
+# Bitmeadow runtime architecture
 
 This document is a current architecture reference, not an implementation diary.
 
 ## Invariants
 
-- Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
+- Bitmeadow supports exactly two desktop platforms: macOS 27 or newer on Apple
   silicon, and Linux on x86_64 processors of the x86-64-v3 level: systemd
   distributions with glibc 2.43 or newer, with Ubuntu 26.04 LTS as the link
   baseline. Public APT, DNF and pacman delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Windows 11 on x86_64 is planned
@@ -15,7 +15,7 @@ This document is a current architecture reference, not an implementation diary.
   on arm64 are not supported
   targets; the [Linux x86_64 build host plan](../collider/collider-architecture.md)
   retires the Linux arm64 build.
-- Android arm64 is an application target for the Nucleus SDK. Nucleus
+- Android arm64 is an application target for the Bitmeadow SDK. Bitmeadow
   applications run natively on Android through the [Android application host](../../platforms/android/gradle/README.md),
   which handles lifecycle events, input and Vulkan presentation.
   Each host passes the attached context's app-private files directory to
@@ -23,7 +23,7 @@ This document is a current architecture reference, not an implementation diary.
   Android app share the files while keeping independent UI state.
 - Collider's Go declarations own every first-party Swift, C, and C++ module,
   and Collider builds each as a framework with `swiftc` and `clang`; no
-  SwiftPM manifest describes Nucleus's own build.
+  SwiftPM manifest describes Bitmeadow's own build.
 - Collider, the build tool, is a separate Go module in `collider/`.
 - Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.
 - GPU resources stay GPU-resident through rendering, cross-process
@@ -37,12 +37,12 @@ This document is a current architecture reference, not an implementation diary.
 nucomp session
        ├─ dbus-daemon (the session's private bus)
        ├─ accessibility bus
-       ├─ NucleusCompositor
+       ├─ BitmeadowCompositor
        │    ├─ Wayland server and desktop policy
-       │    ├─ Nucleus render server
+       │    ├─ Bitmeadow render server
        │    └─ DRM/KMS presentation
-       └─ NucleusShell
-            ├─ NucleusUI product surfaces
+       └─ BitmeadowShell
+            ├─ BitmeadowUI product surfaces
             ├─ Wayland client/input/render runtime
             └─ Linux service projections
 ```
@@ -63,9 +63,9 @@ that only separates responsibilities is a module boundary instead.
 | Executable | Lifetime | Owns |
 |---|---|---|
 | `nucomp` | `nucomp session` runs for the whole session; `nucomp msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucomp msg` is the control client. |
-| `NucleusCompositor` | The session, relaunched by `nucomp session` | DRM, Wayland, and the desktop model |
-| `NucleusShell` | Relaunched by `nucomp session` | The bar, launcher, notifications, and lock screen |
-| `NucleusShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
+| `BitmeadowCompositor` | The session, relaunched by `nucomp session` | DRM, Wayland, and the desktop model |
+| `BitmeadowShell` | Relaunched by `nucomp session` | The bar, launcher, notifications, and lock screen |
+| `BitmeadowShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
 
 - **The compositor is apart from everything else.** It holds DRM master and
   every client dies with it, so it never parses configuration, manages
@@ -95,7 +95,7 @@ that only separates responsibilities is a module boundary instead.
 - **The session owns its processes by cgroup.** `nucomp session` supervises
   only from a cgroup the user's systemd manager delegates to it; started
   anywhere else, from a greeter, a VT login, or `collider run`, it launches
-  itself as the delegated service `nucleus-session-<id>.service` and waits
+  itself as the delegated service `bitmeadow-session-<id>.service` and waits
   for it, and the compositor takes the login's seat through the
   `XDG_SESSION_ID` the service inherits. Each role runs in its own subtree,
   spawned straight into a leaf of it and supervised through its pidfd;
@@ -107,7 +107,7 @@ that only separates responsibilities is a module boundary instead.
   birth. A user manager and the cgroup v2 hierarchy are hard requirements.
 - **Applications are units.** Each application the shell or `nucomp msg
   launch` starts runs as the transient service
-  `app-nucleus-<name>@<random>.service` in `app-graphical.slice`, part of the
+  `app-bitmeadow-<name>@<random>.service` in `app-graphical.slice`, part of the
   session's unit: it outlives a shell relaunch, ends with the session, and
   carries the identity portals read. The windows the control socket reports
   name their client's unit.
@@ -122,7 +122,7 @@ integration independent. Swift compiled for WebAssembly describes a way
 to execute code. A browser controls lifecycle, scheduling and services.
 WebGPU supplies device operations in native and browser environments.
 Only assembly selects a combination. Preserve one Swift application
-model and `import Nucleus` across native and [Web targets](../platforms/web/bitmeadow-web-platform-plan.md).
+model and `import Bitmeadow` across native and [Web targets](../platforms/web/bitmeadow-web-platform-plan.md).
 
 A new host can reuse a backend. A new backend can serve an existing host.
 Changing how a window presents a frame leaves application semantics, scene
@@ -181,7 +181,7 @@ platform selection and every graphics backend.
 
 ## Package graph
 
-[Collider's declarations](../../collider/internal/modules/nucleus.go) own
+[Collider's declarations](../../collider/internal/modules/bitmeadow.go) own
 the current graph. The Linux compositor reaches server and render
 modules without the application umbrella or Wayland client dispatch.
 The shell selects the window client independently. Use
@@ -231,22 +231,22 @@ Move a module directly to its destination with every reference, without
 forwarding modules, alternative lookup paths or symlinks, and follow the
 [move checks](../collider/collider-build-qualification.md#module-moves).
 
-Collider links no Nucleus module. It reaches product code through process
+Collider links no Bitmeadow module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
 
-[NucleusGeometry](../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift)
-owns Point, Size, Rect and Transform. Nucleus and NucleusFoundation
+[BitmeadowGeometry](../../frameworks/foundation/Sources/BitmeadowGeometry/Geometry.swift)
+owns Point, Size, Rect and Transform. Bitmeadow and BitmeadowFoundation
 re-export the module so clients can name these values in public signatures.
 UI exposes the same values through public aliases. The layer implementation uses package aliases.
 Host events, rendering and the Wayland seat can use the geometry directly
 without importing UI. Coordinate spaces tied to surfaces, outputs and
 buffers remain separate.
 
-`NucleusFoundation` re-exports only geometry and diagnostics. Its complete
+`BitmeadowFoundation` re-exports only geometry and diagnostics. Its complete
 closure adds synchronization. The [domain declarations](../../collider/internal/modules/frameworks.go)
 specify the dependencies of the former shared values and host operations.
-Applications use `import Nucleus` for animation and graphics. Desktop clients
-use `import NucleusDesktop` for windowing, application events,
+Applications use `import Bitmeadow` for animation and graphics. Desktop clients
+use `import BitmeadowDesktop` for windowing, application events,
 composition, output topology and the render wake sink. The facade also
 exports the window, popup and subsurface handles returned by the host.
 The Wayland adapter keeps seats, outputs, layer surfaces, session locks,
@@ -272,7 +272,7 @@ loop: a test suite, harness or benchmark that waits on a reactor enters
 through it, as a shipping process does.
 See [desktop handoffs](../desktop/desktop-handoff-qualification.md).
 
-[PaintPayload](../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift)
+[PaintPayload](../../frameworks/graphics/Sources/BitmeadowGraphics/PaintPayload.swift)
 stores one draw's variable-length data in a shared byte array. The
 command's offset and length each fit UInt32. Its byte range must also
 fit the target's Int indices. Size calculation includes the header and
@@ -283,24 +283,24 @@ storage. A malformed slice drops that draw and leaves other slices usable.
 
 [TimeConversion](../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift)
 converts elapsed durations and finite second readings into bounded
-nanoseconds. It has no clock source or epoch. [UIClock](../../frameworks/ui/Sources/NucleusUI/UIClock.swift)
+nanoseconds. It has no clock source or epoch. [UIClock](../../frameworks/ui/Sources/BitmeadowUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
 sampling uses the presentation clock. The [Mac display link](../../platforms/apple/Sources/ApplePresentation/AppleDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
 
-Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift).
-NucleusUI re-exports NucleusInput so an application importing only
-Nucleus can use the key in its own public declarations.
-The [Wayland client](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
+Host events, UI controls and shortcuts share [BitmeadowInput.PhysicalKey](../../frameworks/foundation/Sources/BitmeadowInput/PhysicalKey.swift).
+BitmeadowUI re-exports BitmeadowInput so an application importing only
+Bitmeadow can use the key in its own public declarations.
+The [Wayland client](../../platforms/linux/window-client/Sources/BitmeadowWindowClientWayland/EvdevKey.swift)
 translates evdev positions. The [Mac host](../../platforms/macos/Sources/MacHost/MacVirtualKey.swift)
 translates virtual keys. Both use `.unknown` for unmapped positions.
 Text consumers insert the composed characters supplied by the input
 method independently of the physical key.
 
-The Nucleus umbrella selects the process host. An embedding owner can
-instead supply its own [host](../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift)
+The Bitmeadow umbrella selects the process host. An embedding owner can
+instead supply its own [host](../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift)
 and keep its existing loop. Each host owns one application lifetime.
 Launch claims that lifetime before calling the initializer, materializes
 each scene once and enters the host. Returning from the loop leaves the
@@ -310,7 +310,7 @@ launch unwinds adopted scenes through the same path.
 
 [Linux assembly](../../platforms/linux/window-client/Sources/LinuxHost/LinuxApplicationAssembly.swift)
 blocks process signals before entering the main loop. Standalone desktop
-clients enter through `NucleusDesktopHost.runMainLoop` and await host
+clients enter through `BitmeadowDesktopHost.runMainLoop` and await host
 construction inside it. The shell already runs its own main loop.
 Both hosts discover globals before creating the renderer. The seat owns
 one selection across windows.
@@ -369,7 +369,7 @@ published root and display target to the [window output](../../platforms/macos/S
 The [Metal adapter](../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
 The controller revokes the attachment before disconnecting the scene.
-The render thread drains the queue before AppKit receives the termination reply. Each window owns its pasteboard. `NucleusUI.PasteboardAdapter` supplies
+The render thread drains the queue before AppKit receives the termination reply. Each window owns its pasteboard. `BitmeadowUI.PasteboardAdapter` supplies
 asynchronous transfer, cancellation and shutdown. The desktop product uses
 the same adapter through its application facade.
 
@@ -406,13 +406,13 @@ inactivity and remove the cover on activation.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
-A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `RenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
+A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `BitmeadowCompositor` therefore calls `RenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
 
 A platform-specific module is reached only through imports conditioned on its platforms, and its sources also compile to nothing on every other platform: Swift files sit under `#if os(Linux)` (`#if os(Linux) || os(Android)` for the Vulkan renderer), and C sources and public headers under `#if defined(__linux__) && !defined(__ANDROID__)`, since Clang defines `__linux__` for Android as well. The SDK's generated package conditions dependency edges but not targets, and a SwiftPM build for another platform may still plan a conditioned target, so the guard keeps every build correct whatever its build system plans. The Wayland generator emits the guard on client dispatch, and Collider's Wayland generation adds it to `wayland-scanner`'s protocol sources.
 
-Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
+Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `bitmeadowhq`, and Collider validates submodules but never mutates them.
 
-Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusGPUView`, `NucleusFoundation` and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
+Supported external Swift source products are `Bitmeadow`, `BitmeadowDesktop`, `BitmeadowGPU`, `BitmeadowGPUView`, `BitmeadowFoundation` and `BitmeadowSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
 ### Swift and C++ boundary
 
@@ -491,11 +491,11 @@ owns duplication and close. A failed duplication creates no owner.
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
   - a `SurfaceSnapshot` retains the registry that holds its name;
-  - a [client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
+  - a [client upload](../../frameworks/rendering/Sources/BitmeadowRendering/ClientUpload.swift)
     retains its lease, the Swift server's charged snapshot, until the
     transfer that reads its staging completes. Wayland translates the
     wire format to premultiplied BGRA or opaque BGRX. Uploads and raw
-    images share [checked storage bounds](../../frameworks/graphics/Sources/NucleusGraphics/PixelFormat.swift).
+    images share [checked storage bounds](../../frameworks/graphics/Sources/BitmeadowGraphics/PixelFormat.swift).
     Transfers require aligned rows and a full final stride. Raw images
     can omit the last row's padding.
 
@@ -584,7 +584,7 @@ the declaration otherwise. Composition also checks clipping and opacity.
   exposes timing, placement, readiness and transaction queries. Desktop
   protocol objects read [projections](../../desktop/compositor/Sources/CompositorWaylandRuntime/DesktopProjections.swift)
   and submit requests by identity. Cursor images and upload descriptors
-  live in `NucleusRendering`.
+  live in `BitmeadowRendering`.
 - The server keeps what the render device can do: its main device, the
   DMA-BUF layouts it samples and the client color spaces it converts. They
   are fixed at bring-up, so the desktop advertises them and checks clients
@@ -673,15 +673,15 @@ process, never the other way round.
 
 ## Rendering and presentation
 
-[Typography](../../frameworks/typography/Sources/NucleusTypography/TextSystem.swift)
+[Typography](../../frameworks/typography/Sources/BitmeadowTypography/TextSystem.swift)
 owns font resolution, layout requests and the lifetime of shaped layouts.
 The host installs its font service. The Skia text backend implements shaping
 and reports cache metrics. The
-[editor model](../../frameworks/typography/Sources/NucleusTextEditing/TextEditorModel.swift)
+[editor model](../../frameworks/typography/Sources/BitmeadowTextEditing/TextEditorModel.swift)
 owns selection, marked text, undo and credential extraction. It needs only
-text metrics and the secure erase primitive. NucleusUI re-exports it and
+text metrics and the secure erase primitive. BitmeadowUI re-exports it and
 connects it to views, focus, clipboard services and input methods.
-[Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
+[Text metrics](../../frameworks/typography/Sources/BitmeadowTextMetrics/TextMetrics.swift)
 carry line geometry and source positions without a live backend.
 
 The UI owner keys built-in drawings by their named property, input values
@@ -815,8 +815,8 @@ and scaled extent. A tinted image samples coverage. Destination blends
 read the earlier paint in that local image. Backdrop operations sample
 earlier contributions in the output. Rendering assigns cache entries,
 records passes and submits them in dependency order. Graphics describes
-[output color](../../frameworks/graphics/Sources/NucleusGraphics/OutputColor.swift)
-and [source encoding](../../frameworks/graphics/Sources/NucleusGraphics/SurfaceColorSpace.swift).
+[output color](../../frameworks/graphics/Sources/BitmeadowGraphics/OutputColor.swift)
+and [source encoding](../../frameworks/graphics/Sources/BitmeadowGraphics/SurfaceColorSpace.swift).
 The backend determines whether it can perform the conversion.
 
 The [rendering architecture](../graphics/rendering-architecture.md)
@@ -1008,7 +1008,7 @@ deinit runs wherever the last reference goes, and the compiler does not
 report it.
 
 Three things cross owners. Publications are immutable. A
-[client upload](../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift)
+[client upload](../../frameworks/rendering/Sources/BitmeadowRendering/ClientUpload.swift)
 carries staging, a receipt and a lease that each side may be the last to
 release. A [snapshot name](../../frameworks/rendering/Sources/RenderModel/RenderSnapshot.swift)
 can lose its last holder on any thread. Its texture then waits for the
@@ -1510,7 +1510,7 @@ its renderer, which then lets go of every idle image it can draw again and
 of what Graphite keeps for reuse. It does so only where the GPU draws from
 the system's memory. A device with memory of its own would give the system
 nothing back and pay for the redraws. The images a renderer reports in
-`swift.nucleus.renderer.image_bytes`, `image_retiring_bytes`,
+`swift.bitmeadow.renderer.image_bytes`, `image_retiring_bytes`,
 `image_evictions`, `image_refusals` and `image_shortages` show what the
 ledger decided.
 
@@ -1559,7 +1559,7 @@ dropped afterwards costs a full draw and never shows old pixels.
 
 Every attempt at a frame has an identity from the moment an output asks
 for one: its renderer, a number and the scene revision it is to show.
-[Frame records](../../frameworks/rendering/Sources/NucleusRendering/FrameRecord.swift)
+[Frame records](../../frameworks/rendering/Sources/BitmeadowRendering/FrameRecord.swift)
 follow it in applications and the desktop alike. An attempt ends once,
 as accepted, unchanged, blocked, refused, withdrawn or failed. If its
 work reached the GPU, a context and serial name the submission, which
@@ -1648,7 +1648,7 @@ outlives that client and the compositor itself:
 - The compositor tells each shell it admits whether the session is locked.
   A replacement shell takes the lock over, unless another client holds it.
 
-A Wayland client Nucleus renders, the shell and every Linux application,
+A Wayland client Bitmeadow renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
 
 - **The client chooses the buffer.** Open the compositor's main render
@@ -1816,7 +1816,7 @@ sRGB carries wide-gamut and EDR values.
   commit; an untagged surface is sRGB. Parametric descriptions decode with
   reference white at one; ICC descriptions are read by skcms. Each output
   publishes its description, and a surface's preferred description is that
-  of its output with the largest scale. Nucleus's window client renders
+  of its output with the largest scale. Bitmeadow's window client renders
   sRGB, or extended sRGB for content beyond it, and leaves the conversion
   to the compositor, so a color is converted once. While a window's
   feedback offers it layouts the display can show directly, it renders
@@ -1885,7 +1885,7 @@ No frame waits on a GPU pipeline compile:
   warmed-frame tests and the session tier's kitty pacing test fail on any
   compile a frame waited on.
 - **Persisted.** A Vulkan renderer keeps its pipeline cache in
-  `nucleus/pipelines/<program>-<vendor>-<device>.vkpipelines` under the
+  `bitmeadow/pipelines/<program>-<vendor>-<device>.vkpipelines` under the
   user's cache directory (`$XDG_CACHE_HOME`, or the app's cache directory on
   Android). It stores the cache once its warm-up finishes and when it is
   released, writing a sibling file and renaming it over the cache, so
@@ -1957,7 +1957,7 @@ response cannot put every later response a refresh behind. Independent
 motion can sample the last accepted scene while the UI is busy. Neither
 owner waits for the other.
 
-Android binds [Choreographer and the render wake descriptor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidRenderLoop.kt)
+Android binds [Choreographer and the render wake descriptor](../../platforms/android/gradle/bitmeadow/src/main/kotlin/cloud/bitmeadow/android/AndroidRenderLoop.kt)
 to each view's render looper. During continuous work the looper requests
 the next vsync before recording. It cancels that reservation at idle
 unless another request arrived during delivery. Its confined JNI arena owns the Vulkan
@@ -1981,14 +1981,14 @@ the UI thread before launching the embedded application. Each native
 window lease carries its density. Layout and touch divide pixels by that
 scale and Vulkan attaches the corresponding logical and pixel extents.
 A density change replaces the lease even if the pixel extent stays fixed.
-The [view](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/NucleusView.kt)
+The [view](../../platforms/android/gradle/bitmeadow/src/main/kotlin/cloud/bitmeadow/android/BitmeadowView.kt)
 uses Android's asynchronous surface redraw callback during resize.
 The render looper completes the redraw after posting a buffer matching
 the current lease's dimensions. Revocation and terminal render failure
 release outstanding callbacks without claiming a successful post.
 Neither looper waits for the other to finish drawing.
 Touch and keyboard events reach `WindowScene.receiveInput`. The
-[Android editor](../../platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/AndroidEditor.kt)
+[Android editor](../../platforms/android/gradle/bitmeadow/src/main/kotlin/cloud/bitmeadow/android/AndroidEditor.kt)
 checks both the current input connection and the Swift text client before
 updating marked text or committing it. Stopping the runtime disconnects
 the editor before the surface and JNI arena go away.
@@ -2239,7 +2239,7 @@ metrics and hit testing. Recorders borrow only the picture and layout width.
 The registry lock protects table access and never spans replay or final
 resource destruction.
 
-Every frame Nucleus produces aims at a presentation the platform names, and
+Every frame Bitmeadow produces aims at a presentation the platform names, and
 everything in the frame is sampled at that presentation's time.
 
 - **One time base per platform.** Presentation times, animation begin
@@ -2573,7 +2573,7 @@ by more than half a period. Ignore older feedback for grid updates.
 
 ### Window frame observations
 
-The [window probe](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameProbe.swift)
+The [window probe](../../frameworks/presentation/Sources/BitmeadowPresentation/WindowFrameProbe.swift)
 travels with a publication. The render owner associates it with one
 window, attachment generation and submission. Record submission return,
 observed GPU retirement and drawable or Wayland feedback independently.
@@ -2583,7 +2583,7 @@ publication leaves its tick to the UI. macOS reports no time for the
 drawables that follow a rest, though the display scans them out. Record
 those as untimed, never as discarded, and draw nothing again for them.
 See [resuming after idle](../frameworks/ui/native-layout-qualification.md#resuming-after-idle).
-The [history](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameHistory.swift)
+The [history](../../frameworks/presentation/Sources/BitmeadowPresentation/WindowFrameHistory.swift)
 bounds the recording, preserves uncertainty and requires explicit
 contributors to resolve input. Only a target named by the host can
 measure variable-rate presentation error. Advancing an expired target
@@ -2610,9 +2610,9 @@ separately from sustained work and return to idle.
 
 `nucomp session` owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
 
-The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
+The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `BitmeadowConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
-The session process also serves the control socket that `nucomp msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity. It starts applications itself: a `launch` request, which the shell sends for every launch and `nucomp msg launch` exposes, runs the application as the unit `app-nucleus-<name>@<random>.service` of the user's systemd manager in `app-graphical.slice`, part of the unit that contains the session, so an application outlives a shell relaunch and ends with the session.
+The session process also serves the control socket that `nucomp msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity. It starts applications itself: a `launch` request, which the shell sends for every launch and `nucomp msg launch` exposes, runs the application as the unit `app-bitmeadow-<name>@<random>.service` of the user's systemd manager in `app-graphical.slice`, part of the unit that contains the session, so an application outlives a shell relaunch and ends with the session.
 
 ## Product identity
 
@@ -2621,25 +2621,25 @@ it there: product and display names, executable and library basenames,
 systemd units, the reverse-DNS identifier, the environment-variable prefix,
 package names, and owned filesystem leaves. Call sites ask for a semantic
 location -- the configuration file, runtime installation metadata or a
-cache root -- and never append `nucleus`, `.nucleus`,
-`share/nucleus`, or a basename themselves. Swift consumers share one
+cache root -- and never append `bitmeadow`, `.bitmeadow`,
+`share/bitmeadow`, or a basename themselves. Swift consumers share one
 `package`-visible definition; the Android Gradle and JNI build reads one
 constants file generated from it. Centralization does not mean
 configurability: the definition is not a rebranding switch.
 
 | Class | Treatment |
 |---|---|
-| Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusGPU`, `NucleusGPUView`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
-| Automatic layout | NucleusUI owns the solver, arranged views and public layout values. Applications use `import Nucleus`. |
-| Other source or binary contracts (`NucleusConfig`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
-| User-facing and installed identity (the `nucomp` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
+| Supported Swift API (`Bitmeadow`, `BitmeadowDesktop`, `BitmeadowGPU`, `BitmeadowGPUView`, `BitmeadowFoundation`, `BitmeadowSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Bitmeadow` without a real ambiguity. |
+| Automatic layout | BitmeadowUI owns the solver, arranged views and public layout values. Applications use `import Bitmeadow`. |
+| Other source or binary contracts (`BitmeadowConfig`, `cloud.bitmeadow.android`, `libbitmeadow-android.so`) | Renamed only through an explicit API or ABI migration. |
+| User-facing and installed identity (the `nucomp` command, `BitmeadowCompositor`, `BitmeadowShell`, systemd units, `share/bitmeadow`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |
 | Internal implementation | Domain names (`SessionSupervisor`, `SupervisedChild`), never a product prefix to show ownership. |
 | Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
 
 Use the domain name for private imports, generated targets, tests and
 dedicated source directories. Keep the installed executable basenames
-including `NucleusShellPamHelper`. Keep `NucleusSynchronization` distinct
+including `BitmeadowShellPamHelper`. Keep `BitmeadowSynchronization` distinct
 from Swift's `Synchronization`, both reachable from the UI framework. `ControlProtocol`
 is a package module. Its wire contract is independent of the module name.
 
@@ -2662,14 +2662,14 @@ changes by the [update procedure](../collider/collider-build-qualification.md#li
 reviewed as a dependency update. Android
 builds in the same Linux x86_64 role with the official Android Swift SDK; CI
 runs both on GitHub-hosted runners as the [CI architecture](../collider/ci-architecture.md) describes.
-Nucleus never builds a Swift compiler, Swift driver, LLVM, Clang, a Swift
+Bitmeadow never builds a Swift compiler, Swift driver, LLVM, Clang, a Swift
 runtime, or Linux host tools, and there is no builder image or target Swift
 SDK.
 
 Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
 products: each builds once per key and every machine fetches it.
 
-`third-party/skia` is a commit on the `nucleus` branch of the
+`third-party/skia` is a commit on the `bitmeadow` branch of the
 [Skia fork](https://github.com/bitmeadowhq/skia), which carries the
 [fix](../graphics/graphite-composition-audit.md#where-producer-ordering-can-fail)
 that Metal needs on top of Skia's newest `chrome/mNNN` milestone branch, and
@@ -2677,8 +2677,8 @@ tracks Skia's milestones on its own. CEF is an unmodified upstream release,
 the official minimal distribution `cef-builds.spotifycdn.com` publishes for a
 stable release on CEF's newest release branch: `bindings/cef/distribution.json` pins
 its CEF and Chromium commits and each target's SHA-256, Collider acquires it
-on the host and packages it, and Nucleus builds no Chromium. A need upstream
-does not meet is met through configuration or in Nucleus's own code, never by
+on the host and packages it, and Bitmeadow builds no Chromium. A need upstream
+does not meet is met through configuration or in Bitmeadow's own code, never by
 changing Chromium or CEF. The Skia fork changes only what is broken upstream.
 [Collider's architecture](../collider/collider-architecture.md) owns keys, the product
 store, local storage, and execution; underlying build systems keep their own
@@ -2687,13 +2687,13 @@ them.
 
 ### C++ standard library
 
-Every platform builds Nucleus with its stock Swift toolchain and that
+Every platform builds Bitmeadow with its stock Swift toolchain and that
 toolchain's own C++ standard library: libc++ on Apple platforms and Android,
-the MSVC STL on Windows, and libstdc++ on Linux. Nucleus compiles no Swift
+the MSVC STL on Windows, and libstdc++ on Linux. Bitmeadow compiles no Swift
 runtime of its own; Linux uses the official swift.org runtime. Swift's C++
 interoperability is built against each platform's own standard library, and a
 prebuilt C++ library links only into a build that uses the same one, so a
-third-party application builds against the published Nucleus SDK with
+third-party application builds against the published Bitmeadow SDK with
 `swift build` and any stock Swift 6.4 toolchain, exactly as on macOS.
 
 Nothing validates which C++ standard library a binary links: each platform's
@@ -2711,7 +2711,7 @@ private libc++ and exposes only a C ABI.
 
 #### Locks
 
-Nucleus guards shared state with `NucleusSynchronization.Lock`, never
+Bitmeadow guards shared state with `BitmeadowSynchronization.Lock`, never
 `Synchronization.Mutex`. On Linux, `Mutex` acquires a contended lock in the
 standard library's uninstrumented slow path (`_lockSlow` is not emitted into
 client code), so ThreadSanitizer cannot see the acquire and reports every
@@ -2726,33 +2726,33 @@ before projecting the value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
 The [Web SDK](../platforms/web/web-platform-qualification.md#threaded-sdk-delivery)
 requires the ABI exercised by the [threaded probes](../../collider/internal/webthreads/probe.go).
-Declare `NUCLEUS_WASM_PTHREADS` together with the pthread runtime,
+Declare `BITMEADOW_WASM_PTHREADS` together with the pthread runtime,
 atomics and shared memory. That ABI uses pthread mutexes. The presence
 of Swift's Synchronization module alone does not imply pthread support.
 Keep contended work on workers. The document can try a lock or consume
 a release notification after the worker unlocks. Never wait for a worker
 in a document callback.
 
-`NucleusLogging.install` selects a synchronous receiver for bounded
+`BitmeadowLogging.install` selects a synchronous receiver for bounded
 UTF-8 lines. The registry snapshots the receiver before delivery and
 releases displaced captures outside the lock. Replacing or cancelling a
 registration lets an existing delivery finish. Cancellation only removes
-the matching registration. The [native adapter](../../frameworks/foundation/Sources/NucleusDiagnostics/DescriptorLogging.swift)
+the matching registration. The [native adapter](../../frameworks/foundation/Sources/BitmeadowDiagnostics/DescriptorLogging.swift)
 serializes fallback writes and descriptor replacement. The lender can
 close the previous descriptor after redirect or reset returns. Browser
 Wasm drops records when no receiver is installed.
 
 ### Linux ABI contract
 
-Nucleus produces one Linux runtime artifact, for x86_64, and that same
+Bitmeadow produces one Linux runtime artifact, for x86_64, and that same
 artifact runs unchanged on every supported distribution. Distribution packages
 install that artifact and satisfy its host integration requirements; they never
-select a different build, patch Nucleus, or add a distribution-specific runtime
+select a different build, patch Bitmeadow, or add a distribution-specific runtime
 path. Linux arm64 is not a supported target.
 
 The supported Linux platform requires x86_64; glibc 2.43 or newer, the ABI of
 Ubuntu 26.04 LTS; DRM/KMS, GBM, udev, and libinput; a Vulkan loader and a
-driver satisfying Nucleus's required Vulkan features; Wayland and Xwayland;
+driver satisfying Bitmeadow's required Vulkan features; Wayland and Xwayland;
 libseat with seatd or logind; D-Bus; PAM; and systemd user services. The
 processor meets the x86-64-v3 level, which adds AVX2, BMI2 and FMA: Intel's
 Core processors since Haswell and AMD's since Excavator. Every Linux image
@@ -2769,7 +2769,7 @@ Collider classifies every runtime ELF dependency by SONAME into exactly two
 groups, never by filesystem location:
 
 1. **Artifact-owned** libraries ship in the runtime: the official Swift runtime
-   and native libraries Nucleus builds.
+   and native libraries Bitmeadow builds.
 2. **Host-owned** libraries stay external because they are the operating
    system, hardware stack, or security policy: glibc and its loader, libstdc++
    and libgcc, Vulkan drivers, DRM and GBM, udev, libinput, libseat providers,
@@ -2787,7 +2787,7 @@ from the same source as staging.
 
 The runtime layout is the relocatable generation-based tree. Host integration
 is a separate payload beside it: immutable Wayland-session and PAM templates, and machine-readable
-host requirements. PAM authentication requires the dedicated `nucleus`
+host requirements. PAM authentication requires the dedicated `bitmeadow`
 service with no fallback to `login`. Distribution adapters (Debian/Ubuntu,
 RPM-family, Arch-family) render those templates and declare only runtime
 capability packages; they contain no source-build logic. Native package
@@ -2805,7 +2805,7 @@ the declared ABI baseline, a separate statement
 that `validateGlibcImports` enforces. The baseline follows the link release's
 glibc, 2.43, because the official Swift runtime itself binds symbols glibc 2.43
 re-versioned (thirteen libm functions among them); holding a lower ceiling
-would require forcing old symbol versions at link time, which Nucleus does not
+would require forcing old symbol versions at link time, which Bitmeadow does not
 do.
 
 The link environment is closed under dependency in two graphs. The pkg-config
@@ -2877,7 +2877,7 @@ The session's primary GPU is that of the first named display
 device, or else of the first GPU's own with a connected display, the boot
 GPU's first. The session renders on it and on every GPU that renders for
 a connected display. Each such GPU has a render owner of its own, a thread
-named `nucleus-render` on the primary GPU and `nucleus-render<N>` on the
+named `bitmeadow-render` on the primary GPU and `bitmeadow-render<N>` on the
 others, with its own device, Graphite context and imports. It drives
 every display device it renders for, its own and those that copy from it.
 A GPU none of whose displays shows, because none is connected or the
@@ -2927,7 +2927,7 @@ reaches another GPU's outputs carries one image, though its client never
 commits again, and an image that arrives after newer content is dropped.
 A client that keeps drawing in a layout a GPU showing it does not sample
 leaves that GPU on the carried image, and the compositor logs that it
-ignores feedback. Nucleus's [client stack](../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
+ignores feedback. Bitmeadow's [client stack](../../platforms/linux/window-client/Sources/WindowClientRender/WaylandBufferPresenter.swift)
 renders on the GPU its default feedback names. For a surface whose
 feedback names only another GPU, it copies each frame into linear memory
 it exports, which that GPU samples, as Mesa's Vulkan WSI does.
@@ -2994,16 +2994,16 @@ devices keep presenting. A session named its display devices with
 `tools/session-testing/install` sets a machine up once, as root, and
 `collider setup --install` runs it:
 
-- `nucleus-vkms@S-N.service` builds the configfs vkms device
-  `nucleus-test-S-N` for test seat S with N connectors, each with a writeback connector, and stopping it removes
+- `bitmeadow-vkms@S-N.service` builds the configfs vkms device
+  `bitmeadow-test-S-N` for test seat S with N connectors, each with a writeback connector, and stopping it removes
   the device. A polkit rule lets the developer start and stop that template
   and nothing else, since configfs makes every item root-owned.
-- `72-nucleus-test-seat.rules` puts the vkms cards and input devices named
-  `nucleus-test-S-*` on `seat-nucleus-test-S`, one of four, and takes back the `seat` and
+- `72-bitmeadow-test-seat.rules` puts the vkms cards and input devices named
+  `bitmeadow-test-S-*` on `seat-bitmeadow-test-S`, one of four, and takes back the `seat` and
   `master-of-seat` tags systemd adds, so logind makes no seat of it and no
   greeter or desktop on `seat0` opens its devices. The first process to open
   the vkms card becomes DRM master without a logind session.
-- `nucleus-test-session@.service` runs the seat tier's session as the user on
+- `bitmeadow-test-session@.service` runs the seat tier's session as the user on
   a VT with `PAMName=login`, from a directory only the user can write.
 
 A lane that needs a piece the installation lacks, or an installation older
@@ -3070,14 +3070,14 @@ presents, and `MotionJudge` checks each between a motion's start and settle
 presentations: the content is present with its tab bar along its bottom
 edge, every moving edge is at one spring's progress, progress never falls
 back, and frame numbers run without a gap. A failing tile keeps its
-recording under the temporary directory's `nucleus-session-recordings`: the
+recording under the temporary directory's `bitmeadow-session-recordings`: the
 frames, a timeline naming each failing frame's problems, a contact sheet, and
 an `ffmpeg` video.
 
 ### System traces
 
 `collider test LANE --trace` and `collider run --trace` record a Perfetto
-system trace under `.nucleus/traces`; a traced lane never reuses a passing
+system trace under `.bitmeadow/traces`; a traced lane never reuses a passing
 record. `tools/system-tracing/install` sets the machine up once, as root:
 Perfetto's services, the developer's access to the consumer socket and
 tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
@@ -3089,11 +3089,11 @@ Receipts, unscored images and virtual presentations remain distinct.
 Use the [recording contract](../graphics/render-benchmarking.md#recording-contract)
 to select additional observations.
 
-- **Markers.** With `NUCLEUS_TRACE_MARKERS=1`, the `Trace` facade's zones,
+- **Markers.** With `BITMEADOW_TRACE_MARKERS=1`, the `Trace` facade's zones,
   integer plots, messages, and frame ranges become atrace markers in
   `trace_marker`, and Skia's trace points
   reach them through the Graphite bridge's `SkEventTracer`. No Perfetto SDK,
-  producer thread, or shared memory enters a Nucleus process. Use
+  producer thread, or shared memory enters a Bitmeadow process. Use
   `--trace-markers=false` to omit both these writes and the print source.
 - **Kernel.** Scheduling, DRM vblank, dma-fence, and CPU frequency and idle
   events, on the same clock.
@@ -3124,8 +3124,8 @@ these separate from simulated failures.
 
 Hardware qualification, device
 installation, compositor launch, and interactive sessions remain explicit
-user-run handoffs. Two color checks have not run: a Nucleus
+user-run handoffs. Two color checks have not run: a Bitmeadow
 application under KWin's color management, compared with the same
-application under Nucleus, which needs a KWin session; and a fullscreen
-Nucleus application scanning out directly on the seat tier. Current execution plans and their dependency order are
+application under Bitmeadow, which needs a KWin session; and a fullscreen
+Bitmeadow application scanning out directly on the seat tier. Current execution plans and their dependency order are
 indexed in [README.md](../README.md).

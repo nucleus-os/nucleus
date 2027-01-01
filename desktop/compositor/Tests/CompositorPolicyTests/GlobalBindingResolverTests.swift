@@ -1,6 +1,6 @@
 import CompositorServer
 import CompositorWindowManager
-import NucleusConfig
+import BitmeadowConfig
 import Testing
 
 @testable import CompositorPolicy
@@ -12,11 +12,11 @@ import Testing
     // Held for the test's lifetime: GlobalBindingResolver keeps the window manager
     // `unowned`, so constructing one inline would leave a dangling reference
     // the moment an action reached it.
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let windowManager: WindowManager
 
     init() {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         self.server = server
         self.windowManager = WindowManager(server: server)
     }

@@ -10,7 +10,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
 )
 
-const Repository = "nucleus-os/nucleus-sdk"
+const Repository = "bitmeadowhq/bitmeadow-sdk"
 const PackageDirectory = "package"
 const RecordFile = "release.json"
 
@@ -44,7 +44,7 @@ type Asset struct {
 	// Platform is the platform it is for, as os() names one SwiftPM
 	// downloads for.
 	Platform string `json:"platform"`
-	// Descriptor is the package's file that binds a download the Nucleus
+	// Descriptor is the package's file that binds a download the Bitmeadow
 	// CLI installs to the SDK's commit. SwiftPM's have none: the manifest
 	// names them.
 	Descriptor string `json:"descriptor,omitempty"`

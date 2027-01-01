@@ -5,7 +5,7 @@
 # the lines of a sparse checkout, for a run that must read nothing else.
 set -euo pipefail
 [[ "$RUNNER_OS" == macOS && "$RUNNER_ENVIRONMENT" == github-hosted ]]
-base=$(mktemp -d /private/tmp/nucleus-check.XXXXXXXX)
+base=$(mktemp -d /private/tmp/bitmeadow-check.XXXXXXXX)
 mkdir "$base/tmp"
 git clone --quiet --no-hardlinks --no-checkout . "$base/source"
 if [[ -n "${CHECKOUT-}" ]]; then
@@ -21,29 +21,29 @@ chmod 700 "$HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
 # The test account has no password, admin membership or log-store access.
 # Give it a read-only stream of Collider sandbox denials. Only the runner
 # can write the file and no test can supply a predicate or command.
-reports=$(mktemp /private/tmp/nucleus-reports.XXXXXXXX)
+reports=$(mktemp /private/tmp/bitmeadow-reports.XXXXXXXX)
 chmod 644 "$reports"
 /usr/bin/log stream --style ndjson --predicate 'sender == "Sandbox" AND eventMessage CONTAINS "collider-"' > "$reports" &
 logger=$!
 trap 'kill "$logger" || true' EXIT
-account=/Users/nucleuscheck
+account=/Users/bitmeadowcheck
 uid=$(dscl . -list /Users UniqueID | awk 'BEGIN { n=501 } $2 >= n && $2 < 60000 { n=$2+1 } END { print n }')
-! id nucleuscheck >/dev/null 2>&1 || exit 1
+! id bitmeadowcheck >/dev/null 2>&1 || exit 1
 sudo -n dscl . -create "$account"
 sudo -n dscl . -create "$account" UniqueID "$uid"
 sudo -n dscl . -create "$account" PrimaryGroupID 20
 sudo -n dscl . -create "$account" NFSHomeDirectory "$base"
 sudo -n dscl . -create "$account" UserShell /usr/bin/false
-sudo -n chown -R nucleuscheck "$base"
+sudo -n chown -R bitmeadowcheck "$base"
 marker=$(uuidgen)
 echo "::stop-commands::$marker"
 trap 'kill "$logger" || true; echo "::$marker::"' EXIT
 cd /
-sudo -n -u nucleuscheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
+sudo -n -u bitmeadowcheck /usr/bin/env -i HOME="$base" TMPDIR="$base/tmp" \
   COLLIDER_TEST_SANDBOX_LOG="$reports" PATH=/usr/bin:/bin:/usr/sbin:/sbin GOCACHE="$base/go-build" \
   PACKAGES="${PACKAGES:-./...}" SKIP="${SKIP-}" \
   /bin/bash -eu -o pipefail -c '
-    [[ "$(id -un)" == nucleuscheck ]]
+    [[ "$(id -un)" == bitmeadowcheck ]]
     ! id -Gn | grep -qw admin || exit 1
     [[ -r "$COLLIDER_TEST_SANDBOX_LOG" && ! -w "$COLLIDER_TEST_SANDBOX_LOG" ]]
     for protected in "$@"; do

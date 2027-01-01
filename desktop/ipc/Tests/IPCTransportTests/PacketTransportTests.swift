@@ -5,7 +5,7 @@ import Testing
 private func temporaryDirectory() throws -> String {
     var template =
         Array(
-            "/tmp/nucleus-ipc-listener-XXXXXX".utf8) + [UInt8(0)]
+            "/tmp/bitmeadow-ipc-listener-XXXXXX".utf8) + [UInt8(0)]
     return try template.withUnsafeMutableBytes { bytes in
         let characters = unsafe bytes.baseAddress!
             .assumingMemoryBound(to: CChar.self)

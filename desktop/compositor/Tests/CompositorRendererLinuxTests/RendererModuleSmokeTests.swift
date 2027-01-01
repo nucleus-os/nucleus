@@ -21,7 +21,7 @@ import Testing
     @Test @MainActor func bringUpFailsClosed() {
         #expect(
             CompositorRenderer.create(
-                renderNode: "/nonexistent/nucleus-test/renderD999",
+                renderNode: "/nonexistent/bitmeadow-test/renderD999",
                 enableValidation: false,
                 resourceHost: SwiftResourceHost(),
                 asyncRenderWakeSink: RendererTestWakeSink()) == nil,

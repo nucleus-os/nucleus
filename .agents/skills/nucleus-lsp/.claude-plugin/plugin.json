@@ -1,4 +1,0 @@
-{
-  "name": "nucleus-lsp",
-  "description": "SourceKit-LSP for the Nucleus checkout, serving its frameworks through collider bsp"
-}

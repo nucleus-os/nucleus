@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 import SkiaGraphiteBridge
 
 extension SurfaceColorSpace {
@@ -35,8 +35,8 @@ extension SurfaceColorSpace {
 
     /// The Skia color space the renderer samples a buffer in this space
     /// with; nil when Skia cannot convert from it.
-    package func skiaColorSpace() -> nucleus.skia.ColorSpace? {
-        let space: nucleus.skia.ColorSpace
+    package func skiaColorSpace() -> bitmeadow.skia.ColorSpace? {
+        let space: bitmeadow.skia.ColorSpace
         switch self {
         case .parametric(let primaries, let transfer):
             let xy: [Float] = [
@@ -44,19 +44,19 @@ extension SurfaceColorSpace {
                 primaries.blue.x, primaries.blue.y, primaries.white.x, primaries.white.y,
             ].map(Float.init)
             let (kind, parameters) = transfer.skiaParameters
-            space = nucleus.skia.makeColorSpace(kind, parameters.span, xy.span)
+            space = bitmeadow.skia.makeColorSpace(kind, parameters.span, xy.span)
         case .calibrated(let transfer, let matrix):
             let (kind, parameters) = transfer.skiaParameters
-            space = nucleus.skia.makeCalibratedColorSpace(kind, parameters.span, matrix.span)
+            space = bitmeadow.skia.makeCalibratedColorSpace(kind, parameters.span, matrix.span)
         case .icc(let bytes):
-            space = nucleus.skia.makeColorSpaceFromICC(bytes.span)
+            space = bitmeadow.skia.makeColorSpaceFromICC(bytes.span)
         }
         return space.isValid() ? space : nil
     }
 }
 
 extension SurfaceTransfer {
-    var skiaParameters: (nucleus.skia.TransferKind, [Float]) {
+    var skiaParameters: (bitmeadow.skia.TransferKind, [Float]) {
         switch self {
         case .curve(let curve):
             (.parametric, [curve.g, curve.a, curve.b, curve.c, curve.d, curve.e, curve.f])

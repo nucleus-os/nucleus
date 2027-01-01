@@ -2,7 +2,7 @@
 package import CompositionVulkan
 package import FrameExecution
 import RenderModel
-import NucleusGraphics
+import BitmeadowGraphics
 package import Renderer
 package import RendererVulkan
 import SkiaGraphiteBridge
@@ -76,7 +76,7 @@ import VulkanC
 
     // MARK: - Pictures
 
-    package func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+    package func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
         // Only Graphite applies a gain map.
         guard !raster.hasGainmap() else {
             return unsafe driver.recorder.texture(of: raster).map { unsafe SampledImage($0) }

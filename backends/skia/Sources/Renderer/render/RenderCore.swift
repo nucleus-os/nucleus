@@ -1,7 +1,7 @@
 package import FrameExecution
-internal import NucleusGraphics
-internal import NucleusPresentation
-package import NucleusRendering
+internal import BitmeadowGraphics
+internal import BitmeadowPresentation
+package import BitmeadowRendering
 package import RenderModel
 import SkiaGraphiteBridge
 import Tracy
@@ -45,7 +45,7 @@ import Tracy
     package internal(set) var gpu: GPU
     let asyncRenderWakeSink: any AsyncRenderWakeSink
 
-    var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
+    var context: bitmeadow.skia.GraphiteContext { unsafe gpu.graphiteContext }
     /// Makes what draws the frames on a device, over the driver that holds
     /// their content; nil when it cannot.
     package typealias ComposerMaker =

@@ -23,11 +23,11 @@ inside the phases below.
 
 ## Invariant
 
-Nucleus is a [NitroUI](https://github.com/margelo/nitro-ui) platform.
+Bitmeadow is a [NitroUI](https://github.com/margelo/nitro-ui) platform.
 Run the same TypeScript application, React reconciler and mutation
 renderer on installed hosts and the [Web](#web-host). Share Nitro
 specifications, Swift control implementations and behavioral tests.
-React updates the one NucleusUI hierarchy directly. No React Native,
+React updates the one BitmeadowUI hierarchy directly. No React Native,
 shadow tree or second widget implementation is required.
 
 Installed hosts use Hermes and Nitro through JSI. The Web uses the
@@ -37,7 +37,7 @@ hosts. The Web host has separate delivery checks.
 
 - **React runs on the main actor.** NitroUI's renderer is a mutation-mode
   React reconciler whose host instances are Nitro hybrid views. A React
-  commit creates, updates, and reorders NucleusUI views in the same turn,
+  commit creates, updates, and reorders BitmeadowUI views in the same turn,
   and a gesture recognizer calls its JavaScript callback synchronously. An
   application's main runtime is one Hermes runtime whose event loop is the
   main actor's. Roots sharing that actor share its stalls. Give applications
@@ -51,27 +51,27 @@ hosts. The Web host has separate delivery checks.
 - **Bindings.** Nitro binds hybrid objects, services and native views.
   Generated layout FFI calls the provider through checked host handles.
   Build Nitro from `bitmeadowhq/nitro`. Each hybrid API has a Nitro
-  spec with a `@Nucleus` implementation in Swift or C++ for macOS and
+  spec with a `@Bitmeadow` implementation in Swift or C++ for macOS and
   Linux. Give each runtime its own registry and dispatcher.
-- **NitroUI's specs, Nucleus's implementations.** `bitmeadowhq/nitro-ui`
-  forks NitroUI to add `@Nucleus` to its specs and the `nucleus` platform to
+- **NitroUI's specs, Bitmeadow's implementations.** `bitmeadowhq/nitro-ui`
+  forks NitroUI to add `@Bitmeadow` to its specs and the `bitmeadow` platform to
   its bundler and CLI. Keep upstream JavaScript except for the reviewed
   host hooks for native hierarchy mutation, layout and root disposal.
-  Implement Swift specs beside NucleusUI in the `nitro-ui/` workspace.
-  Separate common semantics, optional desktop capabilities and Nucleus
+  Implement Swift specs beside BitmeadowUI in the `nitro-ui/` workspace.
+  Separate common semantics, optional desktop capabilities and Bitmeadow
   services according to the compatibility plan.
-- **Forks track upstream.** Each fork carries its Nucleus changes as commits
+- **Forks track upstream.** Each fork carries its Bitmeadow changes as commits
   on the upstream release it adopts and offers them upstream. The Nitro fork
   follows the `nitro-core` revision NitroUI pins, so NitroUI's generated code
   and the fork's runtime always match.
-- **The JavaScript environment is NitroUI's.** Nucleus implements NitroUI's
+- **The JavaScript environment is NitroUI's.** Bitmeadow implements NitroUI's
   runtime globals (`console`, `performance`, timers, animation frames,
   microtasks, `URL`, `fetch`, `AbortController`, `Headers`, and
   `ReadableStream`) and `nitro-networking`'s `WebSocket`, and installs no
-  other web API. Animation frames follow NucleusUI's frame callbacks for the
+  other web API. Animation frames follow BitmeadowUI's frame callbacks for the
   window.
 - **Native JavaScript off the main actor runs in Worklets runtimes.**
-  `react-native-worklets` runs on the Nucleus host without React Native:
+  `react-native-worklets` runs on the Bitmeadow host without React Native:
   worker runtimes for TypeScript computation, and runtimes bound to a
   thread their creator drains, such as an engine's render thread. Nitro
   installs into each.
@@ -91,20 +91,20 @@ hosts. The Web host has separate delivery checks.
 
 - **NitroUI replaces React Native.** React Native's Fabric renders into a
   shadow tree, diffs it, and mounts through a host view tree from a separate
-  JavaScript thread. On Nucleus it also brought Yoga beside NucleusUI's
-  layout, TurboModules beside Nitro, and Reanimated beside NucleusUI's
-  animation. NitroUI's renderer mutates NucleusUI views directly during
+  JavaScript thread. On Bitmeadow it also brought Yoga beside BitmeadowUI's
+  layout, TurboModules beside Nitro, and Reanimated beside BitmeadowUI's
+  animation. NitroUI's renderer mutates BitmeadowUI views directly during
   commit. The host schedules presentation. On native hosts, animations
   and momentum scrolling run on the render executor
   under the [presentation rules](../../architecture/bitmeadow-runtime-architecture.md#rendering-and-presentation)
   and keep moving while React renders on the main actor.
-- **NucleusUI owns the view hierarchy.** Its [layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model)
+- **BitmeadowUI owns the view hierarchy.** Its [layout solver](../ui/bitmeadow-ui-api-contract.md#layout-model)
   uses native child order, control measurements and baselines.
   NitroUI selects a [provider](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/README.md)
-  at build time. On Nucleus the provider adapts the generated interface
+  at build time. On Bitmeadow the provider adapts the generated interface
   to those same views. Compare shared behavior with NitroUI's default
   Starlight provider in a separate validation executable. Route each
-  mutation through NucleusUI once.
+  mutation through BitmeadowUI once.
 - **Native input waits for the main actor.** AppKit delivers events only
   on the main thread. Native input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
@@ -179,13 +179,13 @@ and slow commits before choosing a more complex binding.
 
 The trial used experimental generated wrappers, retained Swift objects,
 a simple vertical pass and synchronous callbacks in headless browsers.
-It establishes CPU costs for that fixture. Real NucleusUI controls,
+It establishes CPU costs for that fixture. Real BitmeadowUI controls,
 input, accessibility, isolation and frame delivery remain unqualified.
 Revisit the engine choice only if an integrated consumer demonstrates
 a material compatibility or performance problem attributable to the
 execution path. Compare alternatives under the same host constraints.
 
-## Phase 1 — Lay out NucleusUI in Swift
+## Phase 1 — Lay out BitmeadowUI in Swift
 
 The [upstream compatibility selection](nitro-ui-upstream-compatibility-plan.md)
 and [native layout Phase 1](../ui/native-layout-plan.md) established
@@ -193,7 +193,7 @@ the source pin, generated bindings and layout controls. Native layout
 Phase 2 verified the solver and the owned tree as independent products
 of one package. Native layout Phase 3 implemented flex, grid and positioning
 and [measured both storage paths](../ui/native-layout-qualification.md#swift-solver-targets).
-Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
+Native layout Phase 4 moved BitmeadowUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.
 [Native integration Phase 1](nitro-ui-native-integration-plan.md)
 passed its Swift ownership checks. Keep the [layout measurements](../ui/native-layout-qualification.md#layout-performance)
@@ -213,7 +213,7 @@ portable Swift browser checks. The application and shell remain usable
 without a JavaScript runtime. The later shell authoring decision has
 no bearing on this gate.
 
-## Phase 2 — Run Nitro and the NitroUI runtime on Nucleus
+## Phase 2 — Run Nitro and the NitroUI runtime on Bitmeadow
 
 - **Hermes.** Hermes `static_h` at NitroUI's pin comes from the
   [Hermes runtime plan](hermes-runtime-plan.md): one Collider product per
@@ -222,8 +222,8 @@ no bearing on this gate.
 - **Nitro.** `bitmeadowhq/nitro` makes Nitro's Swift and C++ core build on
   Linux: `Darwin` imports become platform conditionals, SimdUTF builds for
   Linux x86_64, and the flags that reach `unsafeFlags` become declarations
-  SwiftPM accepts. `nitro-core` gains `@Nucleus`, taking `swift` or `c++`,
-  and Nitrogen generates each spec's Nucleus interface: Swift protocols
+  SwiftPM accepts. `nitro-core` gains `@Bitmeadow`, taking `swift` or `c++`,
+  and Nitrogen generates each spec's Bitmeadow interface: Swift protocols
   bridged as on Apple, compiled for macOS and Linux.
 - **Layout FFI.** Complete [native layout Phase 5](../ui/native-layout-plan.md)
   with native integration Phase 2. Generate the checked adapter, compare
@@ -237,25 +237,25 @@ no bearing on this gate.
   for objects received from another runtime.
 - **Runtime.** `JavaScriptRuntime` owns one Hermes runtime and its thread's
   event loop: tasks run in order, microtasks drain after each task, timers
-  fire, and animation-frame callbacks run from NucleusUI's frame callbacks.
+  fire, and animation-frame callbacks run from BitmeadowUI's frame callbacks.
   It installs Nitro with the runtime's dispatcher and registry. The main
   runtime's loop is the main actor's. Bind queued work to its runtime
   lifetime. Stop admission, cancel pending work and invalidate external
   callbacks before disposal. Exercise replacement with pending tasks.
 - **Core specs.** `nitro-ui-core`'s timers, animation frames, logger,
-  performance, platform, and URL specs gain `@Nucleus` implementations; URL
+  performance, platform, and URL specs gain `@Bitmeadow` implementations; URL
   uses NitroUI's shared C++ over Ada. `Platform.OS` reports `macos` or
   `linux`.
 
 Gate: on macOS and Linux x86_64, Nitro's standalone TypeScript suite passes
-in a `JavaScriptRuntime` against its C++ test objects and `@Nucleus` Swift
+in a `JavaScriptRuntime` against its C++ test objects and `@Bitmeadow` Swift
 test objects; timers, microtasks, and animation frames run in the order the
 HTML event loop specifies; a runtime whose registry omits a class fails to
 look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
-## Phase 3 — Render NitroUI views with NucleusUI
+## Phase 3 — Render NitroUI views with BitmeadowUI
 
 Use the [Swift reference](../../README.md#native-application-foundations)
 after macOS host Phase 7 and Linux host Phase 2. Start with one native
@@ -265,20 +265,20 @@ Use the actual mutation renderer, generated bindings and a typed Swift
 module. Verify errors, cancellation and disposal in this first application.
 Extend it as the following controls land.
 
-- **Fork.** NitroUI's renderer specs gain `@Nucleus`. Its bundler gains the
-  `nucleus` platform, which libraries reach through the `nitro-ui` export
-  condition as on iOS and Android. Its CLI gains the `nucleus` platform,
-  which builds the application's `nucleus/` Swift package and launches it as
+- **Fork.** NitroUI's renderer specs gain `@Bitmeadow`. Its bundler gains the
+  `bitmeadow` platform, which libraries reach through the `nitro-ui` export
+  condition as on iOS and Android. Its CLI gains the `bitmeadow` platform,
+  which builds the application's `bitmeadow/` Swift package and launches it as
   `ios` drives Xcode.
-- **Views.** `Application` and `WindowScene` map to the NucleusUI application
-  and its scenes; `Window` and `ViewController` to a NucleusUI window and its
-  root view; `View` and `ContainerView` to `View`; `Label` to NucleusUI's
+- **Views.** `Application` and `WindowScene` map to the BitmeadowUI application
+  and its scenes; `Window` and `ViewController` to a BitmeadowUI window and its
+  root view; `View` and `ContainerView` to `View`; `Label` to BitmeadowUI's
   text; `ScrollView` and `ScrollViewContent` to `ScrollView`; `ListView` to
   `ListView` with its cell reuse; `ImageView`, `Image`, and `ImageLoader` to
-  NucleusUI's image pipeline; `TextInput` to `TextField` and `TextView` over
+  BitmeadowUI's image pipeline; `TextInput` to `TextField` and `TextView` over
   the host's text input; and `MaskedView`, `Screen`, `Appearance`, `Fonts`,
   and `Keyboard`, whose inset is zero for a hardware keyboard.
-- **Layout.** Route child mutations through NucleusUI once. Adapt the
+- **Layout.** Route child mutations through BitmeadowUI once. Adapt the
   host configuration to avoid repeating them through layout FFI. Test
   speculative creation, reordering, hide, detach and stale callbacks.
 - **Windows.** Keep `registerApp` for ordinary scenes. Use disposable
@@ -287,9 +287,9 @@ Extend it as the following controls land.
   [native layout Phase 6](../ui/native-layout-plan.md) with upstream
   compatibility Phase 2 before accepting the renderer.
 
-Gate: on macOS and Linux x86_64, NitroUI's renderer tests pass in a Nucleus
+Gate: on macOS and Linux x86_64, NitroUI's renderer tests pass in a Bitmeadow
 application through `nitro-ui-harness`, which the fork extends to the
-`nucleus` platform; a counter, image, input, list, and text application mount,
+`bitmeadow` platform; a counter, image, input, list, and text application mount,
 update, and unmount; a
 10,000-row list scrolls with bounded visible and prefetched cells; a text input
 edits through an input method; a prop update reaches the first eligible scene revision after its
@@ -308,21 +308,21 @@ Phases 1 through 3. Keep hardware-dependent input discoverable.
   composition and keymap handling. Invoke commands through the responder
   chain from shortcuts and native Edit menu items.
 - **Accessibility.** Map labels, roles, values, states, actions and hidden
-  content to the NucleusUI accessibility tree. Keep common semantics in
+  content to the BitmeadowUI accessibility tree. Keep common semantics in
   the shared spec. Check host projection and actions during row reuse.
 
 - **Recognizers.** NitroUI's tap, pan, and long-press recognizers are
-  NucleusUI gesture recognizers, resolved by NucleusUI's rules.
-  `gestureRecognizerShouldBegin` runs synchronously when NucleusUI asks
+  BitmeadowUI gesture recognizers, resolved by BitmeadowUI's rules.
+  `gestureRecognizerShouldBegin` runs synchronously when BitmeadowUI asks
   whether the recognizer may begin, and callbacks receive the recognizer and
   its view.
 - **Desktop gestures.** The fork adds pinch, rotation, and hover recognizers
   and the simultaneous and require-to-fail relations to NitroUI's specs.
   Pinch and rotation take trackpad gestures or two touches, and a pan can
   take trackpad scrolling.
-- **Animators.** `animate` and `animateSpring` open a NucleusUI animation
+- **Animators.** `animate` and `animateSpring` open a BitmeadowUI animation
   transaction in which property changes animate, and `Animator` starts,
-  pauses, and stops it. NucleusUI evaluates animations wherever it presents
+  pauses, and stops it. BitmeadowUI evaluates animations wherever it presents
   them, on the render executor.
   User and React callbacks stay on their UI owner. Deliver completion for
   the presented revision once, even if React replaces the view meanwhile.
@@ -367,21 +367,21 @@ the same controls and packages. Use [Swift navigation Phase 5](../application-na
 for the navigation adapter.
 
 - **Pointer.** Add cursor shape to NitroUI's `View`.
-- **Commands and menus.** `@nucleus-os/menus` presents application menus and
+- **Commands and menus.** `@bitmeadow/menus` presents application menus and
   context menus through the commands of Phase 1 of the desktop foundations
   plan. An application menu item registers a command under a stable ID in
   the application's namespace, handled in JavaScript, so it appears in the
   palette and takes user bindings. A context menu presents command items and
   choice items, and resolves with the chosen choice's key.
-- **Windows.** `@nucleus-os/window` opens, closes, zooms, and fullscreens
+- **Windows.** `@bitmeadow/window` opens, closes, zooms, and fullscreens
   windows through the desktop foundations window service, and each window an
   application opens is a scene its root callback fills.
 - **Navigation.** `nitro-ui-navigation` maps stack, tab and split operations
-  to [NucleusUI application navigation](../application-navigation-plan.md).
+  to [BitmeadowUI application navigation](../application-navigation-plan.md).
   Reuse its destination identities, transitions and native back handling.
   Keep a single committed path across Swift and JavaScript.
 - **Platform services.** Appearance, clipboard, and opening URLs reach their
-  NucleusUI services.
+  BitmeadowUI services.
 
 Gate: on macOS and Linux x86_64, a test application hovers, right-clicks for
 a context menu whose choice resolves its promise, scrolls with a wheel and a
@@ -392,7 +392,7 @@ exposes its views' labels and roles to the platform accessibility API.
 
 ## Phase 6 — Fetch and open WebSockets
 
-`nitro-networking` runs on Nucleus unchanged in its JavaScript and its Swift:
+`nitro-networking` runs on Bitmeadow unchanged in its JavaScript and its Swift:
 its Apple implementation over `URLSession` serves macOS, and the same
 implementation serves Linux over swift-corelibs-foundation's
 `FoundationNetworking`, whose `URLSession` runs on the system's libcurl, so
@@ -411,10 +411,10 @@ peers, and teardown with requests and sockets in flight.
 
 ## Phase 7 — Develop against the dev server
 
-- **Dev server.** NitroUI's dev server serves `nucleus` builds, and Fast
+- **Dev server.** NitroUI's dev server serves `bitmeadow` builds, and Fast
   Refresh applies edits while keeping component state.
-- **Development UI.** `nitro-ui-dev`'s specs gain `@Nucleus` implementations
-  over NucleusUI: the developer menu, opened by a command with a default key
+- **Development UI.** `nitro-ui-dev`'s specs gain `@Bitmeadow` implementations
+  over BitmeadowUI: the developer menu, opened by a command with a default key
   binding; the error sheet with symbolicated stacks and source excerpts;
   toasts; reload; and the launcher that picks a dev server.
 - **Inspector.** Every runtime registers as a Chrome DevTools Protocol target
@@ -445,7 +445,7 @@ props.
 - **Host.** `bitmeadowhq/react-native-worklets` adds an installation entry
   that needs no TurboModule and replaces the three React Native headers its
   C++ core includes (`CallInvoker`, `JSBigString`, and
-  `react_native_assert`) with interfaces the host implements. The Nucleus
+  `react_native_assert`) with interfaces the host implements. The Bitmeadow
   host installs Worklets into the main runtime, and its Babel plugin runs as
   a Rolldown plugin. Its C++ core is a prebuilt task on both roles, with a
   consumer fixture that builds and runs against it.

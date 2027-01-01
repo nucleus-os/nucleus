@@ -39,7 +39,7 @@ and survives 300 instances with `DISPLAY` set.
 The [resource lifetime contract](../../architecture/bitmeadow-runtime-architecture.md#resource-lifetime)
 keeps loaded driver libraries resident across Vulkan instances. Check
 `gpuHeadless_devicesSurviveManyInstances` in the
-[renderer resource tests](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/NucleusVulkanResourcesTests.swift)
+[renderer resource tests](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/BitmeadowVulkanResourcesTests.swift)
 when investigating a recurrence. Record loader and driver versions, display
 availability, device counts and process lifetime. A fresh process can mask
 the failure.

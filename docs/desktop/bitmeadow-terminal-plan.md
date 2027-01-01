@@ -1,27 +1,27 @@
-# Nucleus terminal plan
+# Bitmeadow terminal plan
 
 Status: active. Phase 3 follows Phase 3 of the
-[NucleusUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
+[BitmeadowUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),
 whose frame-time report its gate reads.
 
 ## Invariant
 
-Nucleus has one terminal component, built from Ghostty's terminal emulation
-library, libghostty-vt, and drawn by the Nucleus text stack. libghostty-vt owns
+Bitmeadow has one terminal component, built from Ghostty's terminal emulation
+library, libghostty-vt, and drawn by the Bitmeadow text stack. libghostty-vt owns
 VT parsing, screen and scrollback state, Unicode cell widths, and key encoding;
-Nucleus owns the pseudo-terminal, threading, rendering, input, and the view.
+Bitmeadow owns the pseudo-terminal, threading, rendering, input, and the view.
 The Ghostty application, its renderer, its font stack, and its platform
-frontends are not used, and Nucleus carries no fork of them. The component is
-three modules Collider declares, `NucleusTerminalCore`, `NucleusPTY`, and
-`TerminalView`, published in the SDK as the `NucleusTerminal` product with
-libghostty-vt's archives as a binary target, so any Nucleus application
+frontends are not used, and Bitmeadow carries no fork of them. The component is
+three modules Collider declares, `BitmeadowTerminalCore`, `BitmeadowPTY`, and
+`TerminalView`, published in the SDK as the `BitmeadowTerminal` product with
+libghostty-vt's archives as a binary target, so any Bitmeadow application
 consumes it, the proprietary engine editor included. Its first consumer is
 the game engine's debug console, and it lands with game engine development.
 Workspace applications can embed terminal sessions alongside editors.
 
 The terminal grid is the sole authority on where text is drawn. libghostty-vt
 places every grapheme in a cell, and a wide grapheme in the cells it assigns,
-and the Nucleus shaper's advances never move the cursor or the text out of the
+and the Bitmeadow shaper's advances never move the cursor or the text out of the
 grid. Programming ligatures draw within the grid: a ligature covering several
 cells draws from the origin of its first cell across exactly those cells, and
 every other glyph draws at the origin of its own cell.
@@ -47,29 +47,29 @@ instruction set the running CPU supports, so the baseline CPU target costs the
 fast path nothing. The macOS arm64
 build runs on the host. The Linux build runs in the Linux role's bubblewrap
 sandbox with `-Dtarget=x86_64-linux-gnu.2.43`, matching the
-Nucleus glibc floor. Every build uses a new, empty `ZIG_GLOBAL_CACHE_DIR`,
+Bitmeadow glibc floor. Every build uses a new, empty `ZIG_GLOBAL_CACHE_DIR`,
 because a Zig 0.17 cache holding a package archive can crash the build. The
 fast path uses the bundled simdutf and Highway, never `-fsys=simdutf` or
 `-fsys=highway`: the bundled copies depend on no C++ standard library, so the
-archive links into each platform's C++ closure unchanged. Nucleus
+archive links into each platform's C++ closure unchanged. Bitmeadow
 links the static library, so no SONAME is installed or packaged.
 
 Gate: both targets build from a cold store with sandbox networking disabled, and a rebuild with unchanged inputs reuses every task. Each archive
 contains the simdutf and Highway code paths, and a parse benchmark over a
 recorded output stream runs at the SIMD build's throughput on every target. Each archive
 references no C++ standard library symbol, the Linux archives bind no glibc
-symbol newer than 2.43, and `NucleusTerminalCore`'s framework links each
+symbol newer than 2.43, and `BitmeadowTerminalCore`'s framework links each
 archive with no duplicate or unresolved symbol.
 
 ## Phase 2 — Wrap the core and implement the session
 
-`NucleusTerminalCore` wraps a C module over `<ghostty/vt.h>` in a Swift
+`BitmeadowTerminalCore` wraps a C module over `<ghostty/vt.h>` in a Swift
 API for feeding bytes, resizing, reading the cell grid and its dirty rows,
 reading scrollback, and encoding keys and mouse events. C types stay behind
 that API; consumers see Swift values. The header parses under C++
 interoperability.
 
-`NucleusPTY` implements the pseudo-terminal in Swift: `openpty`, a child in a
+`BitmeadowPTY` implements the pseudo-terminal in Swift: `openpty`, a child in a
 new session with the terminal as its controlling terminal, window size through
 `TIOCSWINSZ`, and signals to the foreground process group.
 
@@ -87,15 +87,15 @@ encoding. OSC 52 never reads the clipboard; a clipboard write is delivered to
 the session's owner, which decides whether to perform it, and no owner performs
 it by default. The kitty graphics protocol and sixel are not supported.
 
-Gate: recorded VT conformance streams replayed through `NucleusTerminalCore`
+Gate: recorded VT conformance streams replayed through `BitmeadowTerminalCore`
 produce their expected grids on every target; a shell started through
 `TerminalSession` reports the size set after each resize and exits on hangup;
 an OSC 52 write reaches the owner and never the clipboard unaided.
 
 ## Phase 3 — Build the terminal view
 
-`TerminalView` is a NucleusUI view over a `TerminalSession`. It draws each
-snapshot's changed rows with the Nucleus text stack: one monospaced font with
+`TerminalView` is a BitmeadowUI view over a `TerminalSession`. It draws each
+snapshot's changed rows with the Bitmeadow text stack: one monospaced font with
 fallback, graphemes at their cell origins, wide and combining characters,
 ligatures, colours and attributes, the cursor, and selection. It draws through
 a positioned glyph-run command that `GraphicsContext` gains in this phase,
@@ -112,10 +112,10 @@ ligature, and never where only colour changes, so a ligature takes the colour
 of its first cell. Shaped rows are cached by their cells and features, and a
 row of printable ASCII with ligatures off takes a fast path that maps
 characters to glyphs without shaping.
-Keyboard and mouse input encode through `NucleusTerminalCore`, text input
-composes through NucleusUI's input method support, paste is bracketed when the
+Keyboard and mouse input encode through `BitmeadowTerminalCore`, text input
+composes through BitmeadowUI's input method support, paste is bracketed when the
 program asks for it, and the view resizes its session with its bounds. The
-view draws into any NucleusUI surface, including one composited over external
+view draws into any BitmeadowUI surface, including one composited over external
 GPU content.
 
 Gate: full-screen terminal programs such as `vim` and `less` render and respond

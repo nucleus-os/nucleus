@@ -11,8 +11,8 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
-const assetName = "NucleusWeb-wasm32.tar.gz"
-const descriptorName = "NucleusWeb.json"
+const assetName = "BitmeadowWeb-wasm32.tar.gz"
+const descriptorName = "BitmeadowWeb.json"
 
 type descriptor struct {
 	Asset  string `json:"asset"`
@@ -20,7 +20,7 @@ type descriptor struct {
 }
 
 // Package is the task that assembles the browser's package of the SDK from
-// the archive the Nucleus CLI downloads.
+// the archive the Bitmeadow CLI downloads.
 func Package(name string) task.Task {
 	return release.Download{
 		Platform:     "Web",

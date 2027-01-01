@@ -4,7 +4,7 @@ Rendered from Collider's command tree by `collider generate collider-skill`. Do 
 
 ## `collider`
 
-Build, test, and operate the Nucleus repository
+Build, test, and operate the Bitmeadow repository
 
 Subcommands:
 
@@ -24,7 +24,7 @@ Subcommands:
 - `plan`: Show what build would fetch, reuse, and execute, and why
 - `proton`: Build a Windows executable on this Linux host and run it under Proton on this display
 - `report`: Account for a run's time: its work by kind, its critical path, and what it left unknown
-- `run`: Build the development runtime and run a Nucleus session on this seat
+- `run`: Build the development runtime and run a Bitmeadow session on this seat
 - `runs`: List recent Collider runs, with each run's failed and blocked tasks
 - `sdk`: Review what the checkout changes of the SDK's public interfaces
 - `setup`: Compare this host with its declared role, and install what is missing
@@ -131,7 +131,7 @@ Usage: `collider ci assemble FILE [flags]`
 Flags:
 
 - `--github-output`: Also write this step's output: the digest of the release
-- `--index` `<string>`: Write to this file the index the Nucleus CLI finds the rehearsed packages by
+- `--index` `<string>`: Write to this file the index the Bitmeadow CLI finds the rehearsed packages by
 - `--publish`: Keep the rehearsed release and its check in the product store, on a protected push
 - `--reason` `<string>`: Why the platforms of --without are left out, for the version's notes
 - `--rehearse` `<string>`: Join whichever platforms the verdict in this file qualified or passed, for no numbered version
@@ -190,7 +190,7 @@ Flags:
 
 ## `collider ci joined`
 
-Read what collider ci verdict --record printed of the checked-out commit and look in the product store for the release of the packages it tested, with the check that SwiftPM resolves it. An earlier push kept both when nothing they are made from has changed since. INDEX then receives the index the Nucleus CLI finds this run's packages by, and nothing is left to join. Otherwise write no file: collider ci assemble --rehearse joins them. A push that lacks a platform is always joined, since what it leaves out is told with the newest version that carries it. Nothing is built.
+Read what collider ci verdict --record printed of the checked-out commit and look in the product store for the release of the packages it tested, with the check that SwiftPM resolves it. An earlier push kept both when nothing they are made from has changed since. INDEX then receives the index the Bitmeadow CLI finds this run's packages by, and nothing is left to join. Otherwise write no file: collider ci assemble --rehearse joins them. A push that lacks a platform is always joined, since what it leaves out is told with the newest version that carries it. Nothing is built.
 
 Usage: `collider ci joined VERDICT INDEX [flags]`
 
@@ -398,14 +398,14 @@ Flags:
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--json`: Print the results as JSON instead of a table
-- `--nsight` `<string>`: Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter
-- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
+- `--nsight` `<string>`: Capture one named Vulkan frame under .bitmeadow/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter
+- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .bitmeadow/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
-- `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
+- `--seed` `<uint64>`: Set BITMEADOW_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
-- `--trace`: Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs
+- `--trace`: Record a Perfetto system trace of each lane under .bitmeadow/traces. A traced lane always runs
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
 - `--trace-passes`: With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers
@@ -421,7 +421,7 @@ Usage: `collider proton EXECUTABLE [-- ARGUMENTS...] [flags]`
 Flags:
 
 - `--dpi` `<int>`: Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)
-- `--render-node` `<string>`: DRM render node of the GPU to render on (default: NUCLEUS_TEST_DRM_RENDER_NODE, else the GPU driving the console)
+- `--render-node` `<string>`: DRM render node of the GPU to render on (default: BITMEADOW_TEST_DRM_RENDER_NODE, else the GPU driving the console)
 - `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
@@ -444,7 +444,7 @@ Flags:
 
 ## `collider run`
 
-Resolve the Linux development runtime for the selected build, as build does, then start nucomp session from it on this machine's DRM device, with the compositor as its child. Run it from a free virtual terminal, not inside another Wayland or X11 session. --profile builds the runtime with Tracy, records the session with Tracy's capture tool, and summarizes the capture under .nucleus/profiles.
+Resolve the Linux development runtime for the selected build, as build does, then start nucomp session from it on this machine's DRM device, with the compositor as its child. Run it from a free virtual terminal, not inside another Wayland or X11 session. --profile builds the runtime with Tracy, records the session with Tracy's capture tool, and summarizes the capture under .bitmeadow/profiles.
 
 Usage: `collider run [-- COMPOSITOR-ARGUMENTS...] [flags]`
 
@@ -453,7 +453,7 @@ Flags:
 - `--debug`: Build the runtime without optimization, to step through it in a debugger; nothing published serves it
 - `--display-device` `<stringArray>`: DRM primary node to display on; repeat it to name several (default: every display device of the seat)
 - `--profile`: Build with Tracy and record the session with Tracy's capture tool
-- `--profile-name` `<string>`: Profile directory name under .nucleus/profiles (default: the start time)
+- `--profile-name` `<string>`: Profile directory name under .bitmeadow/profiles (default: the start time)
 - `--profile-port` `<int>`: First TCP port to try for the Tracy client (default `8086`)
 - `--render-device` `<string>`: DRM render node of the GPU that renders for display devices without a GPU of their own (default: the boot GPU among those driving a display)
 - `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
@@ -461,7 +461,7 @@ Flags:
 - `--scale` `<float64>`: Output scale (default `1`)
 - `--seat` `<string>`: udev seat whose display and input devices the session takes (default: seat0)
 - `--seconds` `<int>`: End the session after this many seconds, as a success
-- `--trace`: Record a Perfetto system trace of the session under .nucleus/traces
+- `--trace`: Record a Perfetto system trace of the session under .bitmeadow/traces
 - `--trace-diagnostics`: Trace the compositor's protocol and DRM demand
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
@@ -469,7 +469,7 @@ Flags:
 - `--trace-stacks`: With --trace, sample call stacks. A sample can stop a thread for milliseconds
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--valgrind`: Run the compositor under Valgrind's memcheck
-- `--valgrind-log` `<string>`: Valgrind log path (default: under .nucleus/profiles)
+- `--valgrind-log` `<string>`: Valgrind log path (default: under .bitmeadow/profiles)
 - `--vk-validation`: Enable the Vulkan validation layer
 - `--wallpaper` `<string>`: Wallpaper image
 
@@ -559,20 +559,20 @@ Flags:
 - `--fetch-only`: Fail instead of executing a miss
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
-- `--nsight` `<string>`: Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter
+- `--nsight` `<string>`: Capture one named Vulkan frame under .bitmeadow/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
-- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
+- `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .bitmeadow/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
-- `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
+- `--seed` `<uint64>`: Set BITMEADOW_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
 - `--since` `<string>`: With --changed, compare with the merge base of HEAD and this revision (default `origin/main`)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
-- `--trace`: Record a Perfetto system trace of each lane under .nucleus/traces. A traced lane always runs
+- `--trace`: Record a Perfetto system trace of each lane under .bitmeadow/traces. A traced lane always runs
 - `--trace-gpu-state`: With --trace, poll NVIDIA clocks and state through nvidia-smi
 - `--trace-markers`: With --trace, include application markers. Use =false for a kernel trace without application instrumentation (default `true`)
 - `--trace-passes`: With --trace, insert Vulkan timestamp queries around the renderer's passes and report their durations in markers

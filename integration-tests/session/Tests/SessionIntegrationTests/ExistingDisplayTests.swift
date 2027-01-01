@@ -10,7 +10,7 @@ extension SessionTests {
     @Suite(.seatTier)
     struct ExistingDisplayTests {
         @Test func externalWindowTiming() async throws {
-            guard let socket = ProcessInfo.processInfo.environment["NUCLEUS_TEST_WAYLAND_DISPLAY"]
+            guard let socket = ProcessInfo.processInfo.environment["BITMEADOW_TEST_WAYLAND_DISPLAY"]
             else {
                 try Test.cancel("supply the other compositor's absolute Wayland socket")
             }

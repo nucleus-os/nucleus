@@ -39,7 +39,7 @@ package struct DBusError: Error, Equatable, Sendable {
     /// A failure reported as a negative errno rather than a bus error.
     package init(errno code: Int32, while action: String) {
         let normalizedCode = code < 0 ? code : -EIO
-        self.name = "org.nucleus.DBus.Error.System"
+        self.name = "cloud.bitmeadow.DBus.Error.System"
         let detail = unsafe String(cString: strerror(-normalizedCode))
         self.message = "\(action): \(detail)"
         self.systemCode = normalizedCode
@@ -199,7 +199,7 @@ package final class DBusConnection {
                     completion(
                         .failure(
                             DBusError(
-                                name: "org.nucleus.DBus.Error.InvalidReply",
+                                name: "cloud.bitmeadow.DBus.Error.InvalidReply",
                                 message: "\(interface) properties have an unexpected body")))
                     return
                 }
@@ -215,7 +215,7 @@ package final class DBusConnection {
     ) throws(DBusError) -> String {
         guard let bus = unsafe bus else { throw DBusError.closed }
         var error = unsafe sd_bus_error()
-        unsafe nucleus_dbus_error_init(&error)
+        unsafe bitmeadow_dbus_error_init(&error)
         defer { unsafe sd_bus_error_free(&error) }
 
         var raw: UnsafeMutablePointer<CChar>?
@@ -300,7 +300,7 @@ package final class DBusConnection {
                     completion(
                         .failure(
                             DBusError(
-                                name: "org.nucleus.DBus.Error.InvalidReply",
+                                name: "cloud.bitmeadow.DBus.Error.InvalidReply",
                                 message: "Portal setting \(namespace).\(key) has the wrong type")))
                     return
                 }
@@ -323,7 +323,7 @@ package final class DBusConnection {
     ) throws(DBusError) {
         guard let bus = unsafe bus else { throw DBusError.closed }
         var error = unsafe sd_bus_error()
-        unsafe nucleus_dbus_error_init(&error)
+        unsafe bitmeadow_dbus_error_init(&error)
         defer { unsafe sd_bus_error_free(&error) }
 
         var message: OpaquePointer?
@@ -387,7 +387,7 @@ package final class DBusConnection {
         }
         guard unsafe slot != nil else {
             throw DBusError(
-                name: "org.nucleus.DBus.Error.System",
+                name: "cloud.bitmeadow.DBus.Error.System",
                 message: "subscribing to \(rule): sd-bus returned no match slot")
         }
         subscription.owner = self
@@ -434,12 +434,12 @@ package final class DBusConnection {
         _ result: Int32, error: inout sd_bus_error, while action: String
     ) throws(DBusError) {
         guard result < 0 else { return }
-        if unsafe nucleus_dbus_error_is_set(&error) != 0 {
+        if unsafe bitmeadow_dbus_error_is_set(&error) != 0 {
             throw DBusError(
                 name: unsafe String(
-                    cString: nucleus_dbus_error_name(&error)),
+                    cString: bitmeadow_dbus_error_name(&error)),
                 message: unsafe String(
-                    cString: nucleus_dbus_error_message(&error)))
+                    cString: bitmeadow_dbus_error_message(&error)))
         }
         throw DBusError(errno: result, while: action)
     }
@@ -447,7 +447,7 @@ package final class DBusConnection {
 
 extension DBusError {
     static let closed = DBusError(
-        name: "org.nucleus.DBus.Error.Closed",
+        name: "cloud.bitmeadow.DBus.Error.Closed",
         message: "The connection is closed")
 }
 #endif

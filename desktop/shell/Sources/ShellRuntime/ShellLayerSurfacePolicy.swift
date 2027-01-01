@@ -1,11 +1,11 @@
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
-extension NucleusDesktopLayerSurfaceConfiguration {
+extension BitmeadowDesktopLayerSurfaceConfiguration {
     static func shellBar(
         height: UInt32,
         namespace: String
-    ) -> NucleusDesktopLayerSurfaceConfiguration {
-        NucleusDesktopLayerSurfaceConfiguration(
+    ) -> BitmeadowDesktopLayerSurfaceConfiguration {
+        BitmeadowDesktopLayerSurfaceConfiguration(
             layer: .top,
             anchor: [.top, .left, .right],
             width: 0,
@@ -17,8 +17,8 @@ extension NucleusDesktopLayerSurfaceConfiguration {
 
     static func shellWallpaper(
         namespace: String
-    ) -> NucleusDesktopLayerSurfaceConfiguration {
-        NucleusDesktopLayerSurfaceConfiguration(
+    ) -> BitmeadowDesktopLayerSurfaceConfiguration {
+        BitmeadowDesktopLayerSurfaceConfiguration(
             layer: .background,
             anchor: .all,
             width: 0,
@@ -36,8 +36,8 @@ extension NucleusDesktopLayerSurfaceConfiguration {
         marginTop: Int32,
         marginLeft: Int32,
         namespace: String
-    ) -> NucleusDesktopLayerSurfaceConfiguration {
-        NucleusDesktopLayerSurfaceConfiguration(
+    ) -> BitmeadowDesktopLayerSurfaceConfiguration {
+        BitmeadowDesktopLayerSurfaceConfiguration(
             layer: .overlay,
             anchor: [.top, .left],
             width: width,
@@ -53,8 +53,8 @@ extension NucleusDesktopLayerSurfaceConfiguration {
         width: UInt32,
         height: UInt32,
         namespace: String
-    ) -> NucleusDesktopLayerSurfaceConfiguration {
-        NucleusDesktopLayerSurfaceConfiguration(
+    ) -> BitmeadowDesktopLayerSurfaceConfiguration {
+        BitmeadowDesktopLayerSurfaceConfiguration(
             layer: .overlay,
             anchor: [.top, .right],
             width: width,

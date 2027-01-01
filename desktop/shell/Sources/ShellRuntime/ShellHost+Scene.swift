@@ -7,13 +7,13 @@ import RenderHost
 import ShellAuth
 internal import ShellServices
 import TextBackend
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-import NucleusWindowClientContracts
+import BitmeadowWindowClientContracts
 internal import WindowClientInput
 import WindowClientPasteboard
 internal import WindowClientRender
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 extension ShellHost {
@@ -73,7 +73,7 @@ extension ShellHost {
         }
         let scene = nativePublicationContext.makeWindowScene(windows: [])
         scene.transition(to: .active)
-        let seat = NucleusDesktopSeat(client: client)
+        let seat = BitmeadowDesktopSeat(client: client)
         if seat == nil {
             // A seatless session (no input devices) is legitimate; the shell
             // still renders.
@@ -85,13 +85,13 @@ extension ShellHost {
         }
         self.seat = seat
         configurePasteboard(for: seat)
-        // Where the two cursor vocabularies meet. NucleusUI decides *which*
+        // Where the two cursor vocabularies meet. BitmeadowUI decides *which*
         // cursor from the tracking areas under the pointer; the seat asks the
         // compositor for it. Neither layer knows the other's spelling.
         scene.onCursorChange = { [weak seat] cursor in
-            seat?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
+            seat?.setCursor(BitmeadowDesktopInputRouter.cursorShape(for: cursor))
         }
-        let router = NucleusDesktopInputRouter(seat: seat, client: client)
+        let router = BitmeadowDesktopInputRouter(seat: seat, client: client)
         router.onSurfaceWillUnregister = { [weak self] surfaceID in
             self?.dragDropAdapter?.surfaceWillClose(surfaceID)
         }
@@ -127,7 +127,7 @@ extension ShellHost {
         lockController = controller
     }
 
-    func waylandGlobalChanged(_ kind: NucleusDesktopCapabilityKind) {
+    func waylandGlobalChanged(_ kind: BitmeadowDesktopCapabilityKind) {
         switch kind {
         case .dataControl:
             configurePasteboard(for: seat)
@@ -136,11 +136,11 @@ extension ShellHost {
         case .seat:
             dragDropAdapter?.shutdown()
             dragDropAdapter = nil
-            let replacement = NucleusDesktopSeat(client: client)
+            let replacement = BitmeadowDesktopSeat(client: client)
             seat = replacement
             inputRouter?.replaceSeat(replacement, client: client)
             inputScene?.onCursorChange = { [weak replacement] cursor in
-                replacement?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
+                replacement?.setCursor(BitmeadowDesktopInputRouter.cursorShape(for: cursor))
             }
             configurePasteboard(for: replacement)
             configureDragDrop(for: replacement)
@@ -152,12 +152,12 @@ extension ShellHost {
         }
     }
 
-    func configurePasteboard(for seat: NucleusDesktopSeat?) {
+    func configurePasteboard(for seat: BitmeadowDesktopSeat?) {
         guard let nativePublicationContext else { return }
         let pasteboard = nativePublicationContext.semanticContext
             .services.pasteboard
         guard let seat,
-            let adapter = NucleusDesktopPasteboardAdapter(
+            let adapter = BitmeadowDesktopPasteboardAdapter(
                 client: client,
                 seat: seat,
                 pollSetDidChange: { [weak reactor] in reactor?.wake() },
@@ -175,11 +175,11 @@ extension ShellHost {
         pasteboardAdapter = adapter
     }
 
-    func configureDragDrop(for seat: NucleusDesktopSeat?) {
+    func configureDragDrop(for seat: BitmeadowDesktopSeat?) {
         dragDropAdapter?.shutdown()
         dragDropAdapter = nil
         guard let seat, let router = inputRouter else { return }
-        dragDropAdapter = NucleusDesktopDragDropAdapter(
+        dragDropAdapter = BitmeadowDesktopDragDropAdapter(
             client: client,
             seat: seat,
             destinationResolver: { [weak router] surfaceID, location in
@@ -195,7 +195,7 @@ extension ShellHost {
     }
 
     func setupAccessibility(scene: WindowScene) {
-        let adapter = AtSPIService(applicationName: "Nucleus Shell")
+        let adapter = AtSPIService(applicationName: "Bitmeadow Shell")
         adapter.diagnosticHandler = { failure, generation in
             Self.log.error(
                 "shell: AT-SPI generation \(generation) "

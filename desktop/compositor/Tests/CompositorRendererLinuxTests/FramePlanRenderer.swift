@@ -1,5 +1,5 @@
 import FrameExecution
-import NucleusGraphics
+import BitmeadowGraphics
 @testable import RenderModel
 import SkiaGraphiteBridge
 
@@ -10,11 +10,11 @@ import SkiaGraphiteBridge
     /// A painting whose commands are drawn in place, with its images.
     @safe struct Painting {
         let content: PaintContentStore.Content
-        let images: [UInt64: nucleus.skia.Image]
+        let images: [UInt64: bitmeadow.skia.Image]
     }
 
     let materials: MaterialPass
-    var textures: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
+    var textures: [PlanTextureReference: bitmeadow.skia.Image] = unsafe [:]
     var paintings: [PaintContentHandle: Painting] = [:]
 }
 
@@ -22,29 +22,29 @@ import SkiaGraphiteBridge
 /// Nothing that ships composes this way: it is what the native composer's
 /// pixels are compared with, which Graphite does not share a shader with.
 @safe enum FramePlanRenderer {
-    private static func rectF(_ r: PlanRect) -> nucleus.skia.RectF {
-        nucleus.skia.RectF(x: r.x, y: r.y, width: r.w, height: r.h)
+    private static func rectF(_ r: PlanRect) -> bitmeadow.skia.RectF {
+        bitmeadow.skia.RectF(x: r.x, y: r.y, width: r.w, height: r.h)
     }
 
-    static func color(_ c: Float4) -> nucleus.skia.Color {
-        nucleus.skia.Color(r: c.0, g: c.1, b: c.2, a: c.3)
+    static func color(_ c: Float4) -> bitmeadow.skia.Color {
+        bitmeadow.skia.Color(r: c.0, g: c.1, b: c.2, a: c.3)
     }
 
-    private static func blend(_ mode: BlendMode) -> nucleus.skia.BlendMode {
+    private static func blend(_ mode: BlendMode) -> bitmeadow.skia.BlendMode {
         switch mode {
         case .srcOver: .srcOver
         case .src: .src
         }
     }
 
-    private static func corners(_ radii: Float4) -> nucleus.skia.RRectRadii {
-        nucleus.skia.RRectRadii(
+    private static func corners(_ radii: Float4) -> bitmeadow.skia.RRectRadii {
+        bitmeadow.skia.RRectRadii(
             topLeft: radii.0, topRight: radii.1, bottomRight: radii.2, bottomLeft: radii.3)
     }
 
     /// Run `body` with `canvas` drawing inside `rect` alone.
     private static func clipped<T>(
-        _ canvas: nucleus.skia.Canvas, to rect: RegionRect, _ body: () -> T
+        _ canvas: bitmeadow.skia.Canvas, to rect: RegionRect, _ body: () -> T
     ) -> T {
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
@@ -60,8 +60,8 @@ import SkiaGraphiteBridge
     /// starts, so a backdrop finds what lies beneath it complete. The repair
     /// holds all a backdrop in it samples, so the backdrop itself needs no clip.
     static func draw(
-        _ composition: FrameComposition, of plan: FramePlan, onto surface: nucleus.skia.Surface,
-        background: nucleus.skia.Color, resources: FrameResources
+        _ composition: FrameComposition, of plan: FramePlan, onto surface: bitmeadow.skia.Surface,
+        background: bitmeadow.skia.Color, resources: FrameResources
     ) -> Int {
         composition.passes.reduce(0) { drawn, pass in
             unsafe drawn
@@ -73,7 +73,7 @@ import SkiaGraphiteBridge
 
     private static func draw(
         _ pass: FrameComposition.Pass, of composition: FrameComposition, in plan: FramePlan,
-        onto surface: nucleus.skia.Surface, background: nucleus.skia.Color,
+        onto surface: bitmeadow.skia.Surface, background: bitmeadow.skia.Color,
         resources: FrameResources
     ) -> Int {
         let canvas = unsafe surface.getCanvas()
@@ -118,17 +118,17 @@ import SkiaGraphiteBridge
     }
 
     /// Draw a clear blur of what lies beneath it with Skia's own Gaussian.
-    private static func blur(_ spec: ExecSpec, onto canvas: nucleus.skia.Canvas) -> Int {
+    private static func blur(_ spec: ExecSpec, onto canvas: bitmeadow.skia.Canvas) -> Int {
         guard let sigma = spec.clearBlurSigma else { return 0 }
         unsafe canvas.save()
         defer { unsafe canvas.restore() }
         switch spec.shape {
         case .rect(let r):
             unsafe canvas.clipRect(
-                nucleus.skia.RectF(x: r.0, y: r.1, width: r.2, height: r.3), true)
+                bitmeadow.skia.RectF(x: r.0, y: r.1, width: r.2, height: r.3), true)
         case .rrect(let r, let radii):
             unsafe canvas.clipRRect(
-                nucleus.skia.RectF(x: r.0, y: r.1, width: r.2, height: r.3), corners(radii), true)
+                bitmeadow.skia.RectF(x: r.0, y: r.1, width: r.2, height: r.3), corners(radii), true)
         }
         unsafe canvas.blurBackdrop(sigma, spec.alpha)
         return 1
@@ -136,18 +136,18 @@ import SkiaGraphiteBridge
 
     /// Draw the pixels `area` of `shadow`. Where `isFlat`, they are one color.
     private static func draw(
-        _ shadow: ShadowQuad, in area: RegionRect, isFlat: Bool, onto canvas: nucleus.skia.Canvas
+        _ shadow: ShadowQuad, in area: RegionRect, isFlat: Bool, onto canvas: bitmeadow.skia.Canvas
     ) {
         var color = color(shadow.color)
         color.a *= shadow.alpha
         guard !isFlat else {
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = color
             unsafe canvas.drawRect(rectF(PlanRect(area)), paint)
             return
         }
         let deviation = shadow.deviation
-        var shape = nucleus.skia.BlurredRRect()
+        var shape = bitmeadow.skia.BlurredRRect()
         shape.rect = rectF(shadow.shape)
         shape.radii = corners(shadow.cornerRadii)
         shape.deviationX = deviation.x
@@ -161,12 +161,12 @@ import SkiaGraphiteBridge
     /// Draw all of `op`, a painting `inPlace` by its commands. False when what
     /// it samples is missing.
     private static func draw(
-        _ op: PlanOp, inPlace: Bool, onto canvas: nucleus.skia.Canvas,
+        _ op: PlanOp, inPlace: Bool, onto canvas: bitmeadow.skia.Canvas,
         with resources: FrameResources
     ) -> Bool {
         switch op {
         case .fillQuad(let quad):
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = color(quad.color)
             paint.blend = blend(quad.blendMode)
             unsafe canvas.save()
@@ -177,7 +177,7 @@ import SkiaGraphiteBridge
             unsafe canvas.restore()
             return true
         case .visualStyle(let quad):
-            var style = nucleus.skia.StyledRRect()
+            var style = bitmeadow.skia.StyledRRect()
             style.rect = rectF(quad.dst)
             style.radii = corners(quad.cornerRadii)
             style.background = color(quad.backgroundColor)
@@ -200,12 +200,12 @@ import SkiaGraphiteBridge
     }
 
     private static func draw(
-        _ quad: TextureQuad, onto canvas: nucleus.skia.Canvas, with resources: FrameResources
+        _ quad: TextureQuad, onto canvas: bitmeadow.skia.Canvas, with resources: FrameResources
     ) -> Bool {
         guard let handle = quad.texture,
             let image = unsafe resources.textures[.init(role: quad.role, handle: handle)]
         else { return false }
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.alpha = quad.alpha
         paint.blend = blend(quad.blendMode)
         // An application that only draws at whole scales is shrunk on a
@@ -235,7 +235,7 @@ import SkiaGraphiteBridge
     /// Draw the commands of the painting `quad` shows where the quad lies,
     /// among those of the operations around it.
     private static func paint(
-        _ quad: TextureQuad, onto canvas: nucleus.skia.Canvas, with resources: FrameResources
+        _ quad: TextureQuad, onto canvas: bitmeadow.skia.Canvas, with resources: FrameResources
     ) -> Bool {
         guard let handle = quad.texture,
             let painting = resources.paintings[PaintContentHandle(raw: handle.raw)]

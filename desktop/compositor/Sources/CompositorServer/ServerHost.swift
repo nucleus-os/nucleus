@@ -1,6 +1,6 @@
 package import CompositorServerTypes
 
-/// Shared failure type for NucleusCompositorServer caller-boundary (`*Host`)
+/// Shared failure type for BitmeadowCompositorServer caller-boundary (`*Host`)
 /// requirements that distinguish an invalid request from transient output
 /// unavailability.
 package enum HostCallError: Error, Equatable {
@@ -80,14 +80,14 @@ package protocol ServerHost: AnyObject {
     func windowCapabilities(id: UInt64) -> UInt32
 }
 
-// `NucleusCompositorServer` is the live state object; it fulfills the caller-boundary
+// `BitmeadowCompositorServer` is the live state object; it fulfills the caller-boundary
 // contract directly. Each requirement reads/mutates the server in place and
 // returns by value (or throws `HostCallError`) — there is no relay object and
 // no out-pointer/status-code wire shape between the witness boundary and the
 // state. The genuine wire-type converters this conformance leans on
 // (`DisplayStateChanges(wireValue:)`, `WindowRect.wireValue`, …) live in
 // `WireBridge.swift`.
-extension NucleusCompositorServer: ServerHost {
+extension BitmeadowCompositorServer: ServerHost {
     package func displayOutputForPoint(x: Double, y: Double) -> UInt64 {
         for display in layout.displays {
             if x >= display.logicalRect.x && x < display.logicalRect.maxX
@@ -412,7 +412,7 @@ extension NucleusCompositorServer: ServerHost {
     }
 }
 
-extension NucleusCompositorServer {
+extension BitmeadowCompositorServer {
     /// Build the policy snapshot for a window from the live spaces/layout state.
     /// Shared by `windowCopyPolicySnapshot` and the per-entry render-order fill.
     fileprivate func windowPolicySnapshot(for window: Window) -> WireWindowPolicySnapshot {

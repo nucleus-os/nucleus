@@ -1,5 +1,5 @@
 import BenchmarkSupport
-import NucleusUI
+import BitmeadowUI
 
 @MainActor
 func textAndCollectionBenchmarks() -> [BenchmarkWorkload] {

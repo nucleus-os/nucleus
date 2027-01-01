@@ -1,7 +1,7 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 #if os(Linux) || os(Android) || os(Windows)
 package import FrameExecution
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Vulkan
 package import VulkanC
 
@@ -191,7 +191,7 @@ package final class SwapchainAudit {
                         device.handle, swapchain.handle, $0, $1)
                 }
             } catch {
-                NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+                BitmeadowLogger(subsystem: "vulkan-swapchain").error("\(error)")
                 return nil
             }
             guard
@@ -338,7 +338,7 @@ package final class SwapchainAudit {
                 unsafe getFormats(device.physicalDevice, surface, $0, $1)
             }
         } catch {
-            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+            BitmeadowLogger(subsystem: "vulkan-swapchain").error("\(error)")
             lastStatus = .invalidSurface
             return false
         }
@@ -421,7 +421,7 @@ package final class SwapchainAudit {
 
         let presentsAtTarget = generation.presentTimeDomain != nil
         if activeGeneration.map({ ($0.presentTimeDomain != nil) != presentsAtTarget }) ?? true {
-            NucleusLogger(subsystem: "vulkan-swapchain").info(
+            BitmeadowLogger(subsystem: "vulkan-swapchain").info(
                 "output \(outputID) presents "
                     + (presentsAtTarget
                         ? "each frame at its target presentation"
@@ -432,7 +432,7 @@ package final class SwapchainAudit {
         if activeGeneration == nil || newFormat.format != surfaceFormat.format
             || newFormat.colorSpace != surfaceFormat.colorSpace
         {
-            NucleusLogger(subsystem: "vulkan-swapchain").info(
+            BitmeadowLogger(subsystem: "vulkan-swapchain").info(
                 "output \(outputID) presents \(Self.describe(newFormat))")
         }
         if let old = activeGeneration { retiredGenerations.append(old) }
@@ -505,7 +505,7 @@ package final class SwapchainAudit {
                     device.handle, swapchain, $0, nil)
             }
         } catch {
-            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+            BitmeadowLogger(subsystem: "vulkan-swapchain").error("\(error)")
             return nil
         }
         if let direct = pairs.first(where: { $0.domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR }) {
@@ -530,7 +530,7 @@ package final class SwapchainAudit {
             else { return nil }
             return PresentTimeDomain(domain: local, id: pair.id)
         } catch {
-            NucleusLogger(subsystem: "vulkan-swapchain").error("\(error)")
+            BitmeadowLogger(subsystem: "vulkan-swapchain").error("\(error)")
             return nil
         }
     }
@@ -610,7 +610,7 @@ package final class SwapchainAudit {
             lastStatus = .recreated
             return nil
         case .failed(let raw):
-            NucleusLogger(subsystem: "vulkan-swapchain").error(
+            BitmeadowLogger(subsystem: "vulkan-swapchain").error(
                 "vkAcquireNextImageKHR failed: \(raw)")
             lastStatus = .acquireFailed
             return nil
@@ -803,7 +803,7 @@ package final class SwapchainAudit {
             lastStatus = .recreated
             return .refused
         case .failed(let raw):
-            NucleusLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
+            BitmeadowLogger(subsystem: "vulkan-swapchain").error("vkQueuePresentKHR failed: \(raw)")
             unsafe waitForFence(
                 frameSlots[acquired.slotIndex].completionFence, on: device, commands: commands)
             releaseImage(acquired)

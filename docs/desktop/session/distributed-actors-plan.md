@@ -6,7 +6,7 @@ before Phase 3 starts.
 
 ## Invariant
 
-Swift distributed actors carry every conversation between two trusted Nucleus
+Swift distributed actors carry every conversation between two trusted Bitmeadow
 processes that are Swift on both sides and ship from one build. On Linux that
 is the session plane: the supervisor, the compositor, the shell, the
 configuration service, the control service, and the `nucomp msg` client. A
@@ -73,8 +73,8 @@ mechanism its owning document defines.
   (`BindAction`, the configuration projections, `ControlRequest` and
   `ControlResponse`)
   cross unchanged. Descriptors ride beside the encoded bytes through the
-  system's coder context, so no Nucleus serialization protocol is needed.
-- **Nucleus owns the actor system.** `apple/swift-distributed-actors` is a
+  system's coder context, so no Bitmeadow serialization protocol is needed.
+- **Bitmeadow owns the actor system.** `apple/swift-distributed-actors` is a
   networked cluster with membership and failure detection over TCP, which no
   session boundary needs. The session plane needs descriptor passing, a
   capability per connection, and main-actor delivery, and only a system of
@@ -90,7 +90,7 @@ mechanism its owning document defines.
 
 ## Phase 1 — Build the actor system
 
-`ipc/actors` holds `NucleusIPCActors`, with `PacketActorSystem` over
+`ipc/actors` holds `BitmeadowIPCActors`, with `PacketActorSystem` over
 `IPCTransport`. The system matches replies to calls, starts calls in
 arrival order, scopes actors to their connection, carries descriptor
 arguments, sends cancellation across the connection, and fails pending calls
@@ -130,10 +130,10 @@ measurements hold, with their line counts recorded here:
 
 - the shell policy channel's protocol and handling code, across the session
   protocol, the compositor, and the shell, is smaller than before;
-- `NucleusIPCActors` is smaller than the envelopes, codecs, channel classes,
+- `BitmeadowIPCActors` is smaller than the envelopes, codecs, channel classes,
   and routing that Phases 3 through 5 delete.
 
-If either fails, this phase does not land: `NucleusIPCActors` is deleted, the
+If either fails, this phase does not land: `BitmeadowIPCActors` is deleted, the
 measurements and the decision move into the
 [runtime architecture](../../architecture/bitmeadow-runtime-architecture.md), and this plan is
 complete.

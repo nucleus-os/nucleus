@@ -2,7 +2,7 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import LinuxPrimitives
 
 @MainActor
@@ -266,7 +266,7 @@ extension InputDispatch {
                 ? 0
                 : (windowDriver?.windowSource(
                     forSurfaceId: UInt32(truncatingIfNeeded: target)) ?? 0)
-            NucleusLogger(subsystem: "input-route").debug(
+            BitmeadowLogger(subsystem: "input-route").debug(
                 "button=\(button) down=\(down) target=\(target) source=\(source) "
                     + "cursor=\(cursorX),\(cursorY)")
         }

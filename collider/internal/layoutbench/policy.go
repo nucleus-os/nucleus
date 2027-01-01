@@ -145,7 +145,7 @@ func PolicyTasks(build framework.Build) []task.Task {
 		Recipe: identity.Module + "/internal/layoutbench", Needs: needs, Tools: build.RequiredTools(),
 		Outputs: []string{"summary", "samples"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			inputs := identity.Inputs{Consumed: map[string]string{}, Arguments: []string{os.Getenv("NUCLEUS_LAYOUT_RUN")}}
+			inputs := identity.Inputs{Consumed: map[string]string{}, Arguments: []string{os.Getenv("BITMEADOW_LAYOUT_RUN")}}
 			return inputs, framework.Consume(env, inputs.Consumed, "tree", needs...)
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {

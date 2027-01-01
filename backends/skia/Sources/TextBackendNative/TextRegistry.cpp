@@ -1,5 +1,5 @@
-#include <nucleus/text/TextRegistry.hpp>
-#include <nucleus/text/TextLayoutBuilder.hpp>
+#include <bitmeadow/text/TextRegistry.hpp>
+#include <bitmeadow/text/TextLayoutBuilder.hpp>
 
 #include <include/core/SkBBHFactory.h>
 #include <include/core/SkFontMgr.h>
@@ -42,7 +42,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace nucleus::text {
+namespace bitmeadow::text {
 namespace {
 
 // Record ink on a 1/256 point grid. Adding an integer page origin to a
@@ -461,4 +461,4 @@ void invalidateSharedFonts() noexcept {
   }
 }
 
-} // namespace nucleus::text
+} // namespace bitmeadow::text

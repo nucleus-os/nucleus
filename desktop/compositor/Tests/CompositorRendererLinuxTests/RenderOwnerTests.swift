@@ -3,9 +3,9 @@ internal import DmaBufLayout
 import Drm
 import FrameExecution
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
-internal import NucleusSynchronization
+import BitmeadowGraphics
+internal import BitmeadowRendering
+internal import BitmeadowSynchronization
 import RenderModel
 import Testing
 import Vulkan

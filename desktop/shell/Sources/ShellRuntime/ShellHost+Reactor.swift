@@ -3,7 +3,7 @@ import LinuxReactor
 import ShellAuth
 internal import ShellServices
 import WindowClientProcessC
-internal import NucleusUI
+internal import BitmeadowUI
 internal import WindowClientInput
 import WindowClientPasteboard
 import WindowClientRuntime
@@ -13,7 +13,7 @@ extension ShellHost {
     func makeReactorWaitPlan(
         nowNanoseconds: UInt64
     ) -> ShellReactorWaitPlan {
-        var deadlines = NucleusWindowClientDeadlineSet()
+        var deadlines = BitmeadowWindowClientDeadlineSet()
         deadlines.add(
             relativeNanoseconds:
                 inputRouter?.nanosecondsUntilNextRepeat(nowNs: nowNanoseconds))
@@ -147,14 +147,14 @@ extension ShellHost {
                 ? event.returnedEvents
                 : Int16(POLLERR)
         }
-        let displayResult = NucleusWindowClientPollResult(revents: displayReturnedEvents)
+        let displayResult = BitmeadowWindowClientPollResult(revents: displayReturnedEvents)
 
         // A render wake can win the poll race with input preceding its
         // tick. Claim one ordered delivery snapshot before the UI frame.
         let displayDispatch = client.dispatchEvents()
         if displayResult.isTerminal || displayDispatch < 0 {
             client.markCompositorDisconnected()
-            Self.log.error("nucleus-shell: Wayland dispatch failed")
+            Self.log.error("bitmeadow-shell: Wayland dispatch failed")
             outcome.shouldStop = true
         } else if displayDispatch > 0 || displayResult.isReadable {
             outcome.hadHostEvent = true
@@ -167,7 +167,7 @@ extension ShellHost {
                     rawValue: event.token >> Self.reactorKindShift)
             else { continue }
             let instance = event.token & Self.reactorInstanceMask
-            let result = NucleusWindowClientPollResult(
+            let result = BitmeadowWindowClientPollResult(
                 revents: event.failureCode == nil
                     ? event.returnedEvents
                     : Int16(POLLERR))
@@ -176,12 +176,12 @@ extension ShellHost {
                 continue
             case .exitSignal:
                 if result.isTerminal || result.isReadable {
-                    _ = nucleus_window_client_consume_exit_signal(exitSignalFD)
+                    _ = bitmeadow_window_client_consume_exit_signal(exitSignalFD)
                     outcome.shouldStop = true
                 }
             case .renderWake:
                 if result.isTerminal {
-                    Self.log.error("nucleus-shell: renderer wake source failed")
+                    Self.log.error("bitmeadow-shell: renderer wake source failed")
                     outcome.shouldStop = true
                 } else if result.isReadable, renderWake.drain() {
                     outcome.hadHostEvent = true
@@ -242,7 +242,7 @@ extension ShellHost {
             case .configService:
                 if result.isTerminal {
                     Self.log.error(
-                        "nucleus-shell: configuration service disconnected")
+                        "bitmeadow-shell: configuration service disconnected")
                     outcome.shouldStop = true
                 } else if result.isReadable {
                     receiveConfigurationPublication()
@@ -253,7 +253,7 @@ extension ShellHost {
                     // The compositor holds the other end. One that shuts down
                     // closes it before the shell's Wayland connection.
                     Self.log.error(
-                        "nucleus-shell: shell policy channel disconnected")
+                        "bitmeadow-shell: shell policy channel disconnected")
                     client.markCompositorDisconnected()
                     outcome.shouldStop = true
                 } else if result.isReadable {
@@ -287,7 +287,7 @@ extension ShellHost {
             }
         } catch {
             Self.log.error(
-                "nucleus-shell: invalid shell policy publication: \(error)")
+                "bitmeadow-shell: invalid shell policy publication: \(error)")
             running = false
         }
     }
@@ -326,14 +326,14 @@ extension ShellHost {
         _ source: Source?,
         token: UInt64,
         interests: inout [LinuxReactorInterest],
-        deadlines: inout NucleusWindowClientDeadlineSet
+        deadlines: inout BitmeadowWindowClientDeadlineSet
     ) {
         guard let source else { return }
         deadlines.add(relativeMicroseconds: source.timeoutMicroseconds())
         let fileDescriptor = source.fileDescriptor
         let events = source.pollEvents
         guard
-            NucleusWindowClientPollInterestPolicy.shouldRegister(
+            BitmeadowWindowClientPollInterestPolicy.shouldRegister(
                 fileDescriptor: fileDescriptor,
                 events: events)
         else {
@@ -348,7 +348,7 @@ extension ShellHost {
 
     func processLinuxReactorSource<Source: LinuxReactorSource>(
         _ source: Source?,
-        result: NucleusWindowClientPollResult?,
+        result: BitmeadowWindowClientPollResult?,
         failureOperation: String
     ) -> Bool {
         guard let source else { return false }

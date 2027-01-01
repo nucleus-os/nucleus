@@ -1,7 +1,7 @@
 internal import CompositionMetal
 package import FrameExecution
 internal import Metal
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 package import Renderer
 package import RendererMetal
@@ -56,7 +56,7 @@ import SkiaGraphiteBridge
     /// Metal's pipeline states are already built when the composer is made.
     package func warmup() -> @Sendable () -> Int { { 0 } }
 
-    package func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+    package func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
         painter.upload(raster)
     }
 

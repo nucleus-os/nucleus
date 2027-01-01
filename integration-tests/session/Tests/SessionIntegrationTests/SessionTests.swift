@@ -40,7 +40,7 @@ struct SharedAcrossSeats: SuiteTrait, TestTrait, TestScoping {
         for test: Test, testCase: Test.Case?,
         performing function: @Sendable () async throws -> Void
     ) async throws {
-        if let claims = ProcessInfo.processInfo.environment["NUCLEUS_TEST_CLAIMS"] {
+        if let claims = ProcessInfo.processInfo.environment["BITMEADOW_TEST_CLAIMS"] {
             let name = "\(test.id)"
             let turn = await MainActor.run {
                 Self.reached[name, default: 0] += 1

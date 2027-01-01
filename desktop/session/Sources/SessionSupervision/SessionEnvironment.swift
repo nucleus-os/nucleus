@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 import LinuxDBus
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 
 /// A session environment that violates the session contract.
 package struct SessionEnvironmentFailure: Error, CustomStringConvertible {
@@ -71,29 +71,29 @@ package struct SessionEnvironment {
             throw SessionEnvironmentFailure("refusing unsafe HOME: \(home)")
         }
 
-        var sessionID = environment["NUCLEUS_SESSION_ID"] ?? String(processID)
+        var sessionID = environment["BITMEADOW_SESSION_ID"] ?? String(processID)
         guard !sessionID.isEmpty, !sessionID.contains("/") else {
             throw SessionEnvironmentFailure(
-                "NUCLEUS_SESSION_ID must be non-empty and must not contain '/'")
+                "BITMEADOW_SESSION_ID must be non-empty and must not contain '/'")
         }
-        let suppliedRuntime = environment["NUCLEUS_SESSION_RUNTIME_DIR"]
+        let suppliedRuntime = environment["BITMEADOW_SESSION_RUNTIME_DIR"]
         let runtime = trimmingTrailingSlashes(
-            suppliedRuntime ?? "\(parentRuntime)/nucleus-\(sessionID)")
+            suppliedRuntime ?? "\(parentRuntime)/bitmeadow-\(sessionID)")
         guard runtime.hasPrefix("/") else {
             throw SessionEnvironmentFailure("runtime dir must be an absolute path: \(runtime)")
         }
         let runtimeBase = String(runtime[runtime.index(after: runtime.lastIndex(of: "/")!)...])
-        guard runtimeBase.hasPrefix("nucleus-"), runtimeBase.count > "nucleus-".count else {
+        guard runtimeBase.hasPrefix("bitmeadow-"), runtimeBase.count > "bitmeadow-".count else {
             throw SessionEnvironmentFailure(
-                "runtime dir basename must start with nucleus- and include an id: \(runtime)")
+                "runtime dir basename must start with bitmeadow- and include an id: \(runtime)")
         }
-        let runtimeSessionID = String(runtimeBase.dropFirst("nucleus-".count))
+        let runtimeSessionID = String(runtimeBase.dropFirst("bitmeadow-".count))
         if suppliedRuntime != nil {
-            if environment["NUCLEUS_SESSION_ID"] == nil {
+            if environment["BITMEADOW_SESSION_ID"] == nil {
                 sessionID = runtimeSessionID
             } else if sessionID != runtimeSessionID {
                 throw SessionEnvironmentFailure(
-                    "NUCLEUS_SESSION_ID must match NUCLEUS_SESSION_RUNTIME_DIR basename: "
+                    "BITMEADOW_SESSION_ID must match BITMEADOW_SESSION_RUNTIME_DIR basename: "
                         + "\(sessionID) != \(runtimeSessionID)")
             }
         }
@@ -115,7 +115,7 @@ package struct SessionEnvironment {
         }
 
         let stateRoot = trimmingTrailingSlashes(
-            environment["NUCLEUS_SESSION_STATE_ROOT"] ?? "\(home)/.config-nucleus")
+            environment["BITMEADOW_SESSION_STATE_ROOT"] ?? "\(home)/.config-bitmeadow")
         guard stateRoot.hasPrefix("/") else {
             throw SessionEnvironmentFailure("state root must be an absolute path: \(stateRoot)")
         }
@@ -152,12 +152,12 @@ package struct SessionEnvironment {
                 throw SessionEnvironmentFailure(
                     "restricting the runtime dir \(runtime) failed: errno \(errno)")
             }
-            let xdgRoot = environment["NUCLEUS_EPHEMERAL_CONFIG"] == "1" ? runtime : stateRoot
+            let xdgRoot = environment["BITMEADOW_EPHEMERAL_CONFIG"] == "1" ? runtime : stateRoot
             try createXDGRoots(under: xdgRoot)
 
             var variables: [String: String?] = [
-                "NUCLEUS_SESSION_ID": sessionID,
-                "NUCLEUS_SESSION_RUNTIME_DIR": runtime,
+                "BITMEADOW_SESSION_ID": sessionID,
+                "BITMEADOW_SESSION_RUNTIME_DIR": runtime,
                 "XDG_RUNTIME_DIR": runtime,
                 // The private runtime starts empty, so the compositor owns
                 // this socket name; services the bus activates inherit it.
@@ -167,9 +167,9 @@ package struct SessionEnvironment {
                 "XDG_STATE_HOME": xdgRoot + "/state",
                 "XDG_CACHE_HOME": xdgRoot + "/cache",
                 "XDG_SESSION_TYPE": "wayland",
-                "XDG_CURRENT_DESKTOP": "Nucleus:Wayland",
-                "XDG_SESSION_DESKTOP": "Nucleus",
-                "DESKTOP_SESSION": "Nucleus",
+                "XDG_CURRENT_DESKTOP": "Bitmeadow:Wayland",
+                "XDG_SESSION_DESKTOP": "Bitmeadow",
+                "DESKTOP_SESSION": "Bitmeadow",
                 "PATH": executableDirectory + (environment["PATH"].map { ":" + $0 } ?? ""),
                 "XDG_SEAT": seat,
             ]
@@ -280,19 +280,19 @@ package struct SessionEnvironment {
         }
         let runtime = try requireDirectory("XDG_RUNTIME_DIR")
         let runtimeBase = String(runtime[runtime.index(after: runtime.lastIndex(of: "/")!)...])
-        guard runtimeBase.hasPrefix("nucleus-"), runtimeBase.count > "nucleus-".count else {
-            throw fail("XDG_RUNTIME_DIR basename must be nucleus-<id>: \(runtime)")
+        guard runtimeBase.hasPrefix("bitmeadow-"), runtimeBase.count > "bitmeadow-".count else {
+            throw fail("XDG_RUNTIME_DIR basename must be bitmeadow-<id>: \(runtime)")
         }
-        if let supplied = environment["NUCLEUS_SESSION_RUNTIME_DIR"], supplied != runtime {
-            throw fail("NUCLEUS_SESSION_RUNTIME_DIR must match XDG_RUNTIME_DIR")
+        if let supplied = environment["BITMEADOW_SESSION_RUNTIME_DIR"], supplied != runtime {
+            throw fail("BITMEADOW_SESSION_RUNTIME_DIR must match XDG_RUNTIME_DIR")
         }
-        if let sessionID = environment["NUCLEUS_SESSION_ID"] {
-            guard !sessionID.isEmpty else { throw fail("NUCLEUS_SESSION_ID must be non-empty") }
+        if let sessionID = environment["BITMEADOW_SESSION_ID"] {
+            guard !sessionID.isEmpty else { throw fail("BITMEADOW_SESSION_ID must be non-empty") }
             guard !sessionID.contains("/") else {
-                throw fail("NUCLEUS_SESSION_ID must not contain '/'")
+                throw fail("BITMEADOW_SESSION_ID must not contain '/'")
             }
-            guard "nucleus-" + sessionID == runtimeBase else {
-                throw fail("NUCLEUS_SESSION_ID must match XDG_RUNTIME_DIR basename")
+            guard "bitmeadow-" + sessionID == runtimeBase else {
+                throw fail("BITMEADOW_SESSION_ID must match XDG_RUNTIME_DIR basename")
             }
         }
 
@@ -330,29 +330,29 @@ package struct SessionEnvironment {
         ] where path != "\(xdgRoot)/\(leaf)" {
             throw fail("\(name) must share the XDG root: \(path)")
         }
-        if environment["NUCLEUS_EPHEMERAL_CONFIG"] == "1" {
+        if environment["BITMEADOW_EPHEMERAL_CONFIG"] == "1" {
             guard xdgRoot == runtime else {
                 throw fail("ephemeral XDG roots must live under XDG_RUNTIME_DIR")
             }
-        } else if let stateRoot = environment["NUCLEUS_SESSION_STATE_ROOT"] {
+        } else if let stateRoot = environment["BITMEADOW_SESSION_STATE_ROOT"] {
             guard !stateRoot.isEmpty else {
-                throw fail("NUCLEUS_SESSION_STATE_ROOT must be non-empty")
+                throw fail("BITMEADOW_SESSION_STATE_ROOT must be non-empty")
             }
             guard stateRoot.hasPrefix("/") else {
-                throw fail("NUCLEUS_SESSION_STATE_ROOT must be absolute: \(stateRoot)")
+                throw fail("BITMEADOW_SESSION_STATE_ROOT must be absolute: \(stateRoot)")
             }
-            guard stateRoot != "/" else { throw fail("NUCLEUS_SESSION_STATE_ROOT must not be /") }
+            guard stateRoot != "/" else { throw fail("BITMEADOW_SESSION_STATE_ROOT must not be /") }
             guard stateRoot != home else {
-                throw fail("NUCLEUS_SESSION_STATE_ROOT must not equal HOME")
+                throw fail("BITMEADOW_SESSION_STATE_ROOT must not equal HOME")
             }
             guard kind(of: stateRoot) != .symbolicLink else {
-                throw fail("NUCLEUS_SESSION_STATE_ROOT must not be a symlink")
+                throw fail("BITMEADOW_SESSION_STATE_ROOT must not be a symlink")
             }
             guard xdgRoot == stateRoot else {
-                throw fail("XDG roots must live under NUCLEUS_SESSION_STATE_ROOT")
+                throw fail("XDG roots must live under BITMEADOW_SESSION_STATE_ROOT")
             }
-        } else if xdgRoot != "\(home)/.config-nucleus" {
-            throw fail("persistent XDG roots must live under HOME/.config-nucleus")
+        } else if xdgRoot != "\(home)/.config-bitmeadow" {
+            throw fail("persistent XDG roots must live under HOME/.config-bitmeadow")
         }
 
         for name in [

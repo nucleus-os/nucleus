@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace nucleus::text::testing {
+namespace bitmeadow::text::testing {
 
 class TextLayoutBorrowBarrier final {
 public:
@@ -30,4 +30,4 @@ bool borrowInvokesBody(uint64_t handle);
 bool missingProviderIsRejected();
 bool conflictingProviderIsRejected();
 
-} // namespace nucleus::text::testing
+} // namespace bitmeadow::text::testing

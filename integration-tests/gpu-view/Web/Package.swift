@@ -7,15 +7,15 @@ let package = Package(
     name: "WebGPUViewCheck",
     platforms: [.macOS("27")],
     dependencies: [
-        .package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "0.0.0-candidate")
+        .package(url: "https://github.com/bitmeadowhq/bitmeadow-sdk", exact: "0.0.0-candidate")
     ],
     targets: [
         .executableTarget(
             name: "WebGPUViewCheck",
-            dependencies: [.product(name: "NucleusGPUView", package: "nucleus-sdk")],
+            dependencies: [.product(name: "BitmeadowGPUView", package: "bitmeadow-sdk")],
             exclude: ["Shaders"],
             swiftSettings: [.interoperabilityMode(.Cxx)],
-            plugins: [.plugin(name: "NucleusShaders", package: "nucleus-sdk")])
+            plugins: [.plugin(name: "BitmeadowShaders", package: "bitmeadow-sdk")])
     ],
     cxxLanguageStandard: .cxx20
 )

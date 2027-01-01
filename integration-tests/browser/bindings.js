@@ -71,6 +71,6 @@ export function bind(signal) {
             canvas().style.height = height ? height + "px" : ""
         },
         loseDevice() { channel.postMessage({ lose: true }) },
-        finish(failures) { globalThis.nucleusReport(failures) },
+        finish(failures) { globalThis.bitmeadowReport(failures) },
     }
 }

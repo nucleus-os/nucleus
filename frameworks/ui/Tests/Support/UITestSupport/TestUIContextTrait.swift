@@ -1,6 +1,6 @@
 @_exported import ResourceTestSupport
 import TextBackend
-import NucleusUI
+import BitmeadowUI
 import Testing
 
 private enum TestUIClockScope {

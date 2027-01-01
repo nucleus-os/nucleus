@@ -44,7 +44,7 @@ func explainCommand() *cobra.Command {
 			"changed inputs with the tasks each reaches, and the tasks whose key is " +
 			"the same but which were retrieved differently.",
 		RunE: func(cmd *cobra.Command, patterns []string) error {
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			var before, after explain.Set
 			var err error
 			if from == "" {
@@ -138,7 +138,7 @@ func recorded(workspace, name string) string {
 	if _, err := os.Stat(name); err == nil {
 		return name
 	}
-	return filepath.Join(workspace, ".nucleus", "runs", name)
+	return filepath.Join(workspace, ".bitmeadow", "runs", name)
 }
 
 func union(before, after explain.Set) []string {
@@ -295,7 +295,7 @@ func reportCommand() *cobra.Command {
 			if cmd.Flags().Changed("since") || cmd.Flags().Changed("requests") {
 				return errors.New("--since and --requests bound a lane comparison: give them with --lanes")
 			}
-			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			workspace := os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			if len(args) == 0 {
 				history, err := execution.History(workspace)
 				if err != nil {

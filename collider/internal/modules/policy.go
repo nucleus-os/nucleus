@@ -39,7 +39,7 @@ const (
 
 // domain is a module's authority, independently of where its sources live
 // and of which product reached it: the owner a first-party module declares,
-// or its package for one Nucleus imports.
+// or its package for one Bitmeadow imports.
 func domain(m framework.Module) string {
 	if m.Package != "" {
 		return "package"
@@ -165,20 +165,20 @@ func validateNames(g framework.Graph) error {
 			}
 			executables[key] = m.Name
 		}
-		if m.Public || m.Package != "" || !strings.HasPrefix(id, "nucleus") {
+		if m.Public || m.Package != "" || !strings.HasPrefix(id, "bitmeadow") {
 			continue
 		}
 		switch m.Name {
-		case "NucleusSynchronization":
+		case "BitmeadowSynchronization":
 			if m.Kind == framework.Library && m.Domain == "foundation" {
 				continue
 			}
-		case "NucleusCompositor", "NucleusShell", "NucleusShellPamHelper":
+		case "BitmeadowCompositor", "BitmeadowShell", "BitmeadowShellPamHelper":
 			if m.Kind == framework.Executable && m.Product == "" {
 				continue
 			}
 		}
-		return fmt.Errorf("%s (%s): private module must use a domain name without the Nucleus prefix", m.Name, m.Path)
+		return fmt.Errorf("%s (%s): private module must use a domain name without the Bitmeadow prefix", m.Name, m.Path)
 	}
 	return nil
 }
@@ -220,7 +220,7 @@ func Validate(g framework.Graph) error {
 			}
 			for _, name := range g.Closure([]string{root}, platform) {
 				m := g.Module(name)
-				if !supports(m, platform) || domain(m) == validation || (root == "NucleusCompositor" && (domain(m) == "wayland-client" || domain(m) == "ui" || name == "Nucleus")) {
+				if !supports(m, platform) || domain(m) == validation || (root == "BitmeadowCompositor" && (domain(m) == "wayland-client" || domain(m) == "ui" || name == "Bitmeadow")) {
 					return fmt.Errorf("%s (%s): forbidden runtime path on %s: %s", root, m.Path, platform, strings.Join(Paths(g, platform, root)[name], " -> "))
 				}
 			}

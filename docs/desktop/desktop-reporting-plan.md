@@ -35,7 +35,7 @@ location.
 | --- | --- | --- |
 | What fails, and on which hardware? | [Crash reports](#phase-1--capture-crashes-locally) | Asked for each report, or always when the user chooses that |
 | How does the desktop perform on real hardware? | [Performance summaries](#phase-3--performance-summaries) | Off until enabled |
-| Roughly how many systems use it? | [Repository counts](#phase-4--usage-counts) | None sent by Nucleus code; documented, and disabled in the package manager |
+| Roughly how many systems use it? | [Repository counts](#phase-4--usage-counts) | None sent by Bitmeadow code; documented, and disabled in the package manager |
 
 Summaries come from people who chose to send them, so they never describe
 all users. Use them to find a combination worth reproducing. They support
@@ -98,7 +98,7 @@ before relaunch. Bound that time: a trace that is not finished is abandoned.
 A crash handler never allocates in, or waits on, the failed process.
 
 Never upload or copy a core. Compositor memory can hold window contents,
-clipboard data and typed text. `NucleusShellPamHelper` produces no record,
+clipboard data and typed text. `BitmeadowShellPamHelper` produces no record,
 because its memory holds passwords, and neither do applications.
 
 Add `nucomp report list`, `show` and `delete`. `show` prints the exact bytes

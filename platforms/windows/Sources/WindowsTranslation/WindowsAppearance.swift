@@ -1,10 +1,10 @@
-// The Windows appearance as a NucleusUI colour scheme. The host reads the
+// The Windows appearance as a BitmeadowUI colour scheme. The host reads the
 // personalization and accessibility settings when Windows reports that
 // one changed; what scenes take from them is a pure function here.
 
 #if os(Windows)
-package import NucleusGraphics
-package import NucleusUI
+package import BitmeadowGraphics
+package import BitmeadowUI
 
 /// The settings the colour scheme derives from, as Windows stores them.
 package struct WindowsAppearanceInput: Sendable, Equatable {

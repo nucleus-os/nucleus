@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Bitmeadow
+Comment=Bitmeadow compositor session
+Exec=@bindir@/nucomp session
+TryExec=@bindir@/BitmeadowCompositor
+Type=Application
+DesktopNames=Bitmeadow

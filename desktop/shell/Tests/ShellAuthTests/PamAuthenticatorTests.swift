@@ -2,7 +2,7 @@ import Glibc
 import ShellAuth
 import ShellAuthWire
 import ShellProduct
-import NucleusTextEditing
+import BitmeadowTextEditing
 import Testing
 
 @Suite(.serialized)
@@ -12,9 +12,9 @@ struct PamAuthenticatorTests {
         var value: LockAuthenticationOutcome?
     }
 
-    @Test func dedicatedNucleusPAMServiceIsTheDefault() {
+    @Test func dedicatedBitmeadowPAMServiceIsTheDefault() {
         let authenticator = PamAuthenticator(helperPath: fixturePath())
-        #expect(authenticator.service == "nucleus")
+        #expect(authenticator.service == "bitmeadow")
     }
 
     @Test func emptyPAMServiceFailsBeforeSpawningTheHelper() {

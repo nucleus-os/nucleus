@@ -73,7 +73,7 @@ var GPUView = Set{
 	Entries: []string{"fillVertex", "fillFragment"},
 	Include: "sdk/package/Shaders",
 	SPIRV:   true, WGSL: true,
-	Metal: "integration-tests/gpu-view/Shaders/view.metal", MetalHeader: "NucleusGPUView.h",
+	Metal: "integration-tests/gpu-view/Shaders/view.metal", MetalHeader: "BitmeadowGPUView.h",
 }
 
 const recipe = identity.Module + "/internal/spirv"

@@ -1,6 +1,6 @@
 package import UIKit
-import NucleusDiagnostics
-internal import NucleusApp
+import BitmeadowDiagnostics
+internal import BitmeadowApp
 
 @MainActor
 package protocol UIKitApplication: UIApplicationDelegate {
@@ -29,7 +29,7 @@ package final class UIKitSceneDelegate: UIResponder, UIWindowSceneDelegate {
                 restore(activity, into: next)
             }
         } catch {
-            NucleusLogger(subsystem: "uikit").error("connection failed: \(error)")
+            BitmeadowLogger(subsystem: "uikit").error("connection failed: \(error)")
         }
     }
 
@@ -51,7 +51,7 @@ package final class UIKitSceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private var activityType: String {
-        (Bundle.main.bundleIdentifier ?? "org.nucleus") + ".document"
+        (Bundle.main.bundleIdentifier ?? "cloud.bitmeadow") + ".document"
     }
     package func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
         guard scene === attached, let id = connection?.documentID else { return nil }

@@ -2,10 +2,10 @@
 // the received target and stages its roots for a shared publication.
 
 #if os(Windows)
-import NucleusApp
-import NucleusDiagnostics
-import NucleusPresentation
-import NucleusUI
+import BitmeadowApp
+import BitmeadowDiagnostics
+import BitmeadowPresentation
+import BitmeadowUI
 import WindowsHostC
 import WindowsUIC
 import WindowsTranslation
@@ -14,7 +14,7 @@ import WinSDK
 
 @MainActor
 @safe final class WindowsSceneController {
-    private unowned let host: NucleusWindowsHost
+    private unowned let host: BitmeadowWindowsHost
     let request: ScenePresentationRequest
     let scene: WindowScene
     let window: Window
@@ -29,17 +29,17 @@ import WinSDK
     private var isClosed = false
 
     init(
-        host: NucleusWindowsHost,
+        host: BitmeadowWindowsHost,
         request: ScenePresentationRequest,
         scene: WindowScene,
         window: Window,
         outputID: UInt64
     ) throws(PlatformAppHostError) {
-        let instance = unsafe nucleus_windows_instance()
+        let instance = unsafe bitmeadow_windows_instance()
         guard let instance = unsafe instance, unsafe WindowsWindowClass.register(instance) else {
             throw .presentationFailed("cannot register the window class")
         }
-        let title = request.title.isEmpty ? "Nucleus" : request.title
+        let title = request.title.isEmpty ? "Bitmeadow" : request.title
         let scale = Double(GetDpiForSystem()) / 96
         let created = title.withCString(encodedAs: UTF16.self) { title in
             WindowsWindowClass.name.withCString(encodedAs: UTF16.self) { name in
@@ -83,7 +83,7 @@ import WinSDK
         if dropTarget.register() {
             self.dropTarget = dropTarget
         } else {
-            NucleusLogger(subsystem: "windows-host").error(
+            BitmeadowLogger(subsystem: "windows-host").error(
                 "the window takes no drops: OLE refused its target")
         }
     }
@@ -139,7 +139,7 @@ import WinSDK
             host.services.stage(
                 outputID, tick: tick, contextID: scene.visualContext.id.rawValue, root: root)
         } catch {
-            NucleusLogger(subsystem: "windows-host").error(
+            BitmeadowLogger(subsystem: "windows-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
         }
     }
@@ -370,7 +370,7 @@ import WinSDK
         do {
             try scene.disconnect()
         } catch {
-            NucleusLogger(subsystem: "windows-host").error(
+            BitmeadowLogger(subsystem: "windows-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
         scene.uiContext.imageRequests.shutdown()
@@ -394,7 +394,7 @@ import WinSDK
 /// each message to the window's controller.
 @MainActor
 enum WindowsWindowClass {
-    static let name = "NucleusWindow"
+    static let name = "BitmeadowWindow"
     private static var registered = false
 
     static func register(_ instance: HINSTANCE) -> Bool {

@@ -1,7 +1,7 @@
 internal import Foundation
 import DesktopControlClient
 import ControlProtocol
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 @MainActor
 package final class LauncherService {
@@ -97,7 +97,7 @@ final class DesktopProcessLauncher {
                 failure = (error as? ControlClientError)?.message ?? "\(error)"
             }
             if let failure {
-                NucleusLogger(subsystem: "shell").warning(
+                BitmeadowLogger(subsystem: "shell").warning(
                     "launching \(request.command.joined(separator: " ")) failed: \(failure)")
             }
         }
@@ -132,7 +132,7 @@ final class DesktopProcessLauncher {
     private static func adjustedFirefoxArguments(_ args: [String]) -> [String] {
         var adjusted = args
         if !containsFirefoxProfileOverride(adjusted) {
-            adjusted += ["-P", "NucleusProfile"]
+            adjusted += ["-P", "BitmeadowProfile"]
         }
         if !containsFirefoxNoRemote(adjusted) {
             adjusted.append("-no-remote")
@@ -427,10 +427,10 @@ final class DesktopProcessLauncher {
     }
 
     private static let sessionEnvironmentKeys = [
-        "NUCLEUS_SESSION_ID",
-        "NUCLEUS_SESSION_RUNTIME_DIR",
-        "NUCLEUS_SESSION_STATE_ROOT",
-        "NUCLEUS_EPHEMERAL_CONFIG",
+        "BITMEADOW_SESSION_ID",
+        "BITMEADOW_SESSION_RUNTIME_DIR",
+        "BITMEADOW_SESSION_STATE_ROOT",
+        "BITMEADOW_EPHEMERAL_CONFIG",
         "XDG_RUNTIME_DIR",
         "DBUS_SESSION_BUS_ADDRESS",
         "DBUS_STARTER_ADDRESS",

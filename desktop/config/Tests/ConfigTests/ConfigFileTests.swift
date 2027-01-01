@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 @testable import ConfigIO
 
 @Suite struct ConfigFileTests {
@@ -11,21 +11,21 @@ import Testing
         let path = ConfigFile.defaultPath(environment: [
             "XDG_CONFIG_HOME": "/xdg", "HOME": "/home/someone",
         ])
-        #expect(path == "/xdg/nucleus/config.json")
+        #expect(path == "/xdg/bitmeadow/config.json")
     }
 
     @Test func fallsBackToTheHomeDotConfigLocation() {
         let path = ConfigFile.defaultPath(environment: ["HOME": "/home/someone"])
-        #expect(path == "/home/someone/.config/nucleus/config.json")
+        #expect(path == "/home/someone/.config/bitmeadow/config.json")
     }
 
     @Test func anEmptyXdgConfigHomeIsTreatedAsUnset() {
         // An exported-but-empty variable is a common shell accident; honoring it
-        // literally would look for "/nucleus/config.json".
+        // literally would look for "/bitmeadow/config.json".
         let path = ConfigFile.defaultPath(environment: [
             "XDG_CONFIG_HOME": "", "HOME": "/home/someone",
         ])
-        #expect(path == "/home/someone/.config/nucleus/config.json")
+        #expect(path == "/home/someone/.config/bitmeadow/config.json")
     }
 
     @Test func noLocationIsResolvableWithoutEitherVariable() {
@@ -39,7 +39,7 @@ import Testing
     ) throws {
         let directory = FileManager.default.temporaryDirectory
             .appending(
-                path: "nucleus-config-tests-\(UInt64.random(in: 0..<UInt64.max))")
+                path: "bitmeadow-config-tests-\(UInt64.random(in: 0..<UInt64.max))")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -51,9 +51,9 @@ import Testing
     @Test func anAbsentFileResolvesToDefaultsWithoutComplaint() throws {
         // Never having written a configuration is not an error state, and the
         // session has to come up either way.
-        switch ConfigFile.load(path: "/nonexistent/nucleus/config.json") {
+        switch ConfigFile.load(path: "/nonexistent/bitmeadow/config.json") {
         case .loaded(let configuration, let warnings):
-            #expect(configuration == NucleusConfiguration.defaults)
+            #expect(configuration == BitmeadowConfiguration.defaults)
             #expect(warnings.isEmpty)
         case .failed(let diagnostics):
             Issue.record("expected defaults, got \(diagnostics.count) errors")

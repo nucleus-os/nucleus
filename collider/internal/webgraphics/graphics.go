@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/webframework"
@@ -61,7 +61,7 @@ func Task(web webframework.Modules) task.Task {
 			if err := os.WriteFile(filepath.Join(site, "index.html"), []byte(page), 0644); err != nil {
 				return nil, err
 			}
-			data, err := nucleusrun.Probe(ctx, site, "globalThis.reportURL = document.currentScript.dataset.report")
+			data, err := bitmeadowrun.Probe(ctx, site, "globalThis.reportURL = document.currentScript.dataset.report")
 			if err != nil {
 				return nil, err
 			}

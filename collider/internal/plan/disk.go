@@ -76,7 +76,7 @@ func (p *planner) monitorDisk() func() {
 	if err != nil {
 		return func() {}
 	}
-	roots := []string{account, filepath.Join(p.Workspace, ".nucleus", "trees"), layout.WorkRoot(p.Workspace), filepath.Join(p.Workspace, ".nucleus", "outputs"), p.session.Dir()}
+	roots := []string{account, filepath.Join(p.Workspace, ".bitmeadow", "trees"), layout.WorkRoot(p.Workspace), filepath.Join(p.Workspace, ".bitmeadow", "outputs"), p.session.Dir()}
 	return observeDisk(file, roots)
 }
 

@@ -6,7 +6,7 @@ import WaylandServerDispatch
 /// separate from the output's advertised value snapshot.
 @MainActor
 @safe final class OutputGlobalState {
-    private var global: NucleusWaylandRouter.GlobalHandle?
+    private var global: BitmeadowWaylandRouter.GlobalHandle?
     private(set) var resources: [WaylandResourceHandle<WlOutputServer>] = []
     private var xdgOutputs = WeakObjectList<XdgOutput>()
     private var colorOutputs = WeakObjectList<WpColorManagementOutput>()
@@ -14,7 +14,7 @@ import WaylandServerDispatch
     /// Whether the output's global is still advertised.
     var isAdvertised: Bool { global != nil }
 
-    func install(_ global: NucleusWaylandRouter.GlobalHandle?) -> Bool {
+    func install(_ global: BitmeadowWaylandRouter.GlobalHandle?) -> Bool {
         self.global = global
         return global != nil
     }

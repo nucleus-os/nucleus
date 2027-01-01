@@ -6,7 +6,7 @@ package import IPCTransport
 /// One end of the session's control channel to its compositor: a
 /// `SOCK_SEQPACKET` socket the supervisor makes and the compositor inherits.
 package final class CompositorControlChannel: @unchecked Sendable {
-    package static let descriptorArgument = "--nucleus-compositor-control-fd"
+    package static let descriptorArgument = "--bitmeadow-compositor-control-fd"
     package static let maximumMessageBytes = PacketConnection.defaultMaximumPacketBytes
 
     private let connection: PacketConnection

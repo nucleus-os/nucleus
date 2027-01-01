@@ -1,9 +1,9 @@
 import Dispatch
 import Glibc
-internal import NucleusRendering
+internal import BitmeadowRendering
 import RenderModel
 package import Renderer
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 private final class WakeCounter: AsyncRenderWakeSink, Sendable {
     private let count = Lock(0)
@@ -20,7 +20,7 @@ private struct SendableQueue: @unchecked Sendable {
 }
 
 @main
-enum NucleusCoreThreadSanitizerHarness {
+enum BitmeadowCoreThreadSanitizerHarness {
     static func main() {
         let mutexControl = Lock(0)
         DispatchQueue.concurrentPerform(iterations: 1_024) { _ in
@@ -175,7 +175,7 @@ enum NucleusCoreThreadSanitizerHarness {
 
         let images = ImageStore()
         let imageSource = ImageSource(
-            path: "/nucleus/tsan/image",
+            path: "/bitmeadow/tsan/image",
             maxWidth: 64,
             maxHeight: 64)
         let imageHandle = images.register(imageSource)

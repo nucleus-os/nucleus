@@ -1,7 +1,7 @@
 // The GPU view tests' shaders. One fills its target with a uniform color, and
 // can take as long over it as a test needs.
 
-#include "NucleusGPUView.slangh"
+#include "BitmeadowGPUView.slangh"
 
 struct Fill {
     /// Straight, linear color and coverage.

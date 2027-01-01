@@ -13,7 +13,7 @@ import Testing
     }
 
     @Test func onlyLockedSubmissionsOnTheCurrentBindingsCoverTheSession() throws {
-        let gate = SessionLockGate(server: NucleusCompositorServer())
+        let gate = SessionLockGate(server: BitmeadowCompositorServer())
         gate.applyBindings([1: 10, 2: 20])
         gate.begin()
         let lock = try #require(gate.activeGeneration)
@@ -41,7 +41,7 @@ import Testing
     }
 
     @Test func aReplacementLockAndVTReturnNeedFreshCoverage() throws {
-        let gate = SessionLockGate(server: NucleusCompositorServer())
+        let gate = SessionLockGate(server: BitmeadowCompositorServer())
         gate.applyBindings([1: 1, 2: 2])
         gate.begin()
         let old = try #require(gate.activeGeneration)
@@ -62,7 +62,7 @@ import Testing
     }
 
     @Test func headlessAcknowledgementRequiresAConfirmedInventory() {
-        let gate = SessionLockGate(server: NucleusCompositorServer())
+        let gate = SessionLockGate(server: BitmeadowCompositorServer())
         gate.begin()
         #expect(!gate.takeAcknowledgement())
         gate.applyBindings([:])

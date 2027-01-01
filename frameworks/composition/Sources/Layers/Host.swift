@@ -1,6 +1,6 @@
-package import NucleusComposition
-package import NucleusGraphics
-internal import NucleusSynchronization
+package import BitmeadowComposition
+package import BitmeadowGraphics
+internal import BitmeadowSynchronization
 
 /// Runtime registry of the host-protocol references that Layers
 /// reaches for at call sites (paint/image registration, lifecycle ops,
@@ -163,7 +163,7 @@ private final class InMemoryPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: [NucleusGraphics.PaintCommand],
+        commands: [BitmeadowGraphics.PaintCommand],
         payload: [UInt8],
         anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
@@ -207,7 +207,7 @@ private final class InMemoryContextIDAllocator: ContextIDAllocator {
 }
 
 private final class InMemoryImplicitActionRegistrar: ImplicitActionRegistrar {
-    func register(rows: Span<NucleusComposition.ImplicitActionRow>) {}
+    func register(rows: Span<BitmeadowComposition.ImplicitActionRow>) {}
 }
 
 private final class InMemoryImageLifecycle: ImageLifecycle {

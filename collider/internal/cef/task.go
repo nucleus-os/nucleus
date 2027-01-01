@@ -1,4 +1,4 @@
-// Package cef packages CEF's official minimal binary distributions. Nucleus
+// Package cef packages CEF's official minimal binary distributions. Bitmeadow
 // builds no Chromium: bindings/cef/distribution.json pins the release.
 package cef
 
@@ -152,7 +152,7 @@ func packageLinux(ctx context.Context, env *task.Env, name, directory, root stri
 		return process.Command{Path: path, Args: args, Dir: dir, Env: []string{"PATH=/usr/bin", "HOME=" + process.Home}, Isolated: true, Root: tools}
 	}
 	release := filepath.Join(root, "Release")
-	// Nucleus renders through the GPU or not at all.
+	// Bitmeadow renders through the GPU or not at all.
 	for _, fallback := range []string{"libvk_swiftshader.so", "vk_swiftshader_icd.json"} {
 		if err := os.Remove(filepath.Join(release, fallback)); err != nil {
 			return fmt.Errorf("remove the software Vulkan fallback: %w", err)

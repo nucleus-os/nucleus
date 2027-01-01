@@ -1,7 +1,7 @@
-import NucleusDesktop
+import BitmeadowDesktop
 
-public func makeDesktopConfiguration() -> NucleusDesktopHostConfiguration {
-    NucleusDesktopHostConfiguration()
+public func makeDesktopConfiguration() -> BitmeadowDesktopHostConfiguration {
+    BitmeadowDesktopHostConfiguration()
 }
 
 /// Construct an event without acquiring a window or a display connection.
@@ -12,8 +12,8 @@ public func makeDesktopInput(surface: SurfaceID) -> ApplicationInputEvent {
 @MainActor
 public func makeDesktopHost(
     wakeSink: any AsyncRenderWakeSink
-) async -> NucleusDesktopHost? {
-    await NucleusDesktopHost(
+) async -> BitmeadowDesktopHost? {
+    await BitmeadowDesktopHost(
         configuration: makeDesktopConfiguration(),
         asyncRenderWakeSink: wakeSink
     )

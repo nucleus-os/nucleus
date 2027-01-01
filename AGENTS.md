@@ -1,6 +1,6 @@
-# Nucleus Agent Guide
+# Bitmeadow Agent Guide
 
-Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
+Bitmeadow is a Swift 6.4 platform for native applications, a Linux desktop
 and real-time graphics. Read the owning document before changing an area.
 [The documentation index](docs/README.md) gives the execution order.
 [Runtime architecture](docs/architecture/bitmeadow-runtime-architecture.md) and
@@ -14,7 +14,7 @@ Check which products must rebuild, which should remain reusable and which
 tests must rerun. Compare the plan, resolved keys and run records.
 
 Before desktop architecture work, read the
-[Nucleus desktop vision](docs/strategy/bitmeadow-desktop-vision.md) and the architecture
+[Bitmeadow desktop vision](docs/strategy/bitmeadow-desktop-vision.md) and the architecture
 that owns the change. Use the vision to identify the user-visible outcome
 and the evidence needed to judge it. Check current behavior against the
 implementation and qualification records.
@@ -48,21 +48,21 @@ implementation and qualification records.
   accessibility and dmabuf import adapters.
 - `frameworks/gpu/` owns general GPU contracts, math and profiling.
   `backends/metal/` also implements them. Each consumer supplies its shaders.
-- `frameworks/ui/Sources/NucleusUI/Layout/` owns automatic view layout.
-  Keep the solver internal to NucleusUI.
+- `frameworks/ui/Sources/BitmeadowUI/Layout/` owns automatic view layout.
+  Keep the solver internal to BitmeadowUI.
 - `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
   integrations. `third-party/` holds pinned dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
   own the module graph. Its `toolchain/` pins toolchain inputs and
   pkg-config definitions.
-- `sdk/` owns the `Nucleus`, `NucleusDesktop`, `NucleusGPU` and
-  `NucleusFoundation` facades and the tests that consume them.
+- `sdk/` owns the `Bitmeadow`, `BitmeadowDesktop`, `BitmeadowGPU` and
+  `BitmeadowFoundation` facades and the tests that consume them.
   `sdk/package/` supplies the published SDK root and its agent skill.
 - `integration-tests/` exercises public interfaces and cross-product
   contracts and holds the rendering benchmarks.
 - Samples live in the separate public `bitmeadowhq/samples` repository and use
-  Nucleus only through the published SDK. Their own CI tests each new
-  version, and release candidates on request. Keep Nucleus CI independent of
+  Bitmeadow only through the published SDK. Their own CI tests each new
+  version, and release candidates on request. Keep Bitmeadow CI independent of
   the samples checkout. Applications that use a finished SDK belong there or
   in other external projects: Collider and CI build and run none, and no
   release waits for one.
@@ -86,7 +86,7 @@ implementation and qualification records.
   that decision. Launch goals, audience growth and fundraising never
   reorder engineering work. [NuComp](docs/strategy/bitmeadow-brand-architecture.md)
   is a provisional product name. `nucomp` is the desktop's command, and
-  `nucleus` is reserved for the [application tool](docs/distribution/bitmeadow-command-line-tool-plan.md).
+  `bitmeadow` is reserved for the [application tool](docs/distribution/bitmeadow-command-line-tool-plan.md).
   Keep every other installed identifier.
 
 - Declare each direct import for its actual platforms. Check both the
@@ -110,7 +110,7 @@ implementation and qualification records.
   caller in the same change, along with any dead code that falls out.
 - Hard-require modern platform features (Vulkan, kernel, toolchain) where they
   fit; failing clearly when one is missing is correct.
-- The Nucleus SDK supports one Swift version, 6.4.4. Use Apple SDKs 27
+- The Bitmeadow SDK supports one Swift version, 6.4.4. Use Apple SDKs 27
   or later with deployment targets of macOS 27, iOS 27 and iPadOS 27. Keep
   framework builds and SwiftPM manifests aligned with these minimums.
 - Follow macOS patterns for compositor work and Apple platform patterns for
@@ -120,8 +120,8 @@ implementation and qualification records.
   state beside it: independently deployed endpoints, or a parser that must
   resynchronize or tell formats apart. Persisted state migrates once or resets.
 - Swift visibility follows the consumer: `public` only in the public
-  frameworks, the supported products (`Nucleus`, `NucleusDesktop`,
-  `NucleusGPU`, `NucleusFoundation`, `NucleusSessionProtocol`) and the
+  frameworks, the supported products (`Bitmeadow`, `BitmeadowDesktop`,
+  `BitmeadowGPU`, `BitmeadowFoundation`, `BitmeadowSessionProtocol`) and the
   modules they re-export, which Collider declares and whose interfaces it
   verifies; `package` for first-party cross-module API; `internal` or
   narrower otherwise. A public interface imports only public frameworks.
@@ -199,7 +199,7 @@ implementation and qualification records.
   documents it. On a fresh clone, `tools/collider setup --install` installs
   the command; after that, run `collider`, never `tools/collider`. The
   exception is Collider's own Go code: run `collider --go-tool test ./...`
-  from `collider/` before claiming its tests pass. Never invoke the built executable under `.nucleus/bin`
+  from `collider/` before claiming its tests pass. Never invoke the built executable under `.bitmeadow/bin`
   directly. Each host builds its own role (macOS, or Linux x86_64 with
   Android) and fetches the other role's tasks from CI's attested product
   store; [CI architecture](docs/collider/ci-architecture.md) defines both.
@@ -214,7 +214,7 @@ implementation and qualification records.
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
   hygiene job runs the same checks over the whole tree (Swift formatting; no
   `Synchronization.Mutex`, since ThreadSanitizer cannot see its contended
-  locks on Linux, so shared state uses `NucleusSynchronization.Lock`;
+  locks on Linux, so shared state uses `BitmeadowSynchronization.Lock`;
   Collider's `gofmt`, `go mod tidy`, and `go vet`; the Collider skill against
   Collider's command tree; and `shellcheck`). `--fix` rewrites what is
   mechanical, regenerating the skill. Never bypass the hook with `--no-verify`
@@ -229,7 +229,7 @@ implementation and qualification records.
   timeout, step a fake clock or check order, but it never passes, fails or
   reports on how long GPU work took or how smoothly frames arrived.
 - Never check in the records a benchmark or profile exports. Write them below
-  `.nucleus/` and record the findings in the owning document. Git ignores
+  `.bitmeadow/` and record the findings in the owning document. Git ignores
   `*.csv`: only a file that a build or check reads earns an exception in
   `.gitignore`.
 - Test behavior and runtime contracts, never source shape or whether a
@@ -248,7 +248,7 @@ implementation and qualification records.
 - Work through tasks without stopping to check in; ask only about genuine
   design forks, destructive actions, or blockers. A goal is complete when every
   check you can run passes and only the user's own validation remains; say so.
-- Submodules are detached. Patch one by repointing it at a `nucleus-os` fork of
+- Submodules are detached. Patch one by repointing it at a `bitmeadowhq` fork of
   its upstream and pushing there.
 
 ## Documentation and plans

@@ -211,6 +211,6 @@ func BenchmarkSpan(b *testing.B) {
 		b.Fatal(err)
 	}
 	for b.Loop() {
-		recorder.Begin("framework.NucleusUI.release.linux-x86_64", SpanAction, Event{Action: "compile", Class: "compile"}).End(Event{})
+		recorder.Begin("framework.BitmeadowUI.release.linux-x86_64", SpanAction, Event{Action: "compile", Class: "compile"}).End(Event{})
 	}
 }

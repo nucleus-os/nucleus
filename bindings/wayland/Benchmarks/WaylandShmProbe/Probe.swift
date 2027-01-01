@@ -1,6 +1,6 @@
 import Foundation
 import Glibc
-import NucleusSynchronization
+import BitmeadowSynchronization
 import ShmProbeC
 @testable import WaylandServer
 

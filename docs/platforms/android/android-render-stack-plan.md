@@ -40,7 +40,7 @@ The smoke application verifies input and lifecycle across clock migration. Reser
 ## Phase 1 — Host native Swift applications
 
 The [application host](../../../platforms/android/Sources/AndroidPresentation/AndroidApplication.swift)
-builds a NucleusApp scene with NucleusUI, native layout and Skia text
+builds a BitmeadowApp scene with BitmeadowUI, native layout and Skia text
 services. An enqueued main-actor job checks the UI thread before launching
 the [selected application](../../../platforms/android/Sources/AndroidCore/AndroidScene.swift).
 Touch and Choreographer targets follow the

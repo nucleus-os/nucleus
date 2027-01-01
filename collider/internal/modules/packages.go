@@ -2,7 +2,7 @@ package modules
 
 import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
-// Packages are the third-party packages Nucleus imports modules from.
+// Packages are the third-party packages Bitmeadow imports modules from.
 var Packages = []Package{
 	{Name: "swift-argument-parser", URL: "https://github.com/apple/swift-argument-parser.git", Version: "1.8.2", Revision: "6a52f3251125d74daf04fcbd5e6f08a75d074382"},
 	{Name: "swift-binary-parsing", URL: "https://github.com/apple/swift-binary-parsing.git", Version: "0.0.4", Revision: "8f0f56a795e36eff6d532b01e8e94f640e3443dd"},
@@ -45,7 +45,7 @@ func collections(name string, dependencies ...string) Module {
 	}
 }
 
-// ThirdParty declares the packages' modules Nucleus imports, each after its
+// ThirdParty declares the packages' modules Bitmeadow imports, each after its
 // own imports.
 var ThirdParty = []Module{
 	// The bindings task supplies SwiftJava's Android modules and runtime.

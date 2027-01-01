@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Icon glyphs. Icons are font glyphs rather than bitmaps, so an icon
 /// recolours and rescales for free and costs a codepoint rather than a decode.

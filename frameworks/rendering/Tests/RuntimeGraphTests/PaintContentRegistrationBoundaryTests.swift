@@ -1,4 +1,4 @@
-import NucleusGraphics
+import BitmeadowGraphics
 import Layers
 import RenderHost
 import RenderModel
@@ -13,7 +13,7 @@ import Testing
         registrar: any PaintContentRegistrar
     ) {
         let host = SwiftResourceHost()
-        let bundle = NucleusAppHostBundle(resourceHost: host)
+        let bundle = BitmeadowAppHostBundle(resourceHost: host)
         return (host, bundle.paintContentRegistrar)
     }
 
@@ -85,7 +85,7 @@ import Testing
     @Test func layerContentOwnsItsRegisteredResourceThroughCommitAndTeardown() throws {
         let host = SwiftResourceHost()
         do {
-            let bundle = NucleusAppHostBundle(resourceHost: host)
+            let bundle = BitmeadowAppHostBundle(resourceHost: host)
             let sink = RenderCommitSink(
                 store: RetainedTreeStore(resourceHost: host),
                 resourceHost: host,

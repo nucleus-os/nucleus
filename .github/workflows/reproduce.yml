@@ -214,16 +214,16 @@ jobs:
       - name: Check out the revision on the system drive
         shell: bash
         run: |
-          git worktree add --quiet --detach C:/nucleus-frontend HEAD
-          git -C C:/nucleus-frontend submodule update --init -- third-party/tracy \
+          git worktree add --quiet --detach C:/bitmeadow-frontend HEAD
+          git -C C:/bitmeadow-frontend submodule update --init -- third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
       - uses: ./.github/actions/windows-role
       - name: Compare direct frontends with the stored products
         shell: bash
-        working-directory: C:/nucleus-frontend
+        working-directory: C:/bitmeadow-frontend
         env:
           # A named job's compiles are admitted as a build's are, which keeps
-          # the two NucleusUI variants apart.
+          # the two BitmeadowUI variants apart.
           COLLIDER_JOB: windows-frontend
         run: |
           tools/collider --go-tool test ./internal/framework -run TestFrontendProducts -count=1 -v -timeout 40m \
@@ -233,7 +233,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows-frontend
-          path: C:/nucleus-frontend/.nucleus/runs
+          path: C:/bitmeadow-frontend/.bitmeadow/runs
           if-no-files-found: error
           retention-days: 14
 

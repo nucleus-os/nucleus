@@ -44,7 +44,7 @@ const (
 // Roots are the committed directories the generated tree covers.
 var Roots = []string{clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch, wireVectors}
 
-// Protocols Nucleus does not bind: superseded or replaced versions.
+// Protocols Bitmeadow does not bind: superseded or replaced versions.
 var excluded = []string{
 	"wayland-protocols/unstable/tablet/tablet-unstable-v2.xml",
 	"wayland-protocols/unstable/xdg-shell/xdg-shell-unstable-v5.xml",
@@ -269,7 +269,7 @@ func GeneratorTests(name string) task.Task {
 				return nil, err
 			}
 			if env.Test.Seed != 0 {
-				command.Env = append(slices.Clone(command.Env), fmt.Sprintf("NUCLEUS_TEST_SEED=0x%x", env.Test.Seed))
+				command.Env = append(slices.Clone(command.Env), fmt.Sprintf("BITMEADOW_TEST_SEED=0x%x", env.Test.Seed))
 			}
 			if err := env.Execute(ctx, []task.Action{
 				{Name: name + ".test", Class: task.Test, Exclusive: true, Command: command},

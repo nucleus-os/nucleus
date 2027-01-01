@@ -30,7 +30,7 @@ func TestVulkanBorrowDiagnostics(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("binding sources: %v", err)
 	}
-	args := append(slices.Clone(chain.swiftTarget), "-swift-version", "6", "-package-name", "Nucleus",
+	args := append(slices.Clone(chain.swiftTarget), "-swift-version", "6", "-package-name", "Bitmeadow",
 		"-enable-experimental-feature", "Lifetimes", "-I", filepath.Join(src, "VulkanC"),
 		"-module-cache-path", filepath.Join(dir, "cache"))
 	run := func(t *testing.T, expect string, flags ...string) {

@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 
 @testable import CompositorRendererLinux
@@ -52,7 +52,7 @@ import Testing
     @MainActor
     @Test func callsAndJobsRunInTheOrderTheyWereGiven() async throws {
         let log = ReleaseLog()
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         var expected: [String] = []
@@ -72,7 +72,7 @@ import Testing
     @MainActor
     @Test func whatACallHeldIsGoneWhenTheNextJobRuns() async throws {
         let log = ReleaseLog()
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         for round in 0..<100 {
@@ -87,7 +87,7 @@ import Testing
     /// An idle thread takes a turn, then sleeps until new work or what the
     /// turn named.
     @Test func anIdleThreadTurnsWhenWhatItWaitsForIsReady() throws {
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         var ends: [Int32] = [-1, -1]
         try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)
@@ -129,7 +129,7 @@ import Testing
     /// so the desktop can tell a thread held in one piece from one that keeps
     /// working through many.
     @Test func aThreadIsBusySinceThePieceItRunsBegan() throws {
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         // A thread that has not started yet is not busy either.
         let started = Lock(false)
@@ -168,7 +168,7 @@ import Testing
         let log = ReleaseLog()
         weak var released: OwnerThread?
         do {
-            let thread = try #require(OwnerThread(name: "nucleus-test"))
+            let thread = try #require(OwnerThread(name: "bitmeadow-test"))
             released = thread
             let resident = Resident(on: thread, log: log)
             for round in 0..<10 { resident.post("call \(round)") }
@@ -192,7 +192,7 @@ import Testing
         let wakes = Lock(0)
         let answers = RenderAnswers { wakes.withLock { $0 += 1 } }
         let log = ReleaseLog()
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         let resident = Resident(on: thread, log: log)
         var heard: [Int] = []
@@ -235,9 +235,9 @@ import Testing
         let log = ReleaseLog()
         let answers = RenderAnswers(wake: {})
         let first = try #require(
-            await ThreadOwner.start(named: "nucleus-test") { Kept(log.handler("first")) })
+            await ThreadOwner.start(named: "bitmeadow-test") { Kept(log.handler("first")) })
         let second = try #require(
-            await ThreadOwner.start(named: "nucleus-test") { Kept(log.handler("second")) })
+            await ThreadOwner.start(named: "bitmeadow-test") { Kept(log.handler("second")) })
         var heard: [Int] = []
         func ask(_ request: Int) {
             let answer = OwedAnswer(answers, unanswered: -request) { heard.append($0) }
@@ -264,7 +264,7 @@ import Testing
     /// holder lets go.
     @MainActor
     @Test func answersThatNoTurnHeardAreHeardWithTheLastHolder() async throws {
-        let thread = try #require(OwnerThread(name: "nucleus-test"))
+        let thread = try #require(OwnerThread(name: "bitmeadow-test"))
         defer { thread.end() }
         await withCheckedContinuation { heard in
             let answers = RenderAnswers(wake: {})

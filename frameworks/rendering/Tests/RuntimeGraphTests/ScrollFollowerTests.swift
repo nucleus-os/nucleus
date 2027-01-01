@@ -1,9 +1,9 @@
-import NucleusAnimation
-import NucleusGeometry
+import BitmeadowAnimation
+import BitmeadowGeometry
 @testable import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// What follows a scroll view matches its offset in every frame, whatever
 /// moves the content and however long the application is busy.

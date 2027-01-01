@@ -1,6 +1,6 @@
-// What an OLE drag carries, as NucleusUI's drag lifecycle names it.
+// What an OLE drag carries, as BitmeadowUI's drag lifecycle names it.
 
-import NucleusUI
+import BitmeadowUI
 import Testing
 import WindowsTranslation
 

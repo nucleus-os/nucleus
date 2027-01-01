@@ -1,9 +1,9 @@
-# NucleusStorage volume
+# BitmeadowStorage volume
 
 ## Invariant
 
-`/Volumes/NucleusStorage` holds artifacts distributed through distro package
-managers, served from a Nucleus-hosted repository. It is an archive and
+`/Volumes/BitmeadowStorage` holds artifacts distributed through distro package
+managers, served from a Bitmeadow-hosted repository. It is an archive and
 publication volume. It never holds Collider workspaces, build intermediates,
 compiler caches, or developer source, and no build step depends on it being
 mounted.

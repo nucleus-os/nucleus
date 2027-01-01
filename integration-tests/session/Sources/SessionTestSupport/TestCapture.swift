@@ -50,11 +50,11 @@ package struct TestCapture: Sendable {
     }
 
     /// Write the capture as a PPM under the temporary directory's
-    /// `nucleus-session-captures`, for a failing test to leave behind; its
+    /// `bitmeadow-session-captures`, for a failing test to leave behind; its
     /// path.
     package func keep(named name: String) -> String {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-session-captures")
+            .appendingPathComponent("bitmeadow-session-captures")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(
             name.map { $0.isLetter || $0.isNumber ? $0 : "-" } + ".ppm")

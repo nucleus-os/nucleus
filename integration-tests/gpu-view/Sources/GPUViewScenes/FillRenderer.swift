@@ -1,4 +1,4 @@
-package import NucleusGPUView
+package import BitmeadowGPUView
 
 /// Fills its image with one color, spending `work` iterations on each pixel.
 package struct FillRenderer: GPUViewRenderer, ~Copyable {

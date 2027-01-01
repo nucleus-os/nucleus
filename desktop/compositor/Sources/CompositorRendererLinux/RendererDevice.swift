@@ -1,9 +1,9 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 import Glibc
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Drm
 import CompositorDrmC
-package import NucleusRendering
+package import BitmeadowRendering
 package import RenderModel
 internal import Renderer
 internal import RendererVulkan
@@ -181,7 +181,7 @@ enum DrmBackendState {
 
 /// The DRM renderer's log: bring-up and topology facts at info, per-frame
 /// steps at debug, recovered anomalies as warnings, failures as errors.
-let rendererDrmLog = NucleusLogger(subsystem: "renderer-drm")
+let rendererDrmLog = BitmeadowLogger(subsystem: "renderer-drm")
 
 func rendererErrno() -> Int32 {
     unsafe __errno_location().pointee
@@ -196,7 +196,7 @@ func rendererMonotonicNowNs() -> UInt64 {
 }
 
 func logScanout(_ message: String) {
-    NucleusLogger(subsystem: "scanout").debug(message)
+    BitmeadowLogger(subsystem: "scanout").debug(message)
 }
 
 /// Where an output's scanout buffers come from.
@@ -271,7 +271,7 @@ package enum DisplayBringUpFailure: Error, Equatable, CustomStringConvertible {
             "\(device) uses the unsupported display driver \(driver)"
         case .incompatibleNvidiaTiming(let device):
             "\(device) requires readable NVIDIA CRTCs with consistent timing support. "
-                + "Use stock nvidia-drm or the complete Nucleus display pair with vblank enabled."
+                + "Use stock nvidia-drm or the complete Bitmeadow display pair with vblank enabled."
         case .displayImportsNoBuffers(let display, let render):
             "\(display) imports no DMA-BUFs, so it cannot scan out frames rendered on \(render)"
         case .renderCopiesIntoNoLinearBuffer(let display, let render):
@@ -363,9 +363,9 @@ extension DRMScanoutPresenter {
     }
 
     /// The name of the thread that draws the frames of the GPU at `place`:
-    /// `nucleus-render` for the primary GPU's.
+    /// `bitmeadow-render` for the primary GPU's.
     private static func rendererThreadName(_ place: Int) -> String {
-        place == 0 ? "nucleus-render" : "nucleus-render\(place)"
+        place == 0 ? "bitmeadow-render" : "bitmeadow-render\(place)"
     }
 }
 

@@ -16,6 +16,6 @@ static int keep_loaded(struct dl_phdr_info *info, size_t size, void *context) {
     return 0;
 }
 
-void nucleus_vulkan_keep_loaded_drivers(void) {
+void bitmeadow_vulkan_keep_loaded_drivers(void) {
     (void)dl_iterate_phdr(keep_loaded, NULL);
 }

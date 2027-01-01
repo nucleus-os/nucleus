@@ -1,5 +1,5 @@
 import FrameExecution
-import NucleusGraphics
+import BitmeadowGraphics
 import RenderModel
 import SkiaGraphiteBridge
 
@@ -18,19 +18,19 @@ import SkiaGraphiteBridge
         let height: Int32
     }
 
-    private let recorder: nucleus.skia.Recorder
-    private let descend: nucleus.skia.RuntimeEffect
-    private let ascend: nucleus.skia.RuntimeEffect
-    private let glass: nucleus.skia.RuntimeEffect
-    private let noise: nucleus.skia.Image
-    private var images: [Size: nucleus.skia.Surface] = unsafe [:]
+    private let recorder: bitmeadow.skia.Recorder
+    private let descend: bitmeadow.skia.RuntimeEffect
+    private let ascend: bitmeadow.skia.RuntimeEffect
+    private let glass: bitmeadow.skia.RuntimeEffect
+    private let noise: bitmeadow.skia.Image
+    private var images: [Size: bitmeadow.skia.Surface] = unsafe [:]
 
     /// Nil when Skia cannot make the programs.
-    init?(recorder: nucleus.skia.Recorder) {
+    init?(recorder: bitmeadow.skia.Recorder) {
         unsafe self.recorder = recorder
-        func effect(_ main: String) -> nucleus.skia.RuntimeEffect? {
+        func effect(_ main: String) -> bitmeadow.skia.RuntimeEffect? {
             let source = Array((Self.steps + main).utf8)
-            let effect = nucleus.skia.makeRuntimeEffect(source.span)
+            let effect = bitmeadow.skia.makeRuntimeEffect(source.span)
             return effect.isValid() ? effect : nil
         }
         guard let descend = effect(Self.descent), let ascend = effect(Self.ascent),
@@ -42,7 +42,7 @@ import SkiaGraphiteBridge
         unsafe noise = FinalPass.image(of: .noise, on: recorder)
     }
 
-    private func half(of output: RegionRect, _ range: ContentRange) -> nucleus.skia.Surface {
+    private func half(of output: RegionRect, _ range: ContentRange) -> bitmeadow.skia.Surface {
         let half = DualKawase.halfSize(of: output)
         return unsafe image(.init(level: 0, range: range, width: half.width, height: half.height))
     }
@@ -51,7 +51,7 @@ import SkiaGraphiteBridge
     /// is that of `output`, into the half size. False when they could not be
     /// drawn.
     func filter(
-        _ surface: nucleus.skia.Surface, by pyramid: DualKawase.Pyramid, of output: RegionRect
+        _ surface: bitmeadow.skia.Surface, by pyramid: DualKawase.Pyramid, of output: RegionRect
     ) -> Bool {
         let scene = unsafe surface.imageView()
         guard unsafe scene.isValid() else { return false }
@@ -86,13 +86,13 @@ import SkiaGraphiteBridge
     /// it could not be drawn.
     func draw(
         _ spec: ExecSpec, as backdrop: FrameComposition.Backdrop,
-        onto surface: nucleus.skia.Surface
+        onto surface: bitmeadow.skia.Surface
     ) -> Bool {
         let scene = unsafe surface.imageView()
         guard unsafe scene.isValid() else { return false }
         let range: ContentRange = unsafe scene.isExtendedRange() ? .extended : .standard
         guard let glassQuad = FrameDraws.glass(spec, as: backdrop, in: range) else { return false }
-        var children = nucleus.skia.RuntimeChildren()
+        var children = bitmeadow.skia.RuntimeChildren()
         unsafe children.addImage(half(of: backdrop.output, range).imageView(), true, false)
         unsafe children.addImage(noise, false, true)
         let shader = unsafe glass.makeShaderWithChildren(
@@ -106,7 +106,7 @@ import SkiaGraphiteBridge
             }
     }
 
-    private func image(_ size: Size) -> nucleus.skia.Surface {
+    private func image(_ size: Size) -> bitmeadow.skia.Surface {
         if let image = unsafe images[size] { return unsafe image }
         let image = unsafe recorder.makeOffscreenSurface(
             size.width, size.height, size.range == .extended ? .extended : .standard)
@@ -115,16 +115,16 @@ import SkiaGraphiteBridge
     }
 
     private func fill(
-        _ area: SIMD4<Float>, with shader: nucleus.skia.Shader, blend: nucleus.skia.BlendMode,
-        onto surface: nucleus.skia.Surface
+        _ area: SIMD4<Float>, with shader: bitmeadow.skia.Shader, blend: bitmeadow.skia.BlendMode,
+        onto surface: bitmeadow.skia.Surface
     ) -> Bool {
         let canvas = unsafe surface.getCanvas()
         guard unsafe shader.isValid(), unsafe canvas.isValid() else { return false }
-        var paint = nucleus.skia.Paint()
+        var paint = bitmeadow.skia.Paint()
         paint.alpha = 1
         paint.blend = blend
         unsafe canvas.drawShaderRect(
-            nucleus.skia.RectF(
+            bitmeadow.skia.RectF(
                 x: area.x, y: area.y, width: area.z - area.x, height: area.w - area.y),
             shader, paint)
         return true

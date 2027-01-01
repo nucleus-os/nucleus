@@ -1,6 +1,6 @@
 import CompositionVulkan
 import FrameExecution
-import NucleusGraphics
+import BitmeadowGraphics
 @testable import RenderModel
 import RendererVulkan
 import SkiaGraphiteBridge
@@ -40,19 +40,19 @@ import VulkanC
 
     let composer: Composer
     let gpu: VulkanDeviceLifetime
-    private let context: nucleus.skia.GraphiteContext
-    private let recorder: nucleus.skia.Recorder
+    private let context: bitmeadow.skia.GraphiteContext
+    private let recorder: bitmeadow.skia.Recorder
     private var native: [FrameComposition.Content: CompositionImage] = [:]
     /// The smaller sizes of the materials that the native composer drew last.
     private(set) var levels: [FrameGraph.Resource: CompositionImage] = [:]
     private var resources: FrameResources
     /// What Graphite draws the images of paintings from.
-    private var pictures: [UInt64: nucleus.skia.Image] = unsafe [:]
+    private var pictures: [UInt64: bitmeadow.skia.Image] = unsafe [:]
     private var serial: UInt64 = 0
 
     init(
-        _ gpu: VulkanDeviceLifetime, _ context: nucleus.skia.GraphiteContext,
-        _ recorder: nucleus.skia.Recorder
+        _ gpu: VulkanDeviceLifetime, _ context: bitmeadow.skia.GraphiteContext,
+        _ recorder: bitmeadow.skia.Recorder
     ) throws {
         self.gpu = gpu
         unsafe self.context = context
@@ -259,7 +259,7 @@ import VulkanC
 
     // MARK: - Graphite
 
-    @unsafe private func wrap(_ image: ComparisonImage) -> nucleus.skia.Surface {
+    @unsafe private func wrap(_ image: ComparisonImage) -> bitmeadow.skia.Surface {
         unsafe ScanoutSurface.wrap(
             recorder: recorder,
             params: image.params(layout: VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL))
@@ -267,7 +267,7 @@ import VulkanC
 
     private func drawGraphite(
         _ plan: FramePlan, _ paints: Paints, _ repair: Region?, _ route: Route,
-        on output: RegionRect, composition: ComparisonImage, onto shown: nucleus.skia.Surface
+        on output: RegionRect, composition: ComparisonImage, onto shown: bitmeadow.skia.Surface
     ) throws {
         for request in plan.resourceSummary.paintRequests {
             let handle = PaintContentHandle(raw: request.reference.handle.raw)

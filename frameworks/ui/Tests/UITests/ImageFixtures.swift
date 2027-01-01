@@ -7,7 +7,7 @@ enum ImageFixtures {
     private static let directory: String = {
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent(
-                "nucleus-image-fixtures-\(ProcessInfo.processInfo.processIdentifier)"
+                "bitmeadow-image-fixtures-\(ProcessInfo.processInfo.processIdentifier)"
             )
             .path
         try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)

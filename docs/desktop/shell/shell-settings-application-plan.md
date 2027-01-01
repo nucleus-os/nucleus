@@ -20,7 +20,7 @@ center are the way to change the shell.
 
 ## Phase 1 — Window, navigation and shared pickers
 
-Build the settings window as a Nucleus application on the published SDK: a
+Build the settings window as a Bitmeadow application on the published SDK: a
 sidebar of sections, a page per section generated from the configuration
 schema, search over setting names and keys, a filter for values that differ
 from their defaults, and reset for a value and a page. Add the pickers the
@@ -57,7 +57,7 @@ override applies to its display and no other.
 Add the compositor's sections: display arrangement, scale, mode and color
 profile through output management; pointer, touchpad and keyboard options;
 keyboard layouts; and a bind editor with a key recorder and conflict
-reporting. Noctalia leaves compositor settings to the compositor; Nucleus
+reporting. Noctalia leaves compositor settings to the compositor; Bitmeadow
 owns both and edits both in one place.
 
 Show the [display diagnostics](../compositor/direct-scanout.md#active-display-path)

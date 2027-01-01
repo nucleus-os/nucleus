@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// The panel a battery widget opens: the same reading, spelled out.
 ///

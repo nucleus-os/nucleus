@@ -1,14 +1,14 @@
 import Layers
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
 internal import WindowClientInput
 internal import WindowClientRender
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 import WaylandClientDispatch
 
 /// The single host for every native shell view presented on a Wayland surface.
 /// Role objects own protocol handshakes; this registry owns the shared
-/// NucleusUI/window/input/render lifecycle behind those roles.
+/// BitmeadowUI/window/input/render lifecycle behind those roles.
 @MainActor
 @safe final class NativeSurfaceRegistry {
     @safe struct Record {
@@ -16,23 +16,23 @@ import WaylandClientDispatch
         let waylandSurface: WaylandProxy<WlSurfaceClient>
         let window: Window
         /// The surface's presenter, from its first configure.
-        var renderOutput: NucleusWindowClientRenderOutput?
+        var renderOutput: BitmeadowWindowClientRenderOutput?
         var renderOutputID: UInt64? { renderOutput?.id }
     }
 
-    private let engine: NucleusWindowClientRenderEngine
+    private let engine: BitmeadowWindowClientRenderEngine
     private let scene: WindowScene
     private let publicationContext: WindowScenePublicationContext
-    private weak var inputRouter: NucleusDesktopInputRouter?
+    private weak var inputRouter: BitmeadowDesktopInputRouter?
     private let didChange: () -> Void
     private var records: [UInt: Record] = [:]
     private var publishedRootLayerIDByWindowID: [UInt64: UInt64] = [:]
 
     init(
-        engine: NucleusWindowClientRenderEngine,
+        engine: BitmeadowWindowClientRenderEngine,
         scene: WindowScene,
         publicationContext: WindowScenePublicationContext,
-        inputRouter: NucleusDesktopInputRouter?,
+        inputRouter: BitmeadowDesktopInputRouter?,
         didChange: @escaping () -> Void
     ) {
         self.engine = engine
@@ -68,7 +68,7 @@ import WaylandClientDispatch
         logicalOrigin: Point,
         logicalWidth: Double,
         logicalHeight: Double,
-        surfaceScale: NucleusDesktopSurfaceScale
+        surfaceScale: BitmeadowDesktopSurfaceScale
     ) -> Bool {
         let scale = surfaceScale.scale
         guard logicalWidth.isFinite, logicalHeight.isFinite,

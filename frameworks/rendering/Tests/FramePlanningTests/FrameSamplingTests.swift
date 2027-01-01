@@ -1,6 +1,6 @@
 @testable import RenderModel
-import NucleusPresentation
-import NucleusWindowing
+import BitmeadowPresentation
+import BitmeadowWindowing
 import Testing
 
 /// A frame samples only the client surfaces that reach its output, so a

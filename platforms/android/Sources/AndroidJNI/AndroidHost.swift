@@ -5,7 +5,7 @@
 // swift-java-jni-core's C-mode `JNITypes` and `JNIInterface`, so they compile
 // under C++ interop, which this target needs because it imports AndroidCore:
 // the facade holds a strong AndroidHostCore and calls its Swift API. There is no
-// C-ABI seam — the former nucleus_core_* @_cdecl/@_silgen_name boundary is gone.
+// C-ABI seam — the former bitmeadow_core_* @_cdecl/@_silgen_name boundary is gone.
 //
 // Lifetime is owned by swift-java's SwiftArena, but Java-facing identity is a
 // monotonic opaque ID in AndroidHostRegistry. Raw Swift addresses never cross the
@@ -314,7 +314,7 @@ public final class AndroidHost {
 
     private func shutdownCore() {
         if let window = unsafe core.teardown() {
-            unsafe nucleus_android_window_release(window)
+            unsafe bitmeadow_android_window_release(window)
         }
     }
 }

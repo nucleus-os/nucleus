@@ -1,9 +1,9 @@
 import Metal
 import Dispatch
-package import NucleusApp
+package import BitmeadowApp
 import AppHostBundle
 import FrameExecution
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 package import Layers
 import PaintingMetal
 import RenderHost
@@ -11,10 +11,10 @@ import RenderModel
 package import Renderer
 package import RendererMetal
 import TextBackend
-package import NucleusUI
+package import BitmeadowUI
 package import QuartzCore
-import NucleusRendering
-package import NucleusPresentation
+import BitmeadowRendering
+package import BitmeadowPresentation
 
 /// The controller supplies window geometry, published content and pacing.
 /// The output owns acquisition, rendering and retirement for that window.
@@ -77,7 +77,7 @@ package final class AppleApplicationServices {
     private let store: RetainedTreeStore
     private var contexts: [UInt64: [RenderModel.ContextID]] = [:]
     private var roots: [UInt64: [UInt64]] = [:]
-    private let hostBundle: NucleusAppHostBundle
+    private let hostBundle: BitmeadowAppHostBundle
     private let textSystem: TextSystem
     private let externalImages: AppleExternalImages
 
@@ -95,7 +95,7 @@ package final class AppleApplicationServices {
                 MetalRenderGPU, FrameDriver
             ) -> (any FrameComposer<MetalFrameTarget>)?
     ) {
-        let log = NucleusLogger(subsystem: "apple-presentation")
+        let log = BitmeadowLogger(subsystem: "apple-presentation")
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.apple7),
             device.supportsFamily(.metal4)
         else {
@@ -111,7 +111,7 @@ package final class AppleApplicationServices {
         self.resourceHost = resourceHost
         store = RetainedTreeStore(resourceHost: resourceHost)
         executor = AppleRenderExecutor()
-        self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
+        self.hostBundle = BitmeadowAppHostBundle(resourceHost: resourceHost)
         self.textSystem = textSystem
         self.externalImages = AppleExternalImages(device: device, executor: executor)
         store.publicationWake = { [weak self] in
@@ -146,7 +146,7 @@ package final class AppleApplicationServices {
             imageSourceResolver: .directResourcesOnly,
             externalImages: externalImages,
             diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "apple-presentation").error(
+                BitmeadowLogger(subsystem: "apple-presentation").error(
                     "scene \(sceneID) UI service failure: \(diagnostic)")
             })
     }

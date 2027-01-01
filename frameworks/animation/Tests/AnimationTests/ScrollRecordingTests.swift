@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusAnimation
+@testable import BitmeadowAnimation
 
 /// One recorded gesture on a real scroll view.
 private struct Recording: Sendable {

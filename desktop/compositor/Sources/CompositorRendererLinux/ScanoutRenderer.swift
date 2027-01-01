@@ -3,8 +3,8 @@ internal import DmaBufLayout
 internal import FrameExecution
 import Glibc
 import CompositorDrmC
-internal import NucleusGraphics
-internal import NucleusRendering
+internal import BitmeadowGraphics
+internal import BitmeadowRendering
 internal import RenderModel
 internal import Renderer
 internal import RendererVulkan

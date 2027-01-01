@@ -22,7 +22,7 @@ judge this path against their gates once the native role builds it.
 
 ## Invariant
 
-A Nucleus application builds for Windows 11 on x86_64 from the same `App`,
+A Bitmeadow application builds for Windows 11 on x86_64 from the same `App`,
 `Scene`, and view source that runs on Linux, Android, and macOS. It renders
 through the [shared Vulkan backend](../../architecture/bitmeadow-runtime-architecture.md#platform-and-backend-independence),
 presents through a Win32 surface swapchain, and receives windows, input, text services,
@@ -115,7 +115,7 @@ Nothing there limits what one action reads, so a build under Proton has keys
 of its own, is never published and cannot show that a recipe is hermetic.
 
 A cross-built archive also works. A Linux-built archive of the portable
-stack, NucleusUI included, links into a client built by the stock Swift 6.4.4
+stack, BitmeadowUI included, links into a client built by the stock Swift 6.4.4
 toolchain on Windows and passes 800 runs across debug and release, with
 Visual Studio 2022 and 2026. The native role is chosen because Microsoft's
 [Build Tools terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-diagnostic-buildtools/)
@@ -128,7 +128,7 @@ CI runs on GitHub's `windows-2025-vs2026` image, which carries the 14.44
 toolset beside Visual Studio 2026's own. Build with 14.44, where Swift's C++
 interoperability compiles and runs on that image. The newer toolset's C++
 library requires Clang 22 and Swift 6.4.4 has an older one, so every C++
-standard header fails there, with or without Nucleus. A client without C++ of
+standard header fails there, with or without Bitmeadow. A client without C++ of
 its own builds with either.
 
 ## Linux development checks
@@ -159,7 +159,7 @@ paths out of the test. A missing capability leaves that check unavailable.
 Never relax product requirements to pass it.
 
 Collider's `winproton` package owns that runner: the pinned tree in
-`.nucleus/windows-proton`, imported once from a Steam depot and never
+`.bitmeadow/windows-proton`, imported once from a Steam depot and never
 removed by a run that only uses it, and the sandbox, with a private prefix,
 no network and one NVIDIA GPU. `test.windows-host.proton.linux-x86_64` runs
 the Linux-built `WindowsHostFixtureApp` there, each run in a prefix and on
@@ -352,7 +352,7 @@ source changes.
 
 ### Cross-compile the first Swift program
 
-Start with a Swift executable using NucleusInput and a deterministic
+Start with a Swift executable using BitmeadowInput and a deterministic
 result. Run the Windows-built fixture through Proton independently of
 the cross-build. On Linux target `x86_64-unknown-windows-msvc` with the
 matching Swift compiler, Windows standard library, runtime, module maps,
@@ -399,7 +399,7 @@ it, and the C++ toolset and Windows SDK by their declared versions. Windows
 GN is pinned beside the Linux and macOS ones. The root is an AppContainer,
 which may create a named pipe only below `\\.\pipe\LOCAL\`, and Ninja's
 releases name theirs elsewhere, so the same `clang-cl` first compiles
-Nucleus's Ninja fork from the `third-party/ninja` gitlink. The build's one
+Bitmeadow's Ninja fork from the `third-party/ninja` gitlink. The build's one
 script, the copy of ICU's data, runs on a pinned embeddable Python, since a
 Windows action's root holds none. A Linux host keys the task on the
 declared trees and fetches the product CI published; it builds no Windows
@@ -461,7 +461,7 @@ Repeat with the Linux-built sample and a visible application edit.
 
 Status: complete.
 
-Extend the same `NucleusWindowsHost` with desktop services.
+Extend the same `BitmeadowWindowsHost` with desktop services.
 
 - **Run loop.** `run()` owns the message loop. Service Swift main queue
   wakeups, Win32 messages and frame targets on the window thread.
@@ -470,7 +470,7 @@ Extend the same `NucleusWindowsHost` with desktop services.
   GPU waits and shutdown. Reserve `dispatch_main()` for console programs.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
 - **Input.** Touch and pen arrive through `WM_POINTER`. Each contact is
-  one NucleusUI sequence named by its pointer identifier; a pen carries its
+  one BitmeadowUI sequence named by its pointer identifier; a pen carries its
   pressure, its barrel button as the right button and its eraser as the
   eraser tool. The mouse keeps its own messages: taking it through
   `WM_POINTER` needs `EnableMouseInPointer`, which Wine does not honor, and
@@ -521,7 +521,7 @@ Extend the same `NucleusWindowsHost` with desktop services.
   every platform's menus share; none exists yet, and the macOS host builds
   only its Quit item. Context menus already render inside the scene.
 - **Cursor and appearance.** Cursor shapes, dark mode, and the accent color
-  come from the system. `WindowsTranslation` maps each NucleusUI cursor to a
+  come from the system. `WindowsTranslation` maps each BitmeadowUI cursor to a
   system cursor, shown on `WM_SETCURSOR`, and the user's light or dark
   choice, accent, high contrast, animation, transparency and text size to
   the `SystemColorScheme` the macOS host also derives. The host reads them
@@ -529,7 +529,7 @@ Extend the same `NucleusWindowsHost` with desktop services.
   The clipboard writes and reads `CF_UNICODETEXT` with CRLF line endings,
   owned by the host's message-only window.
 
-On Windows the `Nucleus` umbrella resolves this host as the default for
+On Windows the `Bitmeadow` umbrella resolves this host as the default for
 `App.main()`.
 
 Gate evidence: the input, touch and pen, composition, accessibility and
@@ -550,7 +550,7 @@ the macOS and Linux ones:
 - Select the Windows slice by destination. The manifest runs on the
   builder, so a host `#if os(Windows)` alone cannot select a Linux
   cross-build. Package it as [Phase 5 of the prebuilt SDK plan](../../distribution/prebuilt-swift-sdk-plan.md#phase-5--add-the-windows-archive)
-  describes: one XCFramework holding Nucleus and Skia, for the dynamic
+  describes: one XCFramework holding Bitmeadow and Skia, for the dynamic
   Swift runtime.
 - `sdk.slice.windows` builds it, and
   a delivery's `sdk.release` joins the qualified packages. The rule that one
@@ -571,7 +571,7 @@ The Windows role builds Hermes, as the
 Nitro and Worklets with `clang-cl` against the MSVC STL for Windows x86_64.
 Run the [NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md)
 with [native Swift layout](../../frameworks/ui/native-layout-plan.md) in
-`NucleusWindowsHost`.
+`BitmeadowWindowsHost`.
 
 Gate: the NitroUI platform tests that need no GPU pass on the GitHub-hosted
 runner, and the NitroUI test applications run under Proton.

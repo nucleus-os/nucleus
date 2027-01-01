@@ -28,7 +28,7 @@ runtime build, launch, capture, and export workflow.
 
 ## System trace markers
 
-On Linux and Android, `NUCLEUS_TRACE_MARKERS=1` makes every build write the
+On Linux and Android, `BITMEADOW_TRACE_MARKERS=1` makes every build write the
 same zones, plots, messages, and frame ranges as atrace markers to tracefs's
 `trace_marker`, where a system trace (Perfetto's `traced_probes`, or
 `trace-cmd`) records them beside the kernel's own events.

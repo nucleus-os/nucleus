@@ -1,4 +1,4 @@
-import Nucleus
+import Bitmeadow
 import Observation
 import Testing
 
@@ -33,7 +33,7 @@ private struct WindowedUmbrellaFixtureApp: App {
 @Test func mainPresentsThroughTheInstalledHost() {
     let host = InMemoryAppHost()
     defer { host.detach() }
-    NucleusAppRuntime.installHost(host)
+    BitmeadowAppRuntime.installHost(host)
 
     WindowedUmbrellaFixtureApp.main()
 
@@ -45,7 +45,7 @@ private struct WindowedUmbrellaFixtureApp: App {
 @Test func manuallyPlacedLabelsCanChangeWithoutAParentLayoutPass() throws {
     let host = InMemoryAppHost()
     defer { host.detach() }
-    NucleusAppRuntime.installHost(host)
+    BitmeadowAppRuntime.installHost(host)
     WindowedUmbrellaFixtureApp.main()
     let scene = try #require(host.presentedScenes.first?.scene)
     scene.uiContext.construct {
@@ -80,7 +80,7 @@ private final class SwitchControl: Control, ViewPropertyUpdating {
 @Test func modelUpdatesDrivePaintThroughControlState() throws {
     let host = InMemoryAppHost()
     defer { host.detach() }
-    NucleusAppRuntime.installHost(host)
+    BitmeadowAppRuntime.installHost(host)
     WindowedUmbrellaFixtureApp.main()
     let scene = try #require(host.presentedScenes.first?.scene)
     let control = scene.uiContext.construct { SwitchControl() }

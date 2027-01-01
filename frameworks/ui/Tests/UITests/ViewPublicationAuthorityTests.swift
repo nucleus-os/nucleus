@@ -5,7 +5,7 @@ import UITestSupport
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 private final class ApplyingCommitSink: CommitSink {
@@ -50,7 +50,7 @@ private final class DamagePaintView: View {
 @MainActor
 /// Release structural gate. Bounds are counts of semantic and visual work, so
 /// they are independent of processor speed and scheduler timing.
-@Suite(.uiContext) struct NucleusFoundationPublicationStressTests {
+@Suite(.uiContext) struct BitmeadowFoundationPublicationStressTests {
     private func makeContext(
         id: UInt32,
         sink: ApplyingCommitSink

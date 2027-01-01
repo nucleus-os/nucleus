@@ -232,7 +232,7 @@ extension SessionTests {
         /// Run `body` with a directory of its own, removed afterwards.
         private static func withScratch(_ body: (URL) async throws -> Void) async throws {
             let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-desktop-\(UUID().uuidString.lowercased())")
+                .appendingPathComponent("bitmeadow-desktop-\(UUID().uuidString.lowercased())")
             try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: scratch) }
             try await body(scratch)

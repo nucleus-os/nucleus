@@ -156,7 +156,7 @@ struct WaylandProtocolConformanceTests {
     // MARK: - registry contract
 
     /// The production router advertises only protocol versions whose requests and
-    /// observable behavior Nucleus implements. This wire-visible contract prevents
+    /// observable behavior Bitmeadow implements. This wire-visible contract prevents
     /// an inert protocol object from becoming discoverable accidentally.
     @Test func productionRegistryMatchesSupportedProtocolContract() throws {
         let graph = WaylandTestGraph()
@@ -534,7 +534,7 @@ struct WaylandProtocolConformanceTests {
                 path = object_path
             }
         }
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let probe = Probe()
         router.addGlobal(OrgKdeKwinAppmenuServer.global(implementation: probe))
         let client = try #require(WaylandTestClient(display: router.display))
@@ -553,7 +553,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func blurProtocolsPublishAtTheirRespectiveCommitBoundaries() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let probe = EffectsProbe()
@@ -820,7 +820,7 @@ struct WaylandProtocolConformanceTests {
             value: Int32,
             expectedCode: UInt32
         ) throws {
-            let router = try #require(NucleusWaylandRouter())
+            let router = try #require(BitmeadowWaylandRouter())
             graph.compositor().register(in: router)
             let client = try #require(
                 WaylandTestClient(display: router.display))
@@ -860,7 +860,7 @@ struct WaylandProtocolConformanceTests {
         let surfaceID: UInt32 = 6
         // A client names its new objects in order, so each half numbers its own.
         func session(
-            _ router: NucleusWaylandRouter
+            _ router: BitmeadowWaylandRouter
         ) throws -> (WaylandTestClient, WireBuilder) {
             graph.compositor().register(in: router)
             XdgShell(display: router.display).register(in: router)
@@ -886,7 +886,7 @@ struct WaylandProtocolConformanceTests {
         let xdgSurfaceID: UInt32 = 7
         let toplevelID: UInt32 = 8
 
-        let bufferless = try #require(NucleusWaylandRouter())
+        let bufferless = try #require(BitmeadowWaylandRouter())
         var (client, request) = try session(bufferless)
         request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.attach) {
             $0.object(0)
@@ -905,7 +905,7 @@ struct WaylandProtocolConformanceTests {
         #expect(WireError.first(events) == nil)
         #expect(events.contains { $0.objectId == xdgSurfaceID && $0.opcode == 0 })
 
-        let buffered = try #require(NucleusWaylandRouter())
+        let buffered = try #require(BitmeadowWaylandRouter())
         (client, request) = try session(buffered)
         let bufferID: UInt32 = 8
         let fd = try appendShmBuffer(
@@ -927,7 +927,7 @@ struct WaylandProtocolConformanceTests {
     /// Chrome hides a window by destroying its xdg objects and shows it again
     /// on the same wl_surface, which may only be a toplevel from then on.
     @Test func aSurfaceTakesItsRoleAgainAndNoOther() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         XdgShell(display: router.display).register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -991,7 +991,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func xdgToplevelRejectsSelfParent() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         XdgShell(display: router.display).register(in: router)
         let client = try #require(
@@ -1042,7 +1042,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func decorationModeIsBatchedIntoXdgConfigureCycle() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         XdgShell(display: router.display).register(in: router)
         XdgDecorationManager().register(in: router)
@@ -1112,13 +1112,13 @@ struct WaylandProtocolConformanceTests {
 
     @Test func decorationRejectsDuplicateObjectAndInvalidMode() throws {
         func setupClient() throws -> (
-            router: NucleusWaylandRouter,
+            router: BitmeadowWaylandRouter,
             client: WaylandTestClient,
             managerID: UInt32,
             toplevelID: UInt32,
             decorationID: UInt32
         ) {
-            let router = try #require(NucleusWaylandRouter())
+            let router = try #require(BitmeadowWaylandRouter())
             graph.compositor().register(in: router)
             XdgShell(display: router.display).register(in: router)
             XdgDecorationManager().register(in: router)
@@ -1197,7 +1197,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func dataDeviceDragNegotiatesAndFinishesOnTheWire() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         let seat = graph.seat(display: router.display)
         let dataDevice = WlDataDeviceManager(
@@ -1361,7 +1361,7 @@ struct WaylandProtocolConformanceTests {
     /// A layer surface must reject an out-of-range anchor bitfield with invalid_anchor
     /// (value 2 on the layer_surface). Regression guard for the `set_anchor` validation.
     @Test func layerShellRejectsInvalidAnchor() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
             state: testOutput(
@@ -1404,7 +1404,7 @@ struct WaylandProtocolConformanceTests {
     /// `set_layer` with an out-of-range layer must raise invalid_layer (value 1), not
     /// invalid_anchor. Regression guard for the corrected error code.
     @Test func layerShellRejectsInvalidLayer() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
             state: testOutput(
@@ -1446,7 +1446,7 @@ struct WaylandProtocolConformanceTests {
     /// must first receive and acknowledge configure; accepting the buffer early makes
     /// the compositor and client disagree about the role's arranged size.
     @Test func layerShellRejectsBufferBeforeAckConfigure() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
             state: testOutput(
@@ -1539,7 +1539,7 @@ struct WaylandProtocolConformanceTests {
     /// and the reconcile path the unminimize fix drives.
     @MainActor @Test func foreignToplevelReportsMinimizedState() throws {
         let graph = WaylandTestGraph()
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let server = graph.server
@@ -1699,7 +1699,7 @@ struct WaylandProtocolConformanceTests {
     /// A copy asks the renderer for its output's next frame at once, and
     /// reports `ready` only when that copy finishes, with its time.
     @Test func screencopyCompletesWhenItsFrameCopyFinishes() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let outputID: UInt64 = 701
         let output = WlOutput(
             state: testOutput(
@@ -1837,7 +1837,7 @@ struct WaylandProtocolConformanceTests {
     /// must be rejected with invalid_buffer (value 1) before any readback. Regression
     /// guard for the validation that pre-empts an out-of-bounds copy.
     @Test func screencopyRejectsMismatchedBuffer() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
             state: testOutput(
@@ -1906,7 +1906,7 @@ struct WaylandProtocolConformanceTests {
     ) throws -> OwnedTestFD {
         let (size, overflow) = stride.multipliedReportingOverflow(by: height)
         guard !overflow, size > 0 else { throw WaylandWireError.sizeOverflow }
-        let fd = unsafe memfd_create("nucleus-wayland-conformance", 0)
+        let fd = unsafe memfd_create("bitmeadow-wayland-conformance", 0)
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         let owned = OwnedTestFD(fd)
         guard ftruncate(fd, off_t(size)) == 0 else {
@@ -1930,7 +1930,7 @@ struct WaylandProtocolConformanceTests {
     // MARK: - dmabuf surface feedback
 
     @Test func dmaBufVersionsDeliverEquivalentLayoutsAndValidateImports() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let dmabuf = ZwpLinuxDmabuf()
         let delegate = TwoOutputDmabufDelegate()
         dmabuf.delegate = delegate
@@ -2008,7 +2008,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func surfaceFeedbackOffersACandidateItsOutputsScanoutLayouts() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let dmabuf = ZwpLinuxDmabuf()
@@ -2080,7 +2080,7 @@ struct WaylandProtocolConformanceTests {
     /// a surface both show the layouts both sample first, and is resent once
     /// for each change.
     @Test func surfaceFeedbackNamesTheGPUsThatShowItsSurface() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let dmabuf = ZwpLinuxDmabuf()
@@ -2148,7 +2148,7 @@ struct WaylandProtocolConformanceTests {
     // MARK: - explicit synchronization
 
     @Test func syncobjPointsLatchDestroyAndRejectConflicts() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
 
@@ -2182,7 +2182,7 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         _ = client.drainEvents()
 
-        let dmabufFDValue = unsafe memfd_create("nucleus-syncobj-dmabuf", 0)
+        let dmabufFDValue = unsafe memfd_create("bitmeadow-syncobj-dmabuf", 0)
         try #require(dmabufFDValue >= 0)
         // Four rows at a 64-byte stride: the buffer the plane describes.
         try #require(ftruncate(dmabufFDValue, 256) == 0)
@@ -2208,7 +2208,7 @@ struct WaylandProtocolConformanceTests {
         _ = client.drainEvents()
 
         func importTimeline(_ id: UInt32) throws {
-            let value = unsafe memfd_create("nucleus-syncobj-timeline", 0)
+            let value = unsafe memfd_create("bitmeadow-syncobj-timeline", 0)
             try #require(value >= 0)
             let fd = OwnedTestFD(value)
             var request = WireBuilder()
@@ -2299,7 +2299,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func aCommitWaitsUntilItsBufferFinishesRendering() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let synchronization = ClientSynchronizationSpy()
         // The buffer's rendering finishes when the pipe turns readable.
         var rendering: [Int32] = [-1, -1]
@@ -2328,7 +2328,7 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         _ = client.drainEvents()
 
-        let dmabufFDValue = unsafe memfd_create("nucleus-readiness-dmabuf", 0)
+        let dmabufFDValue = unsafe memfd_create("bitmeadow-readiness-dmabuf", 0)
         try #require(dmabufFDValue >= 0)
         try #require(ftruncate(dmabufFDValue, 256) == 0)
         let dmabufFD = OwnedTestFD(dmabufFDValue)
@@ -2416,7 +2416,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func fragmentedRegionFailsOnlyItsOwnConnection() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -2456,7 +2456,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func committedSurfaceSnapshotsRegionsAndClearsNullableState() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         let scene = RecordingSurfaceScene()
         compositor.sceneDelegate = scene
@@ -2507,7 +2507,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func sharedPoolBuffersOutlivePoolAndReleaseAfterSnapshot() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -2558,7 +2558,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func destructionDiscardsUnpresentedFeedback() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         WpPresentation().register(in: router)
@@ -2588,7 +2588,7 @@ struct WaylandProtocolConformanceTests {
     /// frame-callback, damage-only, or viewport-only commit into an unnecessary GPU
     /// upload and can dereference a wl_buffer the client has already destroyed.
     @Test func stateOnlySurfaceCommitPreservesBufferWithoutReattaching() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         let scene = RecordingSurfaceScene()
         compositor.sceneDelegate = scene
@@ -2662,7 +2662,7 @@ struct WaylandProtocolConformanceTests {
     /// the compositor's exact scale. Rounding 1.5 up to 2 made full-width layer-shell
     /// surfaces cover only part of the physical output.
     @Test func fractionalOutputPreservesLogicalGeometryAndPreferredScale() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let output = WlOutput(
@@ -2694,7 +2694,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func outputUpdateRefreshesBindingsAndRemovalWithdrawsGlobal() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let xdgOutputManager = XdgOutputManager()
@@ -2788,7 +2788,7 @@ struct WaylandProtocolConformanceTests {
     /// later must not send wl_buffer.release through the now-freed wl_resource.
     /// Regression guard for the profile-session SIGSEGV in wl_resource_post_event.
     @Test func replacingDestroyedCurrentBufferDoesNotUseFreedResource() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
 
@@ -2859,7 +2859,7 @@ struct WaylandProtocolConformanceTests {
     /// later replacement must not emit a second wl_buffer.release. This exercises the
     /// exact-once failure transition independently of any hardware import backend.
     @Test func reapplyingCursorUsesCommittedPixelsUntilNextAttachment() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -2909,7 +2909,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func overlappingUsesReleaseTheBufferOnlyAfterBothCommitsFinish() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
@@ -2953,7 +2953,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func immediatelyReusableBufferIsReleasedExactlyOnce() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
 
@@ -3021,7 +3021,7 @@ struct WaylandProtocolConformanceTests {
     }
 
     @Test func importedDmabufReleaseWaitsForRendererRetirement() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let dmabuf = ZwpLinuxDmabuf()
@@ -3047,7 +3047,7 @@ struct WaylandProtocolConformanceTests {
         _ = client.drainEvents()
 
         func createBuffer(paramsID: UInt32, bufferID: UInt32) throws {
-            let fd = unsafe memfd_create("nucleus-retirement-test", 0)
+            let fd = unsafe memfd_create("bitmeadow-retirement-test", 0)
             try #require(fd >= 0)
             try #require(ftruncate(fd, 256) == 0)
             let ownedFD = OwnedTestFD(fd)
@@ -3130,7 +3130,7 @@ struct WaylandProtocolConformanceTests {
     /// A wl_surface with a committed buffer cannot become a layer surface:
     /// already_constructed (value 2 on the zwlr_layer_shell_v1). Regression guard.
     @Test func layerShellRejectsBufferedSurface() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
             state: testOutput(
@@ -3236,7 +3236,7 @@ struct WaylandProtocolConformanceTests {
     /// client's to destroy: the object is not deleted under the client, whose
     /// own destroy then meets no error.
     @Test func sessionLockSurfaceOutlivesItsOutput() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         let output = WlOutput(
@@ -3322,7 +3322,7 @@ struct WaylandProtocolConformanceTests {
     /// `get_lock_surface` is ignored (no configure), so it cannot map a lock surface
     /// behind the granted lock. The granted first lock still configures normally.
     @Test func sessionLockSecondLockerIsInert() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         WlOutput(
@@ -3386,7 +3386,7 @@ struct WaylandProtocolConformanceTests {
 
     @Test(arguments: [false, true])
     func sessionLockMappingRequiresConfiguredBuffer(matching: Bool) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         WlOutput(
@@ -3477,7 +3477,7 @@ struct WaylandProtocolConformanceTests {
     /// matching page flip completes its presentation feedback; the callback
     /// completes at submission so the client can draw during the flip.
     @MainActor @Test func presentTickDeliversFrameCallbackAndFeedback() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         // wired by WaylandRouterRuntime live; the present tick routes through it
@@ -3550,7 +3550,7 @@ struct WaylandProtocolConformanceTests {
     func presentationFeedbackUsesOnlyTheChosenOutputsBindings(
         reverseSubmit: Bool, reverseFlip: Bool
     ) throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         router.compositor = compositor
@@ -3669,7 +3669,7 @@ struct WaylandProtocolConformanceTests {
     /// only, and zero copy for a frame that scanned the client buffer out
     /// directly.
     @MainActor @Test func presentationFeedbackFlagsFollowTheBoundVersion() throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
         router.compositor = compositor

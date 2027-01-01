@@ -1,23 +1,23 @@
-package import NucleusComposition
-internal import NucleusGraphics
+package import BitmeadowComposition
+internal import BitmeadowGraphics
 
 // Backdrop discriminators and the semantic visual-effect value pass unchanged
-// through authoring and commit, so NucleusComposition owns them.
+// through authoring and commit, so BitmeadowComposition owns them.
 
-package typealias BackdropMaterialKind = NucleusComposition.BackdropMaterialKind
-package typealias BackdropBlendingMode = NucleusComposition.BackdropBlendingMode
-package typealias BackdropState = NucleusComposition.BackdropState
-package typealias BackdropAppearance = NucleusComposition.BackdropAppearance
-package typealias BackdropMask = NucleusComposition.BackdropMask
-package typealias EffectShape = NucleusComposition.EffectShape
+package typealias BackdropMaterialKind = BitmeadowComposition.BackdropMaterialKind
+package typealias BackdropBlendingMode = BitmeadowComposition.BackdropBlendingMode
+package typealias BackdropState = BitmeadowComposition.BackdropState
+package typealias BackdropAppearance = BitmeadowComposition.BackdropAppearance
+package typealias BackdropMask = BitmeadowComposition.BackdropMask
+package typealias EffectShape = BitmeadowComposition.EffectShape
 
 /// Producer-side description of a backdrop. Role-level only — kernel
 /// parameters (passes/offset/noise/saturation/alpha) are decided by the
 /// consumer-side BackdropCatalog from `(material, state, appearance)` plus
 /// the per-appearance intensity override.
-package typealias BackdropMaterial = NucleusComposition.VisualEffect
+package typealias BackdropMaterial = BitmeadowComposition.VisualEffect
 
-extension NucleusComposition.VisualEffect {
+extension BitmeadowComposition.VisualEffect {
     // The consumer ignores blending mode when the material is `.none`.
     package static let none = BackdropMaterial(
         material: .none, blendingMode: .behindWindow, opacity: 0)
@@ -30,7 +30,7 @@ extension NucleusComposition.VisualEffect {
     /// `factor` (clamped to [0, 1]).
     package func attenuatingTint(by factor: Float) -> BackdropMaterial {
         withTint(
-            NucleusGraphics.Color(
+            BitmeadowGraphics.Color(
                 r: tint.r, g: tint.g, b: tint.b, a: tint.a * max(0, min(1, factor)),
                 in: .extendedSRGB))
     }

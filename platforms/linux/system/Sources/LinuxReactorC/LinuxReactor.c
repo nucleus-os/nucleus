@@ -11,17 +11,17 @@
 #include <time.h>
 #include <unistd.h>
 
-int nucleus_linux_reactor_create_event_fd(void) {
+int bitmeadow_linux_reactor_create_event_fd(void) {
   int fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   return fd >= 0 ? fd : -errno;
 }
 
-int nucleus_linux_reactor_create_timer_fd(void) {
+int bitmeadow_linux_reactor_create_timer_fd(void) {
   int fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
   return fd >= 0 ? fd : -errno;
 }
 
-int nucleus_linux_reactor_signal(int fd) {
+int bitmeadow_linux_reactor_signal(int fd) {
   uint64_t value = 1;
   ssize_t result;
   do {
@@ -34,7 +34,7 @@ int nucleus_linux_reactor_signal(int fd) {
   return result < 0 ? -errno : -EIO;
 }
 
-int nucleus_linux_reactor_drain_counter(int fd) {
+int bitmeadow_linux_reactor_drain_counter(int fd) {
   uint64_t value;
   ssize_t result;
   do {
@@ -49,7 +49,7 @@ int nucleus_linux_reactor_drain_counter(int fd) {
   return result < 0 ? -errno : -EIO;
 }
 
-int nucleus_linux_reactor_program_timer(int fd, uint64_t nanoseconds,
+int bitmeadow_linux_reactor_program_timer(int fd, uint64_t nanoseconds,
                                         int enabled) {
   struct itimerspec specification = {0};
   if (enabled) {
@@ -68,7 +68,7 @@ int nucleus_linux_reactor_program_timer(int fd, uint64_t nanoseconds,
   return timerfd_settime(fd, 0, &specification, NULL) == 0 ? 0 : -errno;
 }
 
-int nucleus_linux_reactor_create_pipe(int descriptors[2]) {
+int bitmeadow_linux_reactor_create_pipe(int descriptors[2]) {
   return pipe2(descriptors, O_CLOEXEC | O_NONBLOCK) == 0 ? 0 : -errno;
 }
 
@@ -79,13 +79,13 @@ int nucleus_linux_reactor_create_pipe(int descriptors[2]) {
 extern int _dispatch_get_main_queue_handle_4CF(void);
 extern void _dispatch_main_queue_callback_4CF(void *ignored);
 
-int nucleus_linux_is_main_thread(void) { return gettid() == getpid(); }
+int bitmeadow_linux_is_main_thread(void) { return gettid() == getpid(); }
 
-int nucleus_linux_main_queue_handle(void) {
+int bitmeadow_linux_main_queue_handle(void) {
   return _dispatch_get_main_queue_handle_4CF();
 }
 
-void nucleus_linux_drain_main_queue(void) {
+void bitmeadow_linux_drain_main_queue(void) {
   _dispatch_main_queue_callback_4CF(NULL);
 }
 #endif  // defined(__linux__) && !defined(__ANDROID__)

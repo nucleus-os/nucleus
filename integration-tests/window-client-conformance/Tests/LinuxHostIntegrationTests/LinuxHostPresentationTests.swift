@@ -1,5 +1,5 @@
 internal import DmaBufLayout
-import NucleusGraphics
+import BitmeadowGraphics
 #if os(Linux)
 import Foundation
 import Glibc
@@ -7,8 +7,8 @@ import CompositorRenderRuntime
 import CompositorServer
 import CompositorServerTypes
 import CompositorWaylandRuntime
-import NucleusConfig
-import NucleusDiagnostics
+import BitmeadowConfig
+import BitmeadowDiagnostics
 import RenderServerTestSupport
 import Renderer
 import Testing
@@ -66,7 +66,7 @@ struct LinuxHostPresentationTests {
     func gpuDRM_renderOwnersRecoverFromIndependentStalls(_ role: String) throws {
         let app = try LaunchedApp(
             test: self, executable: "WindowClientReleaseFixture",
-            environment: ["NUCLEUS_RENDER_ROLE=\(role)"])
+            environment: ["BITMEADOW_RENDER_ROLE=\(role)"])
         let wayland = app.fixture.desktop.wayland
         wayland.declareVirtualDevices(pointer: true, keyboard: true, touch: false)
         var sent = Set<String>()
@@ -97,7 +97,7 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_anUnchangedAnimationKeepsTickingWithoutTheUI() throws {
         let app = try LaunchedApp(
             test: self, executable: "WindowClientReleaseFixture",
-            environment: ["NUCLEUS_RENDER_ROLE=still"])
+            environment: ["BITMEADOW_RENDER_ROLE=still"])
         app.run(until: { app.exitStatus != nil }) { app.serve() }
         let transcript = app.finish()
         let passed = transcript.contains("render gate passed")
@@ -110,7 +110,7 @@ struct LinuxHostPresentationTests {
     @Test func gpuDRM_repairedBuffersKeepNoEarlierFrame() throws {
         let app = try LaunchedApp(
             test: self, executable: "WindowClientReleaseFixture",
-            environment: ["NUCLEUS_RENDER_ROLE=sparse"])
+            environment: ["BITMEADOW_RENDER_ROLE=sparse"])
         app.run(until: {
             app.exitStatus != nil || app.transcript.contains("sparse edits shown")
         }) { app.serve() }
@@ -285,7 +285,7 @@ struct LinuxHostPresentationTests {
         let app = try LaunchedApp(
             test: self,
             environment: [
-                "NUCLEUS_FIXTURE_LATE_VIEW=1", "AT_SPI_BUS_ADDRESS=",
+                "BITMEADOW_FIXTURE_LATE_VIEW=1", "AT_SPI_BUS_ADDRESS=",
                 "DBUS_SESSION_BUS_ADDRESS=\(bus.address)",
             ])
         // Show the window and complete its frame callbacks, then go quiet, as
@@ -474,7 +474,7 @@ struct LinuxHostPresentationTests {
         let app = try LaunchedApp(
             test: self,
             environment: [
-                "NUCLEUS_LAUNCH_DIRECTORY=\(directory.path)", "NUCLEUS_LAUNCH_CAPTURE=1",
+                "BITMEADOW_LAUNCH_DIRECTORY=\(directory.path)", "BITMEADOW_LAUNCH_CAPTURE=1",
             ])
         app.run(until: { files.fileExists(atPath: result.path) }) { app.serve() }
         app.terminate()
@@ -573,7 +573,7 @@ struct LinuxHostPresentationTests {
         _ content: String
     ) throws -> (width: Int, height: Int, pixels: [UInt8]) {
         let app = try LaunchedApp(
-            test: self, environment: ["NUCLEUS_FIXTURE_CONTENT=\(content)"])
+            test: self, environment: ["BITMEADOW_FIXTURE_CONTENT=\(content)"])
         app.run(until: { app.transcript.contains("content rests") }) { app.serve() }
         // Let the window open fully and its last commit reach the output.
         let settled = monotonicNanoseconds() + 1_000_000_000
@@ -676,7 +676,7 @@ struct LinuxHostPresentationTests {
     /// application keeps presenting its other window.
     @Test func gpuDRM_aHiddenWindowStopsWhileItsSiblingKeepsPresenting() throws {
         let app = try LaunchedApp(
-            test: self, environment: ["NUCLEUS_FIXTURE_SECOND_WINDOW=1"])
+            test: self, environment: ["BITMEADOW_FIXTURE_SECOND_WINDOW=1"])
         app.run(until: {
             frameLines(app.transcript, window: "first").last?.scale == 1.5
                 && frameLines(app.transcript, window: "second").last?.scale == 1.5
@@ -738,7 +738,7 @@ struct LinuxHostPresentationTests {
     func gpuDRM_windowClientSurfacesReleaseInAnyOrder(_ order: String) throws {
         let app = try LaunchedApp(
             test: self, executable: "WindowClientReleaseFixture",
-            environment: ["NUCLEUS_RELEASE_ORDER=\(order)"])
+            environment: ["BITMEADOW_RELEASE_ORDER=\(order)"])
         app.run(until: { app.exitStatus != nil }) { app.serve() }
         let transcript = app.finish()
         #expect(
@@ -752,7 +752,7 @@ struct LinuxHostPresentationTests {
     /// half-float for the extended frames where the driver's Wayland WSI
     /// offers a half-float format, and says it clips them where it does not.
     @Test func gpuDRM_aWideGamutColorMovesTheWindowToExtendedRangeAndBack() throws {
-        let app = try LaunchedApp(test: self, environment: ["NUCLEUS_FIXTURE_WIDE_GAMUT=1"])
+        let app = try LaunchedApp(test: self, environment: ["BITMEADOW_FIXTURE_WIDE_GAMUT=1"])
         app.run(until: { frameLines(app.transcript).count >= 150 }) { app.serve() }
         app.terminate()
         app.run(until: { app.exitStatus != nil }) { app.serve() }
@@ -893,10 +893,10 @@ struct LinuxHostPresentationTests {
             return ""
         }
         defer { unsafe fclose(log) }
-        unsafe NucleusLogging.redirect(toFileDescriptor: fileno(log))
-        defer { NucleusLogging.resetToStandardError() }
+        unsafe BitmeadowLogging.redirect(toFileDescriptor: fileno(log))
+        defer { BitmeadowLogging.resetToStandardError() }
         try body()
-        NucleusLogging.resetToStandardError()
+        BitmeadowLogging.resetToStandardError()
         var text = ""
         unsafe rewind(log)
         var chunk = [UInt8](repeating: 0, count: 4096)
@@ -962,11 +962,11 @@ struct LinuxHostPresentationTests {
             colorFacts: DisplayColorFacts = .unreported,
             hdr: Bool = false
         ) throws {
-            guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
+            guard let variable = unsafe getenv("BITMEADOW_TEST_DRM_RENDER_NODE"),
                 case let node = unsafe String(cString: variable), !node.isEmpty
             else {
                 try Test.cancel(
-                    "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
+                    "BITMEADOW_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
                 )
             }
             fixture = try #require(

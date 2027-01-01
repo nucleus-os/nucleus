@@ -1,5 +1,5 @@
 #if os(macOS)
-import NucleusUI
+import BitmeadowUI
 
 extension MacInputTranslation {
     static func physicalKey(_ code: UInt16) -> PhysicalKey {

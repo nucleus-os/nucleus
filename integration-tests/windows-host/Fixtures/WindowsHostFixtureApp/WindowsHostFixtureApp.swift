@@ -11,13 +11,13 @@
 
 import Foundation
 import GPUViewScenes
-import Nucleus
-import NucleusApp
-import NucleusGPUView
+import Bitmeadow
+import BitmeadowApp
+import BitmeadowGPUView
 import WindowsHost
 import WindowsPresentation
 
-let windowTitle = "Nucleus on Windows"
+let windowTitle = "Bitmeadow on Windows"
 
 @main
 enum FixtureEntry {
@@ -37,7 +37,7 @@ enum FixtureEntry {
         }
         if retained || recovering || FrameTiming.measures {
             guard let host = WindowsApplicationAssembly.makeHost(probe: probe) else { exit(1) }
-            NucleusAppRuntime.installHost(host)
+            BitmeadowAppRuntime.installHost(host)
         }
         WindowsHostFixtureApp.main()
         SelfCheck.verifyExit()

@@ -69,7 +69,7 @@ extension SessionTests {
                 let animated = try DeliveryClient(
                     session, width: 240, height: 160, verifyPixels: false,
                     fill: Self.animatedColor(0))
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 try await session.awaitQuiet(output)
                 let first = try session.capture(output)
                 let idleRegion = try #require(
@@ -159,7 +159,7 @@ extension SessionTests {
                         \(heldEvents.map { [$0.objectId, UInt32($0.opcode)] })
                         """)
                     #expect(
-                        session.processID(of: "NucleusCompositor") == compositor,
+                        session.processID(of: "BitmeadowCompositor") == compositor,
                         "loss \(cycle): the compositor process did not survive")
                     let files = try openFiles()
                     #expect(
@@ -252,7 +252,7 @@ extension SessionTests {
                 let animated = try DeliveryClient(
                     session, width: 240, height: 160, verifyPixels: false,
                     fill: Self.animatedColor(0))
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 let outputs = try session.outputs().filter(\.enabled)
                 try #require(outputs.count == 2, "the session shows \(outputs.count) displays")
                 for output in outputs { try await session.awaitQuiet(output.id) }
@@ -310,7 +310,7 @@ extension SessionTests {
                 }
                 #expect(released.isEmpty, "the held image was released while shown")
                 #expect(
-                    session.processID(of: "NucleusCompositor") == compositor,
+                    session.processID(of: "BitmeadowCompositor") == compositor,
                     "the compositor process did not survive")
                 let replaced =
                     session.log.components(separatedBy: "render device replaced").count - 1
@@ -347,7 +347,7 @@ extension SessionTests {
                 let animated = try DeliveryClient(
                     session, width: 240, height: 160, verifyPixels: false,
                     fill: Self.animatedColor(0))
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 try await session.awaitQuiet(output)
                 let first = try session.capture(output)
                 let regions = [
@@ -407,7 +407,7 @@ extension SessionTests {
                 let idleEvents = try idle.pendingEvents()
                 #expect(idleEvents.isEmpty, "the idle client heard \(idleEvents.count) events")
                 #expect(
-                    session.processID(of: "NucleusCompositor") == compositor,
+                    session.processID(of: "BitmeadowCompositor") == compositor,
                     "the compositor process did not survive")
                 let replaced =
                     session.log.components(separatedBy: "render device replaced").count - 1
@@ -463,7 +463,7 @@ extension SessionTests {
                 let held = try DeliveryClient(
                     session, width: 400, height: 280, verifyPixels: false, fill: Self.heldColor,
                     gpu: true)
-                let compositor = try #require(session.processID(of: "NucleusCompositor"))
+                let compositor = try #require(session.processID(of: "BitmeadowCompositor"))
                 try await session.awaitQuiet(output)
                 let open = try session.capture(output)
                 try #require(
@@ -513,7 +513,7 @@ extension SessionTests {
                 let events = try idle.pendingEvents() + held.pendingEvents()
                 #expect(events.isEmpty, "the windows' clients heard \(events.count) events")
                 #expect(
-                    session.processID(of: "NucleusCompositor") == compositor,
+                    session.processID(of: "BitmeadowCompositor") == compositor,
                     "the compositor process did not survive")
                 let replaced =
                     session.log.components(separatedBy: "render device replaced").count - 1

@@ -1,5 +1,5 @@
 import Glibc
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 import WaylandTestSupport
 
@@ -41,7 +41,7 @@ struct GammaControlTests {
 
     @Test(arguments: Transition.allCases)
     func rampDeliveryRequiresCurrentControl(_ transition: Transition) async throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let delegate = GammaControlTestDelegate()
         let output = WlOutput(
             state: testOutput(
@@ -83,7 +83,7 @@ struct GammaControlTests {
         let green = red.map { $0 / 2 }
         let blue = red.map { $0 / 4 }
         let values = red + green + blue
-        let descriptor = unsafe memfd_create("nucleus-gamma-test", 0)
+        let descriptor = unsafe memfd_create("bitmeadow-gamma-test", 0)
         #expect(descriptor >= 0)
         let written = values.withUnsafeBytes {
             unsafe write(descriptor, $0.baseAddress, $0.count)
@@ -126,7 +126,7 @@ struct GammaControlTests {
     }
 
     @Test func malformedRampFailsAndClearsTheActiveControl() async throws {
-        let router = try #require(NucleusWaylandRouter())
+        let router = try #require(BitmeadowWaylandRouter())
         let delegate = GammaControlTestDelegate()
         let output = WlOutput(
             state: testOutput(
@@ -162,7 +162,7 @@ struct GammaControlTests {
         client.pump()
         _ = client.drainEvents()
 
-        let descriptor = unsafe memfd_create("nucleus-gamma-invalid", 0)
+        let descriptor = unsafe memfd_create("bitmeadow-gamma-invalid", 0)
         #expect(descriptor >= 0)
         let ownedDescriptor = OwnedTestFD(descriptor)
         var request = WireBuilder()

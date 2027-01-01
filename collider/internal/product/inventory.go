@@ -17,11 +17,11 @@ import (
 // reads it to build or to release: it names what to keep, and grants no
 // authority to reuse or publish any of it.
 const (
-	inventoryType     = "application/vnd.nucleus.run-inventory"
-	inventoryMedia    = "application/vnd.nucleus.run-inventory+json"
-	runAnnotation     = "dev.nucleus.run"
-	attemptAnnotation = "dev.nucleus.attempt"
-	stageAnnotation   = "dev.nucleus.inventory"
+	inventoryType     = "application/vnd.bitmeadow.run-inventory"
+	inventoryMedia    = "application/vnd.bitmeadow.run-inventory+json"
+	runAnnotation     = "cloud.bitmeadow.run"
+	attemptAnnotation = "cloud.bitmeadow.attempt"
+	stageAnnotation   = "cloud.bitmeadow.inventory"
 )
 
 // The stages at which an attempt is inventoried.

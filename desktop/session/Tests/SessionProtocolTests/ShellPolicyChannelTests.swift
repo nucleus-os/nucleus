@@ -1,7 +1,7 @@
 import Glibc
-import NucleusConfig
+import BitmeadowConfig
 import IPCTransport
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 import Testing
 
 @Suite struct ShellPolicyChannelTests {

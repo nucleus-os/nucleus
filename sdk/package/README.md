@@ -1,13 +1,13 @@
-# Nucleus SDK
+# Bitmeadow SDK
 
 > **Use at your own risk.** Experimental builds can cause system instability,
-> data loss or service interruptions. Nucleus comes without warranty to the
+> data loss or service interruptions. Bitmeadow comes without warranty to the
 > extent permitted by law. See the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
 > and the SDK's `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt`.
 
-The Swift package for building apps and games on [Nucleus](https://github.com/bitmeadowhq/bitmeadow).
-It is generated from a verified revision of the Nucleus repository and published as version
-tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
+The Swift package for building apps and games on [Bitmeadow](https://github.com/bitmeadowhq/bitmeadow).
+It is generated from a verified revision of the Bitmeadow repository and published as version
+tags; `main` holds the newest. Changes go to the Bitmeadow repository, not here.
 
 ## Windows support
 
@@ -28,7 +28,7 @@ layout. Model writes schedule a property update. Use the resulting
 control state in `layout()` and `draw(in:)`.
 
 ```swift
-import Nucleus
+import Bitmeadow
 import Observation
 
 @MainActor @Observable
@@ -56,7 +56,7 @@ value changes. Rebuild clients with this SDK.
 | --- | --- |
 | Build host | Linux x86_64, Swift 6.4.4, Python 3.12+, Node, bubblewrap, GNU tar and xz |
 | Browser | Chromium with worker WebGPU, OffscreenCanvas and shared Wasm memory, one application window |
-| Application | SwiftPM executable using `Nucleus`, and optionally `NucleusGPUView` |
+| Application | SwiftPM executable using `Bitmeadow`, and optionally `BitmeadowGPUView` |
 | Deployment | Cross-origin-isolated static site served over HTTPS or localhost |
 
 Keep Swift Observation models, input and UI updates on the document
@@ -68,22 +68,22 @@ origin and preserve the generated CSP, including `worker-src blob:`.
 The loader verifies the worker module before starting it. If startup
 fails, the page displays the error and offers a retry with a new canvas.
 Safari, Firefox and mobile browsers remain unqualified.
-With a Web-capable Nucleus CLI,
-run `swift package resolve`, then `nucleus doctor --platform web --yes`
-and `nucleus run --platform web` from the application directory.
-Produce a deployable site with `nucleus build --platform web --output site`.
+With a Web-capable Bitmeadow CLI,
+run `swift package resolve`, then `bitmeadow doctor --platform web --yes`
+and `bitmeadow run --platform web` from the application directory.
+Produce a deployable site with `bitmeadow build --platform web --output site`.
 
 ## Package selection
 
-Use the [latest version](https://github.com/nucleus-os/nucleus-sdk/releases/latest):
+Use the [latest version](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/latest):
 
 ```swift
-.package(url: "https://github.com/nucleus-os/nucleus-sdk", exact: "<latest version>")
+.package(url: "https://github.com/bitmeadowhq/bitmeadow-sdk", exact: "<latest version>")
 ```
 
 Any version before 0.1 may remove or change public API, so name the one you
 build against and move to another by changing the requirement. Its
-[release](https://github.com/nucleus-os/nucleus-sdk/releases) lists what
+[release](https://github.com/bitmeadowhq/bitmeadow-sdk/releases) lists what
 it breaks and what else changed. `from:` and `.upToNextMinor(from:)` would
 accept breaking versions.
 
@@ -96,27 +96,27 @@ The package does not check the version of a separately installed runtime.
 
 Products:
 
-- `Nucleus` includes NucleusUI and the app model. Use `View(flow:)` or
+- `Bitmeadow` includes BitmeadowUI and the app model. Use `View(flow:)` or
   `View(grid:)` with `setArrangedBody` for automatic layout. Read logical
   frames, insets, overflow and baselines from `view.layoutResult`.
-- `NucleusGPU` provides math, device interfaces, profiling, and direct drawing
+- `BitmeadowGPU` provides math, device interfaces, profiling, and direct drawing
   with Metal 4, and Vulkan 1.3 or later on Linux, Android and Windows.
   Use `RenderDevice` for shared triangle passes.
-  The Linux `NucleusShaders` build plugin compiles annotated Slang entry
-  points to SPIR-V. See the [SDK skill](skills/nucleus-sdk/SKILL.md#gpu-frames-in-a-window)
+  The Linux `BitmeadowShaders` build plugin compiles annotated Slang entry
+  points to SPIR-V. See the [SDK skill](skills/bitmeadow-sdk/SKILL.md#gpu-frames-in-a-window)
   for supported targets and buffer layouts.
-- `NucleusGPUView` adds `GPUView`: a view that shows what your
+- `BitmeadowGPUView` adds `GPUView`: a view that shows what your
   renderer draws and manages its device, images, resizing and frame requests.
-  It includes `Nucleus` and `NucleusGPU`. Import `Nucleus` as well in files
+  It includes `Bitmeadow` and `BitmeadowGPU`. Import `Bitmeadow` as well in files
   that declare views.
-- `NucleusFoundation` provides shared low-level utilities.
-- `NucleusDesktop` exposes the Linux desktop host and window contracts.
-- `NucleusSessionProtocol` provides the Linux desktop session channels.
+- `BitmeadowFoundation` provides shared low-level utilities.
+- `BitmeadowDesktop` exposes the Linux desktop host and window contracts.
+- `BitmeadowSessionProtocol` provides the Linux desktop session channels.
 
 For layout clients migrating from the standalone products, remove both
-layout dependencies and rebuild with `import Nucleus`. Drop the old
+layout dependencies and rebuild with `import Bitmeadow`. Drop the old
 module prefix from types such as `LayoutStyle` and `LayoutGrid`. These
-values now belong to NucleusUI. Move placement to arranged views and implement
+values now belong to BitmeadowUI. Move placement to arranged views and implement
 `measure(_:)` on custom leaves. The standalone tree, host protocol and
 solver entry points have been removed. This change breaks source and binary
 compatibility.
@@ -128,7 +128,7 @@ display devices without a GPU of their own, and a session with none of
 those refuses it. This change breaks source and binary compatibility.
 
 Swift 6.4.4 is the one supported version across platforms. Build with
-`swift build`. An application compiles none of Nucleus. A target needs `.interoperabilityMode(.Cxx)` only for C++
+`swift build`. An application compiles none of Bitmeadow. A target needs `.interoperabilityMode(.Cxx)` only for C++
 of its own.
 
 - macOS 27 on Apple silicon with Xcode 27.3 uses one prebuilt static archive. An
@@ -147,7 +147,7 @@ of its own.
   BMI2 and FMA: Intel's Core processors since Haswell and AMD's since
   Excavator. On a lesser processor the program names the requirement and exits.
 
-  Nucleus is linked into the program. To link the Swift runtime in as well, so
+  Bitmeadow is linked into the program. To link the Swift runtime in as well, so
   that the program runs without a Swift installation, build with LLD, which
   the toolchain includes:
 
@@ -160,12 +160,12 @@ of its own.
 
 ## Agent skill
 
-This repository is also a Claude Code plugin marketplace whose `nucleus-sdk` skill teaches an
+This repository is also a Claude Code plugin marketplace whose `bitmeadow-sdk` skill teaches an
 agent to build on the SDK:
 
 ```text
-/plugin marketplace add nucleus-os/nucleus-sdk
-/plugin install nucleus-sdk@nucleus-os
+/plugin marketplace add bitmeadowhq/bitmeadow-sdk
+/plugin install bitmeadow-sdk@bitmeadow
 ```
 
 Add `#<version>` to the marketplace to pin the skill to the SDK version a project uses.

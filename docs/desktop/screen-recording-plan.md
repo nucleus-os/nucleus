@@ -149,8 +149,8 @@ mediates applications and grants each one only the node it was given.
 
 - **Backend registration.** The shell implements
   `org.freedesktop.impl.portal.ScreenCast` and `Request`/`Session` on the
-  session bus and installs `nucleus.portal` and `nucleus-portals.conf`, which
-  xdg-desktop-portal selects for `XDG_CURRENT_DESKTOP=Nucleus`. Interfaces the
+  session bus and installs `bitmeadow.portal` and `bitmeadow-portals.conf`, which
+  xdg-desktop-portal selects for `XDG_CURRENT_DESKTOP=Bitmeadow`. Interfaces the
   shell does not implement fall to the GTK backend.
 - **Ownership.** Keep portal authorization on its policy owner and stream
   callbacks on one PipeWire owner. Apply the
@@ -246,8 +246,8 @@ no duplicate callbacks on return and prompt idle after cancellation.
   protocol session in the compositor. When [configurable bars](shell/shell-bar-and-widgets-plan.md)
   land, keep the indicator and Stop reachable even with no visible bar.
 - **Exclusion.** A window can ask not to be captured: an application through
-  NucleusUI's `Window.sharingType = .none`, as `NSWindow.sharingType`, which
-  the application host carries to the compositor over a Nucleus surface
+  BitmeadowUI's `Window.sharingType = .none`, as `NSWindow.sharingType`, which
+  the application host carries to the compositor over a Bitmeadow surface
   protocol; the shell's picker, its lock screen, and its notifications
   (optionally) by role. A capture never shows an excluded window. While one
   is visible on a captured output, derive the copy from the authorized

@@ -1,25 +1,25 @@
-# Nucleus
+# Bitmeadow
 
-Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
+Bitmeadow is a Swift 6.4 platform for native applications, a Linux desktop
 and real-time graphics. This repository includes the application frameworks,
-the Wayland compositor and shell, the NucleusGPU programming interface and
+the Wayland compositor and shell, the BitmeadowGPU programming interface and
 Collider, the Go tool that builds and tests them.
 
-> **Use at your own risk.** Nucleus is experimental software provided
+> **Use at your own risk.** Bitmeadow is experimental software provided
 > without warranty to the fullest extent permitted by applicable law.
 > Use may cause system instability, data loss or service interruptions.
-> Keep independent backups and evaluate whether Nucleus is suitable for
+> Keep independent backups and evaluate whether Bitmeadow is suitable for
 > your use before deployment. See [LICENSE](LICENSE) for the full terms.
 
 ## What runs today
 
-- Applications use NucleusUI and the Swift application model. The macOS
+- Applications use BitmeadowUI and the Swift application model. The macOS
   host uses AppKit and Metal. Linux applications use the Wayland client
   stack. The Linux build role also targets Android arm64.
 - The Linux desktop runs a Wayland compositor with DRM/KMS presentation,
   a separate native shell and supervised services. The shell is a Wayland
   client with typed channels for desktop operations.
-- The render stack uses Skia Graphite with Vulkan or Metal. NucleusGPU
+- The render stack uses Skia Graphite with Vulkan or Metal. BitmeadowGPU
   supplies math, GPU interfaces, Metal support and profiling. Applications
   provide their own shaders.
 
@@ -27,7 +27,7 @@ Collider, the Go tool that builds and tests them.
 processes and source tree. [Collider](docs/collider/collider-architecture.md)
 declares first-party modules and builds frameworks with Swift and Clang.
 External Swift applications consume the generated SDK through SwiftPM.
-[SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) ships macOS
+[SDK 0.8.0](https://github.com/bitmeadowhq/bitmeadow-sdk/tree/0.8.0) ships macOS
 binary frameworks and Linux sources with native artifacts. See the
 [SDK documentation](https://bitmeadowhq.github.io/bitmeadow-sdk/) and
 [samples](https://github.com/bitmeadowhq/samples).
@@ -35,10 +35,10 @@ binary frameworks and Linux sources with native artifacts. See the
 ## Direction
 
 The Linux compositor and its desktop experience are the intended first
-flagship of Nucleus. [NuComp](docs/strategy/bitmeadow-brand-architecture.md) is a
+flagship of Bitmeadow. [NuComp](docs/strategy/bitmeadow-brand-architecture.md) is a
 working name. The replaceable first-party shell currently uses Swift and
-NucleusUI. The [shell plan](docs/desktop/shell/nitroui-shell-plan.md) targets React and
-TypeScript for most of the shell. NitroUI exposes native NucleusUI views,
+BitmeadowUI. The [shell plan](docs/desktop/shell/nitroui-shell-plan.md) targets React and
+TypeScript for most of the shell. NitroUI exposes native BitmeadowUI views,
 including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/strategy/bitmeadow-product-strategy.md)
 describes a longer-term commercial engine for games and applications built on
 the public SDK. The
@@ -83,7 +83,7 @@ which `--install` installs when they are missing:
 
 ```sh
 git clone --recurse-submodules git@github.com:bitmeadowhq/bitmeadow.git
-cd nucleus
+cd bitmeadow
 tools/collider setup --install
 ```
 
@@ -107,8 +107,8 @@ Browse [documentation by domain](docs/README.md#find-a-document) or follow the [
 Copyright (C) 2026 Noesis Reality LLC.
 
 The [compositor](desktop/compositor/NOTICE) and [shell](desktop/shell/NOTICE) are
-[GPL-3.0-only](desktop/compositor/LICENSE). This covers `NucleusCompositor`,
-`NucleusShell`, its PAM helper and the original sources in
+[GPL-3.0-only](desktop/compositor/LICENSE). This covers `BitmeadowCompositor`,
+`BitmeadowShell`, its PAM helper and the original sources in
 `desktop/compositor/`, except its `tools/`, and `desktop/shell/`.
 Other original code, including the SDK and reusable platform libraries,
 is licensed under [Apache-2.0](LICENSE).

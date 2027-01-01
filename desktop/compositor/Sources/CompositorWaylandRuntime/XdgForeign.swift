@@ -76,7 +76,7 @@ extension XdgForeignBinding: ZxdgImporterV2Requests {
 
     fileprivate func mint(_ surface: WlSurface) -> String {
         counter += 1
-        let handle = "nucleus-export-\(counter)"
+        let handle = "bitmeadow-export-\(counter)"
         handles.insert(surface, forKey: handle)
         return handle
     }

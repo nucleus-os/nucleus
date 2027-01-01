@@ -1,5 +1,5 @@
-import NucleusConfig
-package import NucleusSessionMessages
+import BitmeadowConfig
+package import BitmeadowSessionMessages
 
 package enum ShellFeedbackState: Sendable, Equatable {
     case hidden

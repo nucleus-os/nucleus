@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import NucleusUI
+import BitmeadowUI
 import Testing
 import UITestSupport
 

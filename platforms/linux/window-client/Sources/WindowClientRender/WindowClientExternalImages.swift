@@ -8,10 +8,10 @@ internal import DmaBufLayout
 // handlers.
 
 #if os(Linux)
-package import NucleusDmaBuf
+package import BitmeadowDmaBuf
 package import Renderer
 package import RendererVulkan
-internal import NucleusUI
+internal import BitmeadowUI
 
 #if canImport(Glibc)
 import Glibc

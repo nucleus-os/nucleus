@@ -1,4 +1,4 @@
-import NucleusFoundation
+import BitmeadowFoundation
 
 /// Construct geometry without any application or graphics import.
 public func makeFoundationValues() -> Rect {
@@ -9,10 +9,10 @@ public func makeFoundationValues() -> Rect {
 public func exerciseFoundation() {
     let middle = makeFoundationValues().insetBy(dx: 4, dy: 5)
     precondition(middle == Rect(x: 6, y: 8, width: 32, height: 10))
-    let registration = NucleusLogging.install(maximumRecordBytes: 64) { line in
-        precondition(line == "[nucleus][info][headless] ready\n")
+    let registration = BitmeadowLogging.install(maximumRecordBytes: 64) { line in
+        precondition(line == "[bitmeadow][info][headless] ready\n")
         print(line, terminator: "")
     }
-    NucleusLogger(subsystem: "headless").info("ready")
+    BitmeadowLogger(subsystem: "headless").info("ready")
     registration.cancel()
 }

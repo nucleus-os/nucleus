@@ -1,7 +1,7 @@
-// Package systrace records a system trace of a Nucleus session: Perfetto's
+// Package systrace records a system trace of a Bitmeadow session: Perfetto's
 // traced_probes reads the kernel's scheduling, DRM vblank, dma-fence, and
-// CPU events, and the atrace markers Nucleus writes to tracefs's
-// trace_marker when NUCLEUS_TRACE_MARKERS=1, which the swift-tracy bridge
+// CPU events, and the atrace markers Bitmeadow writes to tracefs's
+// trace_marker when BITMEADOW_TRACE_MARKERS=1, which the swift-tracy bridge
 // turns its zones, plots, and messages into. Both land on the kernel's
 // clock in one file Perfetto's UI and trace processor read.
 package systrace
@@ -29,14 +29,14 @@ func Variables(s task.TraceSources) []string {
 		}
 		return "0"
 	}
-	return []string{"NUCLEUS_TRACE_MARKERS=" + flag(s.Markers), "NUCLEUS_TRACE_PASSES=" + flag(s.Passes)}
+	return []string{"BITMEADOW_TRACE_MARKERS=" + flag(s.Markers), "BITMEADOW_TRACE_PASSES=" + flag(s.Passes)}
 }
 
 const (
 	perfetto      = "/usr/bin/perfetto"
 	consumer      = "/run/perfetto/traced-consumer.sock"
 	traceMarker   = "/sys/kernel/tracing/trace_marker"
-	installStamp  = "/usr/local/share/nucleus/system-tracing.sha256"
+	installStamp  = "/usr/local/share/bitmeadow/system-tracing.sha256"
 	installAdvice = "; run sudo tools/system-tracing/install $USER"
 )
 
@@ -68,7 +68,7 @@ func Ready(workspace string, requested task.TraceSources) error {
 		}
 	}
 	if requested.CallStacks {
-		if err := exec.Command("systemctl", "is-active", "--quiet", "nucleus-traced-perf.service").Run(); err != nil {
+		if err := exec.Command("systemctl", "is-active", "--quiet", "bitmeadow-traced-perf.service").Run(); err != nil {
 			return fmt.Errorf("traced_perf, which samples call stacks, is not running%s", installAdvice)
 		}
 	}
@@ -99,17 +99,17 @@ func Sums(directory string) (string, error) {
 // Config is the trace's Perfetto configuration: what a frame's life
 // crosses outside the compositor. Scheduling says what a thread waited
 // on; DRM vblank events report retraces; dma-fence events say when
-// GPU work signaled; print carries Nucleus's markers; process stats name
+// GPU work signaled; print carries Bitmeadow's markers; process stats name
 // the processes and threads. traced_perf samples the call stacks of the
 // session's own processes and its clients a thousand times a second of
 // CPU time, kernel frames included, so a slow stretch shows the code that
 // ran in it. programs names the executables the traced work can launch
-// besides Nucleus's own and kitty.
+// besides Bitmeadow's own and kitty.
 func Config(s task.TraceSources, programs []string) string {
 	var stacks string
 	if s.CallStacks {
 		var scope strings.Builder
-		for _, name := range append([]string{"*Nucleus*", "*nucleus*", "*kitty*"}, programs...) {
+		for _, name := range append([]string{"*Bitmeadow*", "*bitmeadow*", "*kitty*"}, programs...) {
 			fmt.Fprintf(&scope, "          target_cmdline: %q\n", name)
 		}
 		stacks = strings.Replace(stackSource, sampledPrograms, scope.String(), 1)
@@ -198,7 +198,7 @@ type Recording struct {
 // after it is in the trace. renderNode is the DRM render node of the GPU
 // the traced work renders on, or empty for the GPU that drives the
 // console, whose state samplers can include. programs are the executables,
-// besides Nucleus's own, whose call stacks they can include.
+// besides Bitmeadow's own, whose call stacks they can include.
 func Start(ctx context.Context, path, renderNode string, sources task.TraceSources, programs []string) (*Recording, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err

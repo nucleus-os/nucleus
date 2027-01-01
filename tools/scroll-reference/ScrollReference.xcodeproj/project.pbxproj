@@ -14,8 +14,8 @@ T2 = {isa = PBXNativeTarget; name = UITests; productName = UITests; productType 
 D1 = {isa = PBXTargetDependency; target = T1; targetProxy = X1; };
 X1 = {isa = PBXContainerItemProxy; containerPortal = P0; proxyType = 1; remoteGlobalIDString = T1; remoteInfo = App; };
 C0 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 27.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; GENERATE_INFOPLIST_FILE = YES; TARGETED_DEVICE_FAMILY = "1,2"; PRODUCT_NAME = "$(TARGET_NAME)"; ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; }; };
-C1 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.nucleus.scrollreference; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; }; };
-C2 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = dev.nucleus.scrollreference.tests; TEST_TARGET_NAME = App; }; };
+C1 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = cloud.bitmeadow.scrollreference; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; }; };
+C2 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = cloud.bitmeadow.scrollreference.tests; TEST_TARGET_NAME = App; }; };
 L0 = {isa = XCConfigurationList; buildConfigurations = (C0); defaultConfigurationName = Debug; };
 L1 = {isa = XCConfigurationList; buildConfigurations = (C1); defaultConfigurationName = Debug; };
 L2 = {isa = XCConfigurationList; buildConfigurations = (C2); defaultConfigurationName = Debug; };

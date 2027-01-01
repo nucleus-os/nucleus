@@ -90,7 +90,7 @@ func build(ctx context.Context, env *task.Env, dir, runtimeSDK string) (map[stri
 	}
 	const sys = "/work/install/emscripten/cache/sysroot"
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", "/sdk", "-sdk", sys,
-		"-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus",
+		"-Xfrontend", "-internalize-at-link", "-swift-version", "6", "-parse-as-library", "-package-name", "Bitmeadow",
 		"-whole-module-optimization", "-O", "-I", "bindings", "-module-alias", "WasmLibc=EmscriptenLibc",
 		"-emit-object", "-avoid-emit-module-source-info"}
 	cflags := []string{"--target=wasm32-unknown-emscripten", "--sysroot=" + sys, "-O2"}

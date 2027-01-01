@@ -30,7 +30,7 @@ static int sleeps_in_poll(pid_t process, pid_t thread) {
     return number == SYS_ppoll;
 }
 
-int nucleus_hold_idle_thread(pid_t process, pid_t thread) {
+int bitmeadow_hold_idle_thread(pid_t process, pid_t thread) {
     if (ptrace(PTRACE_SEIZE, thread, NULL, NULL) != 0) return -errno;
     int result = 0;
     if (ptrace(PTRACE_INTERRUPT, thread, NULL, NULL) != 0) result = -errno;
@@ -49,8 +49,8 @@ int nucleus_hold_idle_thread(pid_t process, pid_t thread) {
         }
     }
     if (result == 0) result = sleeps_in_poll(process, thread);
-    if (result != 1) nucleus_release_thread(thread);
+    if (result != 1) bitmeadow_release_thread(thread);
     return result;
 }
 
-void nucleus_release_thread(pid_t thread) { ptrace(PTRACE_DETACH, thread, NULL, NULL); }
+void bitmeadow_release_thread(pid_t thread) { ptrace(PTRACE_DETACH, thread, NULL, NULL); }

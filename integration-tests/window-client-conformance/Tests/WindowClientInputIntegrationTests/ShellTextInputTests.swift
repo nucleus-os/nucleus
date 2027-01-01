@@ -1,4 +1,4 @@
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
@@ -9,28 +9,28 @@ import Testing
 /// type, hints, and preedit cursor offsets — plus the secure-entry guarantees
 /// that must hold at this boundary.
 @MainActor
-@Suite(.uiContext) struct NucleusDesktopTextInputTests {
+@Suite(.uiContext) struct BitmeadowDesktopTextInputTests {
     // MARK: - Content type
 
     @Test func contentTypesMapOntoProtocolPurposes() {
         // Values from the protocol's own enumeration.
-        #expect(NucleusDesktopTextInput.contentPurpose(.normal) == 0)
-        #expect(NucleusDesktopTextInput.contentPurpose(.number) == 3)
-        #expect(NucleusDesktopTextInput.contentPurpose(.phone) == 4)
-        #expect(NucleusDesktopTextInput.contentPurpose(.url) == 5)
-        #expect(NucleusDesktopTextInput.contentPurpose(.email) == 6)
-        #expect(NucleusDesktopTextInput.contentPurpose(.name) == 7)
-        #expect(NucleusDesktopTextInput.contentPurpose(.password) == 8)
-        #expect(NucleusDesktopTextInput.contentPurpose(.pin) == 9)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.normal) == 0)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.number) == 3)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.phone) == 4)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.url) == 5)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.email) == 6)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.name) == 7)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.password) == 8)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(.pin) == 9)
     }
 
     @Test func hintsMapOntoProtocolFlags() {
-        #expect(NucleusDesktopTextInput.contentHint([]) == 0)
+        #expect(BitmeadowDesktopTextInput.contentHint([]) == 0)
 
-        let spellcheck = NucleusDesktopTextInput.contentHint([.spellcheck])
+        let spellcheck = BitmeadowDesktopTextInput.contentHint([.spellcheck])
         #expect(spellcheck & 0x2 != 0)
 
-        let multiline = NucleusDesktopTextInput.contentHint([.multiline])
+        let multiline = BitmeadowDesktopTextInput.contentHint([.multiline])
         #expect(multiline & 0x200 != 0)
     }
 
@@ -38,7 +38,7 @@ import Testing
     /// method not to learn from or log the content, `hidden_text` that it not
     /// display it. Either one alone leaves a leak.
     @Test func sensitiveDataSetsBothProtectionFlags() {
-        let hint = NucleusDesktopTextInput.contentHint([.sensitiveData])
+        let hint = BitmeadowDesktopTextInput.contentHint([.sensitiveData])
         #expect(hint & 0x80 != 0, "sensitive_data")
         #expect(hint & 0x40 != 0, "hidden_text")
     }
@@ -50,8 +50,8 @@ import Testing
         let field = TextField(string: "hunter2", isSecure: true)
         field.contentType = .email  // deliberately wrong; secure must win
 
-        #expect(NucleusDesktopTextInput.contentPurpose(field.textInputContentType) == 8)
-        let hint = NucleusDesktopTextInput.contentHint(field.textInputHints)
+        #expect(BitmeadowDesktopTextInput.contentPurpose(field.textInputContentType) == 8)
+        let hint = BitmeadowDesktopTextInput.contentHint(field.textInputHints)
         #expect(hint & 0x80 != 0)
         #expect(hint & 0x40 != 0)
         #expect(hint & 0x2 == 0, "no spellcheck on a password")
@@ -72,35 +72,37 @@ import Testing
     @Test func preeditCursorConvertsFromUTF8Bytes() {
         // "a" + 4-byte emoji + "b"
         let text = "a😀b"
-        #expect(NucleusDesktopTextInput.utf16Offset(in: text, forUTF8: 0) == 0)
-        #expect(NucleusDesktopTextInput.utf16Offset(in: text, forUTF8: 1) == 1)
-        #expect(NucleusDesktopTextInput.utf16Offset(in: text, forUTF8: 5) == 3)
-        #expect(NucleusDesktopTextInput.utf16Offset(in: text, forUTF8: 6) == 4)
+        #expect(BitmeadowDesktopTextInput.utf16Offset(in: text, forUTF8: 0) == 0)
+        #expect(BitmeadowDesktopTextInput.utf16Offset(in: text, forUTF8: 1) == 1)
+        #expect(BitmeadowDesktopTextInput.utf16Offset(in: text, forUTF8: 5) == 3)
+        #expect(BitmeadowDesktopTextInput.utf16Offset(in: text, forUTF8: 6) == 4)
     }
 
     @Test func aPreeditSelectionSpansTheGivenRange() throws {
-        let range = try #require(NucleusDesktopTextInput.preeditSelection("にほんご", begin: 3, end: 6))
+        let range = try #require(
+            BitmeadowDesktopTextInput.preeditSelection("にほんご", begin: 3, end: 6))
         #expect(range == 1..<2, "one character in, one character wide")
     }
 
     /// A negative cursor pair means "hide the cursor"; the field should not be
     /// handed a bogus range.
     @Test func aHiddenPreeditCursorYieldsNoSelection() {
-        #expect(NucleusDesktopTextInput.preeditSelection("にほん", begin: -1, end: -1) == nil)
+        #expect(BitmeadowDesktopTextInput.preeditSelection("にほん", begin: -1, end: -1) == nil)
     }
 
     @Test func aReversedPreeditCursorIsNormalized() throws {
-        let range = try #require(NucleusDesktopTextInput.preeditSelection("abcd", begin: 3, end: 1))
+        let range = try #require(
+            BitmeadowDesktopTextInput.preeditSelection("abcd", begin: 3, end: 1))
         #expect(range == 1..<3)
     }
 
     @Test func anOutOfRangePreeditCursorClampsToTheEnd() {
-        #expect(NucleusDesktopTextInput.utf16Offset(in: "ab", forUTF8: 99) == 2)
+        #expect(BitmeadowDesktopTextInput.utf16Offset(in: "ab", forUTF8: 99) == 2)
     }
 
     @Test func aMidScalarOffsetClampsToThePreviousBoundary() {
         #expect(
-            NucleusDesktopTextInput.utf16Offset(
+            BitmeadowDesktopTextInput.utf16Offset(
                 in: "a😀b",
                 forUTF8: 3) == 1)
     }
@@ -109,7 +111,7 @@ import Testing
         let text = String(repeating: "é", count: 3_000)
         let cursor = 4_500
         let context = try #require(
-            NucleusDesktopTextInput.boundedSurroundingContext(
+            BitmeadowDesktopTextInput.boundedSurroundingContext(
                 TextInputSurroundingContext(
                     text: text,
                     cursorByteOffset: cursor,
@@ -126,20 +128,20 @@ import Testing
 
     @Test func malformedSurroundingOffsetsAndGeometryAreRejected() {
         #expect(
-            NucleusDesktopTextInput.boundedSurroundingContext(
+            BitmeadowDesktopTextInput.boundedSurroundingContext(
                 TextInputSurroundingContext(
                     text: "a😀b",
                     cursorByteOffset: 3,
                     anchorByteOffset: 3)) == nil)
         #expect(
-            NucleusDesktopTextInput.wireRectangle(
+            BitmeadowDesktopTextInput.wireRectangle(
                 Rect(
                     x: .nan,
                     y: 0,
                     width: 1,
                     height: 1)) == nil)
         #expect(
-            NucleusDesktopTextInput.wireRectangle(
+            BitmeadowDesktopTextInput.wireRectangle(
                 Rect(
                     x: Double(Int32.max) * 2,
                     y: 0,
@@ -185,7 +187,7 @@ import Testing
 
         #expect(editor.textInputHints.contains(.multiline))
         #expect(
-            NucleusDesktopTextInput.contentHint(editor.textInputHints) & 0x200
+            BitmeadowDesktopTextInput.contentHint(editor.textInputHints) & 0x200
                 != 0)
         editor.setMarkedText("にほん", selectedRange: 3..<3)
         #expect(editor.hasMarkedText)

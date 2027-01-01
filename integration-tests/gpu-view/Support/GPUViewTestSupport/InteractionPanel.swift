@@ -1,8 +1,8 @@
 #if !arch(wasm32)
 import GPUViewScenes
 #endif
-internal import NucleusGPUView
-import NucleusUI
+internal import BitmeadowGPUView
+import BitmeadowUI
 import Observation
 import Synchronization
 

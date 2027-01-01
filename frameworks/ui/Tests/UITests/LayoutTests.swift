@@ -1,7 +1,7 @@
 import UITestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.uiContext) struct LayoutTests {
@@ -327,7 +327,7 @@ import Testing
     @Test func fontResolutionExposesBackendSelectedIdentity() throws {
         let font = Font(
             descriptor: FontDescriptor(
-                familyName: "DefinitelyMissingNucleusFont",
+                familyName: "DefinitelyMissingBitmeadowFont",
                 pointSize: 14,
                 weight: .semibold,
                 width: .condensed,
@@ -336,7 +336,7 @@ import Testing
         let resolved = font.resolvedDescriptor(in: testTextSystem())
 
         #expect(!resolved.familyName.isEmpty)
-        #expect(resolved.familyName != "DefinitelyMissingNucleusFont")
+        #expect(resolved.familyName != "DefinitelyMissingBitmeadowFont")
         #expect(!resolved.postScriptName.isEmpty)
         #expect(resolved.pointSize == 14)
         // The fallback family decides which widths exist. Apple's system font
@@ -353,8 +353,8 @@ import Testing
         #expect(
             resolved
                 != ResolvedFontDescriptor(
-                    familyName: "DefinitelyMissingNucleusFont",
-                    postScriptName: "DefinitelyMissingNucleusFont",
+                    familyName: "DefinitelyMissingBitmeadowFont",
+                    postScriptName: "DefinitelyMissingBitmeadowFont",
                     pointSize: 14,
                     weight: font.weight,
                     width: font.width,
@@ -407,7 +407,7 @@ import Testing
     @Test func textLayoutTruncatesTailWithinContainer() throws {
         let font = Font.systemFont(ofSize: 10)
         let layout = TextLayout(
-            text: "Nucleus compositor",
+            text: "Bitmeadow compositor",
             font: font,
             containerWidth: 42,
             lineBreakMode: .byTruncatingTail,
@@ -463,17 +463,17 @@ import Testing
         let detailFont = Font.systemFont(ofSize: 10)
         let layout = TextLayout(
             runs: [
-                TextRun(text: "Nucleus", font: titleFont, color: Color(1, 1, 1, 1)),
+                TextRun(text: "Bitmeadow", font: titleFont, color: Color(1, 1, 1, 1)),
                 TextRun(text: " compositor", font: detailFont, color: Color(0.72, 0.78, 0.86, 1)),
             ],
             textSystem: testTextSystem())
 
-        #expect(layout.text == "Nucleus compositor")
+        #expect(layout.text == "Bitmeadow compositor")
         #expect(layout.textRuns.count == 2)
         #expect(
             layout.intrinsicSize.width
                 > TextLayout.measureWidth(
-                    "Nucleus", font: titleFont, in: testTextSystem()))
+                    "Bitmeadow", font: titleFont, in: testTextSystem()))
 
         let context = GraphicsContext(textSystem: testTextSystem())
         context.fillColor = Color(1, 1, 1, 1)
@@ -492,7 +492,7 @@ import Testing
     @Test func textSystemLayoutsAttributedTextWithParagraphStyle() throws {
         let attributedText = AttributedText(runs: [
             TextRun(
-                text: "Nucleus",
+                text: "Bitmeadow",
                 style: TextStyle(
                     font: .systemFont(ofSize: 14, weight: .semibold),
                     color: Color(1, 1, 1, 1)
@@ -518,12 +518,12 @@ import Testing
             paragraphStyle: paragraphStyle
         )
 
-        #expect(attributedText.string == "Nucleus text")
+        #expect(attributedText.string == "Bitmeadow text")
         #expect(result.lines.count == 1)
         #expect(
             result.usedRect.size.width
                 > TextLayout.measureWidth(
-                    "Nucleus",
+                    "Bitmeadow",
                     font: .systemFont(ofSize: 14, weight: .semibold),
                     in: testTextSystem()))
         let line = try #require(result.lines.first)

@@ -2,7 +2,7 @@
 
 #if os(Linux)
 package import WaylandClientC
-import NucleusSynchronization
+import BitmeadowSynchronization
 
 #if canImport(Glibc)
 import Glibc

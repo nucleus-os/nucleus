@@ -1,5 +1,5 @@
 // Package applesdk stages the prebuilt Apple SDK: one XCFramework that holds
-// the public interfaces and one static archive of Nucleus, Skia and their
+// the public interfaces and one static archive of Bitmeadow, Skia and their
 // bridges.
 package applesdk
 
@@ -26,7 +26,7 @@ import (
 
 // linkTarget is the source target every product also lists. A binary target
 // cannot declare the system libraries the archive needs.
-const linkTarget = "NucleusLink"
+const linkTarget = "BitmeadowLink"
 
 // platform is the slice's directory, and library its archive.
 var (
@@ -272,7 +272,7 @@ func link(ctx context.Context, env *task.Env, name string, objects []sdkarchive.
 	}
 	renamed := map[string]string{}
 	for _, symbol := range sdkarchive.SharedNames(objects) {
-		renamed[symbol] = "nucleus_sdk_" + symbol
+		renamed[symbol] = "bitmeadow_sdk_" + symbol
 	}
 	for i, o := range objects {
 		data, err := rename(o.Data, renamed)

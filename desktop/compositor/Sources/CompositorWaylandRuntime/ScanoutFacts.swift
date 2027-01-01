@@ -1,7 +1,7 @@
 // Gather committed scene and buffer facts at the output latch.
 package import CompositorDisplayPlanning
 internal import CompositorServer
-import struct NucleusGraphics.BufferPixelSize
+import struct BitmeadowGraphics.BufferPixelSize
 import WaylandServer
 
 extension WaylandRuntime {

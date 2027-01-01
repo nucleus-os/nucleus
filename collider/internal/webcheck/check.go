@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
@@ -153,9 +153,9 @@ func (c Check) run(ctx context.Context, env *task.Env, dir string) (map[string]s
 	if err != nil {
 		return nil, err
 	}
-	run := nucleusrun.Probe
+	run := bitmeadowrun.Probe
 	if c.Name == startup {
-		run = nucleusrun.MeasureWeb
+		run = bitmeadowrun.MeasureWeb
 	}
 	var data []byte
 	if err := env.Execute(ctx, []task.Action{{

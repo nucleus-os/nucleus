@@ -2,11 +2,11 @@
 
 ## Invariant
 
-The Nucleus compositor is a **shell-agnostic Wayland host**. It serves the standard
+The Bitmeadow compositor is a **shell-agnostic Wayland host**. It serves the standard
 protocols a desktop shell needs and draws **no desktop shell chrome of its own**. Any
 conformant shell drives it over the wire — third-party (Noctalia, DankMaterialShell) or the
-first-party **Nucleus shell** (`nucleus-shell`) — and shell identity alone grants no
-privilege. Restricted operations still require their authorized connection. `nucleus-shell` is the installed default. The compositor's job is to serve the
+first-party **Bitmeadow shell** (`bitmeadow-shell`) — and shell identity alone grants no
+privilege. Restricted operations still require their authorized connection. `bitmeadow-shell` is the installed default. The compositor's job is to serve the
 protocols and to expose window / workspace / output / capture state through them; the
 **shell** owns the bar, dock, launcher, notifications, control center, OSDs, lock screen,
 wallpaper, and tray.
@@ -31,7 +31,7 @@ Two consequences follow:
 
 ## What every shell speaks
 
-The compositor serves one Wayland protocol set that third-party shells and `nucleus-shell`
+The compositor serves one Wayland protocol set that third-party shells and `bitmeadow-shell`
 consume identically. There is no private Wayland protocol for a shell. What only the
 session's own shell may know or do travels on the
 [session's policy channel](../session/bitmeadow-session-contract.md): the shortcuts the
@@ -224,7 +224,7 @@ direction, and a request past that is refused.
 
 The compositor normalizes libinput touchpad gestures once and feeds the same typed stream to
 compositor policy and `zwp_pointer_gestures_v1`. Any libinput-recognized touchpad uses this
-path; Apple Magic Trackpad is the reference hardware because Nucleus mirrors macOS gesture
+path; Apple Magic Trackpad is the reference hardware because Bitmeadow mirrors macOS gesture
 semantics, and nothing is device-specific.
 
 - **Normalization.** `GestureSequenceNormalizer` keeps one sequence per device and emits
@@ -468,7 +468,7 @@ owns the per-window relay and its first consumer.
 ## The desktop background
 
 The compositor draws **no wallpaper**. Like niri, the desktop background is a `wlr-layer-shell`
-BACKGROUND surface a shell client provides (Noctalia / swaybg / `nucleus-shell`), rendered
+BACKGROUND surface a shell client provides (Noctalia / swaybg / `bitmeadow-shell`), rendered
 beneath windows. With no such surface present the compositor shows a solid backdrop (an opaque
 per-frame clear), never a compositor-owned wallpaper.
 
@@ -508,6 +508,6 @@ and it aligns a layer once, where the output or an application's window is compo
 
 The model-and-projection architecture is shipped: `CompositorServer` is the one model;
 foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
-served; the installed session launches the native `nucleus-shell`, whose bar and lock surfaces
+served; the installed session launches the native `bitmeadow-shell`, whose bar and lock surfaces
 use the same public protocol set as third-party shells. Remaining shell-facing work includes the
 [application menu relay](#application-menus).

@@ -31,7 +31,7 @@ func NewRenderDocCapture(workspace, root string, patterns []string, selection ta
 	}
 	return &task.RenderDocCapture{
 		Library:   library,
-		Directory: filepath.Join(workspace, ".nucleus", "renderdoc", time.Now().UTC().Format("20060102T150405.000000000Z")),
+		Directory: filepath.Join(workspace, ".bitmeadow", "renderdoc", time.Now().UTC().Format("20060102T150405.000000000Z")),
 	}, nil
 }
 
@@ -74,8 +74,8 @@ func renderDocEnvironment(capture *task.RenderDocCapture) ([]string, error) {
 	return []string{
 		"VK_ADD_LAYER_PATH=" + capture.Directory,
 		"VK_INSTANCE_LAYERS=" + layer,
-		"NUCLEUS_RENDERDOC_LIBRARY=" + capture.Library,
-		"NUCLEUS_RENDERDOC_DIRECTORY=" + capture.Directory,
+		"BITMEADOW_RENDERDOC_LIBRARY=" + capture.Library,
+		"BITMEADOW_RENDERDOC_DIRECTORY=" + capture.Directory,
 	}, nil
 }
 

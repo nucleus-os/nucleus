@@ -126,7 +126,7 @@ package struct LayerShellPolicy {
     }
 
     package func resolveOutput(
-        requestedID: DisplayID, namespace: String, server: NucleusCompositorServer
+        requestedID: DisplayID, namespace: String, server: BitmeadowCompositorServer
     ) -> DisplayID? {
         _ = namespace
         if requestedID != 0, server.layout.display(id: requestedID) != nil {

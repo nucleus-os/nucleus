@@ -32,7 +32,7 @@ data_sources { config { name: "linux.ftrace" ftrace_config {
 // Record the focused animation before any capture or input activity.
 // Stream over adb without allocating a named trace on the phone.
 func (g guest) profile(ctx context.Context, session frameSession, pass int) error {
-	dir, err := os.MkdirTemp(".nucleus", "android-profile-")
+	dir, err := os.MkdirTemp(".bitmeadow", "android-profile-")
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (g guest) profile(ctx context.Context, session frameSession, pass int) erro
 }
 
 func (g guest) profiling() bool {
-	return !g.validation && !strings.HasPrefix(g.Serial, "emulator-") && os.Getenv("NUCLEUS_TEST_ANDROID_PERFETTO") == "1"
+	return !g.validation && !strings.HasPrefix(g.Serial, "emulator-") && os.Getenv("BITMEADOW_TEST_ANDROID_PERFETTO") == "1"
 }
 
 func checkFrames(data string) error {
@@ -107,10 +107,10 @@ func checkFrames(data string) error {
 const frameQuery = `WITH ticks AS (
  SELECT s.ts,s.dur,th.utid FROM slice s JOIN thread_track t ON s.track_id=t.id
  JOIN thread th USING(utid) JOIN process p USING(upid)
- WHERE p.pid=%d AND th.name='Nucleus Render' AND s.name='Nucleus.render' AND s.dur>0
+ WHERE p.pid=%d AND th.name='Bitmeadow Render' AND s.name='Bitmeadow.render' AND s.dur>0
 ), frames AS (
  SELECT s.ts,s.dur,t.name FROM slice s JOIN track t ON t.id=s.track_id
- WHERE t.type='graphics_frame_event' AND instr(t.name,'SurfaceView[dev.nucleus.android.smoke/')>0
+ WHERE t.type='graphics_frame_event' AND instr(t.name,'SurfaceView[cloud.bitmeadow.android.smoke/')>0
  AND s.dur>0
 ), running AS (
  SELECT ts,dur,utid FROM sched WHERE utid IN (SELECT utid FROM ticks) AND dur>0
@@ -130,7 +130,7 @@ const frameQuery = `WITH ticks AS (
  SELECT percentile(delta,50) AS period FROM vsync HAVING count(delta)>=120
 ), timestamps AS (
  SELECT c.value FROM counter c JOIN process_counter_track t ON t.id=c.track_id
- JOIN process p USING(upid),bounds WHERE p.pid=%[1]d AND t.name='Nucleus.gpu_ns'
+ JOIN process p USING(upid),bounds WHERE p.pid=%[1]d AND t.name='Bitmeadow.gpu_ns'
  AND c.ts BETWEEN lo AND hi AND c.value>0
 ), phases AS (
  SELECT substr(name,1,3) AS kind,dur FROM frames,bounds WHERE ts>=lo AND ts+dur<=hi

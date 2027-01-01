@@ -94,7 +94,7 @@ protocol DmabufDelegate: AnyObject {
     /// feedback; this list only finds them to resend.
     private var feedbacks: [WeakDmabufFeedback] = []
 
-    func register(in router: NucleusWaylandRouter) {
+    func register(in router: BitmeadowWaylandRouter) {
         router.addGlobal(
             ZwpLinuxDmabufV1Server.global(
                 implementation: self,
@@ -229,7 +229,7 @@ protocol DmabufDelegate: AnyObject {
         }
         guard
             let tableFile = try? LinuxSealedFile(
-                name: "nucleus-dmabuf-table",
+                name: "bitmeadow-dmabuf-table",
                 bytes: table)
         else {
             resource.postNoMemory()

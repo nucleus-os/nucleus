@@ -194,7 +194,7 @@ extension WaylandResourceOwnershipTests {
         defer { _ = close(ends[1]) }
         #expect(throws: ShmFailure.backing) { _ = try stream.snapshot(layout) }
 
-        let name = "/nucleus-shm-\(getpid())-\(UInt64.random(in: 0 ... .max))"
+        let name = "/bitmeadow-shm-\(getpid())-\(UInt64.random(in: 0 ... .max))"
         let fd = unsafe shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0o600)
         try #require(fd >= 0)
         defer { _ = unsafe shm_unlink(name) }

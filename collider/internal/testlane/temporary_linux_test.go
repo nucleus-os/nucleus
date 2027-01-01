@@ -65,7 +65,7 @@ func TestASessionSuiteRunsOnEveryTestSeatAtOnce(t *testing.T) {
 		if !slices.Equal(seat.After, run.After) {
 			t.Errorf("%s waits for %v, so the seats do not run at once", seat.Name, seat.After)
 		}
-		if len(seat.Command.Env) != 3 || seat.Command.Env[0] != "A=1" || seat.Command.Env[2] != "NUCLEUS_TEST_CLAIMS=/claims" {
+		if len(seat.Command.Env) != 3 || seat.Command.Env[0] != "A=1" || seat.Command.Env[2] != "BITMEADOW_TEST_CLAIMS=/claims" {
 			t.Errorf("%s runs with %v", seat.Name, seat.Command.Env)
 		}
 		seats[seat.Command.Env[1]] = true

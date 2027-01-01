@@ -8,7 +8,7 @@ import (
 
 func TestMobileResources(t *testing.T) {
 	root, app := t.TempDir(), t.TempDir()
-	bundle := filepath.Join(app, "NucleusSDK_NucleusLink.bundle")
+	bundle := filepath.Join(app, "BitmeadowSDK_BitmeadowLink.bundle")
 	write := func(dir, file, data string) {
 		t.Helper()
 		if err := os.MkdirAll(dir, 0755); err != nil {
@@ -38,6 +38,6 @@ func TestMobileResources(t *testing.T) {
 	write(bundle, "PrivacyInfo.xcprivacy", "changed")
 	reject("accepted an altered manifest")
 	write(bundle, "PrivacyInfo.xcprivacy", "PrivacyInfo.xcprivacy")
-	write(filepath.Join(app, "Other_NucleusLink.bundle"), "NOTICE", "NOTICE")
+	write(filepath.Join(app, "Other_BitmeadowLink.bundle"), "NOTICE", "NOTICE")
 	reject("accepted ambiguous bundles")
 }

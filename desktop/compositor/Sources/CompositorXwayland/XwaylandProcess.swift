@@ -82,7 +82,7 @@ package final class XwaylandProcess {
         let wlChild = wlPair[1]
         let wmChild = wmPair[1]
         let dfChild = pipeFds[1]
-        _ = nucleus_fd_clear_nonblock(wlChild)
+        _ = bitmeadow_fd_clear_nonblock(wlChild)
 
         // The compositor is multithreaded by this point. Only posix_spawn may
         // cross the process boundary; a Swift fork child can deadlock before

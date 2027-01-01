@@ -1,7 +1,7 @@
 import Foundation
 import LinuxDBus
 internal import LinuxReactor
-package import NucleusUI
+package import BitmeadowUI
 #if canImport(Tracy)
 internal import Tracy
 #endif
@@ -37,7 +37,7 @@ struct AtSPILiveResourceCounts: Sendable, Equatable {
 /// The adapter connects to the dedicated accessibility bus, registers one
 /// fallback object subtree, and answers requests from its latest immutable
 /// export snapshot. `process()` never waits for I/O. Actions, and questions
-/// about collection items the snapshot leaves out, cross back into NucleusUI
+/// about collection items the snapshot leaves out, cross back into BitmeadowUI
 /// on the UI actor.
 @MainActor
 package final class AtSPIService: LinuxReactorSource {
@@ -159,13 +159,13 @@ package final class AtSPIService: LinuxReactorSource {
 
     func apply(update: AccessibilityTreeUpdate) {
         #if canImport(Tracy)
-        let projection = Trace.beginZone("nucleus.atspi.project", color: Trace.Color.blue)
+        let projection = Trace.beginZone("bitmeadow.atspi.project", color: Trace.Color.blue)
         #endif
         let exported = model.apply(update: update)
         #if canImport(Tracy)
         projection.end()
-        Trace.plot("swift.nucleus.atspi.events", UInt64(exported.events.count))
-        let delivery = Trace.beginZone("nucleus.atspi.deliver", color: Trace.Color.blue)
+        Trace.plot("swift.bitmeadow.atspi.events", UInt64(exported.events.count))
+        let delivery = Trace.beginZone("bitmeadow.atspi.deliver", color: Trace.Color.blue)
         defer { delivery.end() }
         #endif
         guard connectionPhase == .ready else {
@@ -273,7 +273,7 @@ package final class AtSPIService: LinuxReactorSource {
     ) throws(DBusError) {
         guard let name = accessibilityConnection.uniqueName else {
             throw DBusError(
-                name: "org.nucleus.DBus.Error.InvalidConnection",
+                name: "cloud.bitmeadow.DBus.Error.InvalidConnection",
                 message: "The accessibility bus assigned no unique name")
         }
         uniqueName = name

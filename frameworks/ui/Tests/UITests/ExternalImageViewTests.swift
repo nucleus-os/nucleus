@@ -4,7 +4,7 @@ import UITestSupport
 import Testing
 
 @testable import Layers
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Applies every commit to a real render-model tree, so the tests read what the
 /// renderer would composite.

@@ -49,7 +49,7 @@ enum AtomId: String, CaseIterable {
     case TARGETS
     case TIMESTAMP
     case INCR
-    case _NUCLEUS_SELECTION
+    case _BITMEADOW_SELECTION
 
     // XDND: drag and drop.
     case XdndActionAsk

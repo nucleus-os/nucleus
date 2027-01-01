@@ -5,13 +5,13 @@ package import ControlTransport
 import IPCTransport
 
 package enum ControlSocket {
-    package static let environmentVariable = "NUCLEUS_CONTROL_SOCKET"
+    package static let environmentVariable = "BITMEADOW_CONTROL_SOCKET"
     package static let elevatedCapabilityDescriptorArgument =
-        "--nucleus-shell-control-capability-fd"
+        "--bitmeadow-shell-control-capability-fd"
 
-    /// The session's control socket: `NUCLEUS_CONTROL_SOCKET` when set; inside
+    /// The session's control socket: `BITMEADOW_CONTROL_SOCKET` when set; inside
     /// a session, `control.sock` in the runtime directory the session gives
-    /// its children; outside one, the session `NUCLEUS_SESSION_ID` names under
+    /// its children; outside one, the session `BITMEADOW_SESSION_ID` names under
     /// `XDG_RUNTIME_DIR`. Nil when none of these is set.
     package static func defaultPath(
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -20,13 +20,13 @@ package enum ControlSocket {
             environment[name].flatMap { $0.isEmpty ? nil : $0 }
         }
         if let explicit = value(environmentVariable) { return explicit }
-        if let runtime = value("NUCLEUS_SESSION_RUNTIME_DIR") {
+        if let runtime = value("BITMEADOW_SESSION_RUNTIME_DIR") {
             return runtime + "/control.sock"
         }
         guard let runtimeDirectory = value("XDG_RUNTIME_DIR"),
-            let sessionID = value("NUCLEUS_SESSION_ID")
+            let sessionID = value("BITMEADOW_SESSION_ID")
         else { return nil }
-        return "\(runtimeDirectory)/nucleus-\(sessionID)/control.sock"
+        return "\(runtimeDirectory)/bitmeadow-\(sessionID)/control.sock"
     }
 }
 
@@ -42,7 +42,7 @@ package enum ControlClientError: Error, Equatable, Sendable {
         switch self {
         case .noSocketPath:
             "no control socket path; run inside a session, or set "
-                + "\(ControlSocket.environmentVariable), or NUCLEUS_SESSION_ID to the session's ID"
+                + "\(ControlSocket.environmentVariable), or BITMEADOW_SESSION_ID to the session's ID"
         case .socketPathTooLong(let path):
             "control socket path is too long for a unix socket: \(path)"
         case .cannotConnect(let path, let code):

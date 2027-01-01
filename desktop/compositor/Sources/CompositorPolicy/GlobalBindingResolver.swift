@@ -1,5 +1,5 @@
 package import CompositorWindowManager
-package import NucleusConfig
+package import BitmeadowConfig
 
 /// Compositor session-policy keybind table.
 ///
@@ -9,7 +9,7 @@ package import NucleusConfig
 /// returned `Dispatch`.
 ///
 /// The table comes from configuration. Chords and actions are the shared
-/// `NucleusConfig` vocabulary rather than types private to this service,
+/// `BitmeadowConfig` vocabulary rather than types private to this service,
 /// because the control socket has to name the same operations a binding names —
 /// defining "close the focused window" twice would guarantee the two drift.
 @MainActor

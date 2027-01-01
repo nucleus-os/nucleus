@@ -1,6 +1,6 @@
 package import LinuxDBus
 internal import LinuxReactor
-package import NucleusUI
+package import BitmeadowUI
 
 #if canImport(Glibc)
 import Glibc

@@ -1,5 +1,5 @@
-package import NucleusGraphics
-package import NucleusRendering
+package import BitmeadowGraphics
+package import BitmeadowRendering
 package import RenderModel
 
 /// What a renderer holds of the content its frames draw, against which a

@@ -44,7 +44,7 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 	var roots []string
 	for _, object := range objects {
 		for symbol := range object.Defined {
-			if symbol == "JNI_OnLoad" || strings.HasPrefix(symbol, "Java_dev_nucleus_android_") {
+			if symbol == "JNI_OnLoad" || strings.HasPrefix(symbol, "Java_cloud_bitmeadow_android_") {
 				roots = append(roots, "EXTERN("+symbol+")")
 			}
 		}
@@ -53,7 +53,7 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 	if err := os.WriteFile(filepath.Join(stage, "JNI.ld"), []byte(strings.Join(roots, "\n")+"\n"), 0644); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(stage, "JNI.exports"), []byte("{ global: JNI_OnLoad; Java_dev_nucleus_android_*; local: *; };\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(stage, "JNI.exports"), []byte("{ global: JNI_OnLoad; Java_cloud_bitmeadow_android_*; local: *; };\n"), 0644); err != nil {
 		return nil, err
 	}
 	selected, err := sdkarchive.WithSkia(objects, skia, sdkarchive.ReadELF)
@@ -72,7 +72,7 @@ func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b andro
 		return nil, err
 	}
 	ar := filepath.Join(ndk, "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar")
-	args := append([]string{"rcD", filepath.Join(stage, "libNucleus.a")}, files...)
+	args := append([]string{"rcD", filepath.Join(stage, "libBitmeadow.a")}, files...)
 	if err := env.Execute(ctx, []task.Action{{Name: "android.sdk.archive", Command: b.command(ar, dir, args...)}}); err != nil {
 		return nil, err
 	}

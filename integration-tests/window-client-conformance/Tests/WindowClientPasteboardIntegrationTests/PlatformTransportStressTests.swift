@@ -5,13 +5,13 @@ import Testing
 @testable import WindowClientPasteboard
 
 @MainActor
-@Suite struct NucleusPlatformTransportStressTests {
+@Suite struct BitmeadowPlatformTransportStressTests {
     /// The bound is machine-independent: one installed read owns one descriptor,
     /// one poll entry, one completion, and exactly two poll-set publications
     /// (installation and terminal removal), regardless of payload size.
     @Test func transferBurstHasLinearBoundedOwnershipAndTeardown() throws {
         let transferCount = 128
-        let payload = Array("nucleus-transport-stress-payload".utf8)
+        let payload = Array("bitmeadow-transport-stress-payload".utf8)
         var pollSetPublications = 0
         var completions = 0
         var copiedBytes = 0
@@ -60,7 +60,7 @@ import Testing
         for descriptor in executor.pollDescriptors {
             executor.processPollResult(
                 token: descriptor.token,
-                result: NucleusWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
+                result: BitmeadowWindowClientPollResult(revents: Int16(POLLIN | POLLHUP)),
                 nowNanoseconds: 1)
         }
 

@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import NucleusConfig
+@testable import BitmeadowConfig
 
 // Guards on the value the unknown-key audit derives its key set from.
 //
@@ -78,7 +78,7 @@ import Testing
         // ships empty, fails here rather than silently disabling the audit for
         // it. That has already been needed twice: once for `outputs`, once for
         // `adaptive_sync`.
-        let found = gaps(in: NucleusConfiguration.schemaReference)
+        let found = gaps(in: BitmeadowConfiguration.schemaReference)
         #expect(found.isEmpty, "\(found.map(\.description))")
     }
 
@@ -86,8 +86,8 @@ import Testing
         // `defaults` is deliberately honest — `outputs` really is empty — which
         // is exactly why it cannot be the audit reference. If these ever became
         // the same value, auditing would silently lose array element keys.
-        #expect(NucleusConfiguration.defaults.outputs.isEmpty)
-        #expect(!NucleusConfiguration.schemaReference.outputs.isEmpty)
+        #expect(BitmeadowConfiguration.defaults.outputs.isEmpty)
+        #expect(!BitmeadowConfiguration.schemaReference.outputs.isEmpty)
     }
 
     @Test func everyReferenceKeySurvivesEncoding() throws {
@@ -95,7 +95,7 @@ import Testing
         // nothing is invisible however populated the Swift value is.
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        let data = try encoder.encode(NucleusConfiguration.schemaReference)
+        let data = try encoder.encode(BitmeadowConfiguration.schemaReference)
         let text = String(decoding: data, as: UTF8.self)
         for key in [
             "config_version", "input", "binds", "outputs", "shell",
@@ -148,11 +148,11 @@ import Testing
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let data = try encoder.encode(NucleusConfiguration.schemaReference)
+        let data = try encoder.encode(BitmeadowConfiguration.schemaReference)
         let part = try decoder.decode(
-            NucleusConfigurationPart.self, from: data)
+            BitmeadowConfigurationPart.self, from: data)
 
-        let resolved = paths(of: NucleusConfiguration.schemaReference)
+        let resolved = paths(of: BitmeadowConfiguration.schemaReference)
         let mirrored = paths(of: part)
         // Both directions matter: a field only in the resolved type makes the
         // audit accept a key the file cannot actually set, and a field only in
@@ -167,10 +167,10 @@ import Testing
         // The cheap half of the same invariant, independent of decoding: a new
         // top-level section added to one side and not the other fails here.
         let resolved = Set(
-            Mirror(reflecting: NucleusConfiguration.schemaReference)
+            Mirror(reflecting: BitmeadowConfiguration.schemaReference)
                 .children.compactMap(\.label))
         let part = Set(
-            Mirror(reflecting: NucleusConfigurationPart())
+            Mirror(reflecting: BitmeadowConfigurationPart())
                 .children.compactMap(\.label))
         #expect(
             resolved == part,

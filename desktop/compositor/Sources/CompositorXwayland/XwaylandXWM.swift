@@ -17,10 +17,10 @@ internal import CompositorServer
 package import CompositorServerTypes
 package import CompositorWindowManager
 @unsafe import CompositorXcbC
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 private func xwmLog(_ s: String) {
-    NucleusLogger(subsystem: "xwm").info(s)
+    BitmeadowLogger(subsystem: "xwm").info(s)
 }
 
 @MainActor

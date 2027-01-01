@@ -1,6 +1,6 @@
-import NucleusRendering
+import BitmeadowRendering
 internal import DmaBufLayout
-import NucleusGraphics
+import BitmeadowGraphics
 import Glibc
 import CompositorServer
 import FrameExecution
@@ -385,7 +385,7 @@ final class RenderServiceSpy: CompositorRenderService {
 
 @MainActor
 @Test func theServerOwnsItsRenderService() {
-    var server: NucleusCompositorServer? = NucleusCompositorServer()
+    var server: BitmeadowCompositorServer? = BitmeadowCompositorServer()
     #expect(server?.renderService == nil)
 
     weak var releasedService: RenderServiceSpy?

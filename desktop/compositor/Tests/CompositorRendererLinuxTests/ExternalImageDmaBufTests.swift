@@ -2,9 +2,9 @@ internal import DmaBufLayout
 import FrameExecution
 import Drm
 import Glibc
-import NucleusGraphics
-internal import NucleusRendering
-import NucleusDmaBuf
+import BitmeadowGraphics
+internal import BitmeadowRendering
+import BitmeadowDmaBuf
 import PaintingVulkan
 @testable import RenderModel
 import SkiaGraphiteBridge
@@ -120,7 +120,7 @@ private final class CopyLog {
         // A capture target in a layout the device cannot render into is refused
         // before any import. The client's buffer keeps its descriptor.
         let log = ReleaseLog()
-        let captureFd = unsafe memfd_create("nucleus-capture-target", 0)
+        let captureFd = unsafe memfd_create("bitmeadow-capture-target", 0)
         try requireTrue(
             captureFd >= 0 && ftruncate(captureFd, 64 * 64 * 4) == 0, "capture memfd")
         let refused = core.gpu.importCaptureTarget(
@@ -205,7 +205,7 @@ private final class CopyLog {
         defer { core.waitForGpuIdle() }
         // Green whose fourth byte is half: as alpha it would let half of
         // what is behind show.
-        var green = nucleus.skia.Color()
+        var green = bitmeadow.skia.Color()
         green.g = 1
         green.a = 0.5
         let ready = try VulkanFrameCapture.record(
@@ -307,10 +307,10 @@ private final class CopyLog {
         func post(red: Bool, blue: Bool, changedX: Float?, reusing previous: ScanoutBuffer? = nil)
             throws
         {
-            var left = nucleus.skia.Color()
+            var left = bitmeadow.skia.Color()
             left.r = red ? 1 : 0
             left.a = 1
-            var right = nucleus.skia.Color()
+            var right = bitmeadow.skia.Color()
             right.b = blue ? 1 : 0
             right.a = 1
             let buffer = try previous ?? allocate()
@@ -637,7 +637,7 @@ private final class CopyLog {
                     gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
                     modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
                     keepDmaBufFdForKms: true), "could not allocate a client buffer")
-            var color = nucleus.skia.Color()
+            var color = bitmeadow.skia.Color()
             color.r = red ? 1 : 0
             color.b = red ? 0 : 1
             color.a = 1
@@ -892,7 +892,7 @@ private final class CopyLog {
 
         let stride = Int(width) * 4
         let memfd = unsafe memfd_create(
-            "nucleus-frame-copy", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
+            "bitmeadow-frame-copy", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         try requireTrue(memfd >= 0 && ftruncate(memfd, off_t(stride * Int(height))) == 0, "memfd")
         defer { close(memfd) }
         for copy in 1...UInt64(5) {
@@ -1002,7 +1002,7 @@ private final class CopyLog {
         #expect(layerPixel(3, 3) == [0, 0, 0, 0], "the background is not in the badge's copy")
 
         // The output scans the client buffer out directly: the copy is of it.
-        var orange = nucleus.skia.Color()
+        var orange = bitmeadow.skia.Color()
         orange.r = 1
         orange.g = 0.5
         orange.a = 1
@@ -1143,7 +1143,7 @@ private final class CopyLog {
                 "the buffer is no capture target")
             return try copy(to: target, contents: contents, cursor: cursor).frame
         }
-        var orange = nucleus.skia.Color()
+        var orange = bitmeadow.skia.Color()
         orange.r = 1
         orange.g = 0.5
         orange.a = 1
@@ -1255,7 +1255,7 @@ private final class CopyLog {
         scene: ScenePublisher<VulkanRenderGPU>, log: ReleaseLog
     ) throws {
         let core = scene.core
-        var green = nucleus.skia.Color()
+        var green = bitmeadow.skia.Color()
         green.g = 1
         green.a = 1
         let firstReady = try paint(firstBuffer, width: 48, height: 48, color: green, core: core)
@@ -1263,7 +1263,7 @@ private final class CopyLog {
             core.waitForGpuIdle()
             withExtendedLifetime(firstReady) {}
         }
-        var magenta = nucleus.skia.Color()
+        var magenta = bitmeadow.skia.Color()
         magenta.r = 1
         magenta.b = 1
         magenta.a = 1
@@ -1344,7 +1344,7 @@ private final class CopyLog {
 
     func paint(
         _ buffer: ScanoutBuffer, width: Int32, height: Int32,
-        color: nucleus.skia.Color, right: nucleus.skia.Color? = nil,
+        color: bitmeadow.skia.Color, right: bitmeadow.skia.Color? = nil,
         blends: Int = 0,
         core: RenderCore<VulkanRenderGPU>
     ) throws -> DrmRenderSync {
@@ -1362,20 +1362,20 @@ private final class CopyLog {
         try requireTrue(unsafe producerSurface.isValid(), "GBM producer surface is invalid")
         unsafe producerSurface.getCanvas().clear(color)
         if blends > 0 {
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = color
             paint.color.a = 0.5
-            let rect = nucleus.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
+            let rect = bitmeadow.skia.RectF(x: 0, y: 0, width: Float(width), height: Float(height))
             for _ in 0..<blends {
                 unsafe producerSurface.getCanvas().drawRect(rect, paint)
             }
         }
         if let right {
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = right
             paint.blend = .src
             unsafe producerSurface.getCanvas().drawRect(
-                nucleus.skia.RectF(
+                bitmeadow.skia.RectF(
                     x: Float(width / 2), y: 0, width: Float(width / 2), height: Float(height)),
                 paint)
         }

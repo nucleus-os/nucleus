@@ -70,7 +70,7 @@ func reportLanesOf(t *testing.T, arguments ...string) (string, error) {
 // command succeeds, and decides nothing about a build.
 func TestTheLaneReportShowsAFailureBesideItsPass(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("NUCLEUS_WORKSPACE_ROOT", root)
+	t.Setenv("BITMEADOW_WORKSPACE_ROOT", root)
 	failed := writeLaneRecord(t, root, "first", "7-1", "exit status 1")
 	passed := writeLaneRecord(t, root, "second", "7-2", "")
 	summary := filepath.Join(t.TempDir(), "summary.md")
@@ -122,7 +122,7 @@ func TestTheLaneReportShowsAFailureBesideItsPass(t *testing.T) {
 // the flags of the two reports are not mixed.
 func TestTheLaneReportInventsNoPass(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("NUCLEUS_WORKSPACE_ROOT", root)
+	t.Setenv("BITMEADOW_WORKSPACE_ROOT", root)
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
 	failed := writeLaneRecord(t, root, "first", "7-1", "signal: segmentation fault (core dumped)")
 	if err := os.Remove(filepath.Join(failed, "task-0001.log")); err != nil {

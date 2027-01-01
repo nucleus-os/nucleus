@@ -1,7 +1,7 @@
 import Testing
 import UITestSupport
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Random trees, styles and edits. Whatever an edit leaves in place must
 /// equal what the same tree gets when it is laid out for the first time.

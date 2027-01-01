@@ -1,5 +1,5 @@
 package import DmaBufLayout
-package import NucleusGraphics
+package import BitmeadowGraphics
 // The compositor's render device: the agnostic `RenderCore` over the Vulkan
 // device a DRM node selects, the client buffers it samples once their fences
 // signal, snapshots, and captures. Where a frame goes is a presenter's
@@ -20,8 +20,8 @@ import Drm
 import Glibc
 import CompositorDrmC
 package import RenderModel
-package import NucleusRendering
-internal import NucleusSynchronization
+package import BitmeadowRendering
+internal import BitmeadowSynchronization
 internal import PaintingVulkan
 package import Renderer
 package import RendererVulkan
@@ -337,7 +337,7 @@ package struct RenderDeviceIdentity: Sendable {
     private static func bootstrap(enableValidation: Bool) -> VulkanBootstrap? {
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Compositor", pipelineCache: .user(),
+                applicationName: "Bitmeadow Compositor", pipelineCache: .user(),
                 presentation: .dmaBuf,
                 enableValidation: enableValidation)
         else {

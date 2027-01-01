@@ -1,6 +1,6 @@
 package import CompositorDisplayPlanning
-package import NucleusRendering
-import NucleusDiagnostics
+package import BitmeadowRendering
+import BitmeadowDiagnostics
 package import CompositorServer
 package import WaylandServer
 
@@ -89,14 +89,14 @@ package final class FrameCopyScheduler {
         }
     }
 
-    private static let log = NucleusLogger(subsystem: "capture")
-    private let server: NucleusCompositorServer
+    private static let log = BitmeadowLogger(subsystem: "capture")
+    private let server: BitmeadowCompositorServer
     private var copies: [UInt64: Copy] = [:]
     private var awaitingPresentation: [DisplaySubmissionID: [Copy]] = [:]
     private var bindings: [UInt64: UInt64]?
     private var latest: [UInt64: FrameCopyPresentation] = [:]
 
-    package init(server: NucleusCompositorServer) {
+    package init(server: BitmeadowCompositorServer) {
         self.server = server
     }
 

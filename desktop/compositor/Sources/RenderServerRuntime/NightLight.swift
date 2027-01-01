@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusConfig
+internal import BitmeadowConfig
 
 /// What night light shows at one moment, and how long that holds.
 struct NightLightState: Equatable {

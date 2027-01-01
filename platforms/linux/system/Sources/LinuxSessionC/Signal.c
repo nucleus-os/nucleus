@@ -7,7 +7,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-int nucleus_session_create_signal_fd(void) {
+int bitmeadow_session_create_signal_fd(void) {
   sigset_t mask;
   if (signal(SIGPIPE, SIG_IGN) == SIG_ERR || sigemptyset(&mask) != 0 ||
       sigaddset(&mask, SIGINT) != 0 || sigaddset(&mask, SIGTERM) != 0 ||
@@ -18,14 +18,14 @@ int nucleus_session_create_signal_fd(void) {
   return signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
 }
 
-int nucleus_session_consume_signal(int descriptor) {
+int bitmeadow_session_consume_signal(int descriptor) {
   struct signalfd_siginfo info;
   return read(descriptor, &info, sizeof(info)) == sizeof(info)
              ? (int)info.ssi_signo
              : -1;
 }
 
-int nucleus_session_pidfd_open(pid_t pid) {
+int bitmeadow_session_pidfd_open(pid_t pid) {
   return (int)syscall(SYS_pidfd_open, pid, 0);
 }
 #endif  // defined(__linux__) && !defined(__ANDROID__)

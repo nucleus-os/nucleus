@@ -18,8 +18,8 @@ import (
 // Opportunities joins independent runs by operation. Only a second export
 // from the same measurement inputs can establish a repeated win.
 func Opportunities(host string, catalog []task.Task) task.Task {
-	run := os.Getenv("NUCLEUS_LAYOUT_RUN")
-	repeat := os.Getenv("NUCLEUS_LAYOUT_REPEAT")
+	run := os.Getenv("BITMEADOW_LAYOUT_RUN")
+	repeat := os.Getenv("BITMEADOW_LAYOUT_REPEAT")
 	var prior []byte
 	var readErr error
 	if repeat != "" {
@@ -80,7 +80,7 @@ func Opportunities(host string, catalog []task.Task) task.Task {
 				return identity.Inputs{}, readErr
 			}
 			if run == "" || repeat != "" && len(prior) == 0 {
-				return identity.Inputs{}, fmt.Errorf("require NUCLEUS_LAYOUT_RUN and a nonempty repeat if selected")
+				return identity.Inputs{}, fmt.Errorf("require BITMEADOW_LAYOUT_RUN and a nonempty repeat if selected")
 			}
 			i, err := signature(ctx, env)
 			if err != nil {

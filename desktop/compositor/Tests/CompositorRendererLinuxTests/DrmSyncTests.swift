@@ -15,22 +15,22 @@ import Testing
 @Suite struct DrmSyncTests {
     /// Whether `fd` is still an open descriptor (fcntl F_GETFD succeeds).
     static func isOpen(_ fd: Int32) -> Bool {
-        nucleus_drm_fd_is_open(fd) != 0
+        bitmeadow_drm_fd_is_open(fd) != 0
     }
 
     @Test func swiftImporterPreservesSyncSnapshotABI() {
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.size == 16)
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.stride == 16)
-        #expect(MemoryLayout<nucleus_drm_sync_file_snapshot>.alignment == 8)
+        #expect(MemoryLayout<bitmeadow_drm_sync_file_snapshot>.size == 16)
+        #expect(MemoryLayout<bitmeadow_drm_sync_file_snapshot>.stride == 16)
+        #expect(MemoryLayout<bitmeadow_drm_sync_file_snapshot>.alignment == 8)
         #expect(
-            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-                of: \nucleus_drm_sync_file_snapshot.status) == 0)
+            MemoryLayout<bitmeadow_drm_sync_file_snapshot>.offset(
+                of: \bitmeadow_drm_sync_file_snapshot.status) == 0)
         #expect(
-            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-                of: \nucleus_drm_sync_file_snapshot.fence_count) == 4)
+            MemoryLayout<bitmeadow_drm_sync_file_snapshot>.offset(
+                of: \bitmeadow_drm_sync_file_snapshot.fence_count) == 4)
         #expect(
-            MemoryLayout<nucleus_drm_sync_file_snapshot>.offset(
-                of: \nucleus_drm_sync_file_snapshot.latest_timestamp_ns) == 8)
+            MemoryLayout<bitmeadow_drm_sync_file_snapshot>.offset(
+                of: \bitmeadow_drm_sync_file_snapshot.latest_timestamp_ns) == 8)
     }
 
     @Test func fenceOwnership() {
@@ -79,8 +79,8 @@ import Testing
             close(fds[0])
             close(fds[1])
         }
-        var snapshot = nucleus_drm_sync_file_snapshot()
-        let snapshotResult = unsafe nucleus_drm_get_sync_file_snapshot(
+        var snapshot = bitmeadow_drm_sync_file_snapshot()
+        let snapshotResult = unsafe bitmeadow_drm_get_sync_file_snapshot(
             fds[0], &snapshot)
         #expect(snapshotResult == -1)
         #expect(snapshot.status == 0)

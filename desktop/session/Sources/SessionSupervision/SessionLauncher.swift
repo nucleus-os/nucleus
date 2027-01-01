@@ -8,7 +8,7 @@ import LinuxSessionC
 /// user's manager cannot take processes from.
 ///
 /// The launcher asks the user's systemd manager to start this same command as
-/// the delegated service `nucleus-session-<id>.service` in `session.slice`,
+/// the delegated service `bitmeadow-session-<id>.service` in `session.slice`,
 /// with the launcher's environment, standard output, and standard error, then
 /// waits for the service to end and exits with its status. A signal that
 /// would end the launcher stops the service instead, which ends the session
@@ -24,17 +24,17 @@ enum SessionLauncher {
 
     /// Start the session's service, wait for it, and return its exit status.
     static func run(manager: SystemdUserManager, sessionID: String) throws -> Int32 {
-        let signals = nucleus_session_create_signal_fd()
+        let signals = bitmeadow_session_create_signal_fd()
         guard signals >= 0 else {
             throw SessionLaunchFailure("blocking the session's signals failed: errno \(errno)")
         }
         defer { _ = close(signals) }
 
         var environment = ProcessInfo.processInfo.environment
-        environment["NUCLEUS_SESSION_ID"] = sessionID
+        environment["BITMEADOW_SESSION_ID"] = sessionID
         let service = SystemdUserManager.TransientService(
-            name: "nucleus-session-\(sessionID).service",
-            description: "Nucleus session \(sessionID)",
+            name: "bitmeadow-session-\(sessionID).service",
+            description: "Bitmeadow session \(sessionID)",
             role: .session,
             slice: slice,
             executable: try executablePath(),
@@ -74,7 +74,7 @@ enum SessionLauncher {
             ]
             _ = unsafe Glibc.poll(&descriptors, 2, pollMilliseconds)
             if descriptors[1].revents & Int16(POLLIN) != 0 {
-                while nucleus_session_consume_signal(signals) >= 0 {}
+                while bitmeadow_session_consume_signal(signals) >= 0 {}
                 if !stopping {
                     stopping = true
                     try manager.stop(unit.name)

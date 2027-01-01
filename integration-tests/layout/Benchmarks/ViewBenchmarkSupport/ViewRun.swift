@@ -1,10 +1,10 @@
 import Foundation
 import Layers
-import NucleusGeometry
+import BitmeadowGeometry
 #if LAYOUT_DIAGNOSTICS || LAYOUT_PHASES
-package import NucleusUI
+package import BitmeadowUI
 #else
-internal import NucleusUI
+internal import BitmeadowUI
 #endif
 
 #if os(Linux)

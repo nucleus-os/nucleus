@@ -4,7 +4,7 @@ import LinuxReactor
 import LinuxReactorC
 
 @main
-enum NucleusLinuxThreadSanitizerHarness {
+enum BitmeadowLinuxThreadSanitizerHarness {
     @MainActor
     static func main() {
         LinuxMainRunLoop.run { await stressReactor() }
@@ -55,7 +55,7 @@ enum NucleusLinuxThreadSanitizerHarness {
 
             var replacements: [Int32] = []
             for _ in 0..<8 {
-                let descriptor = nucleus_linux_reactor_create_event_fd()
+                let descriptor = bitmeadow_linux_reactor_create_event_fd()
                 guard descriptor >= 0 else { return 2 }
                 replacements.append(descriptor)
             }
@@ -70,7 +70,7 @@ enum NucleusLinuxThreadSanitizerHarness {
             }
             guard
                 replacements.allSatisfy({
-                    nucleus_linux_reactor_drain_counter($0) == 0
+                    bitmeadow_linux_reactor_drain_counter($0) == 0
                 })
             else { return 3 }
             return 0

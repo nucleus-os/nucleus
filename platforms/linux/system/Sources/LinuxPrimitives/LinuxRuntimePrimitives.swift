@@ -123,7 +123,7 @@ package struct LinuxFileError: Error, Equatable, Sendable {
 
     package init(name: String, bytes: borrowing [UInt8]) throws(LinuxFileError) {
         let raw = name.withCString { namePointer in
-            unsafe nucleus_linux_create_sealable_memfd(namePointer)
+            unsafe bitmeadow_linux_create_sealable_memfd(namePointer)
         }
         guard raw >= 0 else {
             throw LinuxFileError(operation: "memfd_create", code: errno)
@@ -156,7 +156,7 @@ package struct LinuxFileError: Error, Equatable, Sendable {
                 throw LinuxFileError(operation: "write", code: writeError)
             }
         }
-        guard nucleus_linux_seal_memfd_immutable(raw) == 0
+        guard bitmeadow_linux_seal_memfd_immutable(raw) == 0
         else {
             throw LinuxFileError(
                 operation: "fcntl(F_ADD_SEALS)",

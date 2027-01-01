@@ -1,7 +1,7 @@
 // Touch and pen samples, as the host reads them of WM_POINTER messages, to
-// NucleusUI events.
+// BitmeadowUI events.
 
-import NucleusUI
+import BitmeadowUI
 import Testing
 import WindowsTranslation
 

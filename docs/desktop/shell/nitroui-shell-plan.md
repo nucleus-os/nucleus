@@ -9,13 +9,13 @@ waits for the result.
 ## Invariant
 
 Build the first-party shell primarily in React and TypeScript through
-NitroUI. NucleusUI remains its native Swift UI framework throughout.
+NitroUI. BitmeadowUI remains its native Swift UI framework throughout.
 React owns product composition, navigation, ordinary interactions and
-presentation state. Every NitroUI host view on Nucleus is backed by a
-native NucleusUI view, just as the other NitroUI hosts use their platform
+presentation state. Every NitroUI host view on Bitmeadow is backed by a
+native BitmeadowUI view, just as the other NitroUI hosts use their platform
 views. A React component can compose many views or none.
 
-Use Swift directly for specialized NucleusUI views where native ownership
+Use Swift directly for specialized BitmeadowUI views where native ownership
 improves interaction, latency or clarity. Expose them through typed Nitro
 properties, events and commands. A React launcher can compose a search
 field, filters and results around a Swift-authored live preview. React
@@ -134,7 +134,7 @@ Gate on equivalent semantics and the Phase 1 bounds. Exercise a Swift
 view composed through NitroUI beside React-authored controls. Verify
 layout under scale changes, focus traversal, accessibility order, gesture
 delivery and disposal during removal and remount. Reproduce failures in
-a Swift-only NucleusUI fixture and through NitroUI to locate the defect.
+a Swift-only BitmeadowUI fixture and through NitroUI to locate the defect.
 
 Extend React orchestration to notifications, quick settings, workspace
 presentation and output-specific surfaces. Keep specialized Swift views
@@ -159,7 +159,7 @@ predeclared performance bounds and demonstrated reuse in an independent
 application. A gain in one workload cannot excuse a failed requirement.
 
 On success, retire superseded Swift orchestration and duplicate views.
-Keep NucleusUI, specialized Swift components, trusted native UI and host
+Keep BitmeadowUI, specialized Swift components, trusted native UI and host
 mechanisms. Remove the qualification-only assembly. On failure, retain
 the current Swift-authored shell, remove the candidate and record the failed requirement
 and evidence needed to reopen it. Keep reusable behavioral tests.

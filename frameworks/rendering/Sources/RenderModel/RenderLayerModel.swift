@@ -1,6 +1,6 @@
 // Retained-layer geometry and per-node model/presentation state.
 
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 // MARK: - Geometry
 

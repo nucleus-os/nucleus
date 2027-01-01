@@ -30,18 +30,18 @@ import FoundationInternationalization
     }
 
     @Test func wallpaperDefaultsAndTildeUseTheExplicitHomeDirectory() {
-        let home = URL(fileURLWithPath: "/home/nucleus", isDirectory: true)
+        let home = URL(fileURLWithPath: "/home/bitmeadow", isDirectory: true)
 
         #expect(
             ShellFormatting.wallpaperPath(
                 configuredPath: nil,
                 homeDirectory: home
-            ) == "/home/nucleus/Pictures/Wallpapers/q2zr6juo2rch1.jpeg")
+            ) == "/home/bitmeadow/Pictures/Wallpapers/q2zr6juo2rch1.jpeg")
         #expect(
             ShellFormatting.wallpaperPath(
                 configuredPath: "~/Pictures/custom.png",
                 homeDirectory: home
-            ) == "/home/nucleus/Pictures/custom.png")
+            ) == "/home/bitmeadow/Pictures/custom.png")
         #expect(
             ShellFormatting.wallpaperPath(
                 configuredPath: "/srv/wallpapers/custom.png",

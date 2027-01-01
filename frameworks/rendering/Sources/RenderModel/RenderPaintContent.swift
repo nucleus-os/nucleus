@@ -7,8 +7,8 @@
 // — it works in a headless bring-up where no Graphite recorder exists.
 // Refcounted: registered at 1, evicted at 0.
 
-package import NucleusGraphics
-internal import NucleusSynchronization
+package import BitmeadowGraphics
+internal import BitmeadowSynchronization
 
 extension PaintCommand {
     /// How near its drawing's far edge a command's has to be, in the command's

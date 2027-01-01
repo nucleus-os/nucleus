@@ -1,9 +1,9 @@
-import NucleusAnimation
-import NucleusGeometry
+import BitmeadowAnimation
+import BitmeadowGeometry
 @testable import RenderModel
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 /// Views whose properties follow other views in the renderer.
 @MainActor

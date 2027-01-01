@@ -8,17 +8,17 @@ Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
 
 ## Invariant
 
-Swift and React compose the same native NucleusUI controls. Each parent
+Swift and React compose the same native BitmeadowUI controls. Each parent
 owns one ordered set of children. Each connected layout root owns solver
 state and applies frames for its participating views. An application can
-use NucleusUI alone without linking Hermes, React or Nitro. Only the
+use BitmeadowUI alone without linking Hermes, React or Nitro. Only the
 host adapter knows how React reached a view.
 
 Use the [upstream review baseline](nitro-ui-upstream-compatibility-plan.md)
 to distinguish behavior that must match from implementation details that
-Nucleus owns. Upstream's [host configuration](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-renderer/src/NitroRendererHostConfig.ts)
+Bitmeadow owns. Upstream's [host configuration](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-renderer/src/NitroRendererHostConfig.ts)
 changes native children and layout children separately. Its [Swift layout node](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-renderer/Sources/NitroUIRenderer/LayoutNode.swift)
-belongs to a hybrid object. NucleusUI must also support a view created,
+belongs to a hybrid object. BitmeadowUI must also support a view created,
 moved and destroyed entirely from Swift.
 
 Every phase that adds a binding follows the [boundary rules](../../architecture/bitmeadow-runtime-architecture.md#memory-safety-at-external-boundaries).
@@ -39,13 +39,13 @@ separately.
 
 ## Phase 1 — Establish native ownership
 
-The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+The [retained host](../../../frameworks/ui/Sources/BitmeadowUI/ViewLayout.swift)
 passed the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
 with root-owned solver state. Repeat the [lifetime cases](../ui/native-layout-qualification.md#replay-and-attribution)
 when binding the provider. Exercise mixed slots, reentrant edits and
 destruction during measurement. Bind foreign
 handles to checked view identities. Keep storage slots and indices
-private to NucleusUI even when a view moves between roots.
+private to BitmeadowUI even when a view moves between roots.
 
 One main-actor operation validates the parent, index, cycle freedom and root
 ownership before changing native order. Reordering preserves identity.
@@ -77,7 +77,7 @@ interface on the NitroUI side of the boundary.
 
 Upstream [resolves a numeric layout handle](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-renderer/src/getViewLayoutNode.ts).
 Expose an opaque identity with an exactly representable generation on
-Nucleus. Resolve it inside the native adapter against the live owner,
+Bitmeadow. Resolve it inside the native adapter against the live owner,
 runtime, attachment and actor before access. Never expose a dereferenceable
 address or give JavaScript ownership of layout state. Apply the checks to
 every generated entry point that accepts or returns a node. Scope native
@@ -164,5 +164,5 @@ collection for correctness.
 
 Gate on an independently authored native view and an embedded React root
 using only documented SDK capabilities. Transfer durable rules to the
-[NucleusUI contract](../ui/bitmeadow-ui-api-contract.md) and SDK documentation.
+[BitmeadowUI contract](../ui/bitmeadow-ui-api-contract.md) and SDK documentation.
 Keep the cases in the upstream compatibility suite.

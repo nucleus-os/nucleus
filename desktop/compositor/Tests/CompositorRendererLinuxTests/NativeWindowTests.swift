@@ -5,10 +5,10 @@ import FrameExecution
 import FramePlanningTestSupport
 import Gbm
 import Glibc
-import NucleusDmaBuf
-import NucleusGraphics
-internal import NucleusRendering
-import NucleusTypography
+import BitmeadowDmaBuf
+import BitmeadowGraphics
+internal import BitmeadowRendering
+import BitmeadowTypography
 import PaintingVulkan
 import RenderModel
 import SkiaGraphiteBridge
@@ -117,7 +117,7 @@ import WindowClientRender
         func warmup() -> @Sendable () -> Int { { 0 } }
 
         var kept: any FrameKeeper { composer.kept }
-        func upload(_ raster: nucleus.skia.RasterImage) -> MadeImage<SampledImage> {
+        func upload(_ raster: bitmeadow.skia.RasterImage) -> MadeImage<SampledImage> {
             composer.upload(raster)
         }
         func makeKept(_ format: CompositionFormat) -> MadeImage<AnyObject> {
@@ -268,14 +268,14 @@ import WindowClientRender
 
         /// Lend its view another buffer, left of `color` and right of black,
         /// whose drawing it has to wait for.
-        func lend(_ color: nucleus.skia.Color, named name: String) throws {
+        func lend(_ color: bitmeadow.skia.Color, named name: String) throws {
             let buffer = try requireValue(
                 ScanoutBuffer.allocate(
                     gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
                     modifiers: node.renderableAdvertisedModifiers(images),
                     usage: .renderableOnly, device: core.gpu.device, keepDmaBufFdForKms: true),
                 "no buffer for the view")
-            var black = nucleus.skia.Color()
+            var black = bitmeadow.skia.Color()
             black.a = 1
             let ready = try ExternalImageDmaBufTests().paint(
                 buffer, width: 32, height: 32, color: color, right: black, core: core)
@@ -654,8 +654,8 @@ import WindowClientRender
         return (count, largest, first)
     }
 
-    private static func color(_ r: Float, _ g: Float, _ b: Float) -> nucleus.skia.Color {
-        nucleus.skia.Color(r: r, g: g, b: b, a: 1)
+    private static func color(_ r: Float, _ g: Float, _ b: Float) -> bitmeadow.skia.Color {
+        bitmeadow.skia.Color(r: r, g: g, b: b, a: 1)
     }
 
     /// The same edits reach two windows, one of which gets new buffers for each

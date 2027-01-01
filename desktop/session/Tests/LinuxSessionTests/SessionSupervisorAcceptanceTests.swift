@@ -2,9 +2,9 @@ import Foundation
 import Glibc
 import DesktopControlClient
 import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import IPCTransport
-import NucleusSessionProtocol
+import BitmeadowSessionProtocol
 import Testing
 
 /// A session that `nucomp session` runs with fixture children, in a
@@ -32,7 +32,7 @@ private final class SupervisorFixture {
         // under the runner's per-test temporary directory.
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("session-\(UUID().uuidString)")
-        for path in ["home", "state/config/nucleus"] {
+        for path in ["home", "state/config/bitmeadow"] {
             try FileManager.default.createDirectory(
                 at: directory.appendingPathComponent(path),
                 withIntermediateDirectories: true)
@@ -64,14 +64,14 @@ private final class SupervisorFixture {
                 "--", child.path,
             ]
         var environment = ProcessInfo.processInfo.environment
-        environment["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
-        environment["NUCLEUS_SESSION_FIXTURE_COMPOSITOR_MODE"] = compositorMode
-        environment["NUCLEUS_SESSION_FIXTURE_SHELL_MODE"] = shellMode
-        environment["NUCLEUS_SESSION_FIXTURE_COMMAND"] = controlCLI.path
+        environment["BITMEADOW_SESSION_FIXTURE_DIRECTORY"] = directory.path
+        environment["BITMEADOW_SESSION_FIXTURE_COMPOSITOR_MODE"] = compositorMode
+        environment["BITMEADOW_SESSION_FIXTURE_SHELL_MODE"] = shellMode
+        environment["BITMEADOW_SESSION_FIXTURE_COMMAND"] = controlCLI.path
         environment["XDG_RUNTIME_DIR"] = directory.path
         environment["HOME"] = directory.appendingPathComponent("home").path
-        environment["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
-        environment["NUCLEUS_SESSION_ID"] = sessionID
+        environment["BITMEADOW_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
+        environment["BITMEADOW_SESSION_ID"] = sessionID
         process.environment = environment
         let log = directory.appendingPathComponent("supervisor.log")
         _ = FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -89,7 +89,7 @@ private final class SupervisorFixture {
 
     var controlSocketPath: String {
         directory
-            .appendingPathComponent("nucleus-\(sessionID)")
+            .appendingPathComponent("bitmeadow-\(sessionID)")
             .appendingPathComponent("control.sock").path
     }
 
@@ -195,7 +195,7 @@ private final class SupervisorFixture {
     /// Replace the session's configuration document, as an editor saves it.
     func writeConfiguration(_ source: String) throws {
         try Data(source.utf8).write(
-            to: directory.appendingPathComponent("state/config/nucleus/config.json"),
+            to: directory.appendingPathComponent("state/config/bitmeadow/config.json"),
             options: .atomic)
     }
 
@@ -234,7 +234,7 @@ private final class SupervisorFixture {
         process.executableURL = controlCLI
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["NUCLEUS_CONTROL_SOCKET"] = controlSocketPath
+        environment["BITMEADOW_CONTROL_SOCKET"] = controlSocketPath
         process.environment = environment
         let output = Pipe()
         let errors = Pipe()
@@ -318,7 +318,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             enableVulkanValidation: true,
             displayDevicePaths: ["/dev/dri/card7", "/dev/dri/card8"],
             renderDevicePath: "/dev/dri/renderD129",
-            seat: "seat-nucleus-test",
+            seat: "seat-bitmeadow-test",
             wallpaperPath: "/tmp/acceptance-wallpaper.jpeg")
         let fixture = try SupervisorFixture(configuration: configuration)
         defer { fixture.remove() }
@@ -336,7 +336,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(status?["milestone"] == "shellReady" && status?["role"] == "shell")
         // Each role runs in its own leaf of the session's cgroup.
         let cgroup = try #require(status?["cgroup"])
-        #expect(cgroup.hasSuffix("/nucleus-session-\(fixture.sessionID)"))
+        #expect(cgroup.hasSuffix("/bitmeadow-session-\(fixture.sessionID)"))
         for role in ["compositor", "shell"] {
             let membership = try String(
                 contentsOfFile: "/proc/\(try fixture.processID(role))/cgroup", encoding: .utf8)
@@ -376,7 +376,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(version.configurationService.available)
         #expect(
             version.configurationService.version
-                == "nucleus-configuration-schema 1")
+                == "bitmeadow-configuration-schema 1")
         #expect(version.renderServer.version == "fixture-render-server 1")
         guard
             case .configuration(let current) =
@@ -1065,10 +1065,10 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(fixture.waitForFile("shell-ready"))
         let log = fixture.path("launched.log").path
         let launched = try fixture.runCLI([
-            "msg", "launch", "--app-id", "org.nucleus.Test-Sleeper", "--env",
-            "NUCLEUS_TEST_MARK=marked",
+            "msg", "launch", "--app-id", "cloud.bitmeadow.Test-Sleeper", "--env",
+            "BITMEADOW_TEST_MARK=marked",
             "--log", log, "--", "sh", "-c",
-            "echo \"$NUCLEUS_SESSION_ID $NUCLEUS_TEST_MARK\"; exec sleep 600",
+            "echo \"$BITMEADOW_SESSION_ID $BITMEADOW_TEST_MARK\"; exec sleep 600",
         ])
         #expect(launched.status == 0, "\(launched.stderr)")
         let fields = launched.stdout.split(whereSeparator: \.isWhitespace)
@@ -1076,7 +1076,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let unit = String(fields[0])
         let processID = try #require(pid_t(fields[1]))
         try #require(processID > 0, "the sleeper must still be running: \(launched.stdout)")
-        #expect(unit.hasPrefix("app-nucleus-org.nucleus.Test\\x2dSleeper@"))
+        #expect(unit.hasPrefix("app-bitmeadow-cloud.bitmeadow.Test\\x2dSleeper@"))
         #expect(unit.hasSuffix(".service"))
         let membership = try String(contentsOfFile: "/proc/\(processID)/cgroup", encoding: .utf8)
         #expect(membership.hasSuffix("/app-graphical.slice/\(unit)\n"), "\(membership)")
@@ -1119,7 +1119,8 @@ private func processIsGone(_ processID: pid_t) -> Bool {
 
         // The executable passes path lookup. Only execve discovers the missing interpreter.
         let script = fixture.path("broken-script")
-        try "#!/no-such-nucleus-interpreter\n".write(to: script, atomically: false, encoding: .utf8)
+        try "#!/no-such-bitmeadow-interpreter\n".write(
+            to: script, atomically: false, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
         let failed = try fixture.runCLI(["msg", "launch", script.path])
         #expect(failed.status != 0)
@@ -1132,7 +1133,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let process = try fixture.launch()
         defer { stop(process) }
         #expect(fixture.waitForFile("shell-ready"))
-        let missing = try fixture.runCLI(["msg", "launch", "nucleus-no-such-program"])
+        let missing = try fixture.runCLI(["msg", "launch", "bitmeadow-no-such-program"])
         #expect(missing.status != 0)
         #expect(missing.stderr.contains("is not on the session's PATH"), "\(missing.stderr)")
     }
@@ -1146,7 +1147,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let process = try fixture.launch()
         defer { stop(process) }
         #expect(fixture.waitForFile("shell-ready"))
-        let runtime = fixture.path("nucleus-\(fixture.sessionID)").path
+        let runtime = fixture.path("bitmeadow-\(fixture.sessionID)").path
         let accessibilityBus = "unix:path=\(runtime)/at-spi-bus"
 
         let address = try busctl([
@@ -1184,7 +1185,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let process = try fixture.launch()
         defer { stop(process) }
         #expect(fixture.waitForFile("shell-ready"))
-        let runtime = fixture.path("nucleus-\(fixture.sessionID)")
+        let runtime = fixture.path("bitmeadow-\(fixture.sessionID)")
         #expect(FileManager.default.fileExists(atPath: runtime.appendingPathComponent("bus").path))
 
         _ = kill(try fixture.announcedProcessID(after: "session bus ready pid="), SIGKILL)
@@ -1203,7 +1204,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let process = try fixture.launch()
         defer { stop(process) }
         try #require(fixture.waitForFile("shell-ready"))
-        let runtime = fixture.path("nucleus-\(fixture.sessionID)")
+        let runtime = fixture.path("bitmeadow-\(fixture.sessionID)")
         try FileManager.default.createDirectory(
             at: runtime.appendingPathComponent("doc"), withIntermediateDirectories: false)
         _ = kill(process.processIdentifier, SIGTERM)

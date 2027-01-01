@@ -3854,8 +3854,8 @@
       "digest": "sha256:5513c9b01424e163dacf2007ebff9b1412ed7f4234ccbc9a4ef534cf0c4123b3"
     },
     "environment.runtime": {
-      "pins": "20c87dbbc8c6d17696adafd176369e2c3cb09099e5a716ab4a8bed22cfa9907e",
-      "digest": "sha256:76044ee41437253d1ede2ed66708e0d6755b71d40e935994e7ae6b23ce1db0a9"
+      "pins": "6a87d0fb5704260dbd15acc3eb13f71ff2fc01d7f0360d9aa5b6114492847e9b",
+      "digest": "sha256:554ed429e6354a56ade141dda73c852ea575d7c880abc22f727e89433b246e52"
     },
     "environment.swift": {
       "pins": "500bff695d8785218dc76f652c7e4b332b40f938d2419d3727befb5504c06dd9",

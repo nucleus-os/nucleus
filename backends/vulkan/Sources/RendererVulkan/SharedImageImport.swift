@@ -1,12 +1,12 @@
 // Images and timelines an application's own Vulkan device shares, as a window
 // on Vulkan takes them.
 #if os(Windows)
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 package import Vulkan
 import VulkanC
 
 private func reportImport(_ failure: String) {
-    NucleusLogger(subsystem: "shared-image").error(failure)
+    BitmeadowLogger(subsystem: "shared-image").error(failure)
 }
 
 /// A timeline an application's device signals, as this device imported it.

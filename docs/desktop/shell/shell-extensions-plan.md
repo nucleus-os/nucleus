@@ -14,7 +14,7 @@ capability is one the user granted. A stalled or crashed extension cannot
 delay input, unlock or shutdown.
 
 Noctalia runs plugins as trusted Luau inside the shell with no permission
-model. Nucleus confines each extension independently.
+model. Bitmeadow confines each extension independently.
 
 An extension contributes entries of fixed kinds: a bar widget, a panel, a
 control center toggle, a launcher provider, a desktop widget, a layer
@@ -68,7 +68,7 @@ appearance, configuration and their own settings and state, notifications,
 the clipboard, media, system statistics, outputs and the focused output,
 shell commands, idle watches, audio spectrum, network requests, and
 launching a process through the session. Provide a declarative view set
-that maps onto NucleusUI: layout, text, glyph, image, button, toggle,
+that maps onto BitmeadowUI: layout, text, glyph, image, button, toggle,
 slider, select, input, progress, graph, and drag and drop.
 
 Grant individual operations. A panel grant confers no authority to

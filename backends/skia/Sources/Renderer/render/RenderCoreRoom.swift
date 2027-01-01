@@ -1,5 +1,5 @@
 internal import FrameExecution
-internal import NucleusRendering
+internal import BitmeadowRendering
 
 extension RenderCore {
     // MARK: - Room

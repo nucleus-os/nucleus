@@ -1,10 +1,10 @@
 #if os(macOS)
 import MacHost
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import Testing
 
-/// AppKit event values translate into NucleusUI events with no window server:
+/// AppKit event values translate into BitmeadowUI events with no window server:
 /// each test feeds the values the view reads from an `NSEvent`.
 @Suite struct MacInputTranslationTests {
     @Test @MainActor func editorAndVirtualListShareKeyboardFocus() throws {

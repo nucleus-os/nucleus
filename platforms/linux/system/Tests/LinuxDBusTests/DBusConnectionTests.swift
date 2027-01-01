@@ -77,7 +77,7 @@ private final class InjectedDBusEventLoop {
     /// a bus that does not exist, so reading the wrong one fails.
     @Test(arguments: [DBusBus.session, .system])
     func aConnectionOpensTheBusItsEnvironmentNames(kind: DBusBus) throws {
-        let absent = "unix:path=/nonexistent/nucleus-bus"
+        let absent = "unix:path=/nonexistent/bitmeadow-bus"
         let variables = [
             "DBUS_SESSION_BUS_ADDRESS": kind == .session ? bus.address : absent,
             "DBUS_SYSTEM_BUS_ADDRESS": kind == .system ? bus.address : absent,
@@ -240,8 +240,8 @@ private final class InjectedDBusEventLoop {
         let connection = try bus.connect()
         do {
             try connection.call(
-                service: "org.nucleus.NoSuchService",
-                path: "/org/nucleus/Nothing",
+                service: "cloud.bitmeadow.NoSuchService",
+                path: "/cloud/bitmeadow/Nothing",
                 interface: "org.freedesktop.DBus.Peer",
                 member: "Ping")
             Issue.record("a call to an absent service should not succeed")
@@ -267,9 +267,9 @@ private final class InjectedDBusEventLoop {
         let connection = try bus.connect()
         do {
             _ = try connection.propertyString(
-                service: "org.nucleus.NoSuchService",
-                path: "/org/nucleus/Nothing",
-                interface: "org.nucleus.Nothing",
+                service: "cloud.bitmeadow.NoSuchService",
+                path: "/cloud/bitmeadow/Nothing",
+                interface: "cloud.bitmeadow.Nothing",
                 member: "Anything")
             Issue.record("a call to an absent service should not succeed")
         } catch {
@@ -283,8 +283,8 @@ private final class InjectedDBusEventLoop {
         let client = try bus.connect()
         let server = try bus.open()
         let service = try #require(server.uniqueName)
-        let path = "/org/nucleus/TestPortal"
-        let interface = "org.nucleus.TestPortal.Settings"
+        let path = "/cloud/bitmeadow/TestPortal"
+        let interface = "cloud.bitmeadow.TestPortal.Settings"
         let registration = try server.registerFallback(path: path) { message in
             guard message.interface == interface,
                 message.member == "ReadOne",
@@ -347,7 +347,7 @@ private final class InjectedDBusEventLoop {
         let client = try bus.connect()
         let server = try bus.open()
         let service = try #require(server.uniqueName)
-        let path = "/org/nucleus/TestPortalCancellation"
+        let path = "/cloud/bitmeadow/TestPortalCancellation"
         let registration = try server.registerFallback(path: path) { message in
             guard message.readString() != nil, message.readString() != nil else {
                 return message.replyError(
@@ -362,7 +362,7 @@ private final class InjectedDBusEventLoop {
         let request = try client.readDesktopPortalSettings(
             service: service,
             path: path,
-            interface: "org.nucleus.TestPortal.Settings"
+            interface: "cloud.bitmeadow.TestPortal.Settings"
         ) { _ in completed = true }
         request.cancel()
         request.cancel()
@@ -425,7 +425,7 @@ private final class InjectedDBusEventLoop {
         try #require(listener >= 0)
         defer { close(listener) }
         // An abstract name follows a zero byte and leaves no file behind.
-        let name = "nucleus-unanswering-bus-\(getpid())"
+        let name = "bitmeadow-unanswering-bus-\(getpid())"
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { path in
@@ -466,9 +466,9 @@ private final class InjectedDBusEventLoop {
         let server = try bus.open()
         let service = try #require(server.uniqueName)
         let entry = CChar(UInt8(ascii: "e"))
-        let path = "/org/nucleus/TestProperties"
+        let path = "/cloud/bitmeadow/TestProperties"
         let registration = try server.registerFallback(path: path) { message in
-            guard message.member == "GetAll", message.readString() == "org.nucleus.Test" else {
+            guard message.member == "GetAll", message.readString() == "cloud.bitmeadow.Test" else {
                 return message.replyError(
                     name: "org.freedesktop.DBus.Error.InvalidArgs",
                     message: "invalid fixture call")
@@ -498,7 +498,7 @@ private final class InjectedDBusEventLoop {
 
         var properties: [String: DBusPropertyValue]?
         try client.readProperties(
-            service: service, path: path, interface: "org.nucleus.Test"
+            service: service, path: path, interface: "cloud.bitmeadow.Test"
         ) { properties = try? $0.get() }
         #expect(properties == nil, "queueing the read never waits for its reply")
         for _ in 0..<100 where properties == nil {

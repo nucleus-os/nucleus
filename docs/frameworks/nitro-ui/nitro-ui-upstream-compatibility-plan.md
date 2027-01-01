@@ -33,9 +33,9 @@ and compiler settings in the relevant Collider identities.
 | Bundler | [nitro-ui-bundler 0.6.1](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/bundler/package.json), Rolldown 1.3.4 and oxc-transform-react 0.156.0. |
 | Layout and FFI | The same workspace supplies nitro-ui-layout, nitro-ffigen and both providers. The [native controls](../ui/native-layout-qualification.md#run-the-controls) pin Lynx and Yoga to their respective gitlinks. |
 | Hermes | [563b73fc8684](https://github.com/facebook/hermes/tree/563b73fc868409b3b59ca77278b9fad963e507aa) for the VM and both compilers. The [upstream compiler packages](https://registry.npmjs.org/nitro-hermes/0.6.1) identify the host build with suffix `bd8fa4c217e528a82`. |
-| Worklets | Use [worklets-0.14.2](https://github.com/software-mansion/react-native-reanimated/tree/6c7e2200c53eee9a018fd3f66ff0885a81b81b25/packages/react-native-worklets) as the base for the separate host port. NitroUI's lockfile omits Worklets. Its upstream package requires React Native and Metro. Verify the Nucleus installation entry point and Rolldown plugin in [platform Phase 8](nitro-ui-platform-plan.md#phase-8--run-javascript-off-the-main-actor-with-worklets). |
+| Worklets | Use [worklets-0.14.2](https://github.com/software-mansion/react-native-reanimated/tree/6c7e2200c53eee9a018fd3f66ff0885a81b81b25/packages/react-native-worklets) as the base for the separate host port. NitroUI's lockfile omits Worklets. Its upstream package requires React Native and Metro. Verify the Bitmeadow installation entry point and Rolldown plugin in [platform Phase 8](nitro-ui-platform-plan.md#phase-8--run-javascript-off-the-main-actor-with-worklets). |
 
-The layout controls build upstream source directly. Nucleus adds an
+The layout controls build upstream source directly. Bitmeadow adds an
 external driver and forces the missing `stdint.h` include for the Lynx
 Linux build. Drop that compile flag when the pinned headers build on their
 own. No upstream source or generated binding has a local patch.
@@ -49,7 +49,7 @@ proposed extension before changing the spec.
 | --- | --- |
 | Behavior common to all supported hosts | Portable spec with consistent semantics and conformance cases |
 | Device-dependent input or desktop behavior | Discoverable capability with defined absence and supported-host tests |
-| Nucleus window services or product integration | SDK module or owning application adapter |
+| Bitmeadow window services or product integration | SDK module or owning application adapter |
 | Layout handle validation and ownership | Narrow host adapter with generated FFI tests |
 
 **Gate passed for the platform base.** On 2026-12-16 the
@@ -64,7 +64,7 @@ execution and the ports of the other components retain their platform gates.
 ## Phase 2 — Compare observable behavior
 
 Use the upstream harness and shared application fixtures. Compare upstream
-reference results from supported hosts with macOS and Linux Nucleus hosts
+reference results from supported hosts with macOS and Linux Bitmeadow hosts
 under matched logical sizes, fonts, scale, locale and input. Record the
 reference revision, host and comparison tolerance. Require exact identity,
 ordering and callback counts. Document platform-specific text metrics,
@@ -74,11 +74,11 @@ Exercise component construction, prop reset, child order, text handling,
 measurement, visibility, reparenting, portal sizing, application registration
 and teardown. Include the [native integration](nitro-ui-native-integration-plan.md)
 ownership cases. Run equivalent Swift and React scenarios against the same
-NucleusUI implementation to separate native defects from adapter defects.
+BitmeadowUI implementation to separate native defects from adapter defects.
 Complete [native layout Phase 6](../ui/native-layout-plan.md) here.
 
 Gate on repeatable results and an explanation for every observed difference.
-An existing upstream limitation cannot waive a Nucleus safety requirement.
+An existing upstream limitation cannot waive a Bitmeadow safety requirement.
 
 ## Phase 3 — Qualify upgrades before adoption
 

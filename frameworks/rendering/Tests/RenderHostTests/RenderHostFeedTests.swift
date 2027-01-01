@@ -6,8 +6,8 @@
 
 import Layers
 import RenderModel
-import NucleusComposition
-import NucleusGraphics
+import BitmeadowComposition
+import BitmeadowGraphics
 import Testing
 
 @testable import RenderHost
@@ -207,7 +207,7 @@ import Testing
         var transaction = Layers.LayerTransaction(context: context)
         let layer = transaction.createLayer()
 
-        for keyPath in NucleusComposition.LayerAnimationKeyPath.allCases {
+        for keyPath in BitmeadowComposition.LayerAnimationKeyPath.allCases {
             let animation: Layers.Animation
             if keyPath == .transform {
                 animation = .transform(
@@ -227,7 +227,7 @@ import Testing
 
         let batch = try #require(sink.transactions.last)
         let lowered = RenderTransactionLowering.lower(batch)
-        let expected = NucleusComposition.LayerAnimationKeyPath.allCases.compactMap {
+        let expected = BitmeadowComposition.LayerAnimationKeyPath.allCases.compactMap {
             keyPath -> RenderModel.RenderAnimationKeyPath? in
             switch keyPath {
             case .none: nil
@@ -313,7 +313,7 @@ import Testing
 
         let border = Layers.BorderEdge(
             width: 3,
-            color: NucleusGraphics.Color(1, 0, 0, 1))
+            color: BitmeadowGraphics.Color(1, 0, 0, 1))
         var borderUpdate = Layers.LayerTransaction(context: context)
         try borderUpdate.setProperties(
             Layers.LayerPropertyUpdate(borderTop: border),
@@ -496,7 +496,7 @@ import Testing
         let popover = Layers.BackdropMaterial(
             material: .popover, blendingMode: .behindWindow, state: .active,
             appearance: .dark, cornerRadius: 18, opacity: 0.9,
-            tint: NucleusGraphics.Color(r: 0.1, g: 0.2, b: 0.3, a: 0.8))
+            tint: BitmeadowGraphics.Color(r: 0.1, g: 0.2, b: 0.3, a: 0.8))
         do {
             var t = Layers.LayerTransaction(context: ctx)
             let root = t.createLayer(
@@ -506,7 +506,7 @@ import Testing
                     opacity: 1, backdropMaterial: popover, backdropGroupID: 42,
                     shadow: Layers.Shadow(
                         blurRadius: 8, opacity: 0.5,
-                        color: NucleusGraphics.Color(0, 0, 0, 1))))
+                        color: BitmeadowGraphics.Color(0, 0, 0, 1))))
             try t.insert(root, into: nil, at: freshIndex())
             try t.commit()
 
@@ -619,7 +619,7 @@ import Testing
             try transaction.insert(layer, into: nil, at: freshIndex())
             let border = Layers.BorderEdge(
                 width: 2,
-                color: NucleusGraphics.Color(0.2, 0.4, 0.6, 0.8))
+                color: BitmeadowGraphics.Color(0.2, 0.4, 0.6, 0.8))
             try transaction.setProperties(
                 Layers.LayerPropertyUpdate(
                     foregroundVibrancy: .dark,
@@ -719,12 +719,12 @@ import Testing
         #expect(
             loweredShadow(
                 Layers.Shadow(
-                    opacity: 0, color: NucleusGraphics.Color(r: 0, g: 0, b: 0, a: 1)))
+                    opacity: 0, color: BitmeadowGraphics.Color(r: 0, g: 0, b: 0, a: 1)))
                 == .clear, "shadow-zero-alpha-clear")
         if case .set(let s)? = loweredShadow(
             Layers.Shadow(
-                blurRadius: 4, opacity: 0.5, color: NucleusGraphics.Color(r: 0, g: 0, b: 0, a: 1)))
-        {
+                blurRadius: 4, opacity: 0.5, color: BitmeadowGraphics.Color(r: 0, g: 0, b: 0, a: 1))
+        ) {
             #expect(s.blurRadius == 4 && s.color.a == 0.5, "shadow-set")
         } else {
             #expect(Bool(false), "shadow-set")

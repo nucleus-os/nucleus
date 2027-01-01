@@ -149,7 +149,7 @@ func reload(build framework.Build, module framework.Module) *task.Task {
 			}
 			args := []string{"-compile-module-from-interface",
 				"-target", macroot.Target, "-sdk", xcode.SDK, "-experimental-package-interface-load",
-				"-package-name", "Nucleus", "-module-name", module.Name,
+				"-package-name", "Bitmeadow", "-module-name", module.Name,
 				"-module-cache-path", cache}
 			for _, dep := range deps {
 				path := filepath.Join(root, dep)

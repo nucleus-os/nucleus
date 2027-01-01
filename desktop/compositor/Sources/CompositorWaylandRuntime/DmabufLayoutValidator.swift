@@ -26,7 +26,7 @@ enum DmabufLayoutError: Error, Equatable {
     case implicitModifier
 }
 
-/// Pure creation-time validation for the formats Nucleus advertises, each
+/// Pure creation-time validation for the formats Bitmeadow advertises, each
 /// plane at its own row size and height. Keeping this separate from FD
 /// ownership makes all rejection paths deterministic and behavior-testable
 /// without manufacturing kernel objects.

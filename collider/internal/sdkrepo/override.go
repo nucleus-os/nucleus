@@ -18,7 +18,7 @@ import (
 // case-insensitive name. The separate store also isolates Windows from Proton.
 func WindowsWorkspace(base, project, selection string) (string, string) {
 	key := sha256.Sum256([]byte(project + "\x00" + selection))
-	return filepath.Join(base, "nucleus", "w"), base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(key[:16])
+	return filepath.Join(base, "bitmeadow", "w"), base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(key[:16])
 }
 
 // SwiftPMPaths isolates the build, downloaded artifacts and trust state
@@ -39,7 +39,7 @@ func Mount(path, directory string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	local := filepath.Join(directory, "nucleus-sdk")
+	local := filepath.Join(directory, "bitmeadow-sdk")
 	if err := os.Rename(filepath.Join(directory, sdkformat.PackageDirectory), local); err != nil {
 		return "", err
 	}
@@ -50,7 +50,7 @@ func Mount(path, directory string) (string, error) {
 	}
 	var code strings.Builder
 	count := 0
-	code.WriteString("\nlet nucleusArchives: [String: (String, String)] = [\n")
+	code.WriteString("\nlet bitmeadowArchives: [String: (String, String)] = [\n")
 	for _, asset := range record.Assets {
 		if asset.Descriptor != "" {
 			continue
@@ -66,7 +66,7 @@ func Mount(path, directory string) (string, error) {
 	}
 	code.WriteString(`]
 for (index, target) in package.targets.enumerated() where target.type == .binary {
-    guard let url = target.url, let (file, checksum) = nucleusArchives[url], target.checksum == checksum else {
+    guard let url = target.url, let (file, checksum) = bitmeadowArchives[url], target.checksum == checksum else {
         fatalError("Missing or mismatched candidate archive for " + target.name)
     }
     package.targets[index] = .binaryTarget(name: target.name, path: file)
@@ -76,16 +76,16 @@ for (index, target) in package.targets.enumerated() where target.type == .binary
 }
 
 // Override evaluates the application's manifest in a scratch package.
-// Change only its direct Nucleus dependency before SwiftPM resolves it.
+// Change only its direct Bitmeadow dependency before SwiftPM resolves it.
 func Override(manifest []byte, local string) []byte {
 	return append(manifest, fmt.Appendf(nil, `
-let nucleusDependencies = package.dependencies.indices.filter { index in
+let bitmeadowDependencies = package.dependencies.indices.filter { index in
     guard case .sourceControl(_, let location, _) = package.dependencies[index].kind else { return false }
-    return ["https://github.com/nucleus-os/nucleus-sdk", "https://github.com/nucleus-os/nucleus-sdk.git"].contains(location)
+    return ["https://github.com/bitmeadowhq/bitmeadow-sdk", "https://github.com/bitmeadowhq/bitmeadow-sdk.git"].contains(location)
 }
-guard nucleusDependencies.count == 1 else {
-    fatalError("Expected one direct dependency on nucleus-os/nucleus-sdk")
+guard bitmeadowDependencies.count == 1 else {
+    fatalError("Expected one direct dependency on bitmeadowhq/bitmeadow-sdk")
 }
-package.dependencies[nucleusDependencies[0]] = .package(path: %s)
+package.dependencies[bitmeadowDependencies[0]] = .package(path: %s)
 `, strconv.Quote(filepath.ToSlash(local)))...)
 }

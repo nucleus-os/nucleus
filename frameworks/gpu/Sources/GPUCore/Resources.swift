@@ -6,7 +6,7 @@
 // the GPU may still read it therefore stays valid until then; there is no destroy call to
 // forget or to repeat.
 
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// One retired resource and the frame after whose completion it may be released.
 @frozen public struct RetiredResource: BitwiseCopyable, Sendable {

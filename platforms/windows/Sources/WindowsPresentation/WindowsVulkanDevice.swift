@@ -1,7 +1,7 @@
 #if os(Windows)
 import FrameExecution
-import NucleusDiagnostics
-import NucleusRendering
+import BitmeadowDiagnostics
+import BitmeadowRendering
 import PaintingVulkan
 import RenderModel
 import Renderer
@@ -19,10 +19,10 @@ final class WindowsVulkanDevice {
 
     /// An instance and how it judges which device presents to windows.
     private static func makeBootstrap() -> (VulkanBootstrap, VulkanPresentationQualification)? {
-        let log = NucleusLogger(subsystem: "windows-render")
+        let log = BitmeadowLogger(subsystem: "windows-render")
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus", pipelineCache: .user(), presentation: .swapchain)
+                applicationName: "Bitmeadow", pipelineCache: .user(), presentation: .swapchain)
         else {
             log.error("no Vulkan 1.3 instance with Win32 presentation")
             return nil
@@ -42,7 +42,7 @@ final class WindowsVulkanDevice {
                 resourceHost: resourceHost, asyncRenderWakeSink: wake,
                 makeComposer: { VulkanFrameComposer($0, $1) })
         else {
-            NucleusLogger(subsystem: "windows-render").error(
+            BitmeadowLogger(subsystem: "windows-render").error(
                 "no Vulkan device presents to Win32 windows and draws their frames")
             return nil
         }

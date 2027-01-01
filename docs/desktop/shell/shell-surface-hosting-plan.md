@@ -25,8 +25,8 @@ later.
 surface in separate extensions, each with its own layer surface. Nothing
 presents `BatteryPanel`, and `BarWidget.onActivateWidget` has no listener.
 The compositor serves `zwlr_layer_surface_v1.get_popup`, and the client
-stack's `NucleusDesktopPopup` parents a popup to an application window
-only. No shell surface can open one, so NucleusUI's `Menu`, `Popover` and
+stack's `BitmeadowDesktopPopup` parents a popup to an application window
+only. No shell surface can open one, so BitmeadowUI's `Menu`, `Popover` and
 `SelectControl` cannot open in the shell.
 The notification surface is destroyed and rebuilt on every change.
 
@@ -70,7 +70,7 @@ Phase 3.
 
 ## Phase 2 — Menus, popovers and tooltips
 
-Extend `NucleusDesktopPopup` to parent an ungrabbed popup to a layer
+Extend `BitmeadowDesktopPopup` to parent an ungrabbed popup to a layer
 surface with `get_popup` before the initial commit. Route `Menu`, `Popover`
 and `SelectControl` through the host. Use a popup when the parent's keyboard
 policy suffices. Use the Phase 1 layer role for independent focus, including

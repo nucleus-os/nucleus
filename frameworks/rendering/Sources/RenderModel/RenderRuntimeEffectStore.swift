@@ -11,7 +11,7 @@
 // every frame, while the program does not. Caching the compiled program behind
 // a handle is the whole point of this store.
 
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 
 /// A registered SkSL program source.
 package struct RuntimeEffectSource: Equatable, Sendable {

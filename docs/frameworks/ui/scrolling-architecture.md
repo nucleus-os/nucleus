@@ -33,7 +33,7 @@ AppKit calls this responsive scrolling. Its [10.9 release notes](https://develop
 and [WWDC 2013 session 215](https://nonstrict.eu/wwdcindex/wwdc2013/215/)
 (an unofficial transcript) describe it:
 
-| Behavior | AppKit | Nucleus |
+| Behavior | AppKit | Bitmeadow |
 | --- | --- | --- |
 | First event | Hit tested on the main thread | Same |
 | Later events of the gesture | Captured privately and handled on a background thread until the gesture and its animation end. A consecutive gesture continues the session without a hit test | The same on Linux. Elsewhere each goes through the UI |
@@ -82,8 +82,8 @@ One portable value type holds a session's state: phase, anchor offset,
 velocity, limits, elasticity, snapping targets and prepared range. It has
 two operations, feed an event and evaluate at a time. It reads no clock and
 knows no view, so the UI, the renderer and tests run the same code.
-[`ScrollEngine`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollEngine.swift)
-holds one axis and [`ScrollPath`](../../../frameworks/animation/Sources/NucleusAnimation/ScrollPath.swift)
+[`ScrollEngine`](../../../frameworks/animation/Sources/BitmeadowAnimation/ScrollEngine.swift)
+holds one axis and [`ScrollPath`](../../../frameworks/animation/Sources/BitmeadowAnimation/ScrollPath.swift)
 its motion as a function of time.
 
 - **Tracking** adds each event's distance. Past an elastic edge the content
@@ -214,10 +214,10 @@ backlog. The final offset always arrives.
 
 ### Tracking sessions
 
-A [`ScrollSession`](../../../frameworks/ui/Sources/NucleusUI/ScrollSession.swift)
+A [`ScrollSession`](../../../frameworks/ui/Sources/BitmeadowUI/ScrollSession.swift)
 holds the scroll engines of both axes behind one lock. Input feeds it on one
 thread, the renderer samples it on another, and the UI takes in its state.
-The class is internal to NucleusUI. Input sees only `ScrollInput` and the
+The class is internal to BitmeadowUI. Input sees only `ScrollInput` and the
 renderer only `ScrollOffsetSource`, two protocols beside the engine.
 
 - **Hand-over.** `ScrollView` offers a trackpad gesture once it scrolls, and a
@@ -225,7 +225,7 @@ renderer only `ScrollOffsetSource`, two protocols beside the engine.
   scene hands it over after dispatching the input received so far. A second
   finger returns the gesture to the UI, which goes on from where the session
   left it. A pan recognizer with an `action` keeps its gesture.
-- **Order.** [`ScrollGestureRoute`](../../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/ScrollGestureRoute.swift)
+- **Order.** [`ScrollGestureRoute`](../../../platforms/linux/window-client/Sources/BitmeadowWindowClientWayland/ScrollGestureRoute.swift)
   sees every pointer, touch and hold message on the connection's thread. It
   numbers those it lets through to the UI. A grant takes over right after the
   last one the UI handled, so messages in between go to the session alone.

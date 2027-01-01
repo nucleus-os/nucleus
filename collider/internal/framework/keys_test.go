@@ -482,7 +482,7 @@ func TestInvalidationMatrix(t *testing.T) {
 			// given, and a task's key holds what it was given.
 			name: "planner, catalog, and declaration sources",
 			change: func(f *fixture) {
-				for _, path := range []string{"internal/plan/plan.go", "internal/catalog/catalog.go", "internal/modules/nucleus.go", "internal/modules/packages.go", "cmd/collider/main.go"} {
+				for _, path := range []string{"internal/plan/plan.go", "internal/catalog/catalog.go", "internal/modules/bitmeadow.go", "internal/modules/packages.go", "cmd/collider/main.go"} {
 					f.edit(filepath.Join("collider", path), "\n// Edited.\n")
 				}
 			},

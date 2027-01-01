@@ -4,7 +4,7 @@
 
 - Use `Edit` for existing files and `Write` for new files. Prefer targeted
   edits over whole-file replacement.
-- The repository's `nucleus-lsp` plugin starts SourceKit-LSP for Swift, C, and
+- The repository's `bitmeadow-lsp` plugin starts SourceKit-LSP for Swift, C, and
   C++ and gopls for Collider's Go. Use the `LSP` tool for symbols:
   definitions, references, callers, implementations, and types on hover.
   When it is deferred, load it with `ToolSearch("select:LSP")` before the

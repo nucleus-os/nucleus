@@ -4,7 +4,7 @@
 
 import Glibc
 import CompositorDrmC
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Drm
 
 enum DrmDeviceEnumerator {
@@ -140,7 +140,7 @@ enum DrmDeviceEnumerator {
     }
 }
 
-private let discoveryLog = NucleusLogger(subsystem: "drm-discover")
+private let discoveryLog = BitmeadowLogger(subsystem: "drm-discover")
 
 /// Resolve canonical device paths and reject invalid choices before
 /// opening the seat. This step makes no connector queries.

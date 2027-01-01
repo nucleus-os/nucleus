@@ -2,7 +2,7 @@
 
 ## Invariant
 
-Nucleus's Swift is a set of frameworks in a strict layer order, structured as
+Bitmeadow's Swift is a set of frameworks in a strict layer order, structured as
 Apple structures macOS: each framework builds on its own against the
 frameworks below it, and an explicit set of public frameworks forms the contract
 that applications, engine users, and third-party developers build against.
@@ -38,7 +38,7 @@ that applications, engine users, and third-party developers build against.
   Toolchains built without assertions skip that check, so Windows is the
   first to report it.
 - **Native package boundaries.** Every native framework compiles with
-  `-package-name Nucleus`, and clients inside the package compile against
+  `-package-name Bitmeadow`, and clients inside the package compile against
   binary modules, never interfaces. What a build ships decides which
   boundaries stay resilient.
   - Release, debug and sanitizer configurations compile every framework with
@@ -79,13 +79,13 @@ that applications, engine users, and third-party developers build against.
   framework once as a product holding its interfaces, its binary modules for
   the pinned compiler, and its target link inputs, and every machine fetches it
   by key. CI and developers compile only the frameworks a change touches.
-- **Collider builds Nucleus.** Collider declares every module in Go: its
+- **Collider builds Bitmeadow.** Collider declares every module in Go: its
   sources, C and C++ modules, settings, platforms, imports, system
   libraries, resources, executables, tests, and benchmarks. Collider drives
   `swiftc` and `clang` from those declarations and checks that a module
   imports only modules below it and that a public framework's interface imports
-  only public frameworks. No SwiftPM manifest describes Nucleus's own build;
-  SwiftPM remains only where others consume Nucleus, through the SDK's
+  only public frameworks. No SwiftPM manifest describes Bitmeadow's own build;
+  SwiftPM remains only where others consume Bitmeadow, through the SDK's
   package, which Collider generates from the same declarations.
 - **Third-party packages are frameworks too.** BinaryParsing,
   swift-collections, swift-system, ArgumentParser, and swift-java build from
@@ -93,22 +93,22 @@ that applications, engine users, and third-party developers build against.
   need across a pin; a client's compile is keyed by their binary modules.
 - **Native dynamic frameworks.** Each native framework is a shared library. Third-party
   static archives link into the framework that wraps them: Skia links once
-  into the `NucleusSkia` library, which every Skia client links.
+  into the `BitmeadowSkia` library, which every Skia client links.
 - **Distribution follows the platform.**
   - The SDK ships the public `.swiftinterface` files with one static archive
     of every module's `sdk` build for [macOS](../distribution/swift-sdk-distribution.md#macos-sdk)
     and for [Linux](../distribution/swift-sdk-distribution.md#linux-sdk), a remote
     `binaryTarget` in the SDK's package: an application compiles none of
-    Nucleus and links it into its program.
+    Bitmeadow and links it into its program.
   - Linux development prefixes include public interfaces beside the
     libraries the session and shell load. Independently installed
     applications resolve their own [SDK dependencies](../distribution/swift-sdk-distribution.md#runtime-compatibility).
-  - GPU consumers build against `NucleusGPU`.
+  - GPU consumers build against `BitmeadowGPU`.
     Engine-specific code stays outside the platform SDK.
-  - The [layout solver](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutSolver.swift)
-    is internal to NucleusUI. Each view owns its style. Each connected
-    root owns a [store](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutStore.swift)
-    with one noncopyable [tree](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutTree.swift)
+  - The [layout solver](../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutSolver.swift)
+    is internal to BitmeadowUI. Each view owns its style. Each connected
+    root owns a [store](../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutStore.swift)
+    with one noncopyable [tree](../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutTree.swift)
     of everything layout derives: compiled styles, answers, containers
     and published geometry, in parallel arrays indexed by a node's slot.
     Keep native order authoritative. Leave manual children and scroll
@@ -120,11 +120,11 @@ that applications, engine users, and third-party developers build against.
     from a whole tree, and a
     callback sees the results of the last pass until this one ends.
     Construction records only links and views. The first
-    [pass](../../frameworks/ui/Sources/NucleusUI/Layout/LayoutPass.swift)
+    [pass](../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutPass.swift)
     compiles every style, container and cache at once with the storage
     they need. Later edits update one node. Compact, keeping order and
     generations, once three quarters of the slots are vacant.
-    The parent makes an [offer](../../frameworks/ui/Sources/NucleusUI/Layout/Offer.swift)
+    The parent makes an [offer](../../frameworks/ui/Sources/BitmeadowUI/Layout/Offer.swift)
     and the child answers with a size and baselines. Resolve percentages
     and limits before the offer reaches the child. A node keeps the
     answer it was placed with, its latest answer and the last answer to
@@ -137,7 +137,7 @@ that applications, engine users, and third-party developers build against.
     Recursion is bounded. A deeper question unwinds without storing
     anything, is answered from the bottom of the stack and is then found
     in the cache.
-    [Flex](../../frameworks/ui/Sources/NucleusUI/Layout/Flex.swift) lines
+    [Flex](../../frameworks/ui/Sources/BitmeadowUI/Layout/Flex.swift) lines
     keep their items, running totals and runs between passes. Resume at
     the first changed item when no item shares space. Otherwise share
     again without asking unaffected children. Break wrapped runs from
@@ -145,7 +145,7 @@ that applications, engine users, and third-party developers build against.
     place only runs that moved. Offer a definite cross size to stretched
     children from the start. Share the space left over by freezing only
     the violations in the direction of the net correction.
-    [Grid](../../frameworks/ui/Sources/NucleusUI/Layout/Grid.swift)
+    [Grid](../../frameworks/ui/Sources/BitmeadowUI/Layout/Grid.swift)
     resolves columns before measuring rows and bounds each axis to 1,024
     tracks. Skip a contribution only if no spanned track can grow from
     it. Implicit tracks of one fixed length take no storage. Track mixed
@@ -161,8 +161,8 @@ that applications, engine users, and third-party developers build against.
     Publish children before their parent. A node counts as changed when
     its visibility, frame, insets, overflow or baselines differ.
     Views receive their frames in that order after the pass.
-    [View layout](../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
-    exposes styles, tracks, constraints and results through NucleusUI.
+    [View layout](../../frameworks/ui/Sources/BitmeadowUI/ViewLayout.swift)
+    exposes styles, tracks, constraints and results through BitmeadowUI.
     Keep offers, traversal and caches internal. The scheduler
     defers reentrant edits until changed frames have been delivered.
     Each view records its position in its parent, and a parent names its
@@ -188,7 +188,7 @@ that applications, engine users, and third-party developers build against.
 
 ## Frameworks
 
-Use the [current graph](../../collider/internal/modules/nucleus.go) for
+Use the [current graph](../../collider/internal/modules/bitmeadow.go) for
 builds and the [runtime architecture](../architecture/bitmeadow-runtime-architecture.md#package-graph) for
 target boundaries. Foundation, graphics, application and desktop domains
 own their contracts. Hosts and native adapters implement them. Products
@@ -220,7 +220,7 @@ test access and retains resilient public interfaces.
 ## ABI and performance policy
 
 Keep driver types, Skia build choices and native handles outside
-portable application interfaces. Preserve existing `import Nucleus` source without configuration.
+portable application interfaces. Preserve existing `import Bitmeadow` source without configuration.
 Do not freeze experimental flags or a backend enumeration into the ABI.
 
 Include the [Wasm consumer](../architecture/system-architecture-qualification.md#wasm-portability)
@@ -238,7 +238,7 @@ Verify that a shared application needs no conditional imports.
   an ordinary app, desktop and session clients on Linux and a GPU client.
   Record removals and source migrations against the last published SDK.
   Do not publish a baseline for an accidental leak. Confirm the [source split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport)
-  removed the engine facade and shader modules before baselining NucleusGPU.
+  removed the engine facade and shader modules before baselining BitmeadowGPU.
 - **Baselines.** The [native release checks](../architecture/system-architecture-qualification.md#baseline-review)
   compare the staged API and ABI descriptors with each role's public
   interfaces. Accept both descriptor pairs. The removal fixture names
@@ -247,10 +247,10 @@ Verify that a shared application needs no conditional imports.
   qualifies projection separately and retains [construction work](../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
   for a production benchmark.
 - **Deployment.** Keep Swift availability for actual OS APIs. Swift 6.4.3
-  expanded `-define-availability` for `@available(Nucleus 1.2, *)` to
+  expanded `-define-availability` for `@available(Bitmeadow 1.2, *)` to
   `@available(macOS 27.0, *)` in the emitted interface. Mapping it to
-  Nucleus or Linux instead warned and dropped the guard. Neither preserves
-  an independent Nucleus version. Use capability checks only for optional
+  Bitmeadow or Linux instead warned and dropped the guard. Neither preserves
+  an independent Bitmeadow version. Use capability checks only for optional
   features such as device support. The SwiftPM package resolves the
   matching implementation and runtime together. Follow the
   [runtime compatibility contract](../distribution/swift-sdk-distribution.md#runtime-compatibility)

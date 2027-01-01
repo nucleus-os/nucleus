@@ -155,7 +155,7 @@ func OpenToolchain(ctx context.Context, env *task.Env, writable ...string) (tool
 		NDK: linuxroot.NDKRoot, NDKTree: tree, Installed: installed,
 		SDKRoot: filepath.Join(SDKs, sdk.bundle(), "swift-android"),
 		Flags: []string{"-Xswiftc", "-disable-cmo",
-			"-Xswiftc", "-file-compilation-dir", "-Xswiftc", "/nucleus",
+			"-Xswiftc", "-file-compilation-dir", "-Xswiftc", "/bitmeadow",
 			"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen",
 			"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-clang-module-breadcrumbs",
 			"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-serialize-debugging-options",

@@ -1,5 +1,5 @@
-import NucleusGraphics
-import NucleusUI
+import BitmeadowGraphics
+import BitmeadowUI
 import UIEmbedder
 import UITestSupport
 import Testing
@@ -194,7 +194,7 @@ import Testing
     @Test func clickingReportsAnAnchor() {
         let widget = makeWidget(BatteryLevel(fraction: 0.5))
         // The anchor is compared inside the closure: `Rect` is ambiguous in this
-        // file (NucleusGraphics declares one too), so the types stay inferred.
+        // file (BitmeadowGraphics declares one too), so the types stay inferred.
         var anchorWasBounds = false
         var activations = 0
         widget.onActivate = { widget, rect in

@@ -1,4 +1,4 @@
-; The Vulkan loader's exports that Nucleus calls by name on Windows: the two
+; The Vulkan loader's exports that Bitmeadow calls by name on Windows: the two
 ; every other command loads through, and the destructors a failed bring-up
 ; calls before its dispatch table loads. A Windows program links the loader
 ; through the import library Collider makes from this file.

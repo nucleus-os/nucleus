@@ -2,10 +2,10 @@ import Foundation  // FileHandle.standardError reports benchmark failures.
 import BenchmarkSupport
 import LinuxAccessibility
 import LinuxReactor
-import NucleusUI
+import BitmeadowUI
 
 @main
-struct NucleusLinuxBenchmarks {
+struct BitmeadowLinuxBenchmarks {
     @MainActor
     static func main() {
         LinuxMainRunLoop.run {
@@ -22,7 +22,7 @@ struct NucleusLinuxBenchmarks {
                         reactorCancellationChurnWorkload(replacementCount: 4_096),
                     ],
                     arguments: Array(CommandLine.arguments.dropFirst()),
-                    productName: "NucleusLinuxBenchmarks")
+                    productName: "BitmeadowLinuxBenchmarks")
                 return 0
             } catch {
                 FileHandle.standardError.write(
@@ -224,7 +224,7 @@ private func atSPIProjectionWorkload(
             }
 
             var model: AtSPIExportModel? = AtSPIExportModel(
-                applicationName: "NucleusBenchmark")
+                applicationName: "BitmeadowBenchmark")
             let initial = phases.measure("initial_projection") {
                 model!.project(
                     update: initialUpdate)

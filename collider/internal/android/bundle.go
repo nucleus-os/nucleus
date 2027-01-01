@@ -68,7 +68,7 @@ func Distribution() task.Task {
 			if err := swiftpmstage.CopyTree(tree, native); err != nil {
 				return nil, err
 			}
-			if err := swiftpmstage.CopyFile(aar, filepath.Join(root, "nucleus.aar"), 0644); err != nil {
+			if err := swiftpmstage.CopyFile(aar, filepath.Join(root, "bitmeadow.aar"), 0644); err != nil {
 				return nil, err
 			}
 			if err := swiftpmstage.CopyTree(filepath.Join(env.Workspace, "sdk/android"), native); err != nil {

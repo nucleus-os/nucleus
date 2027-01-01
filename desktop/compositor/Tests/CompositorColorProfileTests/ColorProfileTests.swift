@@ -1,7 +1,7 @@
 import Glibc
 import CompositorColorProfile
 import CompositorLcmsC
-import NucleusGraphics
+import BitmeadowGraphics
 import Testing
 
 /// ICC display profiles as calibration tools write them, built with Little
@@ -58,11 +58,11 @@ private enum ProfileFixture {
         let lab = unsafe cmsCreateLab4Profile(nil)!
         defer { unsafe _ = cmsCloseProfile(lab) }
         let toLab = unsafe cmsCreateTransform(
-            panel, nucleus_lcms_rgb_16, lab, nucleus_lcms_lab_16,
+            panel, bitmeadow_lcms_rgb_16, lab, bitmeadow_lcms_lab_16,
             cmsUInt32Number(INTENT_RELATIVE_COLORIMETRIC), 0)!
         defer { unsafe cmsDeleteTransform(toLab) }
         let fromLab = unsafe cmsCreateTransform(
-            lab, nucleus_lcms_lab_16, panel, nucleus_lcms_rgb_16,
+            lab, bitmeadow_lcms_lab_16, panel, bitmeadow_lcms_rgb_16,
             cmsUInt32Number(INTENT_RELATIVE_COLORIMETRIC), 0)!
         defer { unsafe cmsDeleteTransform(fromLab) }
 
@@ -183,7 +183,7 @@ private func expectPrimaries(
         let srgb = unsafe cmsCreate_sRGBProfile()!
         defer { unsafe _ = cmsCloseProfile(srgb) }
         let direct = unsafe cmsCreateTransform(
-            srgb, nucleus_lcms_rgb_float, panel, nucleus_lcms_rgb_float,
+            srgb, bitmeadow_lcms_rgb_float, panel, bitmeadow_lcms_rgb_float,
             cmsUInt32Number(INTENT_RELATIVE_COLORIMETRIC), 0)!
         defer { unsafe cmsDeleteTransform(direct) }
         let last = lut.size - 1
@@ -221,7 +221,7 @@ private func expectPrimaries(
     @Test func aProfileFileIsReadAndAMissingOneIsNamed() throws {
         let profile = unsafe cmsCreate_sRGBProfile()!
         defer { unsafe _ = cmsCloseProfile(profile) }
-        var template = Array("/tmp/nucleus-profile-XXXXXX".utf8CString)
+        var template = Array("/tmp/bitmeadow-profile-XXXXXX".utf8CString)
         let descriptor = unsafe mkstemp(&template)
         try #require(descriptor >= 0)
         let path = String(

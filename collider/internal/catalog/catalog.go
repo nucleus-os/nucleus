@@ -329,15 +329,15 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 	native := framework.Build{Configuration: test, Role: role.Linux}
 	compiled := map[string]bool{}
 	for _, fixture := range []struct{ id, module string }{
-		{"input", "NucleusInput"},
-		{"geometry", "NucleusGeometry"},
+		{"input", "BitmeadowInput"},
+		{"geometry", "BitmeadowGeometry"},
 		{"time", "TimeConversion"},
-		{"paint", "NucleusGraphics"},
+		{"paint", "BitmeadowGraphics"},
 		{"frame", "RenderModel"},
-		{"app", "NucleusApp"},
+		{"app", "BitmeadowApp"},
 		{"foundation", "FoundationClient"},
-		{"synchronization", "NucleusSynchronization"},
-		{"diagnostics", "NucleusDiagnostics"},
+		{"synchronization", "BitmeadowSynchronization"},
+		{"diagnostics", "BitmeadowDiagnostics"},
 		{"resources", "ResourceOwnership"},
 	} {
 		// Native and portable closures differ when an adapter such as
@@ -345,9 +345,9 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		roots := []string{fixture.module}
 		switch fixture.id {
 		case "app":
-			roots = append(roots, "NucleusUI", "NucleusSynchronization")
+			roots = append(roots, "BitmeadowUI", "BitmeadowSynchronization")
 		case "frame":
-			roots = append(roots, "NucleusRendering", "NucleusTextMetrics")
+			roots = append(roots, "BitmeadowRendering", "BitmeadowTextMetrics")
 		}
 		closure := graph.Closure(roots, "")
 		var products []check.Product
@@ -381,7 +381,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 				panic("update the portable Wasm build for the new " + name + " declaration")
 			}
 			deps := graph.Closure([]string{name}, "")
-			pkg := "Nucleus"
+			pkg := "Bitmeadow"
 			if m.Client {
 				pkg = ""
 			}
@@ -393,7 +393,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		if fixture.id == "app" {
 			tasks = append(tasks, bindings.Task())
 			// The host installs package-scoped services, just like native assembly.
-			packageName = "Nucleus"
+			packageName = "Bitmeadow"
 		}
 		binary := wasm.Command(fixture.id, source, packageName, closure)
 		comparison := check.Comparison{
@@ -446,7 +446,7 @@ func comparisonPackage(m framework.Module) string {
 	if m.Public || m.Client {
 		return ""
 	}
-	return "Nucleus"
+	return "Bitmeadow"
 }
 
 // Group the standalone toolchains and the Wayland fixtures. Runtime
@@ -467,7 +467,7 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "wayland-wire", product: "WaylandWireTests", suite: "WaylandWireTests"},
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "address", name: "core-runtime-graph", product: "RuntimeGraphTests", suite: "RuntimeGraphTests"},
-	{sanitizer: "address", name: "core-publication-lifetime", product: "UITests", suite: "NucleusFoundationPublicationStressTests"},
+	{sanitizer: "address", name: "core-publication-lifetime", product: "UITests", suite: "BitmeadowFoundationPublicationStressTests"},
 	{sanitizer: "address", name: "core-view-links", product: "UITests", suite: "ViewLinkTests"},
 	{sanitizer: "address", name: "core-layout-lifetime", product: "UITests", suite: "RetainedLayoutTests"},
 	{sanitizer: "address", name: "linux-dbus", product: "LinuxDBusTests", suite: "DBusConnectionTests"},
@@ -480,15 +480,15 @@ var sanitized = []struct {
 	{sanitizer: "address", name: "compositor-output-changes", product: "RenderServerRuntimeTests", suite: "OutputStateOwnershipTests"},
 	{sanitizer: "address", name: "compositor-seat-open-failure", product: "CompositorInputTests", suite: "SeatSessionOwnershipTests"},
 	{sanitizer: "address", name: "compositor-drm-lifecycle", product: "CompositorRendererLinuxTests", suite: "DrmOutputTests"},
-	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "NucleusPlatformTransportStressTests"},
+	{sanitizer: "address", name: "shell-transfer-lifetime", product: "WindowClientPasteboardIntegrationTests", suite: "BitmeadowPlatformTransportStressTests"},
 	{sanitizer: "address", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
 	{sanitizer: "undefined", name: "vulkan-borrows", product: "VulkanTests", suite: "VulkanBorrowTests"},
-	{sanitizer: "undefined", name: "core-boundaries", product: "RendererVulkanTests", suite: "NucleusVulkanDmaBufTests"},
+	{sanitizer: "undefined", name: "core-boundaries", product: "RendererVulkanTests", suite: "BitmeadowVulkanDmaBufTests"},
 	{sanitizer: "undefined", name: "core-pixel-boundaries", product: "RenderModelTests", suite: "RawPixelBufferTests"},
 	{sanitizer: "undefined", name: "linux-accessibility-numeric-boundaries", product: "LinuxAccessibilityTests", suite: "AtSPIWireBoundaryTests"},
 	{sanitizer: "undefined", name: "compositor-layout-boundaries", product: "CompositorWaylandRuntimeTests", suite: "DmabufLayoutValidatorTests"},
 	{sanitizer: "undefined", name: "compositor-wayland-release", product: "CompositorWaylandRuntimeTests", suite: "WaylandRuntimeReleaseTests"},
-	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "NucleusDesktopTextInputWireTests"},
+	{sanitizer: "undefined", name: "shell-wire-boundaries", product: "WindowClientInputIntegrationTests", suite: "BitmeadowDesktopTextInputWireTests"},
 	{sanitizer: "thread", name: "vulkan-ownership", product: "VulkanTests", suite: "VulkanOwnershipTests"},
 	{sanitizer: "thread", name: "compositor-owner-thread", product: "CompositorRendererLinuxTests", suite: "OwnerThreadTests"},
 	{sanitizer: "thread", name: "wayland-client", product: "WaylandClientTests", suite: "WaylandClientTests"},
@@ -623,7 +623,7 @@ func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, li
 			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
 		},
 		// Offscreen rendering on a GPU's DRM render node, which hosted
-		// runners lack: it runs on hardware. Nucleus never renders on a
+		// runners lack: it runs on hardware. Bitmeadow never renders on a
 		// software driver, so no lane draws on one.
 		testlane.Lane{
 			Name: "test.gpu-headless." + role.Linux, Build: linux(test), Suites: []string{"CompositorRendererLinuxTests"},

@@ -1,8 +1,8 @@
 import AppHostBundle
 import GPUViewScenes
 import Layers
-import NucleusGPUView
-import NucleusUI
+import BitmeadowGPUView
+import BitmeadowUI
 import RenderHost
 import RenderModel
 import Testing
@@ -18,7 +18,7 @@ package enum InteractionPixels {
         defer { renderer.shutDown() }
         let store = renderer.store
         let resources = store.resourceHost
-        let bundle = NucleusAppHostBundle(resourceHost: resources)
+        let bundle = BitmeadowAppHostBundle(resourceHost: resources)
         let sink = RenderCommitSink(
             store: store, resourceHost: resources, runtimeHost: bundle.layersHost)
         let context = try Layers.Context(id: .compositor, commitSink: sink)

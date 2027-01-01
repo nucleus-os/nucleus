@@ -1,9 +1,9 @@
 import Glibc
 internal import CompositorRendererLinux
 internal import CompositorServer
-internal import NucleusConfig
+internal import BitmeadowConfig
 internal import ControlProtocol
-import NucleusPresentation
+import BitmeadowPresentation
 import Renderer
 
 /// The compositor's end of the session's control channel: requests the
@@ -251,7 +251,7 @@ extension CompositorRuntime {
     /// A sealable memfd of `byteCount` bytes.
     private static func memory(byteCount: Int) -> RenderDescriptor? {
         let descriptor = unsafe memfd_create(
-            "nucleus-capture", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
+            "bitmeadow-capture", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         guard descriptor >= 0 else { return nil }
         let memory = RenderDescriptor(adopting: descriptor)
         return ftruncate(descriptor, off_t(byteCount)) == 0 ? memory : nil
@@ -268,7 +268,7 @@ extension CompositorRuntime {
     /// `nucomp msg version` reports as session evidence.
     private var controlVersion: String {
         let device = desktop.backend.renderDeviceDescription ?? "no render device"
-        return "nucleus-render-server 1; \(device)"
+        return "bitmeadow-render-server 1; \(device)"
     }
 
     /// Every connected output, enabled or not, as its state stands.

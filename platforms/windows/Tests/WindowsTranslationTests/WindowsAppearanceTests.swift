@@ -1,8 +1,8 @@
 // Windows' personalization and accessibility settings as the environment
-// and palette every scene takes, and NucleusUI cursors as system cursors.
+// and palette every scene takes, and BitmeadowUI cursors as system cursors.
 
-import NucleusGraphics
-import NucleusUI
+import BitmeadowGraphics
+import BitmeadowUI
 import Testing
 import WindowsTranslation
 

@@ -1,6 +1,6 @@
 import Glibc
 internal import CompositorLcmsC
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// Why an ICC profile cannot characterize a display.
 package struct ColorProfileError: Error, Equatable, CustomStringConvertible {
@@ -109,7 +109,7 @@ package enum ColorProfile {
         defer { unsafe _ = cmsCloseProfile(xyz) }
         guard
             let transform = unsafe cmsCreateTransform(
-                profile, nucleus_lcms_rgb_double, xyz, nucleus_lcms_xyz_double,
+                profile, bitmeadow_lcms_rgb_double, xyz, bitmeadow_lcms_xyz_double,
                 cmsUInt32Number(INTENT_RELATIVE_COLORIMETRIC), 0)
         else { return nil }
         defer { unsafe cmsDeleteTransform(transform) }
@@ -208,7 +208,7 @@ package enum ColorProfile {
         defer { unsafe _ = cmsCloseProfile(srgb) }
         guard
             let transform = unsafe cmsCreateTransform(
-                srgb, nucleus_lcms_rgb_float, profile, nucleus_lcms_rgb_float,
+                srgb, bitmeadow_lcms_rgb_float, profile, bitmeadow_lcms_rgb_float,
                 cmsUInt32Number(INTENT_RELATIVE_COLORIMETRIC), 0)
         else { return nil }
         defer { unsafe cmsDeleteTransform(transform) }

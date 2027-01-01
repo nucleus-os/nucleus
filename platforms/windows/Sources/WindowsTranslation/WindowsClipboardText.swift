@@ -1,5 +1,5 @@
 // Text as the Windows clipboard holds it: UTF-16 that ends at its first
-// NUL, with lines ending CRLF, which Windows applications expect. NucleusUI
+// NUL, with lines ending CRLF, which Windows applications expect. BitmeadowUI
 // text ends lines with LF alone.
 
 #if os(Windows)

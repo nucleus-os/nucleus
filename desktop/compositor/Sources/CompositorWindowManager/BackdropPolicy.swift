@@ -1,6 +1,6 @@
 internal import CompositorServerTypes
 package import Layers
-internal import NucleusComposition
+internal import BitmeadowComposition
 
 /// Swift-owned policy that turns per-layer `BackdropMaterial` intent
 /// plus current frame state into the per-frame `BackdropDraw` list consumed by
@@ -9,7 +9,7 @@ internal import NucleusComposition
 /// The end-state architecture moves all backdrop policy decisions
 /// here so the render server only consumes resolved draws.
 ///
-/// The FFI seam (`nucleus_compositor_backdrop_policy_resolve`) and its call site
+/// The FFI seam (`bitmeadow_compositor_backdrop_policy_resolve`) and its call site
 /// are added with the render-walker consumer.
 @MainActor
 package enum BackdropPolicy {

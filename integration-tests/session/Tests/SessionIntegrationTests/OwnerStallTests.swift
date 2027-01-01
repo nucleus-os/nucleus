@@ -321,7 +321,7 @@ private final class DrawingClient {
     private func share(_ panel: Panel) throws {
         let stride = Self.side * 4
         let bytes = stride * Self.side
-        let file = unsafe nucleus_ipc_memfd("nucleus-renderer-stall")
+        let file = unsafe bitmeadow_ipc_memfd("bitmeadow-renderer-stall")
         guard file >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         let storage = OwnedTestFD(file)
         let pixels =

@@ -211,7 +211,7 @@ are: Skia sees them for the length of one call, and the image it returns owns it
 pixels. The façade stops the process if any reference to the bytes outlives that call,
 because the alternative is reading memory its owner may have freed.
 
-`NucleusGraphics` owns `PixelChannelOrder`. Producers describe their
+`BitmeadowGraphics` owns `PixelChannelOrder`. Producers describe their
 source layout without depending on a renderer.
 
 Two details in `RawPixelBuffer` are worth stating because getting either wrong fails

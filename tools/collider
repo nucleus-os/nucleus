@@ -39,7 +39,7 @@ fi
 if [[ "${1:-}" == "--gopls" ]]; then
   shift
   gopls_version=v0.24.0
-  gopls_bin="$root/.nucleus/tools/gopls-$gopls_version"
+  gopls_bin="$root/.bitmeadow/tools/gopls-$gopls_version"
   if [[ ! -x "$gopls_bin/gopls" ]]; then
     GOBIN="$gopls_bin" "$go_command" install "golang.org/x/tools/gopls@$gopls_version" >&2
   fi
@@ -56,7 +56,7 @@ fi
 # Collider is Go alone. Built without cgo it is the same program on every
 # host, whether or not the host has a C compiler, and loads none of the
 # host's libraries.
-bin_dir="$root/.nucleus/bin"
+bin_dir="$root/.bitmeadow/bin"
 bin="$bin_dir/collider"
 link="$bin_dir/collider.link"
 mkdir -p "$bin_dir"
@@ -68,5 +68,5 @@ if [[ ! -x "$bin" || ! "$link" -ef "$bin_dir/collider.cloned" ]]; then
   mv -f "$next" "$bin"
   ln -f "$link" "$bin_dir/collider.cloned"
 fi
-export NUCLEUS_WORKSPACE_ROOT="$root"
+export BITMEADOW_WORKSPACE_ROOT="$root"
 exec "$bin" "$@"

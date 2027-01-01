@@ -10,7 +10,7 @@ import (
 func TestMobileLoginJob(t *testing.T) {
 	dir := "/tmp/stage & <other> '$(example)'"
 	args := []string{"-project", dir + "/Signing.xcodeproj", "PROBE_INPUT=" + dir}
-	data := mobileJob(dir, "org.nucleus.mobile-123", args)
+	data := mobileJob(dir, "cloud.bitmeadow.mobile-123", args)
 	var plist struct {
 		Keys      []string `xml:"dict>key"`
 		Arguments []string `xml:"dict>array>string"`

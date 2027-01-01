@@ -4,7 +4,7 @@ Status: active. Phase 1 follows [desktop competitive benchmarking](../desktop-co
 
 ## Invariant
 
-If Phase 1 establishes the need for replacement, Nucleus takes ownership
+If Phase 1 establishes the need for replacement, Bitmeadow takes ownership
 from the connected socket to the typed Swift event handler. The shell and applications use one implementation against
 any compositor providing the protocols their features require. Even inside
 a single process the two endpoints communicate through standard Wayland.
@@ -20,10 +20,10 @@ one position in the stream. Each descriptor, callback and buffer use has
 one owner and a defined end, including on disconnect.
 
 Preserve the [presentation contract](../../architecture/bitmeadow-runtime-architecture.md).
-Nucleus chooses DMA-BUF formats and modifiers, commits the frame and
+Bitmeadow chooses DMA-BUF formats and modifiers, commits the frame and
 tracks explicit synchronization. Keep Vulkan Wayland WSI out of this path.
 A library requiring a real libwayland display or surface cannot borrow a
-Nucleus object. Keep foreign clients independent through the socket.
+Bitmeadow object. Keep foreign clients independent through the socket.
 
 ## Boundaries
 
@@ -39,7 +39,7 @@ Nucleus object. Keep foreign clients independent through the socket.
   **WaylandClientDispatch** depends on this runtime and supplies generated
   request writers and event handlers. Inject core bindings at construction
   so the runtime never imports generated dispatch or server modules.
-- **NucleusWindowClientWayland** and its input, pasteboard and presentation
+- **BitmeadowWindowClientWayland** and its input, pasteboard and presentation
   consumers own desktop policy. The connection owner delivers typed
   input and policy updates to the UI actor and timing and release messages
   to the render scheduler and GPU owner respectively. Keep transport
@@ -79,9 +79,9 @@ normal bursts and stress measurements before enforcing them.
 ### Replacement decision
 
 Use the competitive results to select workloads for investigation.
-Reproduce the affected workload on the same compositor with both Nucleus
+Reproduce the affected workload on the same compositor with both Bitmeadow
 and an independent control client. Hold application work, presentation
-mode and GPU load constant. Isolate the binding cost in the Nucleus
+mode and GPU load constant. Isolate the binding cost in the Bitmeadow
 client before attributing a difference to its implementation.
 
 Compare against the qualified libwayland client with the same reactor
@@ -253,7 +253,7 @@ Exercise standalone applications under Mutter, KWin and Weston. Record
 versions, globals and negotiated capabilities. Run every supported case
 and verify explicit capability failure where a prerequisite is absent.
 Require successful presentation on an independent capable compositor.
-Keep privileged shell scenarios on Nucleus.
+Keep privileged shell scenarios on Bitmeadow.
 
 Cover first frame, resize, fullscreen, mixed scales, output removal,
 keyboard, pointer, touch, IME, clipboard, drag and drop, cursor changes,

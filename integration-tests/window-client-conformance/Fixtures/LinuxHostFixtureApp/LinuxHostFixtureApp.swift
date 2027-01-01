@@ -3,13 +3,13 @@
 // application can observe of its presentation: the frames it was asked to
 // draw, its window's configured size, the scale its window renders at, and
 // whether its main-actor code runs on the main thread. With
-// `NUCLEUS_FIXTURE_SECOND_WINDOW` set it opens a second window, and each line
-// names the window it reports. With `NUCLEUS_FIXTURE_WIDE_GAMUT` set its
+// `BITMEADOW_FIXTURE_SECOND_WINDOW` set it opens a second window, and each line
+// names the window it reports. With `BITMEADOW_FIXTURE_WIDE_GAMUT` set its
 // marker is Display P3 red, outside sRGB, from frame 40 to frame 100. A
 // display headroom above one is reported once per change, as
-// `headroom <value> window <name>`. With `NUCLEUS_FIXTURE_LATE_VIEW` set its
+// `headroom <value> window <name>`. With `BITMEADOW_FIXTURE_LATE_VIEW` set its
 // window draws once and goes idle until SIGUSR1 lets a task add the reporting view, named
-// `late`, after printing `adding late view`. With `NUCLEUS_FIXTURE_CONTENT`
+// `late`, after printing `adding late view`. With `BITMEADOW_FIXTURE_CONTENT`
 // set its window shows text, an image, curves and shadows, and prints
 // `content rests` once nothing in it moves. Set to `at-rest`, nothing in it
 // ever does. With `--list` it shows a list of
@@ -21,7 +21,7 @@
 // and prints `scene moves` and `scene rests` with the step and the time.
 
 import Foundation
-import Nucleus
+import Bitmeadow
 import RendererScenes
 
 @main
@@ -42,15 +42,16 @@ struct LinuxHostFixtureApp: App {
                 } else {
                     MovingScene(part: .init(rawValue: CommandLine.arguments[name + 1])!)
                 }
-            } else if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_LATE_VIEW"] != nil {
+            } else if ProcessInfo.processInfo.environment["BITMEADOW_FIXTURE_LATE_VIEW"] != nil {
                 LateContentView()
-            } else if let content = ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_CONTENT"] {
+            } else if let content = ProcessInfo.processInfo.environment["BITMEADOW_FIXTURE_CONTENT"]
+            {
                 ContentView(isAtRest: content == "at-rest")
             } else {
                 FixtureRootView(name: "first")
             }
         }
-        if ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_SECOND_WINDOW"] != nil {
+        if ProcessInfo.processInfo.environment["BITMEADOW_FIXTURE_SECOND_WINDOW"] != nil {
             WindowGroup("Linux host fixture second") {
                 FixtureRootView(name: "second")
             }
@@ -185,7 +186,7 @@ final class FixtureRootView: View {
     }
 
     private static let showsWideGamut =
-        ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_WIDE_GAMUT"] != nil
+        ProcessInfo.processInfo.environment["BITMEADOW_FIXTURE_WIDE_GAMUT"] != nil
 
     private func frameDidArrive(at time: FrameTime) {
         let callback = DispatchTime.now().uptimeNanoseconds

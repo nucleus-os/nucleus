@@ -1,6 +1,6 @@
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 
 /// Native numbers can coincide with unrelated framework constants.

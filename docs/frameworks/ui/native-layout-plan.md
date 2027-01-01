@@ -6,22 +6,22 @@ now bounds planning work at fixed impact on both hosts. The quiet
 [neighbor](../../graphics/native-render-qualification.md#output-demand)
 consumed no repaint deadlines. Keep the [native UI checks](../../README.md#native-ui)
 as controls while reducing frame cost.
-Phase 5 lands in [NitroUI platform Phase 2](../nitro-ui/nitro-ui-platform-plan.md#phase-2--run-nitro-and-the-nitroui-runtime-on-nucleus)
+Phase 5 lands in [NitroUI platform Phase 2](../nitro-ui/nitro-ui-platform-plan.md#phase-2--run-nitro-and-the-nitroui-runtime-on-bitmeadow)
 and Phase 6 in platform Phase 3.
 
 ## Invariant
 
-NucleusUI owns one ordered [view hierarchy](../../../frameworks/ui/Sources/NucleusUI/ViewHierarchy.swift)
+BitmeadowUI owns one ordered [view hierarchy](../../../frameworks/ui/Sources/BitmeadowUI/ViewHierarchy.swift)
 per connected root. Each child has one placement owner and one set
 of results. Swift and React edits reach the same scheduler, measurement
 and publication path. Swift applications use it without Nitro, Hermes
 or Lynx. Keep Taffy, Starlight and Yoga in validation executables.
 Starlight supplies reference behavior for shared NitroUI properties.
 
-Phase 4 brought the solver inside NucleusUI and retired the standalone
+Phase 4 brought the solver inside BitmeadowUI and retired the standalone
 products verified in Phases 2 and 3. Keep the numerical algorithms
 testable independently of views. Expose the view-facing contract through
-`Nucleus`. Judge performance through delivery to live views.
+`Bitmeadow`. Judge performance through delivery to live views.
 
 ## Phase 1 — Establish expected behavior and cost
 
@@ -44,7 +44,7 @@ Keep all ten NitroUI operations and the extended
 [workloads and timing](native-layout-qualification.md#workloads-and-timing).
 Compare Taffy, Starlight and Yoga through their native APIs with explicit
 defaults, identical inputs and separate geometry checks. Report grid
-only where supported. Keep [solver](native-layout-qualification.md#solver-comparison-inside-nucleusui),
+only where supported. Keep [solver](native-layout-qualification.md#solver-comparison-inside-bitmeadowui),
 [same-view](native-layout-qualification.md#reference-engines-on-the-same-views)
 and [live](native-layout-qualification.md#linux-scorecard) results separate.
 Preserve historical drivers as evidence. Compare provider calls and
@@ -94,15 +94,15 @@ Charge upload, submission, synchronization and any CPU readback required
 by layout, hit testing and accessibility. Evaluate the full update against
 the CPU path before proposing an integration.
 
-## Phase 4 — Move NucleusUI and its consumers together
+## Phase 4 — Move BitmeadowUI and its consumers together
 
-The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
+The [retained host](../../../frameworks/ui/Sources/BitmeadowUI/ViewLayout.swift)
 passed the [native ownership checks](../nitro-ui/nitro-ui-native-integration-plan.md#phase-1--establish-native-ownership).
 The [styled view contract](bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
 keeps identity, style and observable geometry on the view. Manual children,
 scroll documents and prepared cells keep their own placement. The scheduler
 defers reentrant edits and applies changed frames before display.
-[Labels](../../../frameworks/ui/Sources/NucleusUI/Label.swift) retain the
+[Labels](../../../frameworks/ui/Sources/BitmeadowUI/Label.swift) retain the
 natural and last bounded layouts. Fractional geometry stays logical
 through hit testing. The [graphics contract](bitmeadow-ui-graphics-contract.md#backing-pixels)
 owns backing-pixel alignment.
@@ -136,7 +136,7 @@ application, shell, SDK and browser checks as the provider changes.
 
 Implement the selected [provider contract](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/nitro-ui-layout/include/NitroLayout/Layout.h)
 in the NitroUI host adapter under [native integration Phase 2](../nitro-ui/nitro-ui-native-integration-plan.md).
-Select this adapter when preparing a Nucleus application. Reject an
+Select this adapter when preparing a Bitmeadow application. Reject an
 incompatible provider selection at build time. Resolve checked identities
 to views. Translate units, unset properties, defaults and root constraints
 into native operations. Use the existing

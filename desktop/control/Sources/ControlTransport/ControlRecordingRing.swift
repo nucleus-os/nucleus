@@ -20,7 +20,7 @@ import IPCTransportC
     package init?(recording: ControlRecording, descriptor: Int32) {
         // Check seals before size. A client shrinking an existing mapping
         // could otherwise fault the compositor on its next slot access.
-        guard let layout = recording.layout, nucleus_ipc_has_fixed_size(descriptor) != 0
+        guard let layout = recording.layout, bitmeadow_ipc_has_fixed_size(descriptor) != 0
         else { return nil }
         var metadata = stat()
         guard unsafe fstat(descriptor, &metadata) == 0,
@@ -47,8 +47,8 @@ import IPCTransportC
         _ recording: ControlRecording
     ) -> (ring: ControlRecordingRing, descriptor: Int32)? {
         guard let layout = recording.layout else { return nil }
-        let descriptor = unsafe nucleus_ipc_fixed_memfd(
-            "nucleus-recording", Int64(layout.ringBytes))
+        let descriptor = unsafe bitmeadow_ipc_fixed_memfd(
+            "bitmeadow-recording", Int64(layout.ringBytes))
         guard descriptor >= 0 else { return nil }
         guard let ring = ControlRecordingRing(recording: recording, descriptor: descriptor) else {
             close(descriptor)
@@ -59,18 +59,18 @@ import IPCTransportC
 
     /// Whether `slot` is free for the compositor to claim.
     package func isFree(_ slot: UInt32) -> Bool {
-        unsafe nucleus_ipc_load_acquire_u32(state(slot)) == Self.free
+        unsafe bitmeadow_ipc_load_acquire_u32(state(slot)) == Self.free
     }
 
     /// The compositor takes `slot` to copy a frame into.
     package func claim(_ slot: UInt32) {
-        unsafe nucleus_ipc_store_release_u32(state(slot), Self.claimed)
+        unsafe bitmeadow_ipc_store_release_u32(state(slot), Self.claimed)
     }
 
     /// Hand `slot` back: the reader is done with its frame, or the
     /// compositor's copy into it failed.
     package func release(_ slot: UInt32) {
-        unsafe nucleus_ipc_store_release_u32(state(slot), Self.free)
+        unsafe bitmeadow_ipc_store_release_u32(state(slot), Self.free)
     }
 
     package func offset(ofSlot slot: UInt32) -> Int {

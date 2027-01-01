@@ -113,7 +113,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 			}
 			defer sdk.Release()
 			root, compiler := sdk.Root, sdk.Swift
-			// Only Nucleus imports portable math as WasmLibc. SDK bindings
+			// Only Bitmeadow imports portable math as WasmLibc. SDK bindings
 			// must still be able to import the target overlay by its real name.
 			swift := func(args ...string) process.Command {
 				return compiler(append(args, "-module-alias", "WasmLibc=WASILibc")...)

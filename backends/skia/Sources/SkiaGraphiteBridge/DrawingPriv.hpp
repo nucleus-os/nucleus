@@ -11,7 +11,7 @@
 #include "include/private/SkGainmapInfo.h"
 #include <utility>
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 template <typename Result, typename Body>
 Result interopOr(Result fallback, Body &&body) noexcept {
@@ -91,4 +91,4 @@ struct GraphiteInternalAccess final {
     static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
 };
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia

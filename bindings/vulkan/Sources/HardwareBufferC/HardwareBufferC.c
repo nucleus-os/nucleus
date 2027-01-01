@@ -3,7 +3,7 @@
 #if defined(__ANDROID__)
 #include <android/hardware_buffer.h>
 
-void *nucleus_hardware_buffer_allocate(uint32_t width, uint32_t height) {
+void *bitmeadow_hardware_buffer_allocate(uint32_t width, uint32_t height) {
     AHardwareBuffer_Desc description = {
         .width = width,
         .height = height,
@@ -15,11 +15,11 @@ void *nucleus_hardware_buffer_allocate(uint32_t width, uint32_t height) {
     return AHardwareBuffer_allocate(&description, &buffer) == 0 ? buffer : 0;
 }
 
-void nucleus_hardware_buffer_acquire(void *buffer) {
+void bitmeadow_hardware_buffer_acquire(void *buffer) {
     AHardwareBuffer_acquire((AHardwareBuffer *)buffer);
 }
 
-void nucleus_hardware_buffer_release(void *buffer) {
+void bitmeadow_hardware_buffer_release(void *buffer) {
     AHardwareBuffer_release((AHardwareBuffer *)buffer);
 }
 #endif

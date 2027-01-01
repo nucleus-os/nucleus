@@ -1,7 +1,7 @@
 # What native composition must preserve
 
 On 2026-12-27 we traced the [pinned sources](../../third-party/inventory.json)
-from Nucleus at `b601e57da` through
+from Bitmeadow at `b601e57da` through
 [Skia](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/)
 and [Vulkan Memory Allocator](https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/+/eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7/include/vk_mem_alloc.h).
 This source review records the requirements for [native submission](rendering-architecture.md#submission-and-retirement).
@@ -11,7 +11,7 @@ for the complete path.
 
 **Decision.** Keep Graphite's painting machinery. Give the device a small
 encoder for ordered composition, including conversion. Preserve work that
-Nucleus already avoids and measure what moves across the paint boundary.
+Bitmeadow already avoids and measure what moves across the paint boundary.
 The first comparison needs both a ready desktop scene and application
 content that changes. An encoder that consumes only ready textures can
 hide its largest new cost.
@@ -61,7 +61,7 @@ composition. Graphite still handles paths, recorded glyph ink and application sh
 | [Device.cpp](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/Device.cpp#261) can draw the interior of a filled rounded shape again without antialiasing, one depth step nearer, once it covers about 64×64 pixels. The interior then hides the shape's own costlier draw and what lies beneath it. | The planner removes what an opaque interior covers, so no depth attachment is needed for that. It must know every opaque interior: a window background it did not know was [drawn twice](native-render-qualification.md#applications-on-the-rtx-4090), which Graphite's depth test had hidden. Consider drawing a large opaque interior unblended and apart from its edges, where a capture shows the blending or coverage math to matter. |
 | [RenderPassTask](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/task/RenderPassTask.cpp#206) marks only depth, stencil and multisampled color attachments discardable, which Vulkan can then allocate lazily and Metal without memory. | Coverage computed in the shader needs none of these, and an encoder without them has nothing to make transient. On tiled GPUs count the target's own loads and stores instead. |
 
-Two existing Nucleus mechanisms deserve separate checks.
+Two existing Bitmeadow mechanisms deserve separate checks.
 
 - [PipelineWarmup](../../backends/skia/Sources/Renderer/render/PipelineWarmup.swift)
   snaps a catalog on a worker. The [bridge](../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
@@ -134,7 +134,7 @@ image needs an ordered handoff. A ready image needs no paint submission.
   and notices only when polled. Raise the event from the CPU then, because
   the stopped commands never signal it.
 
-  The signal needs the fix that Nucleus's
+  The signal needs the fix that Bitmeadow's
   [Skia fork](https://github.com/bitmeadowhq/skia) carries.
   In the upstream [signal branch](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlCommandBuffer.mm#149)
   the bridge cast takes `GetMtlEvent` itself. The wait branch calls

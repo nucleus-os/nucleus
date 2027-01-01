@@ -1,4 +1,4 @@
-package import NucleusGraphics
+package import BitmeadowGraphics
 
 /// One immutable local visual produces a sampleable layer image, drawn at
 /// exactly the output's scale. Its pixels are those the painting is shown

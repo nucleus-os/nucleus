@@ -1,7 +1,7 @@
 internal import FrameExecution
-import NucleusDiagnostics
-internal import NucleusGraphics
-package import NucleusRendering
+import BitmeadowDiagnostics
+internal import BitmeadowGraphics
+package import BitmeadowRendering
 import RenderModel
 import Tracy
 
@@ -141,7 +141,7 @@ extension RenderCore {
                 nil
             }
         if let refusal {
-            NucleusLogger(subsystem: "capture").warning(
+            BitmeadowLogger(subsystem: "capture").warning(
                 "refused a frame copy of output \(request.outputID): \(refusal)")
             rejectCapture()
             return false
@@ -538,7 +538,7 @@ extension RenderCore {
 
     private func plotFrameCopyLatency(_ copy: InFlightFrameCopy) {
         Trace.plot(
-            "swift.nucleus.renderer.capture.frame_copy_ns",
+            "swift.bitmeadow.renderer.capture.frame_copy_ns",
             elapsedNanoseconds(copy.startedAt, telemetryClock.now))
     }
 }

@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 @MainActor
 private final class TaskbarWindowButton: Control {

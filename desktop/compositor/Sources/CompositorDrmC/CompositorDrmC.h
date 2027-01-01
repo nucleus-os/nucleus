@@ -54,15 +54,15 @@ extern "C" {
 #endif
 
 /*
- * Page-flip / vblank completion callback, fed by `nucleus_drm_handle_event`.
+ * Page-flip / vblank completion callback, fed by `bitmeadow_drm_handle_event`.
  * The kernel echoes the commit cookie. Only the drain borrows the owner.
  * `timestamp_ns` is the kernel event time folded to nanoseconds.
  */
-typedef void (*nucleus_drm_page_flip_cb)(void *owner, uint64_t cookie, uint64_t timestamp_ns,
+typedef void (*bitmeadow_drm_page_flip_cb)(void *owner, uint64_t cookie, uint64_t timestamp_ns,
                                          uint32_t sequence, uint32_t crtc_id);
 
 /* libdrm transports the integer through a void pointer without dereferencing it. */
-static inline int nucleus_drm_commit(int fd, drmModeAtomicReqPtr req, uint32_t flags,
+static inline int bitmeadow_drm_commit(int fd, drmModeAtomicReqPtr req, uint32_t flags,
                                      uint64_t cookie) {
     _Static_assert(sizeof(uintptr_t) == sizeof(uint64_t), "DRM requires 64-bit cookies");
     return drmModeAtomicCommit(fd, req, flags, (void *)(uintptr_t)cookie);
@@ -75,15 +75,15 @@ typedef struct {
     uint64_t cookie;
     uint32_t crtc, status, changed, observed;
     uint64_t begun, raster, active_ns, error_ns;
-} nucleus_drm_image;
-_Static_assert(sizeof(nucleus_drm_image) == 64, "image observation v1");
-#define NUCLEUS_DRM_IMAGE 0x80004e01u
-typedef void (*nucleus_drm_image_cb)(void *, nucleus_drm_image);
+} bitmeadow_drm_image;
+_Static_assert(sizeof(bitmeadow_drm_image) == 64, "image observation v1");
+#define BITMEADOW_DRM_IMAGE 0x80004e01u
+typedef void (*bitmeadow_drm_image_cb)(void *, bitmeadow_drm_image);
 
 /* One reader for all event types. DRM returns whole records, but neither
  * alignment nor the length of an unknown extension is ours to assume. */
-static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb flip,
-                                           void *owner, nucleus_drm_image_cb image) {
+static inline int bitmeadow_drm_handle_event(int fd, bitmeadow_drm_page_flip_cb flip,
+                                           void *owner, bitmeadow_drm_image_cb image) {
     unsigned char buf[4096];
     ssize_t count = read(fd, buf, sizeof buf);
     if (count < 0) return -1;
@@ -100,8 +100,8 @@ static inline int nucleus_drm_handle_event(int fd, nucleus_drm_page_flip_cb flip
             memcpy(&e, buf + off, sizeof e);
             if (flip) flip(owner, e.user_data, e.tv_sec * 1000000000ull +
                            e.tv_usec * 1000ull, e.sequence, e.crtc_id);
-        } else if (header.type == NUCLEUS_DRM_IMAGE && header.length == sizeof(nucleus_drm_image)) {
-            nucleus_drm_image e;
+        } else if (header.type == BITMEADOW_DRM_IMAGE && header.length == sizeof(bitmeadow_drm_image)) {
+            bitmeadow_drm_image e;
             memcpy(&e, buf + off, sizeof e);
             if (image) image(owner, e);
         }
@@ -118,7 +118,7 @@ invalid:
  * variadic, which the Swift importer won't call directly; used by ownership
  * tests to assert close/release semantics. Returns 1 if open, 0 otherwise.
  */
-static inline int nucleus_drm_fd_is_open(int fd) {
+static inline int bitmeadow_drm_fd_is_open(int fd) {
     return fcntl(fd, F_GETFD) != -1 ? 1 : 0;
 }
 

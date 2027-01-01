@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	URL = "https://github.com/nucleus-os/nucleus-sdk"
+	URL = "https://github.com/bitmeadowhq/bitmeadow-sdk"
 	// Version and Revision identify a directly mounted artifact when no
 	// SwiftPM repository exists. The task key includes the artifact digest.
 	Version  = "0.0.0-candidate"
@@ -64,7 +64,7 @@ func Lock(dir, version, revision string) error {
 	data, err := json.Marshal(map[string]any{
 		"version": 3,
 		"pins": []any{map[string]any{
-			"identity": "nucleus-sdk", "kind": "remoteSourceControl", "location": URL,
+			"identity": "bitmeadow-sdk", "kind": "remoteSourceControl", "location": URL,
 			"state": map[string]string{"revision": revision, "version": version},
 		}},
 	})

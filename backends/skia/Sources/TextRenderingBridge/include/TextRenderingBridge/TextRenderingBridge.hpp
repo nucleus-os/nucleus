@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace nucleus::text {
+namespace bitmeadow::text {
 
 enum class TextRenderingBridgeInstallStatus : uint8_t {
   ready,
@@ -11,4 +11,4 @@ enum class TextRenderingBridgeInstallStatus : uint8_t {
 
 TextRenderingBridgeInstallStatus installTextRenderingBridge() noexcept;
 
-} // namespace nucleus::text
+} // namespace bitmeadow::text

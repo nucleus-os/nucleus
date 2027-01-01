@@ -182,7 +182,7 @@ import VulkanC
         try requireTrue(unsafe recorder.isValid(), "could not create a recorder")
         let surface = unsafe recorder.makeOffscreenSurface(64, 64, .standard)
         try requireTrue(unsafe surface.isValid(), "could not create a surface")
-        unsafe surface.getCanvas().clear(nucleus.skia.Color(r: 0, g: 0.5, b: 1, a: 1))
+        unsafe surface.getCanvas().clear(bitmeadow.skia.Color(r: 0, g: 0.5, b: 1, a: 1))
         let image = unsafe surface.snapshotImage()
         try requireTrue(unsafe image.isValid(), "could not snapshot the surface")
         let staging = gpu.makeClientStaging(byteCount: 16 * 16 * 4)

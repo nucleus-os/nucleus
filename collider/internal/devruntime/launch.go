@@ -69,7 +69,7 @@ func (l Launch) Command(prefix string) (string, []string, error) {
 		args = append(args, "valgrind", "--tool=memcheck", "--error-exitcode=70", "--log-file="+l.Valgrind,
 			"--num-callers=40", "--track-origins=yes", "--leak-check=no")
 	}
-	args = append(append(args, filepath.Join(prefix, "bin/NucleusCompositor")), l.Compositor...)
+	args = append(append(args, filepath.Join(prefix, "bin/BitmeadowCompositor")), l.Compositor...)
 	return filepath.Join(prefix, "bin/nucomp"), args, nil
 }
 

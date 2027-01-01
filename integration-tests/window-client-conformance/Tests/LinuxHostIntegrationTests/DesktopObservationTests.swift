@@ -3,8 +3,8 @@ import Glibc
 import CompositorRenderRuntime
 import ControlProtocol
 import RenderServerTestSupport
-import NucleusWindowClientContracts
-import NucleusWindowClientWayland
+import BitmeadowWindowClientContracts
+import BitmeadowWindowClientWayland
 import Testing
 
 /// What the control socket's `windows`, `frames`, and `watch` read, from a
@@ -38,7 +38,7 @@ struct DesktopObservationTests {
         client.pump(fixture)
 
         let window = try #require(
-            observation.controlWindows.first { $0.appId == "dev.nucleus.observed" })
+            observation.controlWindows.first { $0.appId == "cloud.bitmeadow.observed" })
         #expect(window.processId == getpid())
         #expect(window.output?.rawValue == 1)
         #expect(window.frame.width > 0 && window.frame.height > 0)

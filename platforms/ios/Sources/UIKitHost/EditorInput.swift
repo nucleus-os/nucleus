@@ -1,4 +1,4 @@
-internal import NucleusUI
+internal import BitmeadowUI
 internal import UIKit
 
 @MainActor

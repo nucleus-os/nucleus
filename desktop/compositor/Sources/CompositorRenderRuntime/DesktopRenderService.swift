@@ -1,7 +1,7 @@
 package import CompositorRendererLinux
 package import CompositorServer
-package import NucleusGraphics
-package import NucleusRendering
+package import BitmeadowGraphics
+package import BitmeadowRendering
 package import RenderModel
 internal import Renderer
 import Tracy
@@ -366,7 +366,7 @@ private final class SnapshotTally {
     }
 }
 
-extension NucleusCompositorServer {
+extension BitmeadowCompositorServer {
     /// Give the desktop `service`, what each render device of `devices` can
     /// do, by its renderer's place, and client synchronization on the
     /// primary GPU's render node, which stays for the session.

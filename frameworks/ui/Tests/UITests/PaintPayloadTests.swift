@@ -1,24 +1,24 @@
 import UITestSupport
 import Testing
 
-import struct NucleusGraphics.Color
-import struct NucleusGraphics.PaintCommand
-import enum NucleusGraphics.PaintPathVerb
-import enum NucleusGraphics.PaintPayload
-import struct NucleusUI.AffineTransform
-import struct NucleusUI.Color
-import struct NucleusUI.GradientStop
-import class NucleusUI.GraphicsContext
-import struct NucleusUI.ImageHandle
-import enum NucleusUI.LineCap
-import enum NucleusUI.LineJoin
-import struct NucleusUI.Path
-import struct NucleusUI.Point
-import struct NucleusUI.Rect
-import enum NucleusUI.Shading
+import struct BitmeadowGraphics.Color
+import struct BitmeadowGraphics.PaintCommand
+import enum BitmeadowGraphics.PaintPathVerb
+import enum BitmeadowGraphics.PaintPayload
+import struct BitmeadowUI.AffineTransform
+import struct BitmeadowUI.Color
+import struct BitmeadowUI.GradientStop
+import class BitmeadowUI.GraphicsContext
+import struct BitmeadowUI.ImageHandle
+import enum BitmeadowUI.LineCap
+import enum BitmeadowUI.LineJoin
+import struct BitmeadowUI.Path
+import struct BitmeadowUI.Point
+import struct BitmeadowUI.Rect
+import enum BitmeadowUI.Shading
 
-private typealias UIColor = NucleusUI.Color
-private typealias PaintColor = NucleusGraphics.Color
+private typealias UIColor = BitmeadowUI.Color
+private typealias PaintColor = BitmeadowGraphics.Color
 
 /// The payload blob is the one format written by `GraphicsContext` and read by
 /// the rasterizer. Both sides live in different modules, so these tests pin the
@@ -265,7 +265,7 @@ private typealias PaintColor = NucleusGraphics.Color
 @Suite(.uiContext) struct TransformRecordingTests {
     private func imageCommand(
         _ configure: (GraphicsContext) -> Void
-    ) -> NucleusGraphics.PaintCommand? {
+    ) -> BitmeadowGraphics.PaintCommand? {
         let graphics = GraphicsContext(textSystem: testTextSystem())
         configure(graphics)
         graphics.draw(ImageHandle(id: 1), in: Rect(x: 0, y: 0, width: 10, height: 20))

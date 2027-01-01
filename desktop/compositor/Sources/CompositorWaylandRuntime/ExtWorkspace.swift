@@ -13,7 +13,7 @@
 // Atomicity: every per-handle event a single change batch emits is followed by one
 // manager `done`. Inbound requests buffer until the client's `commit`, then apply in
 // order to the Swift Spaces model.
-// Ported from the legacy NucleusWaylandRouter/Workspace.swift.
+// Ported from the legacy BitmeadowWaylandRouter/Workspace.swift.
 
 internal import CompositorServer
 import WaylandProtocolTypes

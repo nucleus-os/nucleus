@@ -5,9 +5,9 @@ package sdklayout
 // ProcessorCheck is the symbol of the check every Linux program that links
 // the SDK carries: on a processor below the one the SDK is compiled for it
 // says so and exits.
-const ProcessorCheck = "nucleus_requires_processor"
+const ProcessorCheck = "bitmeadow_requires_processor"
 
 // VersionPlaceholder stands for the version in what is built before the
 // version has a number: the manifest's download addresses and the
 // documentation site's base path. The publisher fills it in.
-const VersionPlaceholder = "NUCLEUS-SDK-VERSION"
+const VersionPlaceholder = "BITMEADOW-SDK-VERSION"

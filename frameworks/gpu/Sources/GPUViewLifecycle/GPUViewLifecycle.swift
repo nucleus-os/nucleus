@@ -5,7 +5,7 @@
 // The device work sits behind `GPUViewSession`, so every transition here runs
 // in tests without a GPU.
 
-package import NucleusUI
+package import BitmeadowUI
 
 /// A renderer on one device, with the images it draws for one view.
 ///

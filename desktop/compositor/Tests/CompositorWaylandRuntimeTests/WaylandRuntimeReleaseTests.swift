@@ -32,7 +32,7 @@ struct WaylandRuntimeReleaseTests {
     private static func release(
         after drive: (WaylandRuntime) throws -> [WaylandTestClient]
     ) throws {
-        let server = NucleusCompositorServer()
+        let server = BitmeadowCompositorServer()
         var runtime = WaylandRuntime(
             server: server, windowManager: WindowManager(server: server),
             author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))
@@ -359,7 +359,8 @@ struct WaylandRuntimeReleaseTests {
     }
 
     @Test func releasingWithASecurityContextListeningClosesItsListener() throws {
-        let path = "/tmp/nucleus-release-security-\(getpid())-\(UInt32.random(in: 0...UInt32.max))"
+        let path =
+            "/tmp/bitmeadow-release-security-\(getpid())-\(UInt32.random(in: 0...UInt32.max))"
         defer { _ = unsafe unlink(path) }
         var pipeEnds: [Int32] = [-1, -1]
         try #require(unsafe pipe2(&pipeEnds, O_CLOEXEC) == 0)
@@ -378,7 +379,7 @@ struct WaylandRuntimeReleaseTests {
             // copies close once sent, so only the listener holds them open.
             try client.send(create, fds: OwnedTestFD(listening), OwnedTestFD(pipeEnds[0]))
             var commit = WireBuilder()
-            commit.message(object: context, opcode: 1) { $0.string("org.nucleus.test") }
+            commit.message(object: context, opcode: 1) { $0.string("cloud.bitmeadow.test") }
             commit.message(object: context, opcode: 4) { _ in }
             #expect(client.send(commit))
             client.pump()
@@ -468,10 +469,10 @@ struct WaylandRuntimeReleaseTests {
     /// What Xwayland wrote to its trace files in the runtime directory.
     private static func xwaylandTrace() -> String {
         guard let runtime = unsafe getenv("XDG_RUNTIME_DIR").map({ unsafe String(cString: $0) }),
-            let names = try? FileManager.default.contentsOfDirectory(atPath: "\(runtime)/nucleus")
+            let names = try? FileManager.default.contentsOfDirectory(atPath: "\(runtime)/bitmeadow")
         else { return "no trace directory" }
         return names.filter { $0.hasPrefix("xwayland-") }.compactMap {
-            try? String(contentsOfFile: "\(runtime)/nucleus/\($0)", encoding: .utf8)
+            try? String(contentsOfFile: "\(runtime)/bitmeadow/\($0)", encoding: .utf8)
         }.joined(separator: "\n")
     }
 
@@ -479,7 +480,7 @@ struct WaylandRuntimeReleaseTests {
     /// test may have none, so one is made and exported.
     private static func ensurePrivateRuntimeDirectory() throws {
         if (try? XwaylandRuntimeDirectory.openFromEnvironment()) != nil { return }
-        var template = Array("/tmp/nucleus-xdg-runtime-XXXXXX".utf8CString)
+        var template = Array("/tmp/bitmeadow-xdg-runtime-XXXXXX".utf8CString)
         let made = template.withUnsafeMutableBufferPointer {
             unsafe mkdtemp($0.baseAddress!) != nil
         }

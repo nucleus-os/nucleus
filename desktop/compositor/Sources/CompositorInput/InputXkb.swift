@@ -84,7 +84,7 @@ private func withOptionalCString<R>(
         let count = unsafe strlen(text) + 1
         guard count <= Self.maximumSize else { return nil }
         let bytes = unsafe Array(UnsafeRawBufferPointer(start: text, count: count))
-        guard let file = try? LinuxSealedFile(name: "nucleus-keymap", bytes: bytes),
+        guard let file = try? LinuxSealedFile(name: "bitmeadow-keymap", bytes: bytes),
             let state = unsafe xkb_state_new(keymap)
         else { return nil }
         unsafe self.context = context

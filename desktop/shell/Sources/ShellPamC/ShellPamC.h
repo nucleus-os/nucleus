@@ -15,18 +15,18 @@
 //
 // The reply buffer is filled by the Swift side through this setter, one entry at
 // a time, so no pointer arithmetic on a malloc'd array happens in Swift.
-static inline struct pam_response *nucleus_pam_alloc_responses(int count) {
+static inline struct pam_response *bitmeadow_pam_alloc_responses(int count) {
     if (count <= 0) { return NULL; }
     return (struct pam_response *)calloc((size_t)count, sizeof(struct pam_response));
 }
 
-static inline int nucleus_pam_message_style(const struct pam_message **msgs, int index) {
+static inline int bitmeadow_pam_message_style(const struct pam_message **msgs, int index) {
     if (msgs == NULL || msgs[index] == NULL) { return -1; }
     return msgs[index]->msg_style;
 }
 
 // strdup so PAM owns the copy and frees it with the response array.
-static inline int nucleus_pam_set_response(struct pam_response *responses, int index,
+static inline int bitmeadow_pam_set_response(struct pam_response *responses, int index,
                                            const char *value) {
     if (responses == NULL) { return -1; }
     char *copy = strdup(value != NULL ? value : "");
@@ -36,7 +36,7 @@ static inline int nucleus_pam_set_response(struct pam_response *responses, int i
     return 0;
 }
 
-static inline void nucleus_pam_free_responses(struct pam_response *responses, int count) {
+static inline void bitmeadow_pam_free_responses(struct pam_response *responses, int count) {
     if (responses == NULL) { return; }
     for (int i = 0; i < count; ++i) {
         if (responses[i].resp != NULL) { free(responses[i].resp); }
@@ -46,7 +46,7 @@ static inline void nucleus_pam_free_responses(struct pam_response *responses, in
 
 // The login name for the real uid. getpwuid_r's retry-on-ERANGE loop is
 // mechanical and clearer in C than through the Swift importer.
-static inline int nucleus_pam_current_username(char *out, size_t out_size) {
+static inline int bitmeadow_pam_current_username(char *out, size_t out_size) {
     if (out == NULL || out_size == 0) { return -1; }
     uid_t uid = getuid();
     size_t size = 4096;
@@ -70,7 +70,7 @@ static inline int nucleus_pam_current_username(char *out, size_t out_size) {
     }
 }
 
-static inline void nucleus_pam_scrub(void *ptr, size_t len) {
+static inline void bitmeadow_pam_scrub(void *ptr, size_t len) {
     if (ptr != NULL && len > 0) { explicit_bzero(ptr, len); }
 }
 

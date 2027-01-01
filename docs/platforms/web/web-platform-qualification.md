@@ -41,7 +41,7 @@ uses the same 14 runtime imports as Foundation. Capturing actor state in animati
 had pulled in executor checks and additional clock and polling imports.
 Value captures and ordered completion collection removed those imports.
 The same check caught the row-count reduction in
-[ClientUpload](../../../frameworks/rendering/Sources/NucleusRendering/ClientUpload.swift).
+[ClientUpload](../../../frameworks/rendering/Sources/BitmeadowRendering/ClientUpload.swift).
 Swift 6.4.3 emitted a MainActor executor reference in `transferBytes`.
 The release concurrency archive then required clock and polling imports
 and its Clock object failed to link against Emscripten. Internalizing
@@ -179,9 +179,9 @@ The C++ control requires neither.
 ```sh
 collider plan web.threads.control web.threads.swift web.threads.snapshot
 collider build web.threads.control web.threads.swift web.threads.snapshot \
-  --output web.threads.control:record=.nucleus/control.json \
-  --output web.threads.swift:record=.nucleus/swift.json \
-  --output web.threads.snapshot:record=.nucleus/scenes.json
+  --output web.threads.control:record=.bitmeadow/control.json \
+  --output web.threads.swift:record=.bitmeadow/swift.json \
+  --output web.threads.snapshot:record=.bitmeadow/scenes.json
 ```
 
 Check the run for executed versus reused tasks. The [runner](../../../platforms/web/qualification/threads/run.mjs)
@@ -239,7 +239,7 @@ growing shared memory for JavaScript access. This check measures no timing.
 Use the [threaded controls](#threaded-runtime-controls) above. The
 [handoff fixture](../../../platforms/web/qualification/threads/Snapshot.swift)
 compiles the real RenderModel closure against the threaded SDK. Force one
-worker to hold a Nucleus lock until the document has tried and declined
+worker to hold a Bitmeadow lock until the document has tried and declined
 it. Count 40,000 protected mutations across two workers. Require the
 portable frame fixture to retain single-owner locking. Verify that the
 threaded application uses real pthread locks.
@@ -292,7 +292,7 @@ without a Swift application. The external SDK always uses a worker.
 
 ```sh
 collider plan web.threads.graphics
-collider build web.threads.graphics --output web.threads.graphics:record=.nucleus/worker-graphics.json
+collider build web.threads.graphics --output web.threads.graphics:record=.bitmeadow/worker-graphics.json
 ```
 
 Check that the hardware task executed before recording new evidence.
@@ -341,7 +341,7 @@ execution from reuse. Both tests require a hardware GPU.
 
 ```sh
 collider plan web.threads.application
-collider build web.threads.application --output web.threads.application:record=.nucleus/application.json
+collider build web.threads.application --output web.threads.application:record=.bitmeadow/application.json
 collider test gpu-drm.linux-x86_64 --filter gpuDRM_interactiveWindow
 ```
 
@@ -435,8 +435,8 @@ and hardware timestamps before using its results. Collider runs the
 measurement alone. A cached record repeats an earlier observation.
 
 ```sh
-collider build web.threads.progress --output web.threads.progress:record=.nucleus/progress.json
-collider build web.threads.measure --output web.threads.measure:record=.nucleus/web-measure.json
+collider build web.threads.progress --output web.threads.progress:record=.bitmeadow/progress.json
+collider build web.threads.measure --output web.threads.measure:record=.bitmeadow/web-measure.json
 ```
 
 The [document](../../../platforms/web/qualification/threads/progress.js)
@@ -588,7 +588,7 @@ Swift 6 mode, `-O`, static Swift libraries and wasm-ld with section
 garbage collection. The SDK supplies the target Clang builtins as well
 as Swift resources. The [consumer](../../../integration-tests/wasm-input/main.swift)
 (Git blob `52af8ec3603e2c85fbee20dfbd44975e6679ed4c`) imported the separately
-compiled NucleusInput module. Linux x86_64 and WasmKit printed identical
+compiled BitmeadowInput module. Linux x86_64 and WasmKit printed identical
 digit positions, unknown keys and UTF-8 payloads. The consumer checked
 out-of-range digits at both integer extremes and rejected converting
 `UInt32.max` to a signed 32-bit Int on Wasm.
@@ -609,7 +609,7 @@ Run `collider test wasm-geometry.linux-x86_64 wasm-input.linux-x86_64`.
 Capture the same slots as above with `geometry` in place of `input`.
 The [geometry client](../../../integration-tests/wasm-geometry/main.swift)
 (Git blob `991b339ddcdcc97e1c8773c583d7296e20dee9b9`) passed against
-NucleusGeometry on Linux and in WasmKit. The Swift SDK's WASILibc provides
+BitmeadowGeometry on Linux and in WasmKit. The Swift SDK's WASILibc provides
 sine and cosine. The rotation and composed transform agreed within
 `1e-12`. The same signed rectangles, empty insets, nonfinite inputs and
 half-open boundaries passed. An area of 8,589,934,590 square units
@@ -644,9 +644,9 @@ their recorded digests.
 ### Paint payload comparison
 
 Run `collider test wasm-paint.linux-x86_64`. The [paint consumer](../../../integration-tests/wasm-paint/main.swift)
-imports NucleusGraphics. The original trial (Git blob
-`7d63d6e26ed5b33f51e9d6465e16aabd02e37105`) used NucleusTypes
-with its NucleusGeometry and NucleusInput dependencies. WASILibc
+imports BitmeadowGraphics. The original trial (Git blob
+`7d63d6e26ed5b33f51e9d6465e16aabd02e37105`) used BitmeadowTypes
+with its BitmeadowGeometry and BitmeadowInput dependencies. WASILibc
 supplies the power function used by color conversion. Linux and WasmKit
 decoded an extended-range color, path and scalar at a nonzero offset.
 They rejected truncated ranges, impossible counts, unknown verbs and
@@ -684,7 +684,7 @@ a later borrow threw. Check the counts before process exit.
 Run `collider test wasm-foundation.linux-x86_64` and
 `collider test HeadlessFoundationTests` on each applicable native role.
 The [external client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
-imports only NucleusFoundation. It checks a rectangle inset and logs
+imports only BitmeadowFoundation. It checks a rectangle inset and logs
 through a bounded receiver before cancelling the registration. Linux
 and WasmKit emitted the same line. The same client ran on macOS. The
 Wasm command consumes separate client, Foundation, geometry, diagnostics
@@ -699,13 +699,13 @@ started at 20 pages with no maximum. It retained the input client's
 | Witness | Required trial |
 | --- | --- |
 | [OwnedHandle](../../../frameworks/foundation/Sources/ResourceOwnership/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
-| [PhysicalKey](../../../frameworks/foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
-| [Geometry](../../../frameworks/foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
+| [PhysicalKey](../../../frameworks/foundation/Sources/BitmeadowInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
+| [Geometry](../../../frameworks/foundation/Sources/BitmeadowGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
 | [Time](../../../frameworks/foundation/Sources/TimeConversion/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
-| [Paint payload](../../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
-| [Lock](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
-| [Diagnostics](../../../frameworks/foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
-| [Application launch](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
+| [Paint payload](../../../frameworks/graphics/Sources/BitmeadowGraphics/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
+| [Lock](../../../frameworks/foundation/Sources/BitmeadowSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
+| [Diagnostics](../../../frameworks/foundation/Sources/BitmeadowDiagnostics/BitmeadowLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
+| [Application launch](../../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
 
 ## Build and reuse
 
@@ -796,7 +796,7 @@ Run the [comparison](../../../collider/internal/wasm/check/dom_test.go)
 on Linux from `collider/`. Set either variable alone to isolate a trial.
 
 ```sh
-NUCLEUS_DOM_CHECK=1 NUCLEUS_HISTORY_CHECK=1 collider --go-tool test -v -timeout 10m -count=1 ./internal/wasm/check
+BITMEADOW_DOM_CHECK=1 BITMEADOW_HISTORY_CHECK=1 collider --go-tool test -v -timeout 10m -count=1 ./internal/wasm/check
 ```
 
 On 2026-12-14 the Swift 6 [probe](../../../platforms/web/qualification/fixtures/dom/Probe.swift)
@@ -832,7 +832,7 @@ and the linked cost justifies adoption. Qualify WebGPU separately.
 Run `collider test wasm-app.linux-x86_64`. The [app comparison](../../../integration-tests/wasm-app/main.swift)
 builds the same `@main` App declaration for Linux and Chromium. The
 fixture provides the App entry and an InMemoryAppHost in each assembly.
-It imports NucleusApp and NucleusUI directly. Public Nucleus umbrella
+It imports BitmeadowApp and BitmeadowUI directly. Public Bitmeadow umbrella
 launch and a deployable host remain separate work.
 
 The [browser driver](../../../platforms/web/qualification/browser/application.js)
@@ -908,7 +908,7 @@ The pinned headless shell exercises scripted transitions on every run.
 Clipboard permissions and provider replies remain simulated in the
 recording host. Check actual clipboard behavior in the external application.
 
-An isolated cache executed all ten comparisons. NucleusUI retained
+An isolated cache executed all ten comparisons. BitmeadowUI retained
 `cbc7577e0194` and the frame retained `110126b846d8`. The binding build
 `6ba3960513c3` reused the same runtime bytes. Application `9f602810b86b`
 ran as comparison `aef6fa25d705`.
@@ -949,7 +949,7 @@ has a distinct Emscripten completion path. Audit every reachable wait,
 including [busy waits](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/dawn/DawnAsyncWait.cpp),
 pipeline creation, readback, loss and destruction.
 
-The [Nucleus prebuilt](../../../collider/internal/skia/prebuilt.go)
+The [Bitmeadow prebuilt](../../../collider/internal/skia/prebuilt.go)
 disables Dawn. Its [current bridge](../../../backends/skia/Sources/SkiaGraphiteBridge/Graphite.cpp)
 uses native targets and synchronization. [Native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md)
 and [Emdawnwebgpu](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/emdawnwebgpu/pkg/README.md)
@@ -964,7 +964,7 @@ unavailable WebGPU without asking users to change browser settings.
 ## Browser build products
 
 On Linux resolve the build tasks by exact name. Set
-`NUCLEUS_WEB_SWIFT_ARCHIVE` to select a local digest-checked Swift
+`BITMEADOW_WEB_SWIFT_ARCHIVE` to select a local digest-checked Swift
 source archive when needed. Inspect the first
 plan, then repeat the plan after building to verify reuse.
 
@@ -1076,7 +1076,7 @@ collider plan web.distribution
 collider build web.distribution --output "web.distribution:tree=$work/sdk.tar"
 mkdir "$work/sdk"
 tar xf "$work/sdk.tar" -C "$work/sdk"
-export NUCLEUS_WEB_PACKAGE="$work/sdk"
+export BITMEADOW_WEB_PACKAGE="$work/sdk"
 cd collider
 collider --go-tool test -count=1 ./internal/webapp -run '^Test(WebDependencyMismatch|WebArchiveSelection)$'
 ```
@@ -1093,7 +1093,7 @@ descriptor.
 
 Run applications directly using the [samples repository](https://github.com/bitmeadowhq/samples).
 That repository owns application source, SDK pins, build instructions and
-serving. Use the Nucleus CLI for preview and headless inspection.
+serving. Use the Bitmeadow CLI for preview and headless inspection.
 
 ### Threaded SDK delivery
 
@@ -1103,17 +1103,17 @@ in the SDK checkout. Run on Linux x86_64 with Chromium and WebGPU.
 
 ```sh
 collider build web.distribution sdk.package.web \
-  --output web.distribution:archive=.nucleus/NucleusWeb-wasm32.tar.gz \
-  --output web.distribution:descriptor=.nucleus/NucleusWeb.json
+  --output web.distribution:archive=.bitmeadow/BitmeadowWeb-wasm32.tar.gz \
+  --output web.distribution:descriptor=.bitmeadow/BitmeadowWeb.json
 collider build web.threads.control web.threads.swift web.threads.snapshot \
   web.threads.graphics web.threads.application web.threads.progress
 collider test rendering.web.linux-x86_64 gpu-view.web.linux-x86_64
 cd collider
-NUCLEUS_WEB_ARCHIVE="$PWD/../.nucleus/NucleusWeb-wasm32.tar.gz" \
-  collider --go-tool test -count=1 ./internal/nucleusrun -run '^TestThreadedDelivery$'
+BITMEADOW_WEB_ARCHIVE="$PWD/../.bitmeadow/BitmeadowWeb-wasm32.tar.gz" \
+  collider --go-tool test -count=1 ./internal/bitmeadowrun -run '^TestThreadedDelivery$'
 ```
 
-The [delivery check](../../../collider/internal/nucleusrun/webdelivery_test.go)
+The [delivery check](../../../collider/internal/bitmeadowrun/webdelivery_test.go)
 passed loopback PNG capture and a nested HTTPS navigation. Trust the
 temporary server key only in the disposable browser. Check Swift
 Observation and a 64-bit atomic, one application launch, one live worker
@@ -1146,7 +1146,7 @@ passed in `20270101T013851.519Z-1273427728`, including invalid shaders,
 retry and device replacement. Use document turns between worker frames
 for headless progress checks. Keep timing on a physical display.
 
-Run `collider build web.threads.startup --output web.threads.startup:record=.nucleus/startup.json`
+Run `collider build web.threads.startup --output web.threads.startup:record=.bitmeadow/startup.json`
 separately on an active display. The [startup probe](../../../integration-tests/browser/startup.js)
 uses the same static client and measures from navigation. Run
 `20270101T013818.712Z-3547694466` used the final staged archive,
@@ -1200,7 +1200,7 @@ place and a touch drag must scroll a short viewport.
 
 The shared-lock candidate built Counter for Linux and Wasm from the
 same SwiftPM manifest and lock. A disposable SDK commit carrying
-`NucleusWeb.json` produced the same site through the development CLI.
+`BitmeadowWeb.json` produced the same site through the development CLI.
 Changing the descriptor in the checkout did not override the Git object.
 The CLI rejected a substituted download. The builder rejected mismatched
 versions and revisions. Headless Chrome 159 with Vulkan ANGLE on the
@@ -1240,7 +1240,7 @@ exercise actual credit exhaustion and release in Swift.
 
 ### Application module availability
 
-The SDK 0.0.5 `NucleusWeb.json` selects the archive whose SHA-256 begins
+The SDK 0.0.5 `BitmeadowWeb.json` selects the archive whose SHA-256 begins
 `2bfe3d273d67`. Its `sdk/emscripten` contains the Swift runtime and
 concurrency modules. Neither Swift Foundation nor Observation is present.
 Foundation shim headers alone do not provide a Swift module.
@@ -1248,7 +1248,7 @@ The separate [Swift 6.4.4 WASI input](../../../collider/toolchain/toolchain-inpu
 contains both modules and static libraries for `wasm32-unknown-wasip1`.
 The browser uses `wasm32-unknown-emscripten`. Keep the runtimes separate.
 The [headless Foundation client](#headless-foundation) exercises
-`NucleusFoundation`, a Nucleus product.
+`BitmeadowFoundation`, a Bitmeadow product.
 
 The [SDK recipe](../../../collider/internal/websdk/sdk.go) builds Swift
 revision `85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f`. In those sources
@@ -1268,7 +1268,7 @@ A missing or unsafe implementation blocks application integration.
 
 Require Swift Synchronization and `SWIFT_THREADING_PACKAGE=pthreads`,
 `SWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=OFF`, atomics, bulk memory and
-the `NUCLEUS_WASM_PTHREADS` [lock implementation](../../../frameworks/foundation/Sources/NucleusSynchronization/Lock.swift)
+the `BITMEADOW_WASM_PTHREADS` [lock implementation](../../../frameworks/foundation/Sources/BitmeadowSynchronization/Lock.swift)
 throughout the application. Verify contention on workers and nonblocking
 access on the document thread. Module availability alone proves neither
 the ABI nor the locking behavior.
@@ -1284,7 +1284,7 @@ that conditionally omits the operation cannot establish support.
    with re-registration, a mutation after detachment and release of the
    model and view. Check the 32-bit atomic update count and both failed
    and successful 64-bit compare-exchange across the 32-bit boundary.
-   NucleusUI owns invalidation and detach. Force pending property updates
+   BitmeadowUI owns invalidation and detach. Force pending property updates
    before the first paint to verify the external API synchronously.
    The [native tests](../../../frameworks/ui/Tests/UITests/RetainedObservationTests.swift)
    separately exercise the package-only helper and queued cancellation.
@@ -1373,14 +1373,14 @@ From a resolved sample, exercise the published CLI's
 `doctor`, `build` and `run` commands with `--platform web` and the same
 verified archive. Check the preview's loopback binding, MIME types,
 cache policy, [isolation headers](bitmeadow-web-platform-plan.md#web-deployment)
-and cancellation. Set `NUCLEUS_WEB_CHECK_SITE` to the
+and cancellation. Set `BITMEADOW_WEB_CHECK_SITE` to the
 absolute built site path and run `collider --go-tool test -count=1
-./internal/nucleusrun` from `collider/` on a hardware WebGPU host.
+./internal/bitmeadowrun` from `collider/` on a hardware WebGPU host.
 Verify a nonuniform canvas PNG and propagation of a startup error.
 The first-frame check covers canvas output only. Inspect accessibility
 and browser composition separately.
 
-Use an identical source digest with only `import Nucleus`. Compare logical
+Use an identical source digest with only `import Bitmeadow`. Compare logical
 layout, focus, key and text traces, undo, scroll, pointer cancellation,
 selection, accessibility action results and final pixels. Cover combining
 characters, surrogate pairs, RTL, IME cancellation, mobile keyboard

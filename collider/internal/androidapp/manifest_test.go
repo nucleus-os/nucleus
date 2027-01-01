@@ -11,7 +11,7 @@ import (
 func TestCandidatePreflight(t *testing.T) {
 	root := t.TempDir()
 	tree := filepath.Join(root, "native")
-	aar := filepath.Join(root, "nucleus.aar")
+	aar := filepath.Join(root, "bitmeadow.aar")
 	if err := os.MkdirAll(filepath.Join(tree, "Modules"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestCandidatePreflight(t *testing.T) {
 		}
 	}
 	write(aar, "release")
-	for _, file := range []string{"libNucleus.a", "JNI.ld", "JNI.exports", BridgeSO, "Modules/Nucleus.swiftinterface"} {
+	for _, file := range []string{"libBitmeadow.a", "JNI.ld", "JNI.exports", BridgeSO, "Modules/Bitmeadow.swiftinterface"} {
 		write(filepath.Join(tree, file), file)
 	}
 	sums, err := Artifacts(tree, aar)
@@ -55,13 +55,13 @@ func TestCandidatePreflight(t *testing.T) {
 	other.NDK = "29"
 	check(other, "Android toolchain mismatch")
 	write(aar, "other release")
-	check(r, "checksum mismatch for nucleus.aar")
+	check(r, "checksum mismatch for bitmeadow.aar")
 	write(aar, "release")
-	archive := filepath.Join(tree, "libNucleus.a")
+	archive := filepath.Join(tree, "libBitmeadow.a")
 	write(archive, "damaged")
-	check(r, "checksum mismatch for arm64-v8a/libNucleus.a")
+	check(r, "checksum mismatch for arm64-v8a/libBitmeadow.a")
 	if err := os.Remove(archive); err != nil {
 		t.Fatal(err)
 	}
-	check(r, "missing ABI arm64-v8a file libNucleus.a")
+	check(r, "missing ABI arm64-v8a file libBitmeadow.a")
 }

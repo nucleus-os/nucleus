@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusAnimation
+@testable import BitmeadowAnimation
 
 @Suite struct ScrollEngineTests {
     private let start: UInt64 = 1_000_000_000

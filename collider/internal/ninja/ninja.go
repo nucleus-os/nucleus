@@ -1,7 +1,7 @@
 // Package ninja builds the Ninja that runs a generated build inside the
 // Windows role's sandbox. That sandbox is an AppContainer, which may create a
 // named pipe only below \\.\pipe\LOCAL\, and Ninja's releases name their
-// pipes elsewhere, so the role builds Nucleus's fork from its pinned gitlink.
+// pipes elsewhere, so the role builds Bitmeadow's fork from its pinned gitlink.
 package ninja
 
 import (

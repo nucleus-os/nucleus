@@ -384,7 +384,7 @@ final class GPULoad: @unchecked Sendable {
 
     private func run() throws {
         let path = try #require(
-            ProcessInfo.processInfo.environment["NUCLEUS_TEST_DRM_RENDER_NODE"])
+            ProcessInfo.processInfo.environment["BITMEADOW_TEST_DRM_RENDER_NODE"])
         var node = stat()
         try #require(unsafe stat(path, &node) == 0)
         var device = try VulkanDevice(

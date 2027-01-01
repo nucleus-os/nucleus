@@ -1,9 +1,9 @@
 import Glibc
 import RenderServerTestSupport
-import NucleusUI
+import BitmeadowUI
 import UITestSupport
 import WindowClientRuntime
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClientC
 import WaylandClientDispatch
@@ -16,16 +16,16 @@ import WaylandClientDispatch
 struct DragDropClientServerTests {
     @MainActor
     @safe private final class Peer {
-        let client: NucleusDesktopConnection
-        let seat: NucleusDesktopSeat
+        let client: BitmeadowDesktopConnection
+        let seat: BitmeadowDesktopSeat
         let surface: WaylandProxy<WlSurfaceClient>
         let surfaceID: UInt
         let serverSurfaceID: UInt32
         let window: Window
         let scene: WindowScene
         let root: View
-        let drag: NucleusDesktopDragDropAdapter
-        let pasteboard: NucleusDesktopPasteboardAdapter
+        let drag: BitmeadowDesktopDragDropAdapter
+        let pasteboard: BitmeadowDesktopPasteboardAdapter
 
         init(
             runtime: WaylandRouterRuntime,
@@ -46,10 +46,10 @@ struct DragDropClientServerTests {
                     "server could not adopt fixture client")
             }
             client = try #require(
-                NucleusDesktopConnection(
+                BitmeadowDesktopConnection(
                     connectedFileDescriptor: sockets[1]))
             try synchronizeFixture(client, runtime)
-            seat = try #require(NucleusDesktopSeat(client: client))
+            seat = try #require(BitmeadowDesktopSeat(client: client))
             let priorSurfaceIDs = runtime.compositor.liveSurfaceIDs
             surface = try client.createSurface()
             try synchronizeFixture(client, runtime)
@@ -77,7 +77,7 @@ struct DragDropClientServerTests {
                         rawValue: UInt64(surfaceID))))
 
             guard
-                let dragAdapter = NucleusDesktopDragDropAdapter(
+                let dragAdapter = BitmeadowDesktopDragDropAdapter(
                     client: client,
                     seat: seat,
                     destinationResolver: {
@@ -95,7 +95,7 @@ struct DragDropClientServerTests {
             }
             drag = dragAdapter
             pasteboard = try #require(
-                NucleusDesktopPasteboardAdapter(
+                BitmeadowDesktopPasteboardAdapter(
                     client: client,
                     seat: seat))
             try synchronizeFixture(client, runtime)
@@ -360,7 +360,7 @@ struct DragDropClientServerTests {
     }
 
     private func processReady(
-        _ drag: NucleusDesktopDragDropAdapter
+        _ drag: BitmeadowDesktopDragDropAdapter
     ) {
         for descriptor in drag.pollDescriptors {
             process(
@@ -370,7 +370,7 @@ struct DragDropClientServerTests {
     }
 
     private func processReady(
-        _ pasteboard: NucleusDesktopPasteboardAdapter
+        _ pasteboard: BitmeadowDesktopPasteboardAdapter
     ) {
         for descriptor in pasteboard.pollDescriptors {
             process(
@@ -380,10 +380,10 @@ struct DragDropClientServerTests {
     }
 
     private func process(
-        descriptor: NucleusDesktopTransferPollDescriptor,
+        descriptor: BitmeadowDesktopTransferPollDescriptor,
         apply: (
             _ token: UInt64,
-            _ result: NucleusWindowClientPollResult,
+            _ result: BitmeadowWindowClientPollResult,
             _ nowNanoseconds: UInt64
         ) -> Void
     ) {
@@ -394,7 +394,7 @@ struct DragDropClientServerTests {
         guard unsafe poll(&polled, 1, 0) > 0 else { return }
         apply(
             descriptor.token,
-            NucleusWindowClientPollResult(revents: polled.revents),
+            BitmeadowWindowClientPollResult(revents: polled.revents),
             1)
     }
 
@@ -408,7 +408,7 @@ struct DragDropClientServerTests {
 
     private func pump(
         _ runtime: WaylandRouterRuntime,
-        clients: [NucleusDesktopConnection],
+        clients: [BitmeadowDesktopConnection],
         cycles: Int = 32
     ) {
         for _ in 0..<cycles {

@@ -7,7 +7,7 @@ import (
 
 // SkiaUnit is the shared library that holds Skia once for every module
 // that uses it.
-const SkiaUnit = "NucleusSkia"
+const SkiaUnit = "BitmeadowSkia"
 
 // skiaCore are the Skia prebuilt's own libraries.
 var skiaCore = []string{"skia", "skshaper", "skparagraph", "skunicode_core", "skunicode_icu", "svg", "skcms", "skresources"}

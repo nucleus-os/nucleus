@@ -7,7 +7,7 @@
 /// parameterized by this; each output derives its own from its Display.
 /// Mirrors `RenderTarget`.
 
-internal import struct NucleusGeometry.Rect
+internal import struct BitmeadowGeometry.Rect
 
 package struct RenderTarget: Sendable, Equatable {
     package var outputId: DisplayID

@@ -1,7 +1,7 @@
 internal import AndroidC
 internal import AndroidPresentation
-package import NucleusUI
-internal import NucleusPresentation
+package import BitmeadowUI
+internal import BitmeadowPresentation
 internal import RenderModel
 
 package struct AndroidRegistration: Sendable {
@@ -19,7 +19,7 @@ package struct AndroidRegistration: Sendable {
 /// owns its main descriptor for the process, independent of any one view.
 @MainActor
 final class AndroidScene {
-    private nonisolated static let mainQueue = nucleus_android_install_main_queue()
+    private nonisolated static let mainQueue = bitmeadow_android_install_main_queue()
     private(set) var application: AndroidApplication?
     private var launched = false
     private var closed = false

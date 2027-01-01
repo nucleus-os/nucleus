@@ -1,7 +1,7 @@
 internal import AndroidC
 internal import AndroidImages
-internal import NucleusDiagnostics
-package import NucleusRendering
+internal import BitmeadowDiagnostics
+package import BitmeadowRendering
 internal import PaintingVulkan
 package import RenderModel
 internal import Renderer
@@ -24,8 +24,8 @@ package enum RenderStatus: Int32, Sendable {
 
 package final class AndroidRenderEngine {
     // Only the dedicated validation APK owns process-wide diagnostics.
-    private static let validationLog = NucleusLogging.install(maximumRecordBytes: 3900) { line in
-        line.withCString { unsafe nucleus_android_validation_log($0) }
+    private static let validationLog = BitmeadowLogging.install(maximumRecordBytes: 3900) { line in
+        line.withCString { unsafe bitmeadow_android_validation_log($0) }
     }
     private let core: RenderCore<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
@@ -54,8 +54,8 @@ package final class AndroidRenderEngine {
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
         guard
-            nucleus.text.installTextRenderingBridge()
-                != nucleus.text.TextRenderingBridgeInstallStatus
+            bitmeadow.text.installTextRenderingBridge()
+                != bitmeadow.text.TextRenderingBridgeInstallStatus
                 .conflictingProvider
         else {
             return nil
@@ -63,9 +63,9 @@ package final class AndroidRenderEngine {
         if validation { _ = Self.validationLog }
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Android",
+                applicationName: "Bitmeadow Android",
                 pipelineCache: cacheDirectory.map {
-                    VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
+                    VulkanPipelineCache(directory: $0 + "/bitmeadow/pipelines")
                 }, presentation: .swapchain, enableValidation: validation),
             let surface = unsafe bootstrap.createSurface(
                 over: AndroidNativeWindowReference(acquiring: window),
@@ -129,7 +129,8 @@ package final class AndroidRenderEngine {
         let report = engine?.core.gpu.device.instance.validation
         engine = nil
         if let report {
-            nucleus_android_validation_report(Int64(report.errorCount), Int64(report.warningCount))
+            bitmeadow_android_validation_report(
+                Int64(report.errorCount), Int64(report.warningCount))
         }
     }
 
@@ -172,14 +173,14 @@ package final class AndroidRenderEngine {
             presenter.acceptSubmission = nil
             presenter.targetPresentationNanoseconds = nil
         }
-        let traced = presenter.audit != nil && nucleus_android_trace_enabled() != 0
+        let traced = presenter.audit != nil && bitmeadow_android_trace_enabled() != 0
         // Graphite timestamps describe completed work. Publish at observation
         // without waiting on a fence or attributing it to the current tick.
         core.onFrameRecord =
             traced
             ? { record in
                 if case .completed(_, .finished(let elapsed?)) = record {
-                    nucleus_android_trace_gpu_ns(elapsed)
+                    bitmeadow_android_trace_gpu_ns(elapsed)
                 }
             } : nil
         var result = OutputRenderOutcome.failed(.unavailable)
@@ -205,10 +206,10 @@ package final class AndroidRenderEngine {
 
     init(acquiring window: UnsafeMutableRawPointer) {
         unsafe self.window = window
-        unsafe nucleus_android_window_acquire(window)
+        unsafe bitmeadow_android_window_acquire(window)
     }
 
     deinit {
-        unsafe nucleus_android_window_release(window)
+        unsafe bitmeadow_android_window_release(window)
     }
 }

@@ -106,7 +106,7 @@ struct LinuxHostReactorTests {
         let reactor = try LinuxHostReactor(queueDepth: 16)
         var descriptors = [Int32](repeating: -1, count: 2)
         let pipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&descriptors) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&descriptors) == 0
         #expect(pipeCreated)
         let descriptor = descriptors[0]
         defer {
@@ -158,7 +158,7 @@ struct LinuxHostReactorTests {
         let reactor = try LinuxHostReactor(queueDepth: 16)
         var descriptors = [Int32](repeating: -1, count: 2)
         let pipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&descriptors) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&descriptors) == 0
         #expect(pipeCreated)
         defer {
             for descriptor in descriptors { _ = Glibc.close(descriptor) }
@@ -190,7 +190,7 @@ struct LinuxHostReactorTests {
         let reactor = try LinuxHostReactor(queueDepth: 16)
         var descriptors = [Int32](repeating: -1, count: 2)
         let pipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&descriptors) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&descriptors) == 0
         #expect(pipeCreated)
         defer {
             for descriptor in descriptors { _ = Glibc.close(descriptor) }
@@ -225,7 +225,7 @@ struct LinuxHostReactorTests {
         for _ in 0..<3 {
             var descriptors = [Int32](repeating: -1, count: 2)
             let pipeCreated =
-                unsafe nucleus_linux_reactor_create_pipe(&descriptors) == 0
+                unsafe bitmeadow_linux_reactor_create_pipe(&descriptors) == 0
             #expect(pipeCreated)
             pipes.append(descriptors)
         }
@@ -275,9 +275,9 @@ struct LinuxHostReactorTests {
         var firstPipe = [Int32](repeating: -1, count: 2)
         var secondPipe = [Int32](repeating: -1, count: 2)
         let firstPipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&firstPipe) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&firstPipe) == 0
         let secondPipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&secondPipe) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&secondPipe) == 0
         #expect(firstPipeCreated)
         #expect(secondPipeCreated)
         let first = firstPipe[0]
@@ -319,7 +319,7 @@ struct LinuxHostReactorTests {
         let reactor = try LinuxHostReactor(queueDepth: 16)
         var descriptors = [Int32](repeating: -1, count: 2)
         let pipeCreated =
-            unsafe nucleus_linux_reactor_create_pipe(&descriptors) == 0
+            unsafe bitmeadow_linux_reactor_create_pipe(&descriptors) == 0
         #expect(pipeCreated)
         defer {
             for descriptor in descriptors { _ = Glibc.close(descriptor) }
@@ -396,7 +396,7 @@ struct LinuxHostReactorTests {
 
         var replacements: [Int32] = []
         for _ in 0..<4 {
-            let descriptor = nucleus_linux_reactor_create_event_fd()
+            let descriptor = bitmeadow_linux_reactor_create_event_fd()
             #expect(descriptor >= 0)
             replacements.append(descriptor)
         }
@@ -406,7 +406,7 @@ struct LinuxHostReactorTests {
 
         reactor.wake()
         for descriptor in replacements {
-            #expect(nucleus_linux_reactor_drain_counter(descriptor) == 0)
+            #expect(bitmeadow_linux_reactor_drain_counter(descriptor) == 0)
         }
     }
 

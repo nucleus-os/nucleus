@@ -7,7 +7,7 @@ internal import CompositorServer
 /// object reports, and sequences the rest of the graph around it.
 @MainActor
 final class SessionLockGate {
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private var active = false
     private var lockedSent = false
     /// Deferred input prepared on either side of a lock transition cannot
@@ -21,7 +21,7 @@ final class SessionLockGate {
     private var pending = Set<DisplaySubmissionID>()
     private var covered: Set<UInt64> = []
 
-    init(server: NucleusCompositorServer) {
+    init(server: BitmeadowCompositorServer) {
         self.server = server
     }
 

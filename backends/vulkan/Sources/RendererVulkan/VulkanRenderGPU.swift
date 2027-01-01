@@ -5,12 +5,12 @@
 // render through it.
 
 #if os(Linux) || os(Android) || os(Windows)
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 #if os(Linux)
 package import FrameExecution
-package import NucleusRendering
+package import BitmeadowRendering
 #else
-internal import NucleusRendering
+internal import BitmeadowRendering
 #endif
 package import Renderer
 import SkiaGraphiteBridge
@@ -20,7 +20,7 @@ import VulkanC
 #if os(Linux)
 package import DmaBufLayout
 import Glibc
-import NucleusGraphics
+import BitmeadowGraphics
 
 extension VkRequirements.PresentationMode {
     func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
@@ -112,7 +112,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     /// it was rendered for.
     package let presentsAtAbsoluteTime: Bool
     private let vulkanContract: VkRequirements.Contract
-    package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+    package private(set) var graphiteContext: bitmeadow.skia.GraphiteContext
     #if !os(Linux)
     /// Whether the device imports the images applications draw.
     package var showsLentImages: Bool { vulkanContract.showsLentImages }
@@ -275,7 +275,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         device: VulkanDeviceLifetime, waitQueue: @escaping PFN_vkQueueWaitIdle,
         deviceIdentity: VulkanDeviceIdentity,
         presentsAtAbsoluteTime: Bool, pipelineCache: VulkanPipelineCache?,
-        context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
+        context: bitmeadow.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
         unsafe self.waitQueue = waitQueue
         self.device = device
@@ -344,11 +344,11 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
             contract: selection.contract, pipelineCachePath: pipelineCachePath,
             pipelineCacheSource: pipelineCacheSource)
         guard unsafe context.isValid() else {
-            NucleusLogger(subsystem: "vulkan-device").error(
+            BitmeadowLogger(subsystem: "vulkan-device").error(
                 "Graphite cannot record on \(selection.identity)")
             return nil
         }
-        NucleusLogger(subsystem: "vulkan-device").info(
+        BitmeadowLogger(subsystem: "vulkan-device").info(
             "selected \(selection.identity); pipeline cache "
                 + (pipelineCachePath.map { path in
                     "\(path), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
@@ -476,7 +476,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
         if DrmFourcc.isYCbCr(drmFormat), ycbcrSampling[layout]?.bindsPlanesSeparately != true,
             Set(planes.map { $0.fd >= 0 ? $0.fd : fd }).count > 1
         {
-            NucleusLogger(subsystem: "dmabuf-import").error(
+            BitmeadowLogger(subsystem: "dmabuf-import").error(
                 "format=\(drmFormat) modifier=\(modifier) binds planes of one buffer only")
             return nil
         }
@@ -528,7 +528,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     ) -> CompositionFormat? {
         guard let storage = storage(for: commit) else {
             let image = commit.allocation
-            NucleusLogger(subsystem: "surface-texture").error(
+            BitmeadowLogger(subsystem: "surface-texture").error(
                 "failed stage=vulkan-import id=\(clientSurfaceID) "
                     + "size=\(image.width)x\(image.height) format=\(image.drmFormat) "
                     + "modifier=\(image.modifier) planes=\(image.planes.count)")
@@ -649,7 +649,7 @@ package final class VulkanRenderGPU: VulkanDeviceCapabilities {
     ) -> (target: VulkanFrameTarget, backing: AnyObject)? {
         let layout = DmaBufFormatModifier(format: drmFormat, modifier: modifier)
         guard renderTargetDmaBufFormats.contains(layout) else {
-            NucleusLogger(subsystem: "dmabuf-import").error(
+            BitmeadowLogger(subsystem: "dmabuf-import").error(
                 "capture target refused: format=\(drmFormat) modifier=\(modifier) "
                     + "is not a render-target layout on this device")
             return nil
@@ -873,7 +873,7 @@ extension VulkanDeviceLifetime {
     package func makeGraphiteContext(
         contract: VkRequirements.Contract, pipelineCachePath: String?,
         pipelineCacheSource: String? = nil
-    ) -> nucleus.skia.GraphiteContext {
+    ) -> bitmeadow.skia.GraphiteContext {
         unsafe withRequiredFeatureEnableChain(contract: contract) { features in
             unsafe makeGraphiteContext(
                 contract: contract, features: features, pipelineCachePath: pipelineCachePath,
@@ -884,9 +884,9 @@ extension VulkanDeviceLifetime {
     private func makeGraphiteContext(
         contract: VkRequirements.Contract, features: UnsafePointer<VkPhysicalDeviceFeatures2>,
         pipelineCachePath: String?, pipelineCacheSource: String?
-    ) -> nucleus.skia.GraphiteContext {
+    ) -> bitmeadow.skia.GraphiteContext {
         unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
-            var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
+            var descriptor = unsafe bitmeadow.skia.VulkanContextDescriptor()
             unsafe descriptor.deviceFeatures = UnsafeRawPointer(features)
             unsafe descriptor.deviceOwner = Unmanaged.passRetained(self).toOpaque()
             unsafe descriptor.releaseDeviceOwner = { owner in
@@ -902,16 +902,16 @@ extension VulkanDeviceLifetime {
             unsafe descriptor.deviceExtensions = extPtr
             unsafe descriptor.deviceExtensionCount = extCount
             guard let pipelineCachePath else {
-                return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                return unsafe bitmeadow.skia.makeGraphiteVulkanContext(descriptor)
             }
             return pipelineCachePath.withCString { path in
                 unsafe descriptor.pipelineCachePath = path
                 guard let pipelineCacheSource else {
-                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                    return unsafe bitmeadow.skia.makeGraphiteVulkanContext(descriptor)
                 }
                 return pipelineCacheSource.withCString { source in
                     unsafe descriptor.pipelineCacheSourcePath = source
-                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                    return unsafe bitmeadow.skia.makeGraphiteVulkanContext(descriptor)
                 }
             }
         }

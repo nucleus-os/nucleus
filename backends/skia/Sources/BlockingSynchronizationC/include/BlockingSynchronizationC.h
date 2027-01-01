@@ -5,25 +5,25 @@
 extern "C" {
 #endif
 
-typedef struct nucleus_blocking_synchronization
-    nucleus_blocking_synchronization;
+typedef struct bitmeadow_blocking_synchronization
+    bitmeadow_blocking_synchronization;
 
-nucleus_blocking_synchronization *
-nucleus_blocking_synchronization_create(void);
+bitmeadow_blocking_synchronization *
+bitmeadow_blocking_synchronization_create(void);
 
-int nucleus_blocking_synchronization_lock(
-    nucleus_blocking_synchronization *synchronization);
-int nucleus_blocking_synchronization_wait(
-    nucleus_blocking_synchronization *synchronization);
-int nucleus_blocking_synchronization_signal(
-    nucleus_blocking_synchronization *synchronization);
-int nucleus_blocking_synchronization_broadcast(
-    nucleus_blocking_synchronization *synchronization);
-int nucleus_blocking_synchronization_unlock(
-    nucleus_blocking_synchronization *synchronization);
+int bitmeadow_blocking_synchronization_lock(
+    bitmeadow_blocking_synchronization *synchronization);
+int bitmeadow_blocking_synchronization_wait(
+    bitmeadow_blocking_synchronization *synchronization);
+int bitmeadow_blocking_synchronization_signal(
+    bitmeadow_blocking_synchronization *synchronization);
+int bitmeadow_blocking_synchronization_broadcast(
+    bitmeadow_blocking_synchronization *synchronization);
+int bitmeadow_blocking_synchronization_unlock(
+    bitmeadow_blocking_synchronization *synchronization);
 
-void nucleus_blocking_synchronization_destroy(
-    nucleus_blocking_synchronization *synchronization);
+void bitmeadow_blocking_synchronization_destroy(
+    bitmeadow_blocking_synchronization *synchronization);
 
 #ifdef __cplusplus
 }

@@ -18,7 +18,7 @@ HANDLE _dispatch_get_main_queue_handle_4CF(void);
 void _dispatch_main_queue_callback_4CF(void *message);
 
 /// The program's own module, which registers its window class.
-HINSTANCE nucleus_windows_instance(void);
+HINSTANCE bitmeadow_windows_instance(void);
 
 #ifdef __cplusplus
 }

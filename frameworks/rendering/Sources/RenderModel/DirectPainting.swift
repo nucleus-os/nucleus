@@ -1,4 +1,4 @@
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 
 /// How a drawing behaves when its commands are drawn where it is shown,
 /// instead of into a texture of its own.

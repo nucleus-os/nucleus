@@ -2,7 +2,7 @@ import Foundation
 import Glibc
 
 /// A session supervisor run on the machine's own seat: a login at a free VT
-/// through `nucleus-test-session@.service`, which opens a logind session on
+/// through `bitmeadow-test-session@.service`, which opens a logind session on
 /// `seat0` and runs the script the harness wrote for that VT, made the seat's
 /// active session while the user's own waits on its VT.
 @MainActor
@@ -34,7 +34,7 @@ struct OwnSeatSession {
     /// The unit running the session.
     var unit: String { Self.unit(vt) }
 
-    private static func unit(_ vt: Int) -> String { "nucleus-test-session@\(vt).service" }
+    private static func unit(_ vt: Int) -> String { "bitmeadow-test-session@\(vt).service" }
 
     /// Start `executable` with `arguments` and `environment` on a free VT,
     /// writing its output to `log`, and make its logind session the seat's
@@ -162,7 +162,7 @@ struct OwnSeatSession {
     private static func writeScript(
         vt: Int, executable: String, arguments: [String], environment: [String: String], log: URL
     ) throws -> URL {
-        let directory = URL(fileURLWithPath: "/tmp/nucleus-seat-test-\(getuid())")
+        let directory = URL(fileURLWithPath: "/tmp/bitmeadow-seat-test-\(getuid())")
         var info = stat()
         if unsafe lstat(directory.path, &info) != 0 {
             try FileManager.default.createDirectory(
@@ -177,7 +177,7 @@ struct OwnSeatSession {
         // The logind session's own: what pam_systemd and the unit set.
         let kept: Set<String> = [
             "XDG_SESSION_ID", "XDG_SESSION_TYPE", "XDG_SESSION_CLASS", "XDG_SEAT", "XDG_VTNR",
-            "DBUS_SESSION_BUS_ADDRESS", "LIBSEAT_BACKEND", "NUCLEUS_TEST_SEAT", "PWD", "OLDPWD",
+            "DBUS_SESSION_BUS_ADDRESS", "LIBSEAT_BACKEND", "BITMEADOW_TEST_SEAT", "PWD", "OLDPWD",
             "SHLVL", "_",
         ]
         func quoted(_ text: String) -> String {
@@ -191,7 +191,7 @@ struct OwnSeatSession {
                 $0 == "_" || ($0.isASCII && CharacterSet.alphanumerics.contains($0))
             }
         }
-        var lines = ["#!/bin/sh", "unset LIBSEAT_BACKEND NUCLEUS_TEST_SEAT"]
+        var lines = ["#!/bin/sh", "unset LIBSEAT_BACKEND BITMEADOW_TEST_SEAT"]
         for (name, value) in environment.sorted(by: { $0.key < $1.key })
         where !kept.contains(name) && isName(name) {
             lines.append("export \(name)=\(quoted(value))")

@@ -1,4 +1,4 @@
-internal import NucleusPresentation
+internal import BitmeadowPresentation
 
 protocol TargetedFrame {
     /// The presentation the frame is drawn for.

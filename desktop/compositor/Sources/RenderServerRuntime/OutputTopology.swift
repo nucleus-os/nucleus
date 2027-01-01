@@ -1,13 +1,13 @@
-import NucleusGraphics
+import BitmeadowGraphics
 internal import CompositorRenderRuntime  // private framework implementation
 package import CompositorColorProfile
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Renderer
 package import CompositorRendererLinux
 package import CompositorServer
 package import CompositorWaylandRuntime
 internal import CompositorWindowManager
-package import NucleusConfig
+package import BitmeadowConfig
 
 /// The sole owner of the session's outputs.
 ///
@@ -84,7 +84,7 @@ package final class OutputTopology {
     private var hdrFailures: [DisplayID: String] = [:]
     private var colorProfiles: [String: Result<ColorProfileCharacterization, ColorProfileError>] =
         [:]
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private let windowManager: WindowManager
     private let backend: any OutputBackend
     private let frameDemand: DisplayFrameDemand
@@ -120,7 +120,7 @@ package final class OutputTopology {
 
     init(
         defaultScale: Double,
-        server: NucleusCompositorServer,
+        server: BitmeadowCompositorServer,
         windowManager: WindowManager,
         backend: any OutputBackend,
         frameDemand: DisplayFrameDemand,
@@ -643,7 +643,7 @@ package final class OutputTopology {
         case .failure(let failure):
             if modeFailures[output.id] != failure {
                 modeFailures[output.id] = failure
-                NucleusLogger(subsystem: "configuration").error(
+                BitmeadowLogger(subsystem: "configuration").error(
                     "output \(output.name): \(failure); it runs at \(output.preferredMode)")
             }
             return .listed(output.preferredMode)
@@ -741,7 +741,7 @@ package final class OutputTopology {
 
     private func noteHDRFailure(_ output: ConnectedOutput, _ reason: String) {
         hdrFailures[output.id] = reason
-        NucleusLogger(subsystem: "configuration").error(
+        BitmeadowLogger(subsystem: "configuration").error(
             "output \(output.name): \(reason); it runs in SDR")
     }
 
@@ -763,7 +763,7 @@ package final class OutputTopology {
             }
             colorProfiles[path] = parsed
             if case .failure(let error) = parsed {
-                NucleusLogger(subsystem: "configuration").error(
+                BitmeadowLogger(subsystem: "configuration").error(
                     "output \(output.name): \(error); its colors follow its EDID")
             }
         }

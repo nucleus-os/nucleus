@@ -11,10 +11,10 @@ where supported. Document any public Linux-specific types in the SDK audit.
 On Linux, `@main struct MyApp: App` launches a standard Wayland client with no
 host-installation code, exactly as it launches an AppKit application on macOS.
 The application runs under any compositor that implements xdg-shell, the
-Nucleus compositor included, and its windows, input, text input, clipboard,
+Bitmeadow compositor included, and its windows, input, text input, clipboard,
 and external images behave as they do on macOS.
 
-The main actor is the main thread, as it is under AppKit. Every Nucleus process
+The main actor is the main thread, as it is under AppKit. Every Bitmeadow process
 on Linux that runs the main actor (an application, the shell, the compositor,
 the session supervisor) enters it through `LinuxMainRunLoop`, which services
 libdispatch's main queue on the main thread through the run-loop interface
@@ -22,9 +22,9 @@ CoreFoundation uses. None calls `dispatchMain()`, which on Linux parks the
 main thread and lets worker threads drain the main queue, so consecutive main
 actor jobs would run on different threads.
 
-The shell drives `NucleusDesktopHost` from its own loop and never goes
+The shell drives `BitmeadowDesktopHost` from its own loop and never goes
 through `App.main()`. The application host is built on the same
-`NucleusDesktopHost`, renderer, and reactor, so the shell and a standalone
+`BitmeadowDesktopHost`, renderer, and reactor, so the shell and a standalone
 application share one Wayland client stack.
 
 The main-loop description below records the current implementation.
@@ -43,13 +43,13 @@ UI frame running on the main thread, in protected-main run 47876933885 on `6f231
 26.10 developer machine with NVIDIA's 620 driver, and the presentation test
 passes 22 consecutive runs, 12 of them with an empty shader cache.
 
-`LinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
-the window-client layer beside `NucleusWindowClientHost`, and `Nucleus`
+`LinuxHost` conforms to `PlatformAppHost` over `BitmeadowDesktopHost`, in
+the window-client layer beside `BitmeadowWindowClientHost`, and `Bitmeadow`
 selects it as the default host on Linux the way it selects `MacHost` on
 macOS. It hard-requires xdg-shell, `wp_viewporter`, and
 `wp_fractional_scale_manager_v1`, which every current compositor provides.
 
-- Each presented scene is one `NucleusDesktopWindow`: title and application
+- Each presented scene is one `BitmeadowDesktopWindow`: title and application
   ID (the executable's name) from the request, configure and resize, and
   close requests that end the scene. Its buffers render at the logical
   size times the compositor's preferred scale and the surface's viewport
@@ -63,7 +63,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   Wayland feedback supplies no submission deadline. The process
   exits when its last window closes, on a signal, or when the compositor
   goes away.
-- Rendering uses `NucleusWindowClientRenderEngine` on Vulkan, as the shell
+- Rendering uses `BitmeadowWindowClientRenderEngine` on Vulkan, as the shell
   does. Both publish immutable scenes to a dedicated render thread. Frame
   callbacks, feedback and release events go directly from the connection
   to this thread. Both hosts await shutdown before process exit.
@@ -94,10 +94,10 @@ window and paste in the next one focused; `MacInputTranslationTests` observe
 `mayBegin` arriving as that phase. `collider test gpu-drm.linux-x86_64`,
 `UITests` on Linux and macOS, and `MacHostTests` pass.
 
-The application host binds one `NucleusDesktopSeat` for every window, and the
+The application host binds one `BitmeadowDesktopSeat` for every window, and the
 input router delivers each event to the scene of the window whose surface it
 arrived on. Applications copy and paste through the core `wl_data_device`
-selection (`NucleusDesktopSelectionAdapter`), which confined clients have;
+selection (`BitmeadowDesktopSelectionAdapter`), which confined clients have;
 `ext-data-control` stays the shell's and clipboard managers'. Building the
 gate corrected the compositor in two places: a pen's tip and buttons now
 report surface-local positions, as its motion does, and a released key,
@@ -106,7 +106,7 @@ applications copy on release and asynchronously. A host's `pointerEntered`
 now reaches the view under the pointer once, and its `pointerExited` leaves
 the tracked view, so the next arrival enters it again.
 
-Seat input from `WindowClientInput` reaches NucleusUI as the same
+Seat input from `WindowClientInput` reaches BitmeadowUI as the same
 `Event` values the macOS host produces: pointer, scroll, and keys with xkb
 keymaps and repeat. Touch from `wl_touch` arrives as touch events, and stylus
 input from the tablet protocol (`zwp_tablet_manager_v2`) as pointer events
@@ -143,7 +143,7 @@ plane descriptors and one optional acquire fence. The host reserves at most
 64 external frame handlers and returns them on the UI actor. Qualify
 producer-specific admission and release before extending imports.
 
-`ExternalImageView` presents frames a producer renders outside NucleusUI as
+`ExternalImageView` presents frames a producer renders outside BitmeadowUI as
 DMA-BUF imports with explicit synchronization, the Linux counterpart of the
 macOS Metal shared-event path. The producer API mirrors `MetalImageFrame`:
 the frame names its buffer, the point composition may sample it, and the

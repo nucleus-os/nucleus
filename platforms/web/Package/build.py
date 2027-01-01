@@ -1,4 +1,4 @@
-"""Build a SwiftPM executable against the browser slice of Nucleus."""
+"""Build a SwiftPM executable against the browser slice of Bitmeadow."""
 import argparse
 import base64
 import hashlib
@@ -14,7 +14,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-ORIGIN = "https://github.com/nucleus-os/nucleus-sdk"
+ORIGIN = "https://github.com/bitmeadowhq/bitmeadow-sdk"
 BUNDLER = {
     "URL": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz",
     "SHA256": "f7efc127658a108dcda9d4210b01804ee8f5d6b3acbd6d63f20aa51d3b50bd5f",
@@ -22,8 +22,8 @@ BUNDLER = {
 
 
 # What an application may import. Each includes the ones before it.
-PRODUCTS = ("Nucleus", "NucleusGPU", "NucleusGPUView")
-SHADER_PLUGIN = {"plugin": ["NucleusShaders", "nucleus-sdk"]}
+PRODUCTS = ("Bitmeadow", "BitmeadowGPU", "BitmeadowGPUView")
+SHADER_PLUGIN = {"plugin": ["BitmeadowShaders", "bitmeadow-sdk"]}
 
 
 def require(condition, message):
@@ -39,35 +39,35 @@ def package(work, pin):
         "swift", "package", "--scratch-path", work / "scratch", "dump-package",
     ]))
     deps = manifest["dependencies"]
-    require(len(deps) == 1 and "sourceControl" in deps[0], "Expected only nucleus-sdk")
+    require(len(deps) == 1 and "sourceControl" in deps[0], "Expected only bitmeadow-sdk")
     dep, = deps[0]["sourceControl"]
-    require(dep["identity"] == "nucleus-sdk" and
+    require(dep["identity"] == "bitmeadow-sdk" and
             dep["location"].get("remote") in ([{"urlString": ORIGIN}], [{"urlString": ORIGIN + ".git"}]),
             "Unexpected SDK origin")
     requirement = dep["requirement"]
     lock = Path("Package.resolved")
-    pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "nucleus-sdk"]
+    pins = [p for p in json.loads(lock.read_text())["pins"] if p["identity"] == "bitmeadow-sdk"]
     require(len(pins) == 1 and pins[0]["location"].removesuffix(".git") == ORIGIN and
             pins[0]["kind"] == "remoteSourceControl" and pins[0]["state"] == pin,
-            f"Expected nucleus-sdk {version} in {lock}")
+            f"Expected bitmeadow-sdk {version} in {lock}")
     if "range" in requirement:
         bounds, = requirement["range"]
         require(tuple(map(int, bounds["lowerBound"].split("."))) <= tuple(map(int, version.split(".")))
-                < tuple(map(int, bounds["upperBound"].split("."))), f"Pin nucleus-sdk {version}")
+                < tuple(map(int, bounds["upperBound"].split("."))), f"Pin bitmeadow-sdk {version}")
     else:
-        require(requirement == {"exact": [version]}, f"Expected exact nucleus-sdk {version}")
+        require(requirement == {"exact": [version]}, f"Expected exact bitmeadow-sdk {version}")
     targets = [t for t in manifest["targets"] if t["type"] == "executable"]
     require(len(targets) == 1, "Expected a single executable target")
     target = targets[0]
     name = target["name"]
     products = [product for product in PRODUCTS
-                if {"product": [product, "nucleus-sdk", None, None]} in target["dependencies"]]
+                if {"product": [product, "bitmeadow-sdk", None, None]} in target["dependencies"]]
     require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and products and
             len(products) == len(target["dependencies"]),
             "Expected an executable importing only " + ", ".join(PRODUCTS))
     plugins = target.get("pluginUsages") or []
     require(not target.get("path") and target.get("sources") is None and plugins in ([], [SHADER_PLUGIN]),
-            "Use the default SwiftPM source layout and no plugin but NucleusShaders")
+            "Use the default SwiftPM source layout and no plugin but BitmeadowShaders")
     excluded = [Path("Sources") / name / path for path in target.get("exclude") or []]
     for setting in target["settings"]:
         if setting.get("condition", {}).get("platformNames") == ["macos"]:
@@ -99,8 +99,8 @@ def package(work, pin):
     if plugins:
         shaders = sorted((source / "Shaders").rglob("*.slang"))
         require(shaders and not any(path.is_symlink() for path in (source / "Shaders").rglob("*")),
-                "NucleusShaders needs .slang files under Shaders")
-    return name, files, resources, shaders, products != ["Nucleus"]
+                "BitmeadowShaders needs .slang files under Shaders")
+    return name, files, resources, shaders, products != ["Bitmeadow"]
 
 
 def archive(spec, cache, offline):
@@ -250,7 +250,7 @@ if __name__ == "__main__":
     parser.add_argument("--candidate-sha256")
     parser.add_argument("--sdk-version", required=True)
     parser.add_argument("--sdk-revision", required=True)
-    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/nucleus-web")
+    parser.add_argument("--cache", type=Path, default=Path.home() / ".cache/bitmeadow-web")
     parser.add_argument("--offline", action="store_true")
     options = parser.parse_args()
     require(sys.version_info >= (3, 12) and sys.platform == "linux" and os.uname().machine == "x86_64",

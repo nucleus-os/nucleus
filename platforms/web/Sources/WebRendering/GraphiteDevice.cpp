@@ -28,7 +28,7 @@ void SkLogVAList(SkLogPriority priority, const char format[], va_list args) {
 namespace web {
 using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;
-static std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
+static std::shared_ptr<bitmeadow::skia::Recorder::Impl> recorder;
 static wgpu::Device device;
 
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
@@ -62,7 +62,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
     context = ContextFactory::MakeDawn(backend, options);
     if (!context)
         return false;
-    auto made = std::make_shared<nucleus::skia::Recorder::Impl>();
+    auto made = std::make_shared<bitmeadow::skia::Recorder::Impl>();
     made->recorder = context->makeRecorder();
     if (!made->recorder) {
         context.reset();
@@ -91,7 +91,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
     return 1;
 }
 
-std::shared_ptr<nucleus::skia::Recorder::Impl> currentRecorder() { return recorder; }
+std::shared_ptr<bitmeadow::skia::Recorder::Impl> currentRecorder() { return recorder; }
 
 WGPUDevice currentDevice() { return device.Get(); }
 

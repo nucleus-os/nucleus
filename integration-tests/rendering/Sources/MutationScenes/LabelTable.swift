@@ -1,4 +1,4 @@
-package import NucleusUI
+package import BitmeadowUI
 
 /// One 32 by 60 table for the display and independent redraw checks.
 /// Identical values at different positions share immutable paintings.

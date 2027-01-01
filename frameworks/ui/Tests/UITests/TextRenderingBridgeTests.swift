@@ -3,7 +3,7 @@ import TextBackend
 import TextRenderingTestSupport
 import Testing
 
-@testable import NucleusUI
+@testable import BitmeadowUI
 
 @MainActor
 @Suite(.serialized)
@@ -38,12 +38,12 @@ struct TextRenderingBridgeTests {
         #expect(SkiaTextLayoutBackend.install(in: second))
         #expect(first.hasInstalledBackend)
         #expect(second.hasInstalledBackend)
-        #expect(nucleus.skia.hasTextLayoutBorrow())
+        #expect(bitmeadow.skia.hasTextLayoutBorrow())
         #expect(
-            nucleus.text.testing
+            bitmeadow.text.testing
                 .missingProviderIsRejected())
         #expect(
-            nucleus.text.testing
+            bitmeadow.text.testing
                 .conflictingProviderIsRejected())
     }
 
@@ -60,14 +60,14 @@ struct TextRenderingBridgeTests {
             layout?.storage?.handle.rawValue)
 
         let barrier =
-            unsafe nucleus.text.testing.TextLayoutBorrowBarrier(
+            unsafe bitmeadow.text.testing.TextLayoutBorrowBarrier(
                 handle)
         let bodyEntered = unsafe barrier.waitUntilBodyEntered()
         #expect(bodyEntered)
 
         layout = nil
         #expect(
-            !nucleus.text.testing.borrowInvokesBody(
+            !bitmeadow.text.testing.borrowInvokesBody(
                 handle))
 
         unsafe barrier.allowBodyToReturn()
@@ -87,9 +87,9 @@ struct TextRenderingBridgeTests {
         try #require(
             SkiaTextLayoutBackend.install(in: system))
         #expect(
-            !nucleus.text.testing.borrowInvokesBody(0))
+            !bitmeadow.text.testing.borrowInvokesBody(0))
         #expect(
-            !nucleus.text.testing.borrowInvokesBody(
+            !bitmeadow.text.testing.borrowInvokesBody(
                 UInt64.max))
 
         var layout: TextLayoutResult? =
@@ -97,11 +97,11 @@ struct TextRenderingBridgeTests {
         let handle = try #require(
             layout?.storage?.handle.rawValue)
         #expect(
-            nucleus.text.testing.borrowInvokesBody(
+            bitmeadow.text.testing.borrowInvokesBody(
                 handle))
         layout = nil
         #expect(
-            !nucleus.text.testing.borrowInvokesBody(
+            !bitmeadow.text.testing.borrowInvokesBody(
                 handle))
     }
 
@@ -115,14 +115,14 @@ struct TextRenderingBridgeTests {
             _ layout: TextLayoutResult, override: Bool, opacity: Float = 1
         ) throws -> [UInt8] {
             let handle = try #require(layout.storage?.handle.rawValue)
-            let surface = unsafe nucleus.skia.makeRasterSurface(180, 64)
+            let surface = unsafe bitmeadow.skia.makeRasterSurface(180, 64)
             let canvas = unsafe surface.getCanvas()
-            unsafe canvas.clear(nucleus.skia.Color(r: 0, g: 0, b: 0, a: 0))
+            unsafe canvas.clear(bitmeadow.skia.Color(r: 0, g: 0, b: 0, a: 0))
             // The destination scales the paragraph by width. Its height
             // must not clip descenders or combining marks in the group.
             unsafe canvas.drawTextLayout(
-                handle, nucleus.skia.RectF(x: 7, y: 5, width: 162, height: 8),
-                nucleus.skia.Color(r: 1, g: 0, b: 0, a: 128 / 255), override, opacity)
+                handle, bitmeadow.skia.RectF(x: 7, y: 5, width: 162, height: 8),
+                bitmeadow.skia.Color(r: 1, g: 0, b: 0, a: 128 / 255), override, opacity)
             var bytes = [UInt8](repeating: 0, count: 180 * 64 * 4)
             var span = bytes.mutableSpan
             let read = unsafe surface.readPixelsRGBA(&span, 180 * 4)
@@ -158,24 +158,24 @@ struct TextRenderingBridgeTests {
             SkiaTextLayoutBackend.install(in: system))
         let layout = try makeLayout(
             in: system,
-            text: "Nucleus")
+            text: "Bitmeadow")
         let handle = try #require(
             layout.storage?.handle.rawValue)
         let surface =
-            unsafe nucleus.skia.makeRasterSurface(200, 64)
+            unsafe bitmeadow.skia.makeRasterSurface(200, 64)
         let surfaceIsValid = unsafe surface.isValid()
         try #require(surfaceIsValid)
         let canvas = unsafe surface.getCanvas()
-        var clear = nucleus.skia.Color()
+        var clear = bitmeadow.skia.Color()
         clear.a = 1
         unsafe canvas.clear(clear)
-        var destination = nucleus.skia.RectF()
+        var destination = bitmeadow.skia.RectF()
         destination.width = 180
         destination.height = 64
         unsafe canvas.drawTextLayout(
             handle,
             destination,
-            nucleus.skia.Color(r: 1, g: 1, b: 1, a: 1), false, 1)
+            bitmeadow.skia.Color(r: 1, g: 1, b: 1, a: 1), false, 1)
 
         var pixels = [UInt8](
             repeating: 0,

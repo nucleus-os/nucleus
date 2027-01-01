@@ -9,15 +9,15 @@
 // is verifiable headless, which is the only way to assert the pixels.
 
 import SkiaGraphiteBridge
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import RenderModel
 
 /// Safe facade over the Skia C++ paint bridge. Every pointer is borrowed only
 /// for its enclosing buffer closure and all C++ values remain render-thread
 /// confined.
 @safe enum PaintRasterizer {
-    static func paintColor(_ rgba: Color) -> nucleus.skia.Color {
-        var color = nucleus.skia.Color()
+    static func paintColor(_ rgba: Color) -> bitmeadow.skia.Color {
+        var color = bitmeadow.skia.Color()
         color.r = rgba.r
         color.g = rgba.g
         color.b = rgba.b
@@ -25,9 +25,10 @@ internal import RenderModel
         return color
     }
 
-    static func scaledRect(_ command: PaintCommand, _ sx: Float, _ sy: Float) -> nucleus.skia.RectF
+    static func scaledRect(_ command: PaintCommand, _ sx: Float, _ sy: Float)
+        -> bitmeadow.skia.RectF
     {
-        var rect = nucleus.skia.RectF()
+        var rect = bitmeadow.skia.RectF()
         rect.x = command.x * sx
         rect.y = command.y * sy
         rect.width = command.w * sx
@@ -46,13 +47,13 @@ internal import RenderModel
     static func draw(
         commands: [PaintCommand],
         payload: [UInt8],
-        onto canvas: nucleus.skia.Canvas,
+        onto canvas: bitmeadow.skia.Canvas,
         scaleX sx: Float,
         scaleY sy: Float,
         edges: PaintEdges? = nil,
         alpha: Float = 1,
-        resolveImage: (UInt64) -> nucleus.skia.Image?,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
+        resolveImage: (UInt64) -> bitmeadow.skia.Image?,
+        resolveEffect: (UInt64) -> bitmeadow.skia.RuntimeEffect?
     ) {
         unsafe canvas.save()
         var saved = 1
@@ -84,12 +85,12 @@ internal import RenderModel
     private static func drawPaintCommand(
         _ command: PaintCommand,
         payload: [UInt8],
-        onto canvas: nucleus.skia.Canvas,
+        onto canvas: bitmeadow.skia.Canvas,
         scaleX sx: Float,
         scaleY sy: Float,
         edges: PaintEdges.Local? = nil,
-        resolveImage: (UInt64) -> nucleus.skia.Image?,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
+        resolveImage: (UInt64) -> bitmeadow.skia.Image?,
+        resolveEffect: (UInt64) -> bitmeadow.skia.RuntimeEffect?
     ) {
         // A clip must survive after its command-local matrix is gone. Applying a
         // matrix inside save/restore would restore the clip too, so map the path
@@ -138,7 +139,7 @@ internal import RenderModel
             unsafe canvas.drawRect(scaledRect(command, deviceScaleX, deviceScaleY), paint)
         case .roundedRect:
             let radius = max(0, command.radius) * min(deviceScaleX, deviceScaleY)
-            let radii = nucleus.skia.RRectRadii(
+            let radii = bitmeadow.skia.RRectRadii(
                 topLeft: radius, topRight: radius,
                 bottomRight: radius, bottomLeft: radius)
             unsafe canvas.drawRRect(scaledRect(command, deviceScaleX, deviceScaleY), radii, paint)
@@ -164,8 +165,8 @@ internal import RenderModel
     /// One layout on a page. Its caller owns the save and restore. Fold the
     /// place into the transform, leaving Skia to scale the layout as usual.
     static func drawLabel(
-        _ command: PaintCommand, at place: nucleus.skia.RectF, scale: Float,
-        on canvas: nucleus.skia.Canvas
+        _ command: PaintCommand, at place: bitmeadow.skia.RectF, scale: Float,
+        on canvas: bitmeadow.skia.Canvas
     ) {
         if let transform = command.transform {
             var matrix = deviceMatrix(transform, scaleX: scale, scaleY: scale)
@@ -189,7 +190,7 @@ internal import RenderModel
     /// and as authored under one, which with `scale` and `place` carries it
     /// to pixels. A transform that turns or skews has no such pixel.
     private static func snapOrigin(
-        of rect: inout nucleus.skia.RectF, for command: PaintCommand, scale: Float,
+        of rect: inout bitmeadow.skia.RectF, for command: PaintCommand, scale: Float,
         at place: (x: Float, y: Float)
     ) {
         guard command.flags.contains(.snapsToPixels) else { return }
@@ -208,7 +209,7 @@ internal import RenderModel
     }
 
     private static func drawText(
-        _ command: PaintCommand, in rect: nucleus.skia.RectF, on canvas: nucleus.skia.Canvas
+        _ command: PaintCommand, in rect: bitmeadow.skia.RectF, on canvas: bitmeadow.skia.Canvas
     ) {
         unsafe canvas.drawTextLayout(
             command.textLayoutHandle, rect, paintColor(command.color), command.overridesForeground,
@@ -230,18 +231,18 @@ internal import RenderModel
     /// carried through the pipeline and then dropped at the last step.
     static func skiaPaint(
         _ command: PaintCommand, scaleX sx: Float, scaleY sy: Float
-    ) -> nucleus.skia.Paint? {
-        var paint = nucleus.skia.Paint()
+    ) -> bitmeadow.skia.Paint? {
+        var paint = bitmeadow.skia.Paint()
         paint.color = paintColor(command.color)
         paint.alpha = command.alpha
         paint.antialias = command.antialias
         guard
-            nucleus.skia.setPaintBlend(
+            bitmeadow.skia.setPaintBlend(
                 &paint, Int32(command.blend.rawValue)),
-            nucleus.skia.setPaintStyle(&paint, command.stroke ? 1 : 0),
-            nucleus.skia.setPaintStrokeCap(
+            bitmeadow.skia.setPaintStyle(&paint, command.stroke ? 1 : 0),
+            bitmeadow.skia.setPaintStrokeCap(
                 &paint, Int32(command.strokeCap.rawValue)),
-            nucleus.skia.setPaintStrokeJoin(
+            bitmeadow.skia.setPaintStrokeJoin(
                 &paint, Int32(command.strokeJoin.rawValue))
         else { return nil }
         paint.blurSigma = command.blurSigma * min(sx, sy)
@@ -258,12 +259,12 @@ internal import RenderModel
     static func drawPathCommand(
         _ command: PaintCommand,
         payload: [UInt8],
-        onto canvas: nucleus.skia.Canvas,
-        paint: nucleus.skia.Paint,
+        onto canvas: bitmeadow.skia.Canvas,
+        paint: bitmeadow.skia.Paint,
         scaleX sx: Float,
         scaleY sy: Float,
         edges: PaintEdges.Local? = nil,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
+        resolveEffect: (UInt64) -> bitmeadow.skia.RuntimeEffect?
     ) {
         guard
             let regions = PaintPayload.decode(
@@ -289,7 +290,7 @@ internal import RenderModel
     static func decodePath(
         _ command: PaintCommand, payload: [UInt8], scaleX sx: Float, scaleY sy: Float,
         edges: PaintEdges.Local? = nil
-    ) -> nucleus.skia.Path? {
+    ) -> bitmeadow.skia.Path? {
         guard
             let regions = PaintPayload.decode(
                 payload, offset: command.payloadOffset, length: command.payloadLength)
@@ -306,7 +307,7 @@ internal import RenderModel
     static func makeSkiaPath(
         _ regions: PaintPayload.Regions, evenOdd: Bool, scaleX sx: Float, scaleY sy: Float,
         edges: PaintEdges.Local? = nil, snaps: Bool = false
-    ) -> nucleus.skia.Path? {
+    ) -> bitmeadow.skia.Path? {
         func moved(_ value: Float, _ axis: PaintEdges.Axis) -> Float {
             snaps ? axis.nearest(value) : axis.edge(value)
         }
@@ -344,7 +345,7 @@ internal import RenderModel
             cursor += verb.floatCount
         }
 
-        let path = nucleus.skia.makePath(verbs.span, points.span, evenOdd)
+        let path = bitmeadow.skia.makePath(verbs.span, points.span, evenOdd)
         return path.isValid() ? path : nil
     }
 
@@ -356,10 +357,10 @@ internal import RenderModel
         regions: PaintPayload.Regions,
         scaleX sx: Float,
         scaleY sy: Float,
-        resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
-    ) -> nucleus.skia.Shader? {
+        resolveEffect: (UInt64) -> bitmeadow.skia.RuntimeEffect?
+    ) -> bitmeadow.skia.Shader? {
         let scalars = regions.scalars
-        var colors: [nucleus.skia.Color] = []
+        var colors: [bitmeadow.skia.Color] = []
         colors.reserveCapacity(regions.colors.count)
         for color in regions.colors {
             colors.append(paintColor(color))
@@ -376,21 +377,21 @@ internal import RenderModel
             guard scalars.count >= 4, colors.count >= 2 else { return nil }
             let positions = stops(after: 4)
             let validPositions = positions.count == colors.count ? positions : []
-            return unsafe nucleus.skia.makeLinearGradient(
+            return unsafe bitmeadow.skia.makeLinearGradient(
                 scalars[0] * sx, scalars[1] * sy, scalars[2] * sx, scalars[3] * sy,
                 colors.span, validPositions.span, .clamp)
         case .radialGradient:
             guard scalars.count >= 3, colors.count >= 2 else { return nil }
             let positions = stops(after: 3)
             let validPositions = positions.count == colors.count ? positions : []
-            return unsafe nucleus.skia.makeRadialGradient(
+            return unsafe bitmeadow.skia.makeRadialGradient(
                 scalars[0] * sx, scalars[1] * sy, scalars[2] * min(sx, sy),
                 colors.span, validPositions.span, .clamp)
         case .sweepGradient:
             guard scalars.count >= 4, colors.count >= 2 else { return nil }
             let positions = stops(after: 4)
             let validPositions = positions.count == colors.count ? positions : []
-            return unsafe nucleus.skia.makeSweepGradient(
+            return unsafe bitmeadow.skia.makeSweepGradient(
                 scalars[0] * sx, scalars[1] * sy, scalars[2], scalars[3],
                 colors.span, validPositions.span, .clamp)
         case .effect:

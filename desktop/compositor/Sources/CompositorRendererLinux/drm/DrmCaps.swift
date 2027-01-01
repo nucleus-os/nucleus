@@ -100,7 +100,7 @@ enum DrmCrtcTiming: Equatable, Sendable {
     case invalid
 
     init(_ properties: [DrmPropertyEntry]) {
-        if properties.contains(where: { $0.name.hasPrefix("NV_NUCLEUS_") }) {
+        if properties.contains(where: { $0.name.hasPrefix("NV_BITMEADOW_") }) {
             self = DrmImageTiming(properties).map(Self.image) ?? .invalid
         } else {
             let active = DrmProperties.findId(in: properties, name: "ACTIVE")
@@ -141,17 +141,17 @@ struct DrmImageTiming: Sendable, Equatable {
             guard matches.count == 1, matches[0].id != 0 else { return nil }
             return matches[0]
         }
-        guard let clock = unique("NV_NUCLEUS_VBLANK_CLOCK"), clock.immutable, clock.value == 1,
-            let abi = unique("NV_NUCLEUS_IMAGE_ABI"), abi.immutable, abi.value == 1,
-            let request = unique("NV_NUCLEUS_OBSERVE"), !request.immutable,
+        guard let clock = unique("NV_BITMEADOW_VBLANK_CLOCK"), clock.immutable, clock.value == 1,
+            let abi = unique("NV_BITMEADOW_IMAGE_ABI"), abi.immutable, abi.value == 1,
+            let request = unique("NV_BITMEADOW_OBSERVE"), !request.immutable,
             request.value == 0, request.range == 0...1,
-            let threshold = unique("NV_NUCLEUS_EARLIEST_PTIMER"), !threshold.immutable,
+            let threshold = unique("NV_BITMEADOW_EARLIEST_PTIMER"), !threshold.immutable,
             threshold.value == 0, threshold.range == 0...UInt64.max,
             Set([clock.id, abi.id, request.id, threshold.id]).count == 4
         else { return nil }
         observe = request.id
         earliest = threshold.id
-        if let motion = unique("NV_NUCLEUS_TIMED_CURSOR_ABI") {
+        if let motion = unique("NV_BITMEADOW_TIMED_CURSOR_ABI") {
             advertisesTimedMotion =
                 motion.immutable && motion.value == 1
                 && motion.range == 0...1

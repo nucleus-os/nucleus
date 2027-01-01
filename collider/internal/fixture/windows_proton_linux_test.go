@@ -29,7 +29,7 @@ func leaseProton(t *testing.T, source string) string {
 }
 
 func TestWindowsProton(t *testing.T) {
-	source := os.Getenv("NUCLEUS_WINDOWS_PROTON_SOURCE")
+	source := os.Getenv("BITMEADOW_WINDOWS_PROTON_SOURCE")
 	if source == "" {
 		t.Skip("optional Windows runner import")
 	}

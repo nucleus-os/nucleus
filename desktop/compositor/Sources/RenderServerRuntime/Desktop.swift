@@ -6,9 +6,9 @@ package import CompositorWaylandRuntime
 package import CompositorWindowManager
 package import CompositorWindowScene
 import FrameExecution
-package import NucleusConfig
-import NucleusGraphics
-internal import NucleusRendering
+package import BitmeadowConfig
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import RenderHost
 import Tracy
 package import RenderModel
@@ -24,9 +24,9 @@ package import RenderModel
 package final class Desktop<Backend: OutputBackend> {
     package let resourceHost: SwiftResourceHost
     package let store: RetainedTreeStore
-    package let hostBundle: NucleusAppHostBundle
+    package let hostBundle: BitmeadowAppHostBundle
     package let sceneAuthor: WindowSceneAuthor
-    package let server: NucleusCompositorServer
+    package let server: BitmeadowCompositorServer
     package let windowManager: WindowManager
     package let wayland: WaylandRuntime
     package let backend: Backend
@@ -80,12 +80,12 @@ package final class Desktop<Backend: OutputBackend> {
     package init?(
         defaultScale: Double,
         waylandDiagnostics: WaylandRuntimeDiagnostics = WaylandRuntimeDiagnostics(),
-        makeBackend: (NucleusCompositorServer) -> Backend
+        makeBackend: (BitmeadowCompositorServer) -> Backend
     ) {
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
-        let hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
-        let server = NucleusCompositorServer(snapshots: resourceHost.snapshots)
+        let hostBundle = BitmeadowAppHostBundle(resourceHost: resourceHost)
+        let server = BitmeadowCompositorServer(snapshots: resourceHost.snapshots)
         let windowManager = WindowManager(server: server)
         let backend = makeBackend(server)
         server.layout.time = backend.time

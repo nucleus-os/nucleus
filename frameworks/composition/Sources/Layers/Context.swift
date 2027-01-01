@@ -1,4 +1,4 @@
-internal import NucleusComposition
+internal import BitmeadowComposition
 
 package struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
     package var rawValue: UInt32
@@ -7,8 +7,9 @@ package struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
         self.rawValue = rawValue
     }
 
-    package static let root = ContextID(rawValue: NucleusComposition.rootContextId)
-    package static let shellOverlay = ContextID(rawValue: NucleusComposition.shellOverlayContextId)
+    package static let root = ContextID(rawValue: BitmeadowComposition.rootContextId)
+    package static let shellOverlay = ContextID(
+        rawValue: BitmeadowComposition.shellOverlayContextId)
     package static let compositor = ContextID(rawValue: 63)
 }
 

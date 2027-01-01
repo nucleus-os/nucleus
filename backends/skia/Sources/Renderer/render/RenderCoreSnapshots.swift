@@ -18,14 +18,14 @@ extension RenderCore {
             releaseRetiredSnapshots()
             snapshotTelemetry.captureAttempts &+= 1
             Trace.plot(
-                "swift.nucleus.renderer.snapshot_capture_attempts",
+                "swift.bitmeadow.renderer.snapshot_capture_attempts",
                 snapshotTelemetry.captureAttempts)
             var succeeded = false
             defer {
                 if !succeeded {
                     snapshotTelemetry.capturesFailed &+= 1
                     Trace.plot(
-                        "swift.nucleus.renderer.snapshot_capture_failures",
+                        "swift.bitmeadow.renderer.snapshot_capture_failures",
                         snapshotTelemetry.capturesFailed)
                 }
             }
@@ -49,12 +49,12 @@ extension RenderCore {
                 size: Bounds(w: Float(format.width), h: Float(format.height)),
                 provenance: .renderTexture, retiringInto: driver.retiredSnapshots)
             Trace.plot(
-                "swift.nucleus.renderer.live_snapshots",
+                "swift.bitmeadow.renderer.live_snapshots",
                 UInt64(snapshots.liveCount))
             succeeded = true
             snapshotTelemetry.capturesSucceeded &+= 1
             Trace.plot(
-                "swift.nucleus.renderer.snapshot_captures",
+                "swift.bitmeadow.renderer.snapshot_captures",
                 snapshotTelemetry.capturesSucceeded)
             return true
         }
@@ -96,7 +96,7 @@ extension RenderCore {
         guard !retired.isEmpty else { return }
         for texture in retired { driver.snapshots.release(texture.raw) }
         snapshotTelemetry.retirements &+= UInt64(retired.count)
-        Trace.plot("swift.nucleus.renderer.snapshot_retirements", snapshotTelemetry.retirements)
-        Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(snapshots.liveCount))
+        Trace.plot("swift.bitmeadow.renderer.snapshot_retirements", snapshotTelemetry.retirements)
+        Trace.plot("swift.bitmeadow.renderer.live_snapshots", UInt64(snapshots.liveCount))
     }
 }

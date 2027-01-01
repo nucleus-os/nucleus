@@ -28,7 +28,7 @@ import VulkanC
 
             // Clear to opaque red, submit, then read back.
             let canvas = unsafe surface.getCanvas()
-            var red = nucleus.skia.Color()
+            var red = bitmeadow.skia.Color()
             red.r = 1
             red.g = 0
             red.b = 0

@@ -40,7 +40,7 @@ func viewGeometry(logs string, replacement int) geometry {
 // Capture only by explicit request. Persist only a frame matching the
 // focused fixture.
 func (g guest) observe(ctx context.Context, view geometry, want color.RGBA) error {
-	if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") != "1" {
+	if os.Getenv("BITMEADOW_TEST_ANDROID_CAPTURE") != "1" {
 		return nil
 	}
 	data, err := awaitFrame(ctx, func(ctx context.Context) ([]byte, error) { return g.capture(ctx, app) },
@@ -48,7 +48,7 @@ func (g guest) observe(ctx context.Context, view geometry, want color.RGBA) erro
 	if err != nil {
 		return err
 	}
-	dir, err := os.MkdirTemp(filepath.Join(".nucleus"), "android-screen-")
+	dir, err := os.MkdirTemp(filepath.Join(".bitmeadow"), "android-screen-")
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (g guest) observe(ctx context.Context, view geometry, want color.RGBA) erro
 }
 
 func (g guest) capture(ctx context.Context, pkg string) ([]byte, error) {
-	if os.Getenv("NUCLEUS_TEST_ANDROID_CAPTURE") != "1" {
+	if os.Getenv("BITMEADOW_TEST_ANDROID_CAPTURE") != "1" {
 		return nil, fmt.Errorf("capture requires explicit authorization")
 	}
 	return g.Capture(ctx, pkg)

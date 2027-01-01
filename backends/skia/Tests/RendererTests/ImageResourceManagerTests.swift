@@ -5,10 +5,10 @@ import Glibc
 import Darwin
 #endif
 import FrameExecution
-internal import NucleusRendering
+internal import BitmeadowRendering
 import RenderModel
 import SkiaGraphiteBridge
-internal import NucleusSynchronization
+internal import BitmeadowSynchronization
 import Testing
 
 @testable import Renderer
@@ -49,8 +49,8 @@ import Testing
 
     /// The returned C++ value owns its raster surface snapshot. The bridge
     /// retains no pointer into Swift storage.
-    private func residentImage() -> nucleus.skia.Image {
-        unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
+    private func residentImage() -> bitmeadow.skia.Image {
+        unsafe bitmeadow.skia.makeRasterSurface(1, 1).snapshotImage()
     }
 
     private func wait(
@@ -367,7 +367,7 @@ import Testing
         let manager = ImageResourceManager(
             decodeQueue: queue,
             uploadOperation: { _ in
-                unsafe .made(SampledImage(nucleus.skia.makeRasterSurface(2, 2).snapshotImage()))
+                unsafe .made(SampledImage(bitmeadow.skia.makeRasterSurface(2, 2).snapshotImage()))
             })
         defer { manager.shutdown() }
         var producer = [UInt8](repeating: 0x80, count: 16)
@@ -405,7 +405,7 @@ import Testing
                     && raster.readPixelsRGBA(&span, 8)
                 uploaded.withLock { $0 = read ? pixels : [] }
                 return unsafe .made(
-                    SampledImage(nucleus.skia.makeRasterSurface(2, 3).snapshotImage()))
+                    SampledImage(bitmeadow.skia.makeRasterSurface(2, 3).snapshotImage()))
             })
         defer { manager.shutdown() }
         let source = ImageSource(

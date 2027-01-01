@@ -1,4 +1,4 @@
-# Nucleus platform reach plan
+# Bitmeadow platform reach plan
 
 Status: deferred. Start after the [Windows host](windows/windows-vulkan-app-host-plan.md)
 and downstream editor export qualification. The [execution order](../README.md#deferred-infrastructure-plans)

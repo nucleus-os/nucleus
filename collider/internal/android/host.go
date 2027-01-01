@@ -25,11 +25,11 @@ import (
 const (
 	// product is the Android host library, and target the module it builds
 	// from.
-	product = "nucleus-android"
+	product = "bitmeadow-android"
 	target  = "AndroidDeployment"
 	// kotlinContract declares the JNI functions the library exports.
-	kotlinContract = "platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/NucleusNative.kt"
-	// triple is the Swift SDK target for the oldest API level Nucleus runs on.
+	kotlinContract = "platforms/android/gradle/bitmeadow/src/main/kotlin/cloud/bitmeadow/android/BitmeadowNative.kt"
+	// triple is the Swift SDK target for the oldest API level Bitmeadow runs on.
 	triple = androidjni.Triple
 	recipe = identity.Module + "/internal/android"
 	// minimumThunks is the fewest swift-java AndroidHost thunks a complete
@@ -51,10 +51,10 @@ func Host(graph framework.Graph, name, prebuilt, bindings string) task.Task {
 
 // SDK builds the Android archive independently of the qualification applications.
 // sdkProducts are the libraries an application may import.
-var sdkProducts = []string{"Nucleus", "NucleusGPU", "NucleusGPUView"}
+var sdkProducts = []string{"Bitmeadow", "BitmeadowGPU", "BitmeadowGPUView"}
 
 func SDK(graph framework.Graph, name, prebuilt, bindings string) task.Task {
-	return packageTask(graph, name, prebuilt, bindings, append(slices.Clone(sdkProducts), androidjni.Module), "nucleus-sdk", "android-sdk", true)
+	return packageTask(graph, name, prebuilt, bindings, append(slices.Clone(sdkProducts), androidjni.Module), "bitmeadow-sdk", "android-sdk", true)
 }
 
 func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots []string, product, work string, static bool) task.Task {
@@ -100,10 +100,10 @@ func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots [
 			if err != nil {
 				return nil, err
 			}
-			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", work)
+			scratch := filepath.Join(env.Workspace, ".bitmeadow", "swiftpm", work)
 			// The package stays at one path between runs, so SwiftPM's
 			// scratch directory rebuilds only what changed.
-			staged := filepath.Join(env.Workspace, ".nucleus", "swiftpm", work+"-package")
+			staged := filepath.Join(env.Workspace, ".bitmeadow", "swiftpm", work+"-package")
 			if err := pkg.stage(bindingTree, staged); err != nil {
 				return nil, err
 			}
@@ -124,7 +124,7 @@ func packageTask(graph framework.Graph, name, prebuilt, bindings string, roots [
 			}
 			interop := filepath.Join(chain.SDKRoot, "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product)
-			linkMap := filepath.Join(scratch, "nucleus.map")
+			linkMap := filepath.Join(scratch, "bitmeadow.map")
 			if !static {
 				build = append(build, "-Xlinker", "-Map="+linkMap)
 			}
@@ -245,7 +245,7 @@ func (pkg hostPackage) stage(bindings, path string) error {
 	}
 	for _, entry := range pkg.entries {
 		name, app, _ := strings.Cut(entry, "=")
-		source := fmt.Sprintf("import Nucleus\n@MainActor package func registeredApplication() { %s.main() }\n", app)
+		source := fmt.Sprintf("import Bitmeadow\n@MainActor package func registeredApplication() { %s.main() }\n", app)
 		if err := os.WriteFile(filepath.Join(next, "Sources", name, "Registration.swift"), []byte(source), 0644); err != nil {
 			return err
 		}

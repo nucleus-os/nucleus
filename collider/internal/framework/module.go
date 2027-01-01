@@ -94,22 +94,22 @@ type Module struct {
 	Unit string
 	// Skia compiles the module against Skia's headers.
 	Skia bool
-	// Public makes the module a public framework: part of Nucleus's ABI,
+	// Public makes the module a public framework: part of Bitmeadow's ABI,
 	// with a verified interface that imports only public frameworks.
 	Public bool
-	// Client compiles the module as a client outside the Nucleus package,
+	// Client compiles the module as a client outside the Bitmeadow package,
 	// as an application does, so it reaches only public declarations.
 	Client bool
 	// PublicHeaders is a C module's public header directory, relative to
 	// Path, when it is not include/.
 	PublicHeaders string
 	// Package is the third-party package the module comes from; Path is
-	// relative to its pinned checkout. Nucleus's own modules have none.
+	// relative to its pinned checkout. Bitmeadow's own modules have none.
 	Package string
 	// RetainOptimization keeps the configured optimizer for a test suite
 	// that measures its own generated code, including allocation counts.
 	RetainOptimization bool
-	// StartsSessions marks a test suite whose tests start Nucleus sessions.
+	// StartsSessions marks a test suite whose tests start Bitmeadow sessions.
 	// A session owns its processes through a cgroup its user's systemd
 	// manager delegates to it, so the suite runs in a delegated unit.
 	StartsSessions bool

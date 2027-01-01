@@ -9,7 +9,7 @@
 #include <sys/signalfd.h>
 #include <unistd.h>
 
-int nucleus_window_client_create_exit_signal_fd(void) {
+int bitmeadow_window_client_create_exit_signal_fd(void) {
   // Wayland selection receivers may cancel by closing their pipe while the
   // client is serving it. That is an ordinary EPIPE transfer failure, never a
   // reason to terminate the process.
@@ -25,16 +25,16 @@ int nucleus_window_client_create_exit_signal_fd(void) {
   return signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
 }
 
-int nucleus_window_client_consume_exit_signal(int fd) {
+int bitmeadow_window_client_consume_exit_signal(int fd) {
   struct signalfd_siginfo info;
   return read(fd, &info, sizeof(info)) == sizeof(info) ? (int)info.ssi_signo : -1;
 }
 
-int nucleus_window_client_create_render_wake_fd(void) {
+int bitmeadow_window_client_create_render_wake_fd(void) {
   return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 }
 
-int nucleus_window_client_signal_render_wake(int fd) {
+int bitmeadow_window_client_signal_render_wake(int fd) {
   uint64_t value = 1;
   ssize_t result;
   do {
@@ -43,7 +43,7 @@ int nucleus_window_client_signal_render_wake(int fd) {
   return result == (ssize_t)sizeof(value) || (result < 0 && errno == EAGAIN);
 }
 
-int nucleus_window_client_consume_render_wake(int fd) {
+int bitmeadow_window_client_consume_render_wake(int fd) {
   uint64_t value;
   ssize_t result;
   do {

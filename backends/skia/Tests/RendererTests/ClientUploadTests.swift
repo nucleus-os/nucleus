@@ -1,5 +1,5 @@
-import NucleusGraphics
-internal import NucleusRendering
+import BitmeadowGraphics
+internal import BitmeadowRendering
 import Testing
 
 @Suite struct ClientUploadTests {

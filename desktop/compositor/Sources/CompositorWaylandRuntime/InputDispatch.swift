@@ -4,7 +4,7 @@ internal import WaylandServer
 // incorporating the EventShortcutTap session tap. It is the spine that turns a
 // normalized WireEventRecord into focus
 // changes, Wayland-seat delivery, and compositor policy, calling the already-Swift
-// owners directly: EventServer + SeatFocus (NucleusCompositorServer), the router WlSeat (via
+// owners directly: EventServer + SeatFocus (BitmeadowCompositorServer), the router WlSeat (via
 // SeatDelivery), the window driver, the hit-test, the keybind seam, and the xkb
 // keyboard state.
 //
@@ -15,7 +15,7 @@ internal import WaylandServer
 //
 // Chrome interaction (titlebar drag/resize/control buttons/traffic lights/window
 // menu) and overlay-input arbitration call Swift owners directly or through
-// Swift-owned C entries. The only remaining nucleus_input_* exports are owned by
+// Swift-owned C entries. The only remaining bitmeadow_input_* exports are owned by
 // InputHost for seat/libinput bring-up while the reactor
 // still drives those lifecycle edges.
 
@@ -23,7 +23,7 @@ import Glibc
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager
-internal import NucleusConfig
+internal import BitmeadowConfig
 
 // Cursor mechanism and accepted shell-action publication run through the
 // server-owned `CompositorPolicy` seam. No shell module is loaded here.
@@ -72,7 +72,7 @@ final class InputDispatch {
     /// The router graph input is delivered through.
     let graph: WaylandRouterRuntime
     var model: RouterModel { graph.model }
-    var server: NucleusCompositorServer { graph.model.server }
+    var server: BitmeadowCompositorServer { graph.model.server }
     var windowManager: WindowManager { graph.model.windowManager }
     /// The input devices, attached once the seat opens; VT switches go there.
     private(set) weak var inputHost: InputHost?

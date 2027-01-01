@@ -1,5 +1,5 @@
-import NucleusConfig
-import NucleusSessionMessages
+import BitmeadowConfig
+import BitmeadowSessionMessages
 import Testing
 
 @testable import ShellServices

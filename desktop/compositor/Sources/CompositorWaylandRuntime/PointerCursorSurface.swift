@@ -13,8 +13,8 @@
 // later commits to its cursor surface no longer touch the cursor.
 
 import Glibc
-import struct NucleusGraphics.BufferPixelSize
-import enum NucleusGraphics.SurfaceAlpha
+import struct BitmeadowGraphics.BufferPixelSize
+import enum BitmeadowGraphics.SurfaceAlpha
 internal import CompositorServer
 import WaylandServer
 import WaylandServerDispatch
@@ -31,7 +31,7 @@ final class PointerCursorSurface {
         case surface(UInt32)
     }
 
-    private let server: NucleusCompositorServer
+    private let server: BitmeadowCompositorServer
     private(set) var choice = Choice.none
     /// The client that chose.
     private(set) var client: WaylandClientID?
@@ -49,7 +49,7 @@ final class PointerCursorSurface {
     /// stale.
     private var pendingReadID: UInt64?
 
-    init(server: NucleusCompositorServer) {
+    init(server: BitmeadowCompositorServer) {
         self.server = server
     }
 

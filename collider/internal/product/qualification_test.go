@@ -132,7 +132,7 @@ func TestAChangedOrBorrowedQualificationQualifiesNothing(t *testing.T) {
 		"another type":     func(m *oci.Manifest) { m.ArtifactType = inventoryType },
 		"another release":  func(m *oci.Manifest) { m.Annotations[releaseAnnotation] = "sdk.release" },
 		"another revision": func(m *oci.Manifest) { m.Annotations[revisionAnnotation] = strings.Repeat("b", 40) },
-		"another note":     func(m *oci.Manifest) { m.Annotations["dev.nucleus.extra"] = "1" },
+		"another note":     func(m *oci.Manifest) { m.Annotations["cloud.bitmeadow.extra"] = "1" },
 		"no evidence":      func(m *oci.Manifest) { m.Layers = []oci.Descriptor{} },
 		"other evidence": func(m *oci.Manifest) {
 			m.Layers[0] = *detailed(qualificationMedia, []byte(`{"checks":[]}`))

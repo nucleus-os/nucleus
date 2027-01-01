@@ -1,9 +1,9 @@
-# Nucleus UI API Contract
+# Bitmeadow UI API Contract
 
 ## Invariant
 
-Nucleus uses Apple-shaped names only where they communicate supported
-behavior. NucleusUI is a retained, main-actor UI model over a retained layer
+Bitmeadow uses Apple-shaped names only where they communicate supported
+behavior. BitmeadowUI is a retained, main-actor UI model over a retained layer
 tree; it is not an AppKit, UIKit, Core Animation, or Core Graphics
 implementation. The platform host owns surfaces, event-loop integration,
 activation, environment sources, and teardown.
@@ -35,10 +35,10 @@ semantic and visual pair while materializing a scene. A retained object never
 consults the construction scope again for ordinary mutation; APIs such as
 `Transaction.run(in:)` take an owning view and derive the context from it.
 
-NucleusApp materializes the app's scene description once. A platform host
+BitmeadowApp materializes the app's scene description once. A platform host
 provides a visual context for each typed presentation request, retains the
 resulting scene, assigns protocol surfaces and outputs, drives activation
-transitions, and disconnects the scene during teardown. NucleusApp does not
+transitions, and disconnects the scene during teardown. BitmeadowApp does not
 re-evaluate `body` to reconcile state and does not own a frame loop.
 An embedded host retains the application after startup returns. Its
 owner explicitly detaches it when the embedding ends. The application
@@ -51,19 +51,19 @@ environment generation. Services are complete before retained materialization;
 there is no mutable process-global installation path and two live contexts may
 use different backends.
 
-## Apple-to-Nucleus mapping
+## Apple-to-Bitmeadow mapping
 
-| Familiar concept | Nucleus API | Contract and deliberate difference |
+| Familiar concept | Bitmeadow API | Contract and deliberate difference |
 | --- | --- | --- |
 | `NSView` / `UIView` | `View` | Retained hierarchy, layout, hit testing, focus, accessibility, and drawing invalidation. Coordinates are top-left-origin with positive Y downward. |
 | `NSWindow` | `Window` | Retained content and responder ownership. `WindowRole` is a portable host intent, while `WindowLevel` controls only scene ordering. Protocol configuration stays in the host adapter. |
 | `NSWindowScene` / scene session | `WindowScene` | Explicit semantic and visual ownership, multiple windows, activation transitions, input routing, publication, and teardown. |
 | `NSGraphicsContext` / `CGContext` | `GraphicsContext` | Records a whole-view immutable command list in logical `Double` coordinates. It is not an immediate framebuffer context; safe local invalidations can be replayed under a damage clip while preserving untouched backing pixels. |
 | `CGPath` | `Path` | Value geometry for move, line, quadratic/cubic curve, arc, close, and winding/even-odd fill. It is not toll-free bridged and carries no paint state. |
-| `CALayer` | `Layers.Layer` | Retained geometry, transform, clip, shadow, backdrop, content, and ordered children. Nucleus exposes only properties required by its renderer. |
-| `CATransaction` | `LayerTransaction` and NucleusUI `Transaction` | Eager model writes with batched publication. Completion means accepted/terminal presentation according to the documented animation path, not arbitrary run-loop drainage. |
-| `CABasicAnimation` / spring animation | Nucleus layer and view animation APIs | Presentation-time interpolation for frame, opacity, corner radius, backdrop opacity, and transform. Layout and arbitrary custom properties use main-actor value animation. |
-| `NSVisualEffectView` / `UIVisualEffectView` | `VisualEffectView` | Semantic material, blend scope, active state, emphasis, mask, radius, and opacity. The host renderer resolves these into Nucleus backdrop parameters rather than Apple material internals. |
+| `CALayer` | `Layers.Layer` | Retained geometry, transform, clip, shadow, backdrop, content, and ordered children. Bitmeadow exposes only properties required by its renderer. |
+| `CATransaction` | `LayerTransaction` and BitmeadowUI `Transaction` | Eager model writes with batched publication. Completion means accepted/terminal presentation according to the documented animation path, not arbitrary run-loop drainage. |
+| `CABasicAnimation` / spring animation | Bitmeadow layer and view animation APIs | Presentation-time interpolation for frame, opacity, corner radius, backdrop opacity, and transform. Layout and arbitrary custom properties use main-actor value animation. |
+| `NSVisualEffectView` / `UIVisualEffectView` | `VisualEffectView` | Semantic material, blend scope, active state, emphasis, mask, radius, and opacity. The host renderer resolves these into Bitmeadow backdrop parameters rather than Apple material internals. |
 | `NSTextField`, `NSTextView`, text input client | `TextField`, `TextView`, `TextInputClient` | Retained shaped layout, UTF-safe editing, selection, composition, and platform input-method adapters. Secure values are redacted from accessibility and surrounding-text export. |
 | `NSAccessibility` / UIKit accessibility | `Accessible`, `AccessibilityTree` | Neutral stable semantic snapshots and actions. Platform adapters translate them to AT-SPI or another native accessibility system. |
 
@@ -148,7 +148,7 @@ terminal semantic value for motion-scaled animation.
 
 ## Transactions and presentation completion
 
-NucleusUI mutations update the live semantic model immediately. A
+BitmeadowUI mutations update the live semantic model immediately. A
 `Transaction` scopes immutable action policy around those writes; it does not
 hold a second copy of view state. Publication authors one sparse visual
 transaction from dirty generations. A paced context holds ordinary explicit
@@ -170,7 +170,7 @@ supersedes the previous request.
 
 ## Automatic observation
 
-Conform a view to [`ViewPropertyUpdating`](../../../frameworks/ui/Sources/NucleusUI/ViewObservation.swift)
+Conform a view to [`ViewPropertyUpdating`](../../../frameworks/ui/Sources/BitmeadowUI/ViewObservation.swift)
 to project observable inputs into retained controls. Keep UI models on
 the main actor. `updateProperties()` owns the view's model dependencies.
 Layout assigns geometry and drawing records paint from that state.
@@ -205,12 +205,12 @@ the model nor the view alive.
 
 ## Layout, scrolling, and collection identity
 
-Layout runs on the main actor. Use `import Nucleus` for the layout values
-defined by NucleusUI. The [solver](../../../frameworks/ui/Sources/NucleusUI/Layout/LayoutSolver.swift)
+Layout runs on the main actor. Use `import Bitmeadow` for the layout values
+defined by BitmeadowUI. The [solver](../../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutSolver.swift)
 is internal. `measure(_:)` returns a size without changing geometry.
 `arrange(in:)` assigns final frames. `LayoutConstraints` canonicalizes
 minimums, maximums and invalid proposals. Each view stores its own
-[`LayoutStyle`](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift).
+[`LayoutStyle`](../../../frameworks/ui/Sources/BitmeadowUI/ViewLayout.swift).
 The connected layout root stores measurement caches and logical
 results. Reordering preserves identity. A solver slot can move during
 compaction or be reused after removal. Work that survives a pass checks
@@ -228,7 +228,7 @@ and draws with the shaped text for the final width.
 
 Each UI context keeps up to 4,096 short single-line label histories.
 On a shared lookup hit, move the slot to the newest end of the
-[ring](../../../frameworks/ui/Sources/NucleusUI/LabelLayouts.swift)
+[ring](../../../frameworks/ui/Sources/BitmeadowUI/LabelLayouts.swift)
 by changing its links. One slot holds a natural line and up to eight
 cuts. Limit the entire ring to 16,384 layouts including natural lines.
 Reclaim a least recently used slot when either limit needs space.
@@ -284,7 +284,7 @@ A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
-The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
+The [publisher](../../../frameworks/ui/Sources/BitmeadowUI/ViewPaintCache.swift)
 interns registered paint by full recording and drawing size. An
 unstyled label records its ink from the
 recording's own origin and states an anchor: the share of the view's
@@ -471,7 +471,7 @@ identity; a content `revision` controls reconfiguration independently of
 selection and focus. View and paint counts remain bounded to the prepared
 content and reuse pool.
 
-One [scroll engine](../../../frameworks/animation/Sources/NucleusAnimation/ScrollEngine.swift)
+One [scroll engine](../../../frameworks/animation/Sources/BitmeadowAnimation/ScrollEngine.swift)
 per axis decides where scrolled content is. Fingers on the content follow
 `UIScrollView`'s motion and trackpads `NSScrollView`'s. `contentOffset` lies
 outside its limits only while fingers hold content past an edge or it returns,
@@ -525,9 +525,9 @@ reach. Stacks and grid are the built-in containers.
 
 Layout aims at the behavior of a native Apple application: when a row
 runs short its content compresses and truncates, and a child has no
-content-sized floor unless its style sets a minimum. Where a Nucleus
+content-sized floor unless its style sets a minimum. Where a Bitmeadow
 container and an AppKit stack view express the same arrangement, AppKit
-is the reference for the result. Nucleus promises neither source
+is the reference for the result. Bitmeadow promises neither source
 compatibility with AppKit nor CSS conformance.
 
 Create a Swift stack with `View(axis: .horizontal, spacing: 8)` or
@@ -546,7 +546,7 @@ a button at its natural width in a stretching column.
 
 If preferred sizes and gaps exceed the offer and compression resistance
 differs, lower resistance yields first, including in equal and proportional
-stacks. The rule for ties is deterministic in Nucleus. Use `View(flow:)`
+stacks. The rule for ties is deterministic in Bitmeadow. Use `View(flow:)`
 for explicit growth and shrink weights or wrapping. The flex sizing
 option `.equalSpacing` can contract gaps before compressing children.
 
@@ -567,7 +567,7 @@ shrink weights. Zero weights stay fixed. Reserve the other items'
 preferred sizes and pass unused space or remaining compression on to
 the next priority.
 
-For other arrangements, assign a [LayoutContainer](../../../frameworks/ui/Sources/NucleusUI/Layout/LayoutContainer.swift)
+For other arrangements, assign a [LayoutContainer](../../../frameworks/ui/Sources/BitmeadowUI/Layout/LayoutContainer.swift)
 to `view.layoutContainer`. Setting it to `nil` restores the view's stack
 or grid. Reassign the container when its configuration changes. Use
 `invalidateIntrinsicContentSize()` when a child's intrinsic metrics change.
@@ -663,13 +663,13 @@ objects and explicit dismissal policy rather than a process-global menu loop.
 
 ## Text, editing, input methods, and pasteboard
 
-Hosts install a `TextLayoutBackend` into `TextSystem`; NucleusUI itself does
+Hosts install a `TextLayoutBackend` into `TextSystem`; BitmeadowUI itself does
 not import the native C++ text module. One retained shaped layout services
 measurement, baselines, glyph positions, selection rectangles, and caret
 geometry. Layout handles and their backend resources are released together on
 the main actor.
 
-NucleusUI re-exports NucleusTextEditing. The editor, selection, movement
+BitmeadowUI re-exports BitmeadowTextEditing. The editor, selection, movement
 and secure byte values can be used without installing a UI context.
 `TextEditorModel` uses UTF-16 as its internal selection space and converts
 UTF-8 byte offsets at the input-method boundary. Caret movement respects
@@ -733,7 +733,7 @@ Platform bridges translate the neutral snapshot and action vocabulary.
 The Linux application host and shell each install the
 [AT-SPI bridge](accessibility-architecture.md#current-linux-implementation)
 at their composition root. The Mac host exposes the semantic tree to host
-code and has no AppKit projection yet. NucleusUI has no D-Bus or toolkit dependency. Secure text is redacted from
+code and has no AppKit projection yet. BitmeadowUI has no D-Bus or toolkit dependency. Secure text is redacted from
 value, description, selection, and action-related exports.
 
 Each host's AT-SPI service owns one bus connection and fallback slot. It
@@ -818,7 +818,7 @@ retirement. No one adapter extends another subsystem's native-handle lifetime.
 
 ## Deliberate omissions
 
-Nucleus does not claim complete AppKit, UIKit, SwiftUI, Core Animation, Core
+Bitmeadow does not claim complete AppKit, UIKit, SwiftUI, Core Animation, Core
 Graphics, ATK, or toolkit compatibility. Unsupported APIs do not receive
 behaviorally misleading Apple-shaped wrappers. Hardware output hotplug,
 VT/suspend-resume, mixed-refresh, direct-scanout, and external-toolkit

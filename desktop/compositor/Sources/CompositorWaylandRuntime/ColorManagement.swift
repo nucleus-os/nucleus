@@ -1,4 +1,4 @@
-import NucleusGraphics
+import BitmeadowGraphics
 // wp_color_manager_v1 on the router. Clients describe their content with
 // immutable image descriptions, parametric or ICC, and learn each output's and
 // each surface's preferred description. A surface's description is ordinary
@@ -446,7 +446,7 @@ final class ImageDescriptionInfo {
     ) {
         switch information {
         case .icc(let profile):
-            guard let file = try? LinuxSealedFile(name: "nucleus-icc-profile", bytes: profile)
+            guard let file = try? LinuxSealedFile(name: "bitmeadow-icc-profile", bytes: profile)
             else { return }
             file.withBorrowedDescriptor { descriptor in
                 _ = handle.sendIccFile(icc: descriptor.rawValue, icc_size: UInt32(profile.count))

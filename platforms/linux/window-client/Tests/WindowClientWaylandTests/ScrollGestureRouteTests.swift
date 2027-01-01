@@ -1,7 +1,7 @@
-import NucleusAnimation
-import NucleusGeometry
-import NucleusSynchronization
-import NucleusWindowClientWayland
+import BitmeadowAnimation
+import BitmeadowGeometry
+import BitmeadowSynchronization
+import BitmeadowWindowClientWayland
 import Testing
 import WaylandClientDispatch
 

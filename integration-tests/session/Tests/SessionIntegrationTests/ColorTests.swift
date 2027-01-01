@@ -23,7 +23,7 @@ extension SessionTests {
 
         @Test func theNeutralRampAndPrimariesReachWriteback() async throws {
             let profile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-ramp-\(getpid()).icc")
+                .appendingPathComponent("bitmeadow-ramp-\(getpid()).icc")
             try Data(DisplayProfile.sRGB.bytes).write(to: profile)
             defer { try? FileManager.default.removeItem(at: profile) }
             let fixture = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -105,12 +105,12 @@ extension SessionTests {
         }
 
         /// A display characterized by a Display P3 profile shows sRGB red as
-        /// the P3 values of that red. The shell, a Nucleus application,
+        /// the P3 values of that red. The shell, a Bitmeadow application,
         /// renders its wallpaper in sRGB and the final pass alone converts it.
         /// The composited capture keeps the red the wallpaper is.
         @Test func anSRGBBufferReachesAWideGamutDisplayConvertedOnce() async throws {
             let profile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("nucleus-display-p3-\(getpid()).icc")
+                .appendingPathComponent("bitmeadow-display-p3-\(getpid()).icc")
             try Data(DisplayProfile.displayP3.bytes).write(to: profile)
             defer { try? FileManager.default.removeItem(at: profile) }
             let red = TestColor(red: 255, green: 0, blue: 0)

@@ -36,13 +36,13 @@ func runCommand() *cobra.Command {
 	var profileName string
 	command := &cobra.Command{
 		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
-		Short: "Build the development runtime and run a Nucleus session on this seat",
+		Short: "Build the development runtime and run a Bitmeadow session on this seat",
 		Long: "Resolve the Linux development runtime for the selected build, as build " +
 			"does, then start nucomp session from it on this machine's DRM device, " +
 			"with the compositor as its child. Run it from a free virtual terminal, " +
 			"not inside another Wayland or X11 session. --profile builds the runtime " +
 			"with Tracy, records the session with Tracy's capture tool, and summarizes " +
-			"the capture under .nucleus/profiles.",
+			"the capture under .bitmeadow/profiles.",
 		RunE: func(cmd *cobra.Command, args []string) (result error) {
 			if runtime.GOOS != "linux" {
 				return errors.New("collider run starts a DRM session, which only Linux hosts")
@@ -78,7 +78,7 @@ func runCommand() *cobra.Command {
 				variables = append(variables, "VK_LAYER_PATH="+strings.Join(append([]string{layer}, filepath.SplitList(os.Getenv("VK_LAYER_PATH"))...), ":"))
 			}
 
-			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Workspace = os.Getenv("BITMEADOW_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
 			if options.Repository, err = productRepository(repositoryName); err != nil {
 				return err
@@ -120,7 +120,7 @@ func runCommand() *cobra.Command {
 			}
 			if valgrind {
 				if valgrindLog == "" {
-					valgrindLog = filepath.Join(options.Workspace, ".nucleus", "profiles", time.Now().UTC().Format("20060102T150405Z"), "valgrind.log")
+					valgrindLog = filepath.Join(options.Workspace, ".bitmeadow", "profiles", time.Now().UTC().Format("20060102T150405Z"), "valgrind.log")
 				}
 				if err := os.MkdirAll(filepath.Dir(valgrindLog), 0755); err != nil {
 					return err
@@ -132,7 +132,7 @@ func runCommand() *cobra.Command {
 				if err := systrace.Ready(options.Workspace, trace.sources); err != nil {
 					return err
 				}
-				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice, trace.sources, nil)
+				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".bitmeadow", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"), launch.RenderDevice, trace.sources, nil)
 				if err != nil {
 					return err
 				}
@@ -163,7 +163,7 @@ func runCommand() *cobra.Command {
 				profileName = time.Now().UTC().Format("20060102T150405Z")
 			}
 			capture := profiling{
-				directory: filepath.Join(options.Workspace, ".nucleus", "profiles", profileName),
+				directory: filepath.Join(options.Workspace, ".bitmeadow", "profiles", profileName),
 				tools:     tools,
 				port:      profilePort,
 				seconds:   seconds,
@@ -184,11 +184,11 @@ func runCommand() *cobra.Command {
 	flags.BoolVar(&launch.Diagnostics, "trace-diagnostics", false, "Trace the compositor's protocol and DRM demand")
 	flags.IntVar(&seconds, "seconds", 0, "End the session after this many seconds, as a success")
 	flags.BoolVar(&valgrind, "valgrind", false, "Run the compositor under Valgrind's memcheck")
-	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .nucleus/profiles)")
+	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .bitmeadow/profiles)")
 	flags.BoolVar(&profile, "profile", false, "Build with Tracy and record the session with Tracy's capture tool")
-	trace.bind(command, "Record a Perfetto system trace of the session under .nucleus/traces")
+	trace.bind(command, "Record a Perfetto system trace of the session under .bitmeadow/traces")
 	command.MarkFlagsMutuallyExclusive("profile", "trace")
-	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .nucleus/profiles (default: the start time)")
+	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .bitmeadow/profiles (default: the start time)")
 	flags.IntVar(&profilePort, "profile-port", 8086, "First TCP port to try for the Tracy client")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/bitmeadowhq/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
@@ -198,7 +198,7 @@ func runCommand() *cobra.Command {
 // materialize places the runtime tree at a stable per-variant prefix,
 // replacing what a previous run left.
 func materialize(workspace, name string, install func(string) error) (string, error) {
-	root := filepath.Join(workspace, ".nucleus", "runtime")
+	root := filepath.Join(workspace, ".bitmeadow", "runtime")
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return "", err
 	}

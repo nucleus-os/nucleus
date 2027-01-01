@@ -1,6 +1,6 @@
 import ControlProtocol
 import Foundation
-import NucleusPresentation
+import BitmeadowPresentation
 import SessionTestSupport
 import Testing
 
@@ -58,8 +58,8 @@ extension SessionTests {
             0xFF00_0000 | UInt32(color.red) << 16 | UInt32(color.green) << 8 | UInt32(color.blue)
         }
 
-        private static let first = Theme(name: "nucleus-test-first", red: 170)
-        private static let second = Theme(name: "nucleus-test-second", red: 90)
+        private static let first = Theme(name: "bitmeadow-test-first", red: 170)
+        private static let second = Theme(name: "bitmeadow-test-second", red: 90)
 
         /// The session starts with the system's theme: a test's own are
         /// installed once it runs.

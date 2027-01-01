@@ -96,7 +96,7 @@
 #include "PassTimer.hpp"
 #endif
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 namespace {
 
@@ -2000,4 +2000,4 @@ GraphiteContext makeGraphiteVulkanContext(
 }
 #endif
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia

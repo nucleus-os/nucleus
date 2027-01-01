@@ -25,7 +25,7 @@ import (
 
 // Keep the upstream comparison out of the application and its product keys.
 func TestDOMBindings(t *testing.T) {
-	if os.Getenv("NUCLEUS_DOM_CHECK") != "1" {
+	if os.Getenv("BITMEADOW_DOM_CHECK") != "1" {
 		t.Skip("opt-in WebAPIKit comparison")
 	}
 	ctx := t.Context()
@@ -37,7 +37,7 @@ func TestDOMBindings(t *testing.T) {
 	}
 	root, err := filepath.Abs("../../../..")
 	must(err)
-	dir, err := os.MkdirTemp(root+"/.nucleus", "dom-")
+	dir, err := os.MkdirTemp(root+"/.bitmeadow", "dom-")
 	must(err)
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, "collider", "build", wasm.Bindings, "--output", wasm.Bindings+":tree="+dir+"/kit.tar", "--output", wasm.Bindings+":runtime="+dir+"/runtime.mjs")
@@ -131,7 +131,7 @@ func TestDOMBindings(t *testing.T) {
 // own system, which is what an installed Chrome loads. Only the private
 // loopback interface can reach the two navigation pages.
 func TestHistory(t *testing.T) {
-	if os.Getenv("NUCLEUS_HISTORY_CHECK") != "1" {
+	if os.Getenv("BITMEADOW_HISTORY_CHECK") != "1" {
 		t.Skip("opt-in installed Chrome navigation")
 	}
 	root, err := filepath.Abs("../../../..")

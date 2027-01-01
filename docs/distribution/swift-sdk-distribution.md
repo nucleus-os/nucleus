@@ -6,7 +6,7 @@ delivers those products, their runtime dependencies and their documentation.
 
 ## Runtime compatibility
 
-An application ships the Nucleus code resolved with its SDK. Upgrading
+An application ships the Bitmeadow code resolved with its SDK. Upgrading
 the desktop leaves independently installed applications on their own
 versions. Application owners rebuild and redistribute to pick up fixes.
 Keep Swift availability for actual host APIs. Query capabilities for
@@ -20,28 +20,28 @@ per platform. Keep the public API review on every platform.
 
 ## Invariant
 
-Third-party applications consume Nucleus as a published SwiftPM package and
+Third-party applications consume Bitmeadow as a published SwiftPM package and
 nothing else: no path into a checkout, no build-store location, no flags passed
 on the command line.
 
 - The published package is generated from one protected-main monorepo revision
   and is never edited by hand. Source changes are made only in the monorepo.
-- It lives in its own repository, `nucleus-os/nucleus-sdk`. Each version is one
+- It lives in its own repository, `bitmeadowhq/bitmeadow-sdk`. Each version is one
   commit on `main` and one semantic-version tag, annotated with the monorepo
   revision it was generated from, and has one GitHub release that carries
   every platform's downloads.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
 - Each platform consumes one verified static XCFramework and compiles none of
-  Nucleus. Verify every downloaded
+  Bitmeadow. Verify every downloaded
   asset by digest before making its version available.
 
 ### Web distribution
 
 The [Web SDK gate](../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
 qualifies a separate browser archive for the same SwiftPM product.
-`sdk.package.web` gives the release `NucleusWeb.json` at the package root
-and `NucleusWeb-wasm32.tar.gz` as a download. The descriptor binds the name and SHA-256 of the archive.
+`sdk.package.web` gives the release `BitmeadowWeb.json` at the package root
+and `BitmeadowWeb-wasm32.tar.gz` as a download. The descriptor binds the name and SHA-256 of the archive.
 The CLI reads it at the Git revision selected by SwiftPM and verifies
 a private copy before extraction. A change to the consumer lock does
 not rebuild the Web SDK. Public delivery remains gated on browser checks.
@@ -83,22 +83,22 @@ in package instructions, staged consumers and deployment examples.
   Swift registry. If signed releases become a requirement, a self-hosted
   Forgejo or a managed Cloudsmith registry replaces the generated repository;
   only the publication step changes.
-- **Product scope.** Both platforms expose `Nucleus`, `NucleusFoundation`,
-  `NucleusGPU` and `NucleusGPUView`. Linux adds `NucleusDesktop` and
-  `NucleusSessionProtocol`.
+- **Product scope.** Both platforms expose `Bitmeadow`, `BitmeadowFoundation`,
+  `BitmeadowGPU` and `BitmeadowGPUView`. Linux adds `BitmeadowDesktop` and
+  `BitmeadowSessionProtocol`.
   Verify the [layout consumer](../frameworks/ui/native-layout-qualification.md#public-module-boundaries)
-  through `Nucleus`. See the [source and ABI migration](../../sdk/package/README.md)
+  through `Bitmeadow`. See the [source and ABI migration](../../sdk/package/README.md)
   for former standalone consumers.
-  `NucleusNitroUI` and `NitroModules` join on both platforms through
+  `BitmeadowNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
-  Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
+  Add `Bitmeadow` for browser applications at [Web distribution](#web-distribution).
   Review additional products independently for that target.
 - **Binary targets only in the generated manifest.** SwiftPM refuses to load a
-  manifest whose local binary target is missing. Nucleus's own build has no
+  manifest whose local binary target is missing. Bitmeadow's own build has no
   manifest and links the native libraries Collider supplies; only the
   generated manifest declares binary targets.
 - **Co-development.** A consumer's manifest names only the published URL. A
-  developer changing Nucleus and a consumer together replaces that package
+  developer changing Bitmeadow and a consumer together replaces that package
   with an unpacked local export through `swift package edit`, per-machine
   state outside the consumer's committed sources. An edited package answers
   no version requirement. A SwiftPM mirror does, so the exports Collider's
@@ -106,11 +106,11 @@ in package instructions, staged consumers and deployment examples.
 
 ## macOS SDK
 
-`NucleusMacOS.xcframework` holds the public modules' textual interfaces and
+`BitmeadowMacOS.xcframework` holds the public modules' textual interfaces and
 one arm64 static library: every module's `sdk` objects and the Skia
 objects they can reach, with debug information. Each product lists it and
-`NucleusLink`, a source target whose linker settings name the system
-libraries and frameworks Nucleus and Skia call. They come from the module
+`BitmeadowLink`, a source target whose linker settings name the system
+libraries and frameworks Bitmeadow and Skia call. They come from the module
 declarations. An application needs no setting of its own, loads only the
 system's libraries, and has no framework to embed or sign.
 
@@ -120,7 +120,7 @@ object's symbol table itself. The slice links the whole archive once with no
 symbol left undefined.
 
 Archive the dSYM of a release build: Xcode writes one, and `dsymutil` makes
-one from a SwiftPM build on the machine that linked it. It names Nucleus's
+one from a SwiftPM build on the machine that linked it. It names Bitmeadow's
 files and lines in a crash report of the stripped program.
 
 ## Publication contract
@@ -146,12 +146,12 @@ Set `GH_TOKEN` or `GITHUB_TOKEN` for the invocation. The CLI removes
 these variables before executing package code.
 
 Use `--sdk main`, a commit SHA, `pr:NUMBER`, `run:ID/ATTEMPT` or
-`file:PATH` with `nucleus doctor`, `build` or `run`. A PR requires
+`file:PATH` with `bitmeadow doctor`, `build` or `run`. A PR requires
 `--trust-sdk run:ID/ATTEMPT` and a local archive requires
 `--trust-sdk sha256:DIGEST`. Review these inputs before executing them.
-`nucleus sdk use SELECTOR` stores an immutable selection outside the
-checkout. `nucleus sdk status --json` reports the SwiftPM pin, selected
-attempt and cached platforms. `nucleus sdk reset` clears this worktree.
+`bitmeadow sdk use SELECTOR` stores an immutable selection outside the
+checkout. `bitmeadow sdk status --json` reports the SwiftPM pin, selected
+attempt and cached platforms. `bitmeadow sdk reset` clears this worktree.
 CI ignores local preferences. An explicit selection takes priority.
 
 Desktop staging supports one SwiftPM manifest with a direct dependency
@@ -179,7 +179,7 @@ no authority to publish, promote or deploy anything.
 
 `sdk.resolution` exercises the original exact requirement on every joined
 release. Run `TestCandidateSwitch` in `collider/internal/fixture` with
-`NUCLEUS_SDK_RELEASE` set: the offline range fixture switches between a tag
+`BITMEADOW_SDK_RELEASE` set: the offline range fixture switches between a tag
 and two candidates, uses a candidate-only API, and checks the linked result
 and unrelated pin. Run the resolver's race tests for concurrent cache use,
 offline restart, corrupt archives, changed PRs and project isolation.
@@ -210,19 +210,19 @@ A version covers every platform unless its delivery is told to leave one
 out, which is for a platform no machine was there to test. Its release
 record and notes name the platform, why, and the newest version that carries
 it. On a Mac, SwiftPM stops at a version without macOS and names that
-version. The Nucleus CLI refuses Android or Web at a version without its
+version. The Bitmeadow CLI refuses Android or Web at a version without its
 descriptor. A published version never changes, so a
 later version adds the platform, which may be the same revision with that
 platform's package joined. Linux is in every version, because the CLI
 installs the Android and Web SDKs there and the documentation is rendered
 there.
 
-Starting with [0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2),
+Starting with [0.0.2](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.2),
 the platforms are Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
 and [Web](#web-distribution).
-[0.0.3](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.3) adds Windows x86_64.
+[0.0.3](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.3) adds Windows x86_64.
 Versions through 0.0.14 can draw there with Direct3D 12 through Dawn as well
-as Vulkan. Later ones draw with Vulkan alone, and their `NucleusGPU` on
+as Vulkan. Later ones draw with Vulkan alone, and their `BitmeadowGPU` on
 Windows is `VulkanDevice` in place of `D3D12Device`. A platform whose checks fail holds
 back every version of that revision. One SwiftPM selection pins every download.
 
@@ -234,10 +234,10 @@ published set from the samples repository afterward. Preserve the
 macOS and Linux release requirements while Android qualifies separately.
 
 The [Android distribution candidate](../../collider/internal/android/bundle.go)
-has two outputs. The SDK commit carries `NucleusAndroid.json` at its root.
-The corresponding release carries `NucleusAndroid-arm64-v8a.zip`. Its
-single `NucleusAndroid-arm64-v8a/` directory contains `android-sdk.json`,
-`nucleus.aar` and the `arm64-v8a/` tree with the native SDK, Gradle
+has two outputs. The SDK commit carries `BitmeadowAndroid.json` at its root.
+The corresponding release carries `BitmeadowAndroid-arm64-v8a.zip`. Its
+single `BitmeadowAndroid-arm64-v8a/` directory contains `android-sdk.json`,
+`bitmeadow.aar` and the `arm64-v8a/` tree with the native SDK, Gradle
 integration, default activity and notices. The manifest also covers
 `arm64-v8a/tools.json`, the Linux tool URLs, SHA-256 digests, installation
 paths and generated Android package metadata selected for that SDK.
@@ -272,7 +272,7 @@ naming it as left out.
   joined one, with the release's own binaries
   in SwiftPM's download cache. A release that does not resolve publishes
   nothing.
-- The tree is pushed to `nucleus-os/nucleus-sdk` as one commit on `main`
+- The tree is pushed to `bitmeadowhq/bitmeadow-sdk` as one commit on `main`
   and an annotated tag `0.N.P`. The commit replaces the whole tree, so a file
   or directory the package no longer carries leaves the repository with it
   and stays in the versions before. The tag's message names the monorepo
@@ -305,7 +305,7 @@ naming it as left out.
   are the tag's message. Generated remote targets download from that release
   by checksum. Local paths stay in snapshots.
 - The number is known only to the publisher, so the joined manifest
-  holds `NUCLEUS-SDK-VERSION` in each download's address and the publisher
+  holds `BITMEADOW-SDK-VERSION` in each download's address and the publisher
   fills it in. A manifest that does not hold it once for each binary fails
   the publication. The addresses are all the publication changes of what was
   tested.
@@ -327,7 +327,7 @@ naming it as left out.
   and began the SDK repository's history again at that commit. The first
   0.0.1, at `c2f0ec6b8979` from bitmeadowhq/bitmeadow@bd07ed6ec24a, is in no
   branch and its promotion is deleted. SwiftPM refuses the new one where it
-  recorded the first: delete `nucleus-sdk-*.json` from its
+  recorded the first: delete `bitmeadow-sdk-*.json` from its
   `security/fingerprints` directory and resolve again. This is no
   procedure: a version still never moves.
 - Protected pushes sign tested candidates. Explicit
@@ -342,8 +342,8 @@ naming it as left out.
   and the publisher refuses a rerun of an old run. Publication runs in a job
   separate from every one that builds or runs the package, so none of those
   holds the credential. The credential is a GitHub App installed only on
-  `nucleus-os/nucleus-sdk` with contents write, whose token is minted per run
-  from a private key available only through the main-only `nucleus-sdk`
+  `bitmeadowhq/bitmeadow-sdk` with contents write, whose token is minted per run
+  from a private key available only through the main-only `bitmeadow-sdk`
   environment. The job receives the release as a run artifact, checked
   against the digest its assembly printed, rather than building it. It
   does not depend on the Linux package release authority, version
@@ -362,10 +362,10 @@ naming it as left out.
   `collider ci versions` lists every public version beside its promotion
   and fails when the two name different commits. Last, the monorepo revision
   receives the tag `sdk-<version>`.
-- Nucleus CI requires no sample revision, checkout or credentials.
+- Bitmeadow CI requires no sample revision, checkout or credentials.
 - A version never moves.
 - Each version tag starts the public samples. The package carries a
-  [Samples workflow](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
+  [Samples workflow](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/workflows/samples.yml),
   `sdk/package/.github/workflows/samples.yml`, which verifies the tagged
   package's release inventory and every download against the checksums
   in its manifest and descriptors. Independently it calls the samples
@@ -428,7 +428,7 @@ site root redirecting to the newest version.
 - **Document each public declaration in its defining module.** A facade's
   symbol graph repeats re-exported symbols without their doc comments.
   Use its landing page and document modules reached through `@_exported`
-  imports under their own names. NucleusUI defines and documents the layout values.
+  imports under their own names. BitmeadowUI defines and documents the layout values.
 - **Docs are built the way a game sees the SDK.** Each platform's
   `sdk.symbols` task reads the public interfaces that platform's clients
   compile against, with the doc comments the compiler wrote beside each
@@ -440,8 +440,8 @@ site root redirecting to the newest version.
   declaration several platforms share one page that names them, and a module
   only one platform has, such as `GPUMetal` or `GPUVulkan`, its own.
 - **Links cross modules.** Modules convert in dependency order, each with its
-  dependencies' archives, so a `NucleusUI` declaration naming `Rect` links to
-  `NucleusGeometry`. `docc merge` combines them under a synthesized "Nucleus SDK"
+  dependencies' archives, so a `BitmeadowUI` declaration naming `Rect` links to
+  `BitmeadowGeometry`. `docc merge` combines them under a synthesized "Bitmeadow SDK"
   landing page, and DocC's static-hosting transform writes the site.
 - **The site follows its key.** DocC sorts its JSON keys only when it
   pretty-prints, so the build sets `DOCC_JSON_PRETTYPRINT`. The site leaves
@@ -449,7 +449,7 @@ site root redirecting to the newest version.
   archive for linking from another and which DocC numbers in hash order.
   Two builds of one key write one site.
 - **Only the publisher knows the version.** The site is built with the base
-  path `nucleus-sdk/NUCLEUS-SDK-VERSION`. The docs action fails if that
+  path `bitmeadow-sdk/BITMEADOW-SDK-VERSION`. The docs action fails if that
   placeholder appears in any file but an HTML page, so the publisher's
   substitution in HTML pages alone is complete; the publisher fills it in
   once it has chosen the version.
@@ -470,10 +470,10 @@ site root redirecting to the newest version.
   the first downstream scene integration after the [GPU split](../architecture/system-architecture-qualification.md#gpu-product-and-viewport).
 - **The package carries an agent skill.** `sdk/package/` holds the files the
   generated package carries at its root: its README, a hand-written
-  `nucleus-sdk` skill for agents building on the SDK, and the Claude Code
+  `bitmeadow-sdk` skill for agents building on the SDK, and the Claude Code
   plugin manifests that make the SDK repository a marketplace. Each published
   version carries the skill matching its API, so a project pins both with
-  `nucleus-os/nucleus-sdk#<version>`. The plugin has no version field: Claude Code
+  `bitmeadowhq/bitmeadow-sdk#<version>`. The plugin has no version field: Claude Code
   identifies it by commit, and a stamped version would make every publication
   differ from the last. A generated API index joins the skill with the
   documentation pass that follows engine core Phase 3, when coverage makes it
@@ -500,17 +500,17 @@ repository as macOS.
   are the slices’ sections,
   so each platform evaluates only its own targets and downloads only its own
   binary, and the joined sources, where a path two slices carry must hold the
-  same bytes. Each Linux and Windows product lists the archive and `NucleusLink`, a source
+  same bytes. Each Linux and Windows product lists the archive and `BitmeadowLink`, a source
   target that imports the Swift modules whose libraries the archive needs.
   The SDK has no package dependencies.
-- **Archive.** `NucleusLinux.xcframework` holds the public modules' textual
+- **Archive.** `BitmeadowLinux.xcframework` holds the public modules' textual
   interfaces and one x86_64 static library. The declared library is an empty
   archive, because SwiftPM unpacks it into every static library a client's
   package builds. Its `DebugSymbolsPath` directory, whose contents Swift Build
-  copies beside the library, holds a linker script, which `NucleusLink` links,
+  copies beside the library, holds a linker script, which `BitmeadowLink` links,
   and what the script names:
   - the archive of every module's `sdk` objects and the Skia objects they can
-    reach, with debug information, so a crash trace names Nucleus files;
+    reach, with debug information, so a crash trace names Bitmeadow files;
   - the toolchain's two C++ interoperability libraries, which a static
     runtime's search path lacks;
   - a stub for each system library, which exports under the library's soname
@@ -522,8 +522,8 @@ repository as macOS.
 - **Private names.** An application can link its own `swift-system` or libpng,
   implement a Wayland protocol itself, or name a module `Renderer`. The `sdk`
   configuration compiles every module outside the public frameworks under an
-  ABI name of Nucleus's own, and the archive prefixes every C symbol that is
-  not already Nucleus's. C++ symbols keep their names.
+  ABI name of Bitmeadow's own, and the archive prefixes every C symbol that is
+  not already Bitmeadow's. C++ symbols keep their names.
 - **Processor.** Every program that links the archive checks for x86-64-v3
   before its initializers run, and otherwise names the requirement and exits.
   The loader's own refusal depends on a mark that LLD drops.
@@ -535,14 +535,14 @@ repository as macOS.
   tree's `release.json` tells the publisher each asset's checksum,
   the package's entries and the placeholder the manifest and the site hold
   for the version.
-- **Static linking.** A Linux program loads no Nucleus library.
+- **Static linking.** A Linux program loads no Bitmeadow library.
   `--static-swift-stdlib` links the Swift runtime in as well. It requires LLD,
   because the default linker leaves the static Foundation's symbols
   undefined. The [package README](../../sdk/package/README.md) gives the
   command. A macOS program loads the system's Swift runtime.
-- **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
+- **Products.** `Bitmeadow` and `BitmeadowFoundation` carry their Linux closure,
   with `LinuxHost` as the default host. Linux also exports
-  `NucleusDesktop` and `NucleusSessionProtocol`. `NucleusGPU` on Linux
+  `BitmeadowDesktop` and `BitmeadowSessionProtocol`. `BitmeadowGPU` on Linux
   carries math, GPU interfaces and profiling. Its Vulkan backend joins with
   Phase 2 of the [GPU plan](../graphics/bitmeadow-gpu-plan.md).
 - **Applications.** An application builds with the stock toolchain and

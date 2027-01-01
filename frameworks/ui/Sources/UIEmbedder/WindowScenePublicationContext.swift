@@ -1,8 +1,8 @@
 package import Layers
-package import NucleusUI
+package import BitmeadowUI
 
 // The embedder tier may name layer-model types directly; that is what
-// distinguishes it from the product tier. NucleusUI used to re-export
+// distinguishes it from the product tier. BitmeadowUI used to re-export
 // `CommitSink` and `Layer` as SPI typealiases, which made every downstream
 // signature naming them SPI as well. They are gone — an embedder imports
 // `Layers`.

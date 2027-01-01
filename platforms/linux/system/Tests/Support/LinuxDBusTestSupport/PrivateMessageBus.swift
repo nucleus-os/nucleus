@@ -15,7 +15,7 @@ package final class PrivateMessageBus {
 
     package init() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nucleus-bus-\(UUID().uuidString)")
+            .appendingPathComponent("bitmeadow-bus-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: false,
             attributes: [.posixPermissions: 0o700])
@@ -80,7 +80,7 @@ package final class PrivateMessageBus {
         guard !address.isEmpty else {
             stop(daemon)
             throw DBusError(
-                name: "org.nucleus.DBus.Error.NoTestBus", message: "dbus-daemon did not start")
+                name: "cloud.bitmeadow.DBus.Error.NoTestBus", message: "dbus-daemon did not start")
         }
         return (daemon, address)
     }

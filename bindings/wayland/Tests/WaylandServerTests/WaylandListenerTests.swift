@@ -6,7 +6,7 @@ import Testing
 @MainActor
 extension WaylandResourceOwnershipTests {
     private func temporaryRuntime() throws -> String {
-        let path = "/tmp/nucleus-server-\(UUID().uuidString)"
+        let path = "/tmp/bitmeadow-server-\(UUID().uuidString)"
         try #require(unsafe mkdir(path, 0o700) == 0)
         return path
     }

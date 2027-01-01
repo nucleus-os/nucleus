@@ -622,7 +622,7 @@ package import VulkanC
             labels?.begin(
                 recording.commandBuffer,
                 """
-                Nucleus serial=\(serial) pass=\(index + 1) \(run.area.width)x\(run.area.height) \
+                Bitmeadow serial=\(serial) pass=\(index + 1) \(run.area.width)x\(run.area.height) \
                 attachment=\(run.image.label)
                 """)
             timer?.beginPass(index, in: recording.commandBuffer)

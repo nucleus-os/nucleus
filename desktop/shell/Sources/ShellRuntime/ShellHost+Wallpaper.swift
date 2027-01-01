@@ -1,13 +1,13 @@
 import Foundation
 internal import ShellProduct
-internal import NucleusUI
+internal import BitmeadowUI
 import UIEmbedder
-internal import NucleusWindowClientWayland
+internal import BitmeadowWindowClientWayland
 
 @MainActor
 struct NativeWallpaperSurface {
     let outputID: UInt32
-    let layerSurface: NucleusDesktopLayerSurface
+    let layerSurface: BitmeadowDesktopLayerSurface
     let surfaceID: UInt
     let window: Window
     let product: ShellWallpaperProduct
@@ -46,17 +46,17 @@ extension ShellHost {
                         forOutput: outputID,
                         sourcePath: wallpaperPath)
                     let window = Window(
-                        title: "Nucleus Wallpaper",
+                        title: "Bitmeadow Wallpaper",
                         role: .layer,
                         level: .desktop,
                         participatesInHitTesting: false)
                     window.setContentView(wallpaperProduct.imageView)
                     return (wallpaperProduct, window)
                 }
-            let config = NucleusDesktopLayerSurfaceConfiguration.shellWallpaper(
-                namespace: "nucleus-shell.wallpaper.\(outputID)")
+            let config = BitmeadowDesktopLayerSurfaceConfiguration.shellWallpaper(
+                namespace: "bitmeadow-shell.wallpaper.\(outputID)")
             guard
-                let layerSurface = NucleusDesktopLayerSurface(
+                let layerSurface = BitmeadowDesktopLayerSurface(
                     client: client,
                     config: config,
                     output: output)

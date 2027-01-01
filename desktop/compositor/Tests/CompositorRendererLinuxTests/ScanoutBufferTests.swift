@@ -81,7 +81,7 @@ import VulkanC
     /// draw + read back over the live Graphite context, then release it.
     static func runGbmImport(
         gbm: GbmDeviceLifetime, device: VulkanDeviceLifetime,
-        context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
+        context: bitmeadow.skia.GraphiteContext, recorder: bitmeadow.skia.Recorder
     ) throws {
         let width: UInt32 = 64
         let height: UInt32 = 64
@@ -131,17 +131,17 @@ import VulkanC
                 "Graphite rejected the imported GBM image")
 
             let canvas = unsafe surface.getCanvas()
-            var color = nucleus.skia.Color()
+            var color = bitmeadow.skia.Color()
             color.r = 0.25
             color.g = 0.5
             color.b = 0.75
             color.a = 1
             unsafe canvas.clear(color)
-            var paint = nucleus.skia.Paint()
+            var paint = bitmeadow.skia.Paint()
             paint.color = color
             paint.alpha = 1
             unsafe canvas.drawRect(
-                nucleus.skia.RectF(x: 8, y: 8, width: 16, height: 16), paint)
+                bitmeadow.skia.RectF(x: 8, y: 8, width: 16, height: 16), paint)
 
             let recording = unsafe recorder.snapRecording()
             let submissionCompleted = unsafe submitGraphiteAndWait(

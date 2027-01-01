@@ -30,7 +30,8 @@ extension SessionTests {
                     apps.append(
                         try session.launch(
                             products.appendingPathComponent("LinuxHostFixtureApp").path,
-                            environment: windows > 1 ? ["NUCLEUS_FIXTURE_SECOND_WINDOW": "1"] : [:]
+                            environment: windows > 1
+                                ? ["BITMEADOW_FIXTURE_SECOND_WINDOW": "1"] : [:]
                         ))
                 }
                 let names = windows > 1 ? ["first", "second"] : ["first"]

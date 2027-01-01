@@ -7,7 +7,7 @@ import Testing
 @Suite struct ShellLoopPolicyTests {
     @Test func terminalFlagsDoNotRequireReadability() {
         for flag in [POLLHUP, POLLERR, POLLNVAL] {
-            let result = NucleusWindowClientPollResult(revents: Int16(flag))
+            let result = BitmeadowWindowClientPollResult(revents: Int16(flag))
             #expect(result.isTerminal)
             #expect(!result.isReadable)
         }
@@ -28,30 +28,30 @@ import Testing
             revents: 0)
         let terminalEventCount = unsafe poll(&descriptor, 1, 100)
         #expect(terminalEventCount == 1)
-        #expect(NucleusWindowClientPollResult(revents: descriptor.revents).isTerminal)
+        #expect(BitmeadowWindowClientPollResult(revents: descriptor.revents).isTerminal)
     }
 
     @Test func idleHasAnInfiniteTimeout() {
-        #expect(NucleusWindowClientDeadlineSet().pollTimeoutMilliseconds == -1)
+        #expect(BitmeadowWindowClientDeadlineSet().pollTimeoutMilliseconds == -1)
     }
 
     @Test func zeroEventSourcesRemainDeadlineDriven() {
         #expect(
-            !NucleusWindowClientPollInterestPolicy.shouldRegister(
+            !BitmeadowWindowClientPollInterestPolicy.shouldRegister(
                 fileDescriptor: 70,
                 events: 0))
         #expect(
-            NucleusWindowClientPollInterestPolicy.shouldRegister(
+            BitmeadowWindowClientPollInterestPolicy.shouldRegister(
                 fileDescriptor: 70,
                 events: Int16(POLLIN)))
         #expect(
-            !NucleusWindowClientPollInterestPolicy.shouldRegister(
+            !BitmeadowWindowClientPollInterestPolicy.shouldRegister(
                 fileDescriptor: -1,
                 events: Int16(POLLIN)))
     }
 
     @Test func earliestDeadlineWinsAndRoundsUp() {
-        var deadlines = NucleusWindowClientDeadlineSet()
+        var deadlines = BitmeadowWindowClientDeadlineSet()
         deadlines.add(relativeNanoseconds: 8_333_333)
         deadlines.add(relativeMicroseconds: 2_500)
         deadlines.add(relativeNanoseconds: 40_000_000)
@@ -60,18 +60,18 @@ import Testing
     }
 
     @Test func rendererWakeWritesCoalesceIntoOnePollTurn() {
-        let fd = nucleus_window_client_create_render_wake_fd()
+        let fd = bitmeadow_window_client_create_render_wake_fd()
         #expect(fd >= 0)
         defer { close(fd) }
-        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
-        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
-        #expect(nucleus_window_client_signal_render_wake(fd) != 0)
+        #expect(bitmeadow_window_client_signal_render_wake(fd) != 0)
+        #expect(bitmeadow_window_client_signal_render_wake(fd) != 0)
+        #expect(bitmeadow_window_client_signal_render_wake(fd) != 0)
 
         var descriptor = pollfd(
             fd: fd, events: Int16(POLLIN), revents: 0)
         let signaledEventCount = unsafe poll(&descriptor, 1, 0)
         #expect(signaledEventCount == 1)
-        #expect(nucleus_window_client_consume_render_wake(fd) == 1)
+        #expect(bitmeadow_window_client_consume_render_wake(fd) == 1)
         descriptor.revents = 0
         let drainedEventCount = unsafe poll(&descriptor, 1, 0)
         #expect(drainedEventCount == 0)

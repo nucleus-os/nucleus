@@ -83,7 +83,7 @@ func (root Root) flags() []string {
 	if root.Network {
 		flags = append(flags, "--share-net")
 	}
-	flags = append(flags, "--die-with-parent", "--uid", fmt.Sprint(User), "--gid", fmt.Sprint(User), "--hostname", "nucleus")
+	flags = append(flags, "--die-with-parent", "--uid", fmt.Sprint(User), "--gid", fmt.Sprint(User), "--hostname", "bitmeadow")
 	for _, directory := range []string{"usr", "etc"} {
 		var layers []string
 		for _, tree := range root.Trees {

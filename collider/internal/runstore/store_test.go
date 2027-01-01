@@ -105,7 +105,7 @@ func TestJobsOfARunExchangeFiles(t *testing.T) {
 	if found, err := store.Get(ctx, "product-a", filepath.Join(directory, "missing")); err != nil || found {
 		t.Fatalf("found an absent artifact: %v %v", found, err)
 	}
-	content := bytes.Repeat([]byte("nucleus"), blockSize/7+3)
+	content := bytes.Repeat([]byte("bitmeadow"), blockSize/7+3)
 	path := filepath.Join(directory, "product")
 	if err := os.WriteFile(path, content, 0644); err != nil {
 		t.Fatal(err)

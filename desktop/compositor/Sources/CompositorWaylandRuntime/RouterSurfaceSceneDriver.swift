@@ -1,4 +1,4 @@
-internal import NucleusRendering
+internal import BitmeadowRendering
 internal import DmaBufLayout
 // The surface-import / scene-publish half of the router's window driving, split out
 // of RouterWindowDriver (which keeps the xdg-shell configure / window-model adapter).
@@ -18,9 +18,9 @@ internal import DmaBufLayout
 
 internal import CompositorServer
 internal import CompositorWindowManager
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 import Tracy
-internal import NucleusGraphics
+internal import BitmeadowGraphics
 internal import Layers
 import RenderModel
 import WaylandServer
@@ -78,7 +78,7 @@ extension WaylandShmSnapshot {
 final class RouterSurfaceSceneDriver {
     private let model: RouterModel
     private var windowManager: WindowManager { model.windowManager }
-    private var server: NucleusCompositorServer { model.server }
+    private var server: BitmeadowCompositorServer { model.server }
     /// Re-resolves surfaces by nominal ID at the model/indexing boundary.
     private let compositor: WlCompositor
     /// Scene author sink: per-commit content publish + layer-surface window authoring.
@@ -103,7 +103,7 @@ final class RouterSurfaceSceneDriver {
     }
 
     private func diagnostic(_ message: String) {
-        NucleusLogger(subsystem: "surface-scene").info(message)
+        BitmeadowLogger(subsystem: "surface-scene").info(message)
     }
 
     /// Resolve a surface's model window via the O(1) surface-object-id index (never the
@@ -220,7 +220,7 @@ final class RouterSurfaceSceneDriver {
                 if let earlier = dmabuf.lastUse, !earlier.isReleased,
                     let previous = earlier.releasePoint
                 {
-                    NucleusLogger(subsystem: "surface-scene").error(
+                    BitmeadowLogger(subsystem: "surface-scene").error(
                         "surface=\(surfaceId) committed a buffer before its release point "
                             + "\(previous.point) signaled")
                 }
@@ -290,7 +290,7 @@ final class RouterSurfaceSceneDriver {
             showing: renderPlaces(showing: surface), samples: samples)
         surface.carriage = carriage
         if carriage.staleCommits == Self.staleCommitsReported {
-            NucleusLogger(subsystem: "surface-scene").warning(
+            BitmeadowLogger(subsystem: "surface-scene").warning(
                 "surface=\(surface.objectId) ignores dmabuf feedback: GPUs \(carriage.carried.sorted()) "
                     + "show an image carried from an earlier buffer, and its client draws in "
                     + "format=\(layout.format) modifier=\(layout.modifier), which they do not sample"

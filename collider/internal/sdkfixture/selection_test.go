@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
 )
 
@@ -29,7 +29,7 @@ func TestRepositoryConsumers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), "nucleus-sdk") {
+		if strings.Contains(string(data), "bitmeadow-sdk") {
 			if err := sdkfixture.Validate(data); err != nil {
 				t.Errorf("%s: %v", path, err)
 			}
@@ -53,11 +53,11 @@ func TestCandidateSelection(t *testing.T) {
 		}
 	}
 	dir := project(`exact: "0.0.0-candidate"`)
-	want := nucleusbuild.Pin{Version: "0.9999.42", Revision: strings.Repeat("c", 40)}
+	want := bitmeadowbuild.Pin{Version: "0.9999.42", Revision: strings.Repeat("c", 40)}
 	if err := sdkfixture.Lock(dir, want.Version, want.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := nucleusbuild.Selection(dir); err != nil || got != want {
+	if got, err := bitmeadowbuild.Selection(dir); err != nil || got != want {
 		t.Fatalf("resolved %+v, want %+v: %v", got, want, err)
 	}
 	if err := sdkfixture.Lock(dir, sdkfixture.Version, sdkfixture.Revision); err == nil {

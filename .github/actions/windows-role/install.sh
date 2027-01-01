@@ -9,7 +9,7 @@ prefetch_swift() (
   url=$(jq -ber '.windowsToolchain.url' "$pins")
   digest=$(jq -ber '.windowsToolchain.sha256' "$pins")
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
-  downloads="$(cygpath -u "$LOCALAPPDATA")/nucleus/collider/downloads"
+  downloads="$(cygpath -u "$LOCALAPPDATA")/bitmeadow/collider/downloads"
   mkdir -p "$downloads"
   [[ ! -f "$downloads/$digest" ]] || exit 0
   archive=$(mktemp "$downloads/../.swift.XXXXXXXX")

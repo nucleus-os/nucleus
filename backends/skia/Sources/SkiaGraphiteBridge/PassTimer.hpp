@@ -25,7 +25,7 @@
 #include "SkiaGraphite/Graphite.hpp"
 #include "include/private/gpu/vk/SkiaVulkan.h"
 
-namespace nucleus::skia {
+namespace bitmeadow::skia {
 
 /// The timestamps of one device's timed submissions. A submission claims a
 /// slot, records into it on the thread that inserts it, and frees it when its
@@ -203,7 +203,7 @@ public:
             if (context_.begin) {
                 char name[224];
                 std::snprintf(name, sizeof(name),
-                    "Nucleus context=%" PRIu64 " recording=%" PRIu64 " serial=%" PRIu64
+                    "Bitmeadow context=%" PRIu64 " recording=%" PRIu64 " serial=%" PRIu64
                     " pass=%u %ux%u attachment=%s resource=%" PRIu64,
                     report_.context, report_.recording, report_.serial,
                     report_.pass, area.width, area.height, roleName(binding.role), binding.resource);
@@ -366,6 +366,6 @@ private:
     std::array<Slot, submissions> slots_;
 };
 
-}  // namespace nucleus::skia
+}  // namespace bitmeadow::skia
 
 #endif

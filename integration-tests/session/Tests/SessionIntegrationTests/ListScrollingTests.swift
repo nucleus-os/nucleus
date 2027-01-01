@@ -1,5 +1,5 @@
 import Foundation
-import NucleusConfig
+import BitmeadowConfig
 import ControlProtocol
 import SessionTestSupport
 import Testing
@@ -172,7 +172,7 @@ extension SessionTests {
             try await TestSession.run(configuration: Self.config, surface: .touchpad) { session in
                 let touchpad = try #require(session.surface)
                 let resume = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("nucleus-resume-\(UUID().uuidString)")
+                    .appendingPathComponent("bitmeadow-resume-\(UUID().uuidString)")
                 defer { try? FileManager.default.removeItem(at: resume) }
                 let app = try session.launch(
                     URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()

@@ -17,10 +17,10 @@ func isolated(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
-	for _, name := range []string{"XWIN_ACCEPT_LICENSE", "NUCLEUS_WINDOWS_ROOT", "NUCLEUS_PROTON_ROOT"} {
+	for _, name := range []string{"XWIN_ACCEPT_LICENSE", "BITMEADOW_WINDOWS_ROOT", "BITMEADOW_PROTON_ROOT"} {
 		t.Setenv(name, "")
 	}
-	return filepath.Join(home, "cache", "nucleus-windows")
+	return filepath.Join(home, "cache", "bitmeadow-windows")
 }
 
 func TestInspectAndConsent(t *testing.T) {
@@ -82,8 +82,8 @@ func TestReuseToolsWithoutConsentAndRejectDamage(t *testing.T) {
 func TestExplicitRootsNeverProvisioned(t *testing.T) {
 	base := isolated(t)
 	for _, path := range []string{"relative", filepath.Join(t.TempDir(), "missing")} {
-		t.Setenv("NUCLEUS_WINDOWS_ROOT", path)
-		t.Setenv("NUCLEUS_PROTON_ROOT", path)
+		t.Setenv("BITMEADOW_WINDOWS_ROOT", path)
+		t.Setenv("BITMEADOW_PROTON_ROOT", path)
 		for _, resolve := range []func(context.Context, bool) (string, error){Tools, Runner} {
 			if _, err := resolve(t.Context(), true); err == nil || strings.Contains(err.Error(), setup) || strings.Contains(err.Error(), "XWIN_ACCEPT_LICENSE") {
 				t.Fatalf("ignored override %q: %v", path, err)

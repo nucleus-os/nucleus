@@ -1,5 +1,5 @@
 {
-  "name": "nucleus-sdk",
-  "description": "Building apps and games on the Nucleus SDK: setup, NucleusUI, and engine frames in a window.",
-  "author": { "name": "Nucleus" }
+  "name": "bitmeadow-sdk",
+  "description": "Building apps and games on the Bitmeadow SDK: setup, BitmeadowUI, and engine frames in a window.",
+  "author": { "name": "Bitmeadow" }
 }

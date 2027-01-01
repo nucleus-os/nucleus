@@ -7,8 +7,8 @@
 // through the tables `WindowsUI` generates.
 
 #if os(Windows)
-import NucleusSynchronization
-import NucleusUI
+import BitmeadowSynchronization
+import BitmeadowUI
 import WindowsCOM
 import WindowsTranslation
 import WindowsUI

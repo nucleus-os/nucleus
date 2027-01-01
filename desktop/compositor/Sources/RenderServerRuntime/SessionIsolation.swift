@@ -1,6 +1,6 @@
 import Foundation
 import Glibc  // process isolation for the render-server launch
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 // Compositor-side session-runtime isolation, Swift-owned. Production session
 // construction lives in the launcher/user unit; this only validates a
@@ -17,8 +17,8 @@ struct SessionIsolationConfig {
 
     /// Build the config from the process environment.
     static func fromEnvironment() -> SessionIsolationConfig {
-        let sessionRuntimeDir = envString("NUCLEUS_SESSION_RUNTIME_DIR")
-        let sessionId = envString("NUCLEUS_SESSION_ID")
+        let sessionRuntimeDir = envString("BITMEADOW_SESSION_RUNTIME_DIR")
+        let sessionId = envString("BITMEADOW_SESSION_ID")
         return SessionIsolationConfig(
             xdgRuntimeDir: envString("XDG_RUNTIME_DIR"),
             sessionRuntimeDir: sessionRuntimeDir,
@@ -91,7 +91,7 @@ final class SessionIsolation {
     }
 
     private static func makeRuntimeDir(_ parentRuntimeDir: String) throws -> String {
-        let path = "\(parentRuntimeDir)/nucleus-\(getpid())"
+        let path = "\(parentRuntimeDir)/bitmeadow-\(getpid())"
         if mkdirMode700(path) != 0 {
             if errno == EEXIST {
                 deleteTreeBestEffort(path)
@@ -114,7 +114,7 @@ final class SessionIsolation {
         }
 
         let base = runtimeDir.split(separator: "/").last.map(String.init) ?? ""
-        let prefix = "nucleus-"
+        let prefix = "bitmeadow-"
         guard base.hasPrefix(prefix), base.count > prefix.count else {
             throw SessionIsolationError.invalidRuntimeDir
         }
@@ -149,5 +149,5 @@ private func envString(_ name: String) -> String? {
 }
 
 private func logSession(_ message: String) {
-    NucleusLogger(subsystem: "session-runtime").info(message)
+    BitmeadowLogger(subsystem: "session-runtime").info(message)
 }

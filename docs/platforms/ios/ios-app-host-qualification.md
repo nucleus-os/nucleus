@@ -14,8 +14,8 @@ family 27.0. This audit preceded the mobile builds below.
 
 | Area | Observation | Consequence |
 | --- | --- | --- |
-| Application | At the audit, [launch](../../../frameworks/application/Sources/NucleusApp/PlatformAppHost.swift) constructed every scene before `host.run()`. [WindowScene](../../../frameworks/ui/Sources/NucleusUI/WindowScene.swift) already separated activation from terminal disconnect. | Retain declarations across [UIKit scene connections](https://developer.apple.com/documentation/uikit/managing-your-app-s-life-cycle). Preserve the existing activation and teardown semantics. |
-| Input | [Events](../../../frameworks/ui/Sources/NucleusUI/Event.swift) already identify individual touch sequences. Scene insets already carry cutouts and keyboard edges. | Test gaps with native events before changing the portable API. |
+| Application | At the audit, [launch](../../../frameworks/application/Sources/BitmeadowApp/PlatformAppHost.swift) constructed every scene before `host.run()`. [WindowScene](../../../frameworks/ui/Sources/BitmeadowUI/WindowScene.swift) already separated activation from terminal disconnect. | Retain declarations across [UIKit scene connections](https://developer.apple.com/documentation/uikit/managing-your-app-s-life-cycle). Preserve the existing activation and teardown semantics. |
+| Input | [Events](../../../frameworks/ui/Sources/BitmeadowUI/Event.swift) already identify individual touch sequences. Scene insets already carry cutouts and keyboard edges. | Test gaps with native events before changing the portable API. |
 | Presentation | [Application services](../../../platforms/apple/Sources/ApplePresentation/AppleApplicationServices.swift) share a store and executor across outputs. The [presenter](../../../platforms/apple/Sources/ApplePresentation/MetalLayerPresenter.swift) combines display pacing, AppKit transition acquisition and Metal 4 feedback. | Share submission and lifetime rules. Isolate host policy and destination-specific dependencies. Removing the macOS file guards alone cannot provide Simulator support. |
 | Graphics | `collider graph MacHost RendererMetal --platform macos` reaches RendererMetal through ApplePresentation. The path to CompositionMetal passes through PaintingMetal. The path to GPUMetal is absent. | Qualify the application renderer independently of general GPU and GPU view products. |
 | Toolchain | [Skia](../../../collider/internal/skia/prebuilt.go) sets the Mac target OS. The [Swift frontend](../../../collider/internal/framework/frontend.go) names the macOS SDK. [Apple packaging](../../../collider/internal/applesdk/apple.go) emits one macOS arm64 entry. | Share Mac build tools while keying compiled inputs and archives by destination. |
@@ -39,8 +39,8 @@ in the SDK configuration.
 
 ```sh
 collider build test.ios-simulator.macos-arm64 app.MobileProbe.ios-arm64 \
-  framework.NucleusUI.public.sdk.ios.macos-arm64 \
-  framework.NucleusUI.public.sdk.ios-simulator.macos-arm64 \
+  framework.BitmeadowUI.public.sdk.ios.macos-arm64 \
+  framework.BitmeadowUI.public.sdk.ios-simulator.macos-arm64 \
   framework.PaintingMetal.sdk.ios.macos-arm64
 ```
 
@@ -77,7 +77,7 @@ standalone texture probe.
 
 | Check | Evidence |
 | --- | --- |
-| Both arm64 executables and NucleusUI interfaces | `20261231T031222.958Z-1572535271` passed, including the unsigned device link and both platform and deployment checks. |
+| Both arm64 executables and BitmeadowUI interfaces | `20261231T031222.958Z-1572535271` passed, including the unsigned device link and both platform and deployment checks. |
 | iPad mini Simulator, 27.0 | The same run launched Settings on the disposable tablet after the first recorded frame. The app reported background entry and key resignation. Returning to the app preserved scene identity and marker position. A second publication and hit test passed. Disconnect during the next callback prevented publication and a stale activation could not revive the scene. Raster readback passed. |
 | Application and Android lifecycle | `20261231T031310.854Z-251521836` checked eager rollback and a failed deferred connection followed by a frame callback, hit test and another connection with a fresh ID. `20261231T030401.378Z-4226968687` exercised Android host lifecycle. The Linux UI suite reused its passing result. |
 | Mac host, frame timing, presentation and viewport | Air `20261231T031207.648Z-812816501`. Studio `20261231T030952.506Z-3076570980` passed the host and presentation suites before an unrelated fixture compile error, fixed in the mobile run above. Studio timing passed in that mobile run. GPU viewport passed in `20261231T030633.813Z-2492735619`. |
@@ -767,7 +767,7 @@ around +4.19 and +8.36 ms. Three pairs followed the misses. All ten
 submitted at least 4.39 ms before deadline.
 
 In a separate Instruments System Trace of the same workload, select
-`Nucleus Metal` in the thread-state table from 4 to 60 seconds. Of
+`Bitmeadow Metal` in the thread-state table from 4 to 60 seconds. Of
 11.92 s running, 11.90 s ran at Default (31). There were 133 individual
 preemptions over 1 ms at that priority, including 31 over 2 ms and a
 maximum of 7.53 ms. Another 103 runnable intervals exceeded 1 ms.
@@ -861,7 +861,7 @@ Mac checkout. The [archive tasks](../../../collider/internal/applesdk/mobile.go)
 select arm64 from Skia's universal libraries, resolve reachable objects,
 force-link each archive and place public Swift interfaces beside it.
 Xcode chooses between `ios-arm64` and `ios-arm64-simulator` in a single
-XCFramework. The package exposes Nucleus and NucleusFoundation. The
+XCFramework. The package exposes Bitmeadow and BitmeadowFoundation. The
 Simulator has no visible renderer. Keep the package out of releases.
 
 ```sh
@@ -935,22 +935,22 @@ with Points of Interest on the 14 Pro Max, once per mode. Keep the phone
 untouched. Check that the trace includes all twelve `IdleEdit` events.
 
 ```sh
-for mode in uikit nucleus; do
+for mode in uikit bitmeadow; do
     xcrun xctrace record --device "$device" --template "Metal System Trace" \
         --instrument "Points of Interest" --time-limit 15s --output "$mode.trace" \
         --launch -- "$bundle" "--idle-$mode"
 done
 ```
 
-The UIKit launch bypasses the Nucleus runtime and changes a UIView's
-background color. The Nucleus launch changes the corresponding view in
+The UIKit launch bypasses the Bitmeadow runtime and changes a UIView's
+background color. The Bitmeadow launch changes the corresponding view in
 the SDK app. Both wait three seconds, then request sleeps of 50, 125,
 250, 500, 1,000 and 2,000 ms and repeat in reverse. The first edit
 includes startup idle. Use the actual signpost spacing for later edits.
 
 From each signpost until the earlier of the next edit and 100 ms,
 require one built-in display queue event and join the swap by ID.
-Check Nucleus surface IDs against the app's present requests. UIKit
+Check Bitmeadow surface IDs against the app's present requests. UIKit
 uses compositor surfaces, so its attribution relies on the isolated
 sequence. Exclude ambiguous samples and keep unmatched queues untimed.
 Compare the last two distinct built-in VSync request times before
@@ -964,20 +964,20 @@ iOS 27.4 with Xcode 27.3. One launch per mode, UIKit first. All
 | Mode | Median to queue | Median to swap | Swap after each requested two-second sleep |
 | --- | ---: | ---: | ---: |
 | UIKit | 19.67 | 33.37 | 30.10, 33.63 |
-| Nucleus | 22.49 | 25.01 | 33.63, 37.31 |
+| Bitmeadow | 22.49 | 25.01 | 33.63, 37.31 |
 
 The last sync interval before each of the four long-idle edits was
 100.08 ms. UIKit swapped on the second subsequent sync in both cases,
-after first syncs at 17.59 and 21.12 ms. Nucleus requested presentation
+after first syncs at 17.59 and 21.12 ms. Bitmeadow requested presentation
 at 6.84 and 10.41 ms and swapped on the first subsequent sync both times.
 Actual edit spacings were 2,105 and 2,098 ms for UIKit and 2,017 and
-2,040 ms for Nucleus. The two paths sampled different sync phases.
+2,040 ms for Bitmeadow. The two paths sampled different sync phases.
 
 Keep demand-driven wakeup and display-paced rendering. Neither the
 pooled medians across different sleeps nor two long-idle samples per
 mode establish a speed advantage. Both paths show variable cadence.
 Reopen scheduling if phase-matched real touches repeatedly show an
-extra sync before Nucleus swaps. This test supplies no touch timestamps
+extra sync before Bitmeadow swaps. This test supplies no touch timestamps
 and does not establish what determined the first sync time.
 
 ## Shared regression checks

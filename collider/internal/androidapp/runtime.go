@@ -1,4 +1,4 @@
-// Package androidapp builds Android consumers using a staged Nucleus SDK.
+// Package androidapp builds Android consumers using a staged Bitmeadow SDK.
 package androidapp
 
 import (
@@ -19,7 +19,7 @@ import (
 )
 
 // HostSO is the application library loaded by the Android host.
-const HostSO = "libnucleus-android.so"
+const HostSO = "libbitmeadow-android.so"
 
 // BridgeSO is the SwiftJava runtime library.
 const BridgeSO = "libSwiftJava.so"
@@ -156,7 +156,7 @@ func CheckPackage(path string) error {
 		return err
 	}
 	defer apk.Close()
-	data, err := apk.Reader.Open("assets/nucleus-runtime.json")
+	data, err := apk.Reader.Open("assets/bitmeadow-runtime.json")
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func StageRuntime(stage, host, bindings, usr, ndk string, licenses map[string]st
 		name := filepath.Base(path)
 		providers[name] = append(providers[name], provider{path, source, notices})
 	}
-	add(host, "Nucleus", "Nucleus")
+	add(host, "Bitmeadow", "Bitmeadow")
 	add(filepath.Join(bindings, BridgeSO), "SwiftJava", "SwiftJava", "SwiftJavaJNICore")
 	add(filepath.Join(ndk, "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"), "NDK", "NDK", "NDK-toolchain")
 	swift, err := filepath.Glob(filepath.Join(usr, "lib/swift-aarch64/android/*.so"))
@@ -241,7 +241,7 @@ func StageRuntime(stage, host, bindings, usr, ndk string, licenses map[string]st
 	}
 	assets := filepath.Join(stage, "assets")
 	notices := map[string]string{"Swift": filepath.Join(usr, "share/swift/LICENSE.txt"), "NDK": filepath.Join(ndk, "NOTICE"), "NDK-toolchain": filepath.Join(ndk, "NOTICE.toolchain")}
-	for _, name := range []string{"Nucleus", "SwiftJava", "SwiftJavaJNICore"} {
+	for _, name := range []string{"Bitmeadow", "SwiftJava", "SwiftJavaJNICore"} {
 		notices[name] = licenses[name]
 	}
 	for name, path := range notices {
@@ -274,5 +274,5 @@ func StageRuntime(stage, host, bindings, usr, ndk string, licenses map[string]st
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(assets, "nucleus-runtime.json"), data, 0644)
+	return os.WriteFile(filepath.Join(assets, "bitmeadow-runtime.json"), data, 0644)
 }

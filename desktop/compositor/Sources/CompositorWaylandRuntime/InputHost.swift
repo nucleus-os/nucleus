@@ -1,6 +1,6 @@
 package import CompositorInput
 package import CompositorServerTypes
-package import NucleusConfig
+package import BitmeadowConfig
 internal import CompositorServer
 
 extension InputDispatch: InputRouting {

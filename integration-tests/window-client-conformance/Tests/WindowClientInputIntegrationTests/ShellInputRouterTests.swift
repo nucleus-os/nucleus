@@ -1,24 +1,24 @@
 import Layers
-import NucleusApplicationEvents
-import NucleusGraphics
-import NucleusWindowing
-import NucleusUI
+import BitmeadowApplicationEvents
+import BitmeadowGraphics
+import BitmeadowWindowing
+import BitmeadowUI
 import UIEmbedder
 import UITestSupport
-import NucleusWindowClientWayland
+import BitmeadowWindowClientWayland
 import Testing
 
-import struct NucleusUI.Point
+import struct BitmeadowUI.Point
 
 @testable import WindowClientInput
 
-/// The shell's Wayland-to-NucleusUI input translation.
+/// The shell's Wayland-to-BitmeadowUI input translation.
 ///
 /// The evdev codes and Wayland state live on one side of this boundary and the
 /// framework's platform-neutral vocabulary on the other; these pin the mapping
 /// between them.
 @MainActor
-@Suite(.uiContext) struct NucleusDesktopInputRouterTests {
+@Suite(.uiContext) struct BitmeadowDesktopInputRouterTests {
     private func pointerEvent(
         _ kind: InputEventKind,
         x: Double = 0,
@@ -47,7 +47,7 @@ import struct NucleusUI.Point
     }
 
     private func translate(_ event: ApplicationInputEvent) -> Event? {
-        NucleusDesktopInputRouter.nucleonEvent(
+        BitmeadowDesktopInputRouter.nucleonEvent(
             event,
             lastLocation: Point(x: 0, y: 0))
     }
@@ -73,18 +73,18 @@ import struct NucleusUI.Point
     }
 
     @Test func evdevButtonsMapOntoTheNamedButtons() {
-        #expect(NucleusDesktopInputRouter.pointerButton(.left) == .left)
-        #expect(NucleusDesktopInputRouter.pointerButton(.right) == .right)
-        #expect(NucleusDesktopInputRouter.pointerButton(.middle) == .middle)
-        #expect(NucleusDesktopInputRouter.pointerButton(.back) == .back)
-        #expect(NucleusDesktopInputRouter.pointerButton(.forward) == .forward)
+        #expect(BitmeadowDesktopInputRouter.pointerButton(.left) == .left)
+        #expect(BitmeadowDesktopInputRouter.pointerButton(.right) == .right)
+        #expect(BitmeadowDesktopInputRouter.pointerButton(.middle) == .middle)
+        #expect(BitmeadowDesktopInputRouter.pointerButton(.back) == .back)
+        #expect(BitmeadowDesktopInputRouter.pointerButton(.forward) == .forward)
     }
 
     /// An unknown button keeps its raw code rather than collapsing onto `.left`,
     /// which would make a stray device press look like a click.
     @Test func anUnknownButtonKeepsItsRawCode() {
         #expect(
-            NucleusDesktopInputRouter.pointerButton(
+            BitmeadowDesktopInputRouter.pointerButton(
                 PointerButtonCode(rawValue: 999)
             ) == PointerButton(rawValue: 999))
     }
@@ -136,11 +136,11 @@ import struct NucleusUI.Point
     }
 
     @Test func everyAxisSourceMaps() {
-        #expect(NucleusDesktopInputRouter.scrollSource(.wheel) == .wheel)
-        #expect(NucleusDesktopInputRouter.scrollSource(.finger) == .finger)
-        #expect(NucleusDesktopInputRouter.scrollSource(.continuous) == .continuous)
-        #expect(NucleusDesktopInputRouter.scrollSource(.wheelTilt) == .wheelTilt)
-        #expect(NucleusDesktopInputRouter.scrollSource(.unknown) == .unknown)
+        #expect(BitmeadowDesktopInputRouter.scrollSource(.wheel) == .wheel)
+        #expect(BitmeadowDesktopInputRouter.scrollSource(.finger) == .finger)
+        #expect(BitmeadowDesktopInputRouter.scrollSource(.continuous) == .continuous)
+        #expect(BitmeadowDesktopInputRouter.scrollSource(.wheelTilt) == .wheelTilt)
+        #expect(BitmeadowDesktopInputRouter.scrollSource(.unknown) == .unknown)
     }
 
     // MARK: - Keyboard
@@ -169,7 +169,7 @@ import struct NucleusUI.Point
 
     @Test func modifierStateBecomesFrameworkFlags() {
         let state: InputModifierFlags = [.shift, .command]
-        let flags = NucleusDesktopInputRouter.modifierFlags(state)
+        let flags = BitmeadowDesktopInputRouter.modifierFlags(state)
 
         #expect(flags.contains(.shift))
         #expect(flags.contains(.command), "the logo key is the command modifier")
@@ -184,7 +184,7 @@ import struct NucleusUI.Point
             .command,
             .capsLock,
         ]
-        let flags = NucleusDesktopInputRouter.modifierFlags(state)
+        let flags = BitmeadowDesktopInputRouter.modifierFlags(state)
 
         #expect(flags.contains(.shift))
         #expect(flags.contains(.control))
@@ -197,7 +197,7 @@ import struct NucleusUI.Point
     /// one — a view reading `location` on a key event must not see the origin.
     @Test func keyEventsCarryTheLastPointerLocation() throws {
         let event = try #require(
-            NucleusDesktopInputRouter.nucleonEvent(
+            BitmeadowDesktopInputRouter.nucleonEvent(
                 keyEvent(keycode: 30),
                 lastLocation: Point(x: 9, y: 4)))
         #expect(event.location == Point(x: 9, y: 4))
@@ -212,7 +212,7 @@ import struct NucleusUI.Point
 
     @Test func routedKeysAndCompositionFollowWindowFocus() throws {
         let replay = ResponderReplay()
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: replay.window, forSurface: 42)
         defer { router.unregister(surfaceID: 42) }
         func deliver(_ input: ApplicationInputEvent) {
@@ -261,7 +261,7 @@ import struct NucleusUI.Point
 
         // Real seats come from a live Wayland connection, so drive the router's
         // delegate path directly rather than binding one.
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var enter = ApplicationInputEvent(kind: .keyboardEnter)
@@ -291,7 +291,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var enter = ApplicationInputEvent(kind: .keyboardEnter)
@@ -320,7 +320,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         // Surface-local (10, 10) — near the window's top-left, a million points
@@ -350,7 +350,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var press = ApplicationInputEvent(kind: .pointerButtonDown)
@@ -375,7 +375,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
         var press = pointerEvent(.pointerButtonDown, x: 10, y: 10)
         press.surfaceID = SurfaceID(rawValue: 42)
@@ -403,7 +403,7 @@ import struct NucleusUI.Point
             return (window, view)
         }
         let scene = publication.makeWindowScene(windows: [window])
-        let router = NucleusDesktopInputRouter(seat: nil)
+        let router = BitmeadowDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         _ = try scene.publish()

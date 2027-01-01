@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import NucleusUI
+import BitmeadowUI
 
 /// A borderless application window must retain keyboard focus, including
 /// the host's exit gesture, even when the scene handles all key events.

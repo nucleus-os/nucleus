@@ -16,7 +16,7 @@ import (
 
 func windowsRoot(t *testing.T) string {
 	t.Helper()
-	path, err := filepath.Abs("../../../.nucleus/windows-cross")
+	path, err := filepath.Abs("../../../.bitmeadow/windows-cross")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestWindowsProvisionVersion(t *testing.T) {
 
 // Provision only in this checkout. The SDK and runtime never enter a published product.
 func TestWindowsProvision(t *testing.T) {
-	if os.Getenv("NUCLEUS_WINDOWS_PROVISION") != "1" {
+	if os.Getenv("BITMEADOW_WINDOWS_PROVISION") != "1" {
 		t.Skip("local Windows SDK provisioning")
 	}
 	root := windowsRoot(t)

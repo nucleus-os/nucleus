@@ -2,7 +2,7 @@
 // source through a bounded queue, a bounded number each turn, and interprets
 // each against the pointer, the layout and focus as they are when it does.
 
-import NucleusDiagnostics
+import BitmeadowDiagnostics
 
 /// What hands the seat owned input records.
 @MainActor
@@ -136,7 +136,7 @@ final class SeatInput {
     private func add(_ device: InputDeviceID, _ inventory: InputDeviceInventory) {
         boundary.add(device, capabilities: inventory.capabilities)
         touchOutputs[device] = inventory.output
-        NucleusLogger(subsystem: "input").info(
+        BitmeadowLogger(subsystem: "input").info(
             "added \(inventory.name) keyboard=\(inventory.capabilities.contains(.keyboard)) "
                 + "pointer=\(inventory.capabilities.contains(.pointer)) "
                 + "touch=\(inventory.capabilities.contains(.touch))")
@@ -176,7 +176,7 @@ final class SeatInput {
         let closed = !closedLids.isEmpty
         guard closed != lidClosed else { return }
         lidClosed = closed
-        NucleusLogger(subsystem: "input").info("lid \(closed ? "closed" : "open")")
+        BitmeadowLogger(subsystem: "input").info("lid \(closed ? "closed" : "open")")
         onLidChanged?(closed)
     }
 

@@ -1,11 +1,11 @@
 # CEF qualification plan
 
-Status: deferred until the Nucleus engine adopts CEF. No package or Swift
+Status: deferred until the Bitmeadow engine adopts CEF. No package or Swift
 target consumes CEF, so nothing delivered depends on this qualification.
 
 ## Invariant
 
-Nucleus embeds CEF's official binary distribution and builds no Chromium.
+Bitmeadow embeds CEF's official binary distribution and builds no Chromium.
 `bindings/cef/distribution.json` pins one CEF release: its version, the CEF and Chromium
 commits its README states, and for Linux x86_64 and macOS arm64
 the minimal distribution's SHA-1 from CEF's index and its SHA-256. The `cef`

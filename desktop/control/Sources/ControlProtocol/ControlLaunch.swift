@@ -1,5 +1,5 @@
 /// An application for the session to start. The session runs it as a unit of
-/// the user's systemd manager, `app-nucleus-<name>@<random>.service` in
+/// the user's systemd manager, `app-bitmeadow-<name>@<random>.service` in
 /// `app-graphical.slice`, which outlives the shell and ends with the session.
 package struct ControlLaunch: Codable, Equatable, Sendable {
     /// The application's identity, such as `org.gnome.Nautilus`, which names

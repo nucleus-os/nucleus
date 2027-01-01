@@ -9,19 +9,19 @@ import WinSDK
 
 /// Where the renderer's devices keep compiled pipelines between runs.
 package enum PipelineCacheDirectory {
-    /// The user's cache directory: `$XDG_CACHE_HOME/nucleus/pipelines`, or
-    /// `~/.cache/nucleus/pipelines` without it, and
-    /// `%LOCALAPPDATA%/nucleus/pipelines` on Windows. Nil when no variable
+    /// The user's cache directory: `$XDG_CACHE_HOME/bitmeadow/pipelines`, or
+    /// `~/.cache/bitmeadow/pipelines` without it, and
+    /// `%LOCALAPPDATA%/bitmeadow/pipelines` on Windows. Nil when no variable
     /// names the directory.
     package static func user() -> String? {
         #if os(Windows)
-        return environment("LOCALAPPDATA").map { $0 + "/nucleus/pipelines" }
+        return environment("LOCALAPPDATA").map { $0 + "/bitmeadow/pipelines" }
         #else
         if let cache = environment("XDG_CACHE_HOME"), cache.hasPrefix("/") {
-            return cache + "/nucleus/pipelines"
+            return cache + "/bitmeadow/pipelines"
         }
         if let home = environment("HOME"), home.hasPrefix("/") {
-            return home + "/.cache/nucleus/pipelines"
+            return home + "/.cache/bitmeadow/pipelines"
         }
         return nil
         #endif

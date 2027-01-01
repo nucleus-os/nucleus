@@ -10,10 +10,10 @@ import CompositorServerTypes
 // protocol offers whichever is current, and a paste relays back to the owning source
 // regardless of which protocol created it.
 //
-// Clipboard only: Nucleus has no primary-selection protocol, so set_primary_selection
+// Clipboard only: Bitmeadow has no primary-selection protocol, so set_primary_selection
 // is ignored and primary_selection events are never sent (both permitted for a
 // compositor without primary support). Ported from the legacy
-// NucleusWaylandRouter/ExtDataControl.swift onto the router's selection model.
+// BitmeadowWaylandRouter/ExtDataControl.swift onto the router's selection model.
 
 import Glibc
 import WaylandProtocolTypes

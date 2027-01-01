@@ -1,6 +1,6 @@
 import BenchmarkSupport
 import ResourceTestSupport
-import NucleusUI
+import BitmeadowUI
 import Observation
 
 @MainActor
