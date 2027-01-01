@@ -51,7 +51,6 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept;
 uint64_t registerParagraph(
     std::unique_ptr<::skia::textlayout::Paragraph> paragraph,
     float layoutWidth) noexcept;
-void retainParagraph(uint64_t handle) noexcept;
 void releaseParagraph(uint64_t handle) noexcept;
 /// The paragraph, laid out for the width it was registered with. Layouts
 /// sharing a shaped paragraph are queried on the UI thread. Any thread

@@ -5026,6 +5026,65 @@ atlas use in addition to comparing pixels with isolated drawing. Keep
 the same tolerances. The UI tests compare plain commands with a fresh
 graphics context and keep distinct source strings after sharing ink.
 
+##### Synchronized reflow and reversal
+
+January 1 UTC. Use both [positioned text](#positioned-text-through-publication)
+sweeps in order, common prefix then digits first, in one optimized
+`UITests` process under ordinary load. Use a fresh publisher per table
+and the same UI context. Return from step 160 to zero in 160 equal
+steps. The test counts layouts and registrations and uses a counting
+registrar. These are elapsed times on the UI thread from frame assignment
+through acceptance. No GPU work or display. The probes were removed.
+
+On Linux (i9-13900KF), time each part separately by asking dirty labels
+for baselines, calling display and then publishing. These extra calls
+change the workload. Means in ms for the six common and five distinct
+steps creating 1,920 layouts each. Assignment includes width probes.
+Registration is part of publication.
+
+| Distinct digits first | Assign | Choose layouts | Display | Register | Publish | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Before | 3.77 | 7.47 | 2.71 | 1.09 | 7.38 | `20270101T105357.736Z-4122974006` |
+| Direct cut lookup | 3.39 | 6.36 | 2.82 | 1.11 | 7.53 | `20270101T105513.479Z-2093084919` |
+| Shared paint keys and short text registration | 3.43 | 6.31 | 2.75 | 0.98 | 5.87 | `20270101T105650.669Z-1278981350` |
+
+On common prefixes, the first and last runs spent 6.88 and 5.88 ms
+choosing layouts and 3.69 and 3.56 ms publishing. Registration took
+only 0.01 ms. A trial storing break comparisons eagerly at creation
+(`20270101T105836.111Z-3212665235`) did not justify the extra state.
+Keep lazy comparisons and skip extracting lines when the width already
+equals the canonical width of an overflowing paragraph.
+
+**History.** Three cuts per natural line left 7,680 / 5,760 layouts
+to rebuild on Linux in reverse and 9,600 / 9,574 on the M2 Ultra Studio
+(`20270101T110152.254Z-3863730397`, `20270101T110156.316Z-259709696`).
+A shared ceiling without whole-line eviction let earlier lines crowd
+out later ones. Reclaim the oldest line when full. Keep the ceiling
+at 16,384 layout objects and at most 4,096 natural lines. This can retain
+more layouts during motion than the earlier four-cut policy. Peak bytes
+and sustained energy were not measured. Sharing the layout owner with
+paint removes an independent native reference count. Compare with
+`20270101T110451.647Z-2582127451` and `20270101T110456.009Z-2798178630`
+before that change. The times overlap.
+
+**Final sweep.** No intermediate calls or timing hooks. First publication
+is separate. Median, p99 and maximum in ms, misses above 8.333 ms per
+160 steps. Linux `20270101T110713.754Z-1681898023`, Studio
+`20270101T110717.847Z-961364343`.
+
+| Host and text | First | Growing median / p99 / max | Misses | Returning median / p99 / max | Misses | Return layouts / registrations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux common | 72.19 | 2.66 / 15.87 / 15.95 | 6 | 2.57 / 7.68 / 7.98 | 0 | 0 / 0 |
+| Linux digits | 47.06 | 2.65 / 19.24 / 20.13 | 5 | 2.62 / 10.41 / 10.72 | 5 | 0 / 5,696 |
+| Studio common | 127.88 | 3.03 / 15.85 / 16.34 | 7 | 3.04 / 8.82 / 8.86 | 7 | 700 / 0 |
+| Studio digits | 63.93 | 3.05 / 10.41 / 10.96 | 16 | 3.04 / 5.88 / 6.01 | 0 | 674 / 9,638 |
+
+The second table runs after the first, so its cold start is not
+comparable with an independent launch. The forward sweeps still create
+every changed layout. Even complete reuse on Linux does not guarantee
+the deadline when many bindings change. Count first visits and reversals
+separately. A fast UI step does not establish presentation.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.

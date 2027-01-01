@@ -165,15 +165,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         let drawing = paragraph(containerWidth: width)
         let anchor = anchor(of: drawing.layout)
         func record(at x: Double) -> PaintRecording {
-            if x == 0 {
-                if let existing = drawing.glyphs?.plainLabel(color: textColor) { return existing }
-                if let visual = GraphicsContext.Visual.plainLabel(drawing.layout, color: textColor),
-                    let recording = visual.plainLabel(color: textColor)
-                {
-                    drawing.glyphs = visual
-                    return recording
-                }
-            }
+            if x == 0, let existing = drawing.recording(color: textColor) { return existing }
             let context = GraphicsContext(textSystem: uiContext.services.textSystem)
             drawing.draw(in: context, color: textColor, at: x)
             return context.recording
@@ -290,15 +282,27 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         {
             return held
         }
+        if let width = containerWidth, numberOfLines == 1, let line = naturalLayout {
+            if let cut = uiContext.labelLayouts.cut(of: line, at: width) {
+                boundedLayout = cut
+                return cut
+            }
+            let cut = LabelParagraph((boundedLayout ?? line).layout.spanning(width, in: system))
+            if cut.layout.hasBackendResource(in: system) {
+                uiContext.labelLayouts.remember(cut, of: line)
+            }
+            boundedLayout = cut
+            return cut
+        }
         // The label places a single line itself. Lay it out from the
         // leading edge, so that labels of any alignment share it.
         let placed = numberOfLines == 1 ? .leading : alignment
         let key = LabelLayouts.Key(
             text: text, font: font.scaled(by: uiContext.environment.textScale),
-            bounded: containerWidth != nil, mode: lineBreakMode)
+            mode: lineBreakMode)
         let paragraph: LabelParagraph
         if numberOfLines == 1, key.isSmall,
-            let cached = uiContext.labelLayouts.find(key, holding: containerWidth, in: system)
+            let cached = uiContext.labelLayouts.find(key, in: system)
         {
             paragraph = cached
         } else {

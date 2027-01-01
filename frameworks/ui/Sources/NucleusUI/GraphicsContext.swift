@@ -501,7 +501,7 @@ public final class GraphicsContext {
         retain(&slot, key) { $0.draw(layout, overridingForeground: true, in: rect) }
     }
 
-    private func draw(_ layout: TextLayout, overridingForeground: Bool, in rect: Rect) {
+    func draw(_ layout: TextLayout, overridingForeground: Bool, in rect: Rect) {
         guard !layout.isEmpty, rect.isFinite, !rect.isEmpty else { return }
         guard layout.hasBackendResource(in: textSystem) else {
             // A host/backend failure is recoverable, but invisible text is not
@@ -812,16 +812,14 @@ public final class GraphicsContext {
     }
 }
 
-extension GraphicsContext.Visual where Key == GraphicsContext.GlyphInputs {
+extension PaintRecording {
     /// A label at the origin needs one command and no graphics stack.
     /// Use the same initial state as drawPlain, including identity geometry.
-    @MainActor static func plainLabel(_ layout: TextLayout, color: Color) -> GraphicsContext.Visual<
-        Key
-    >? {
+    @MainActor static func plainLabel(_ layout: TextLayout, color: Color) -> PaintRecording? {
         let size = layout.usedRect.size
         let width = Float(size.width)
         let height = Float(size.height)
-        guard let storage = layout.storage, !layout.isEmpty,
+        guard layout.storage != nil, !layout.isEmpty,
             width.isFinite, height.isFinite, width > 0, height > 0
         else { return nil }
         var command = PaintCommand(
@@ -833,18 +831,7 @@ extension GraphicsContext.Visual where Key == GraphicsContext.GlyphInputs {
         var drawing = PaintRecording()
         drawing.commands = [command]
         drawing.textLayouts = [layout]
-        let state = GraphicsContext.State(fillColor: color)
-        let inputs = Key(
-            handle: storage.handle.rawValue, rect: Rect(origin: .zero, size: size), color: color)
-        return GraphicsContext.Visual(inputs, state, state, drawing)
-    }
-
-    /// Each paragraph owns one layout and always draws at its used size.
-    /// A manual draw can have left a different transform or graphics state.
-    @MainActor func plainLabel(color: Color) -> PaintRecording? {
-        guard key.color == color, initial == GraphicsContext.State(fillColor: color) else {
-            return nil
-        }
+        drawing.retainedDigest = drawing.paintDigest()
         return drawing
     }
 }

@@ -371,6 +371,12 @@ has its own canonical width and source ranges. Restore that width before
 querying its lines or hit testing. Measurements outside the UI thread
 take line metrics directly without publishing handles or recording ink.
 
+The Swift layout and any painting that references it share one
+`TextLayoutStorage`. Its last release returns the native handle to the
+creating backend on the UI actor. A stale layout needs fresh storage
+when registered again. A render borrow holds its immutable ink through
+the callback, even if the registry removes the handle in the meantime.
+
 The [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
 captures one immutable sequence of positioned glyphs for a common paint.
 An ellipsis, fallback font or new line can add runs. Keep a picture for

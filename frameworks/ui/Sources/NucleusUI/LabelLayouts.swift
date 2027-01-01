@@ -1,9 +1,17 @@
-/// Geometry is immutable. One replaceable drawing retains only the latest
-/// foreground and graphics state, validated by GraphicsContext on every use.
+/// Geometry is immutable. Only a plain label can reuse the drawing.
 @MainActor
 final class LabelParagraph {
     let layout: TextLayout
-    var glyphs: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+    /// A hint only. A live label can outlast its slot or the entire ring.
+    fileprivate var slot: Int?
+    private var plain: (color: Color, recording: PaintRecording)?
+
+    func recording(color: Color) -> PaintRecording? {
+        if let plain, plain.color == color { return plain.recording }
+        guard let drawing = PaintRecording.plainLabel(layout, color: color) else { return nil }
+        plain = (color, drawing)
+        return drawing
+    }
 
     /// The container widths known to give this layout: the ones its
     /// backend reported and the whole widths asked since, as one run. A
@@ -48,16 +56,11 @@ final class LabelParagraph {
     func draw(in context: GraphicsContext, color: Color, at x: Double = 0) {
         guard !layout.isEmpty else { return }
         let rect = Rect(origin: Point(x: x, y: 0), size: layout.usedRect.size)
-        if x == 0 {
-            context.drawPlain(layout, in: rect, color: color, retaining: &glyphs)
-        } else {
-            // A placed line starts on a whole pixel, as its anchored ink does.
-            let snaps = context.snapsToPixels
-            context.snapsToPixels = true
-            defer { context.snapsToPixels = snaps }
-            var moved: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
-            context.drawPlain(layout, in: rect, color: color, retaining: &moved)
-        }
+        context.fillColor = color
+        let snaps = context.snapsToPixels
+        if x != 0 { context.snapsToPixels = true }
+        defer { context.snapsToPixels = snaps }
+        context.draw(layout, overridingForeground: true, in: rect)
     }
 }
 
@@ -71,9 +74,6 @@ struct LabelLayouts {
     struct Key: Hashable {
         let text: String
         let font: Font
-        /// Whether a container cut or wrapped the line. The natural line
-        /// is one layout, and a bounded line one for each way to cut it.
-        let bounded: Bool
         let mode: LineBreakMode
 
         var isSmall: Bool {
@@ -86,25 +86,28 @@ struct LabelLayouts {
             // Canonically equivalent strings can have different UTF-16
             // offsets. A layout carries the original string and ranges.
             lhs.text.utf8.elementsEqual(rhs.text.utf8) && lhs.font == rhs.font
-                && lhs.bounded == rhs.bounded && lhs.mode == rhs.mode
+                && lhs.mode == rhs.mode
         }
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(text)
             hasher.combine(font.pointSize)
-            hasher.combine(bounded)
+            hasher.combine(mode)
         }
     }
 
-    /// A bounded line keeps its latest few layouts, newest first, so that
-    /// a width moving back and forth over a break finds both sides.
-    private static let layoutsKept = 4
+    /// A line can use spare history for reversals. Cap its share
+    /// separately, so a single miss searches at most eight past cuts.
+    private static let cutsPerLine = 8
+    private var cutCount = 0
+    private var full: Bool { slots.count + cutCount >= 4 * capacity }
 
     /// The ring links slots by index. A hit moves only links, never keys
     /// or paragraphs. The slot before the oldest is the newest.
     private struct Slot {
         let key: Key
-        var paragraphs: [LabelParagraph]
+        let natural: LabelParagraph
+        var cuts: [LabelParagraph] = []
         var previous: Int
         var next: Int
     }
@@ -120,60 +123,72 @@ struct LabelLayouts {
         self.capacity = capacity
     }
 
-    /// The natural line for `width == nil`, and otherwise the bounded
-    /// line that a container `width` wide is given.
-    mutating func find(_ key: Key, holding width: Double?, in system: TextSystem) -> LabelParagraph?
-    {
+    mutating func find(_ key: Key, in system: TextSystem) -> LabelParagraph? {
         let current = system.layoutGeneration
         if current != generation {
             indices.removeAll()
             slots.removeAll()
+            cutCount = 0
             oldest = 0
             generation = current
         }
         guard let index = indices[key] else { return nil }
-        let found: LabelParagraph?
-        if let width {
-            // The active paragraph already tested the proposed width.
-            // History is a lookup of proven answers. Probing every old
-            // cut would rebreak the same shape once per history entry.
-            found = slots[index].paragraphs.first {
-                $0.widths.contains(width) || $0.layout.widths?.contains(width) == true
-            }
-        } else {
-            found = slots[index].paragraphs.first
+        touch(index)
+        return slots[index].natural
+    }
+
+    /// Keep only proven widths. Probing every older cut would rebreak
+    /// the same shape once per history entry.
+    mutating func cut(of line: LabelParagraph, at width: Double) -> LabelParagraph? {
+        guard let i = line.slot, i < slots.count, slots[i].natural === line else { return nil }
+        touch(i)
+        return slots[i].cuts.first {
+            $0.widths.contains(width) || $0.layout.widths?.contains(width) == true
         }
-        if found != nil { touch(index) }
-        return found
+    }
+
+    mutating func remember(_ cut: LabelParagraph, of line: LabelParagraph) {
+        guard let i = line.slot, i < slots.count, slots[i].natural === line else { return }
+        if slots[i].cuts.count == Self.cutsPerLine || (full && oldest == i) {
+            slots[i].cuts.removeLast()
+        } else {
+            if full { evictOldest() }
+            cutCount += 1
+        }
+        // Eviction may have moved this line.
+        slots[line.slot!].cuts.insert(cut, at: 0)
     }
 
     mutating func insert(_ paragraph: LabelParagraph, for key: Key) {
-        if let index = indices[key] {
-            if key.bounded {
-                slots[index].paragraphs.insert(paragraph, at: 0)
-                if slots[index].paragraphs.count > Self.layoutsKept {
-                    slots[index].paragraphs.removeLast()
-                }
-            } else {
-                slots[index].paragraphs = [paragraph]
-            }
-            touch(index)
-            return
-        }
-        if slots.count < capacity {
-            let index = slots.count
-            indices[key] = index
-            slots.append(Slot(key: key, paragraphs: [paragraph], previous: index, next: index))
-            if index > 0 { appendNewest(index) }
-        } else {
-            let removed = slots[oldest]
-            indices[removed.key] = nil
-            indices[key] = oldest
-            slots[oldest] = Slot(
-                key: key, paragraphs: [paragraph], previous: removed.previous,
-                next: removed.next)
-            oldest = removed.next
-        }
+        if slots.count == capacity || full { evictOldest() }
+        let index = slots.count
+        paragraph.slot = index
+        indices[key] = index
+        slots.append(Slot(key: key, natural: paragraph, previous: index, next: index))
+        if index > 0 { appendNewest(index) }
+    }
+
+    /// Unlink the whole line and fill its vacancy with the last slot.
+    /// A live view can keep a removed line but cannot use its old index.
+    private mutating func evictOldest() {
+        let hole = oldest
+        let removed = slots[hole]
+        removed.natural.slot = nil
+        indices[removed.key] = nil
+        cutCount -= removed.cuts.count
+        slots[removed.previous].next = removed.next
+        slots[removed.next].previous = removed.previous
+        oldest = removed.next
+        let moved = slots.removeLast()
+        guard hole < slots.count else { return }
+        slots[hole] = moved
+        indices[moved.key] = hole
+        moved.natural.slot = hole
+        if oldest == slots.count { oldest = hole }
+        let previous = moved.previous == slots.count ? hole : moved.previous
+        let next = moved.next == slots.count ? hole : moved.next
+        slots[previous].next = hole
+        slots[next].previous = hole
     }
 
     private mutating func touch(_ index: Int) {

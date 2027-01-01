@@ -19,7 +19,6 @@ import Testing
         /// How often a layout was asked about another width.
         var askCount = 0
         var alignments: [TextAlignment] = []
-        var retainCount = 0
         var releaseCount = 0
         var glyphQueryCount = 0
         var selectionQueryCount = 0
@@ -111,10 +110,6 @@ import Testing
         func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
             askCount += 1
             return made[handle.rawValue]?.contains(width) == true
-        }
-
-        func retainLayout(_ handle: TextLayoutHandle) {
-            retainCount += 1
         }
 
         func releaseLayout(_ handle: TextLayoutHandle) {
@@ -515,6 +510,88 @@ import Testing
         measure("a")
         #expect(backend.creationCount == 8)
         #expect(backend.releaseCount == 6)
+    }
+
+    @Test func cutsStayWithTheirLineWhenASlotIsReused() throws {
+        let context = Application.currentUIContext
+        context.labelLayouts = LabelLayouts(capacity: 1)
+        let backend = RecordingBackend()
+        backend.spans = [10..<20, 20..<30, 30..<40]
+        backend.inkExtent = Size(width: 42, height: 11)
+        context.services.textSystem.installBackend(backend)
+        func draw(_ label: Label, _ width: Double) throws -> PaintRecording {
+            label.frame = Rect(width: width, height: 20)
+            label.displayIfNeeded()
+            let recording = label.cachedRecording
+            #expect(try #require(recording.textLayouts.first).text == label.text)
+            return recording
+        }
+        let first = Label("First")
+        let second = Label("Second")
+        first.lineBreakMode = .byTruncatingTail
+        second.lineBreakMode = .byTruncatingTail
+        _ = try draw(first, 15)
+        let cut = try draw(second, 25)
+        _ = try draw(first, 25)
+        _ = try draw(second, 35)
+        let count = backend.creationCount
+        #expect(try draw(second, 25) == cut)
+        #expect(backend.creationCount == count)
+        backend.generation += 1
+        second.setNeedsDisplay()
+        #expect(try draw(second, 25) != cut)
+        #expect(backend.creationCount == count + 2)
+    }
+
+    @Test func aLineReclaimsSpaceFromOlderLinesOnReversal() throws {
+        let context = Application.currentUIContext
+        context.labelLayouts = LabelLayouts(capacity: 2)
+        let backend = RecordingBackend()
+        backend.spans = (1...7).map { Double($0 * 5)..<Double($0 * 5 + 5) }
+        backend.inkExtent = Size(width: 42, height: 11)
+        context.services.textSystem.installBackend(backend)
+        let cold = Label("Cold")
+        _ = cold.intrinsicContentSize
+        let active = Label("Active")
+        active.lineBreakMode = .byTruncatingTail
+        func draw(_ width: Int) throws {
+            active.frame = Rect(width: Double(width), height: 20)
+            active.displayIfNeeded()
+            let line = try #require(active.cachedRecording.textLayouts.first)
+            #expect(line.text == "Active")
+            #expect(line.containerWidth == Double(width))
+        }
+        for width in stride(from: 5, through: 35, by: 5) { try draw(width) }
+        let count = backend.creationCount
+        for width in stride(from: 30, through: 5, by: -5) { try draw(width) }
+        #expect(backend.creationCount == count)
+        _ = Label("Cold").intrinsicContentSize
+        #expect(backend.creationCount == count + 1)
+        withExtendedLifetime(cold) {}
+    }
+
+    @Test func registeredInkKeepsTheCreatingBackendAliveAfterReplacement() throws {
+        let system = TextSystem()
+        let original = RecordingBackend()
+        let replacement = RecordingBackend()
+        system.installBackend(original)
+        var painting: TextLayoutStorage?
+        do {
+            let layout = TextLayout(text: "Shared", font: Font(pointSize: 13), textSystem: system)
+            painting = system.paintingStorage(for: layout)
+            #expect(painting != nil)
+            #expect(painting === layout.storage)
+            system.installBackend(replacement)
+            let current = try #require(system.paintingStorage(for: layout))
+            #expect(current !== painting)
+            #expect(current.isCurrent(in: system))
+            #expect(replacement.creationCount == 1)
+        }
+        #expect(replacement.releaseCount == 1)
+        #expect(original.releaseCount == 0)
+        withExtendedLifetime(painting) {}
+        painting = nil
+        #expect(original.releaseCount == 1)
     }
 
     @Test func sharedLabelHitsProtectReusedLayoutsAcrossEviction() {

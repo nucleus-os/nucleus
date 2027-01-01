@@ -157,7 +157,6 @@ struct ParagraphRecord final {
   float layoutWidth{0.0f};
   /// The breaks `layoutWidth` gives, kept from the first question on.
   std::shared_ptr<const LineBreaks> breaks;
-  uint32_t refCount{1};
 };
 
 std::mutex g_paragraph_mutex;
@@ -270,7 +269,6 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
         .ink = truncated ? shareTruncatedInk(std::move(ink), handle) : std::move(ink),
         .layoutWidth = layoutWidth,
         .breaks = nullptr,
-        .refCount = 1,
     };
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
     g_paragraphs.emplace(handle, std::move(record));
@@ -290,20 +288,6 @@ uint64_t registerParagraph(
   }
 }
 
-void retainParagraph(uint64_t handle) noexcept {
-  try {
-    if (handle == 0) {
-      return;
-    }
-    std::lock_guard<std::mutex> lock(g_paragraph_mutex);
-    auto it = g_paragraphs.find(handle);
-    if (it != g_paragraphs.end()) {
-      it->second.refCount += 1;
-    }
-  } catch (...) {
-  }
-}
-
 void releaseParagraph(uint64_t handle) noexcept {
   try {
     decltype(g_paragraphs)::node_type retired;
@@ -311,15 +295,7 @@ void releaseParagraph(uint64_t handle) noexcept {
       return;
     }
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
-    auto it = g_paragraphs.find(handle);
-    if (it == g_paragraphs.end()) {
-      return;
-    }
-    if (it->second.refCount <= 1) {
-      retired = g_paragraphs.extract(it);
-    } else {
-      it->second.refCount -= 1;
-    }
+    retired = g_paragraphs.extract(handle);
   } catch (...) {
   }
 }
@@ -382,6 +358,9 @@ bool paragraphBreaksAlike(uint64_t handle, float width) noexcept {
       std::lock_guard<std::mutex> lock(g_paragraph_mutex);
       auto it = g_paragraphs.find(handle);
       if (it == g_paragraphs.end()) return false;
+      const float made = it->second.layoutWidth;
+      if (!(made >= 1.0f) || !(width >= made)) return false;
+      if (width == made) return true;
       paragraph = it->second.paragraph;
       registered = it->second.breaks;
     }

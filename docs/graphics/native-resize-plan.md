@@ -311,6 +311,9 @@ front reduced the worst Studio step to 12.35 ms but spread the changes
 over 40 steps. Of those, 22 missed the period before rendering. On
 Linux all 1,920 registrations changed together in five steps, with
 22.82 ms at worst. Keep both distributions.
-The next text comparison should separate probing
-widths from constructing changed layouts and publishing their ink.
-Require equivalent line ranges, hit tests and pixels on reversals.
+The [reflow comparison](../frameworks/ui/native-layout-qualification.md#synchronized-reflow-and-reversal)
+separates probes, layout selection, recording and publication.
+Keeping cuts with the natural line eliminates most return layouts.
+First visits still exceed 8.33 ms. Preserve line ranges, hit tests
+and pixels on reversals. Measure new cuts separately from the work
+needed to publish existing cuts before changing the history again.

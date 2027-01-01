@@ -253,7 +253,7 @@ private func collectionWorkload(itemCount: Int) -> BenchmarkWorkload {
 @MainActor
 private final class BenchmarkTextBackend: TextLayoutBackend {
     private var nextHandle: UInt64 = 1
-    private var references: [TextLayoutHandle: Int] = [:]
+    private var references: Set<TextLayoutHandle> = []
     var generation: UInt64 = 1
 
     var liveLayoutCount: Int { references.count }
@@ -310,7 +310,7 @@ private final class BenchmarkTextBackend: TextLayoutBackend {
         let handle = TextLayoutHandle(rawValue: nextHandle)
         nextHandle &+= 1
         precondition(nextHandle != 0)
-        references[handle] = 1
+        references.insert(handle)
         let width = min(
             containerWidth ?? .greatestFiniteMagnitude,
             Double(text.utf16.count) * 7 * Double(scale))
@@ -330,25 +330,17 @@ private final class BenchmarkTextBackend: TextLayoutBackend {
             ])
     }
 
-    func retainLayout(_ handle: TextLayoutHandle) {
-        guard let count = references[handle] else {
-            preconditionFailure("retained unknown benchmark layout")
-        }
-        references[handle] = count + 1
-    }
-
     func releaseLayout(_ handle: TextLayoutHandle) {
-        guard let count = references[handle], count > 0 else {
+        guard references.remove(handle) != nil else {
             preconditionFailure("released unknown benchmark layout")
         }
-        references[handle] = count == 1 ? nil : count - 1
     }
 
     func glyphPosition(
         at point: Point,
         in handle: TextLayoutHandle
     ) -> TextGlyphPosition? {
-        references[handle] == nil
+        !references.contains(handle)
             ? nil
             : TextGlyphPosition(utf16Offset: max(0, Int(point.x / 7)))
     }
@@ -358,7 +350,7 @@ private final class BenchmarkTextBackend: TextLayoutBackend {
         affinity: TextAffinity,
         in handle: TextLayoutHandle
     ) -> TextCaretGeometry? {
-        guard references[handle] != nil else { return nil }
+        guard references.contains(handle) else { return nil }
         return TextCaretGeometry(
             rect: Rect(x: Double(max(0, offset)) * 7, y: 0, width: 1, height: 16),
             affinity: affinity)
@@ -368,7 +360,7 @@ private final class BenchmarkTextBackend: TextLayoutBackend {
         forUTF16Range range: Range<Int>,
         in handle: TextLayoutHandle
     ) -> [TextSelectionRect]? {
-        guard references[handle] != nil else { return nil }
+        guard references.contains(handle) else { return nil }
         return [
             TextSelectionRect(
                 rect: Rect(

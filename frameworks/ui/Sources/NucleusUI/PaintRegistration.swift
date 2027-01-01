@@ -38,7 +38,20 @@ package enum PaintRegistration {
         // layout with backing storage vends a stable handle; otherwise a
         // transient one is minted here, never during recording, so recordings
         // stay comparable. The registered content owns them.
-        var leases: [TextLayoutLease] = []
+        if recording.anchorsText, recording.commands.count == 1,
+            recording.textLayouts.count == 1, var command = recording.commands.first,
+            command.kind == .textLayout, command.textLayoutHandle == 1,
+            command.shading != .effect
+        {
+            let storage = textSystem.paintingStorage(for: recording.textLayouts[0])
+            command.textLayoutHandle = storage?.handle.rawValue ?? 0
+            return try RegisteredPaint(
+                content: PaintContent.register(
+                    [command], payload: recording.payload, width: width, height: height,
+                    anchor: recording.anchoring?.anchor, resources: storage.map { [$0] } ?? [],
+                    in: context))
+        }
+        var layouts: [TextLayoutStorage] = []
         var commands = recording.commands
         var effects: [RuntimeEffect] = []
         defer { withExtendedLifetime(effects) {} }
@@ -59,12 +72,12 @@ package enum PaintRegistration {
                 continue
             }
             let layout = recording.textLayouts[index - 1]
-            guard let lease = textSystem.makeLayoutLease(for: layout) else {
+            guard let storage = textSystem.paintingStorage(for: layout) else {
                 commands[i].textLayoutHandle = 0
                 continue
             }
-            commands[i].textLayoutHandle = lease.handle.rawValue
-            leases.append(lease)
+            commands[i].textLayoutHandle = storage.handle.rawValue
+            layouts.append(storage)
         }
 
         let content = try PaintContent.register(
@@ -73,7 +86,7 @@ package enum PaintRegistration {
             width: width,
             height: height,
             anchor: recording.anchoring?.anchor,
-            resources: leases,
+            resources: layouts,
             in: context)
         return RegisteredPaint(content: content)
     }

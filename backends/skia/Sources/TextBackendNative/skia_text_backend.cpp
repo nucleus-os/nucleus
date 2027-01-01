@@ -483,6 +483,12 @@ constexpr float kWidthBlock = 64.0f;
 /// Leaves the paragraph laid out for some width that was tried.
 static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* paragraph, float width) {
     if (paragraph->getMaxWidth() != width) paragraph->layout(width);
+    // At a new truncation boundary the proposed width often already
+    // is the canonical one. No second layout needs comparing.
+    if (paragraph->didExceedMaxLines() &&
+        std::max(1.0f, std::ceil(paragraph->getLongestLine())) == width) {
+        return {.made = width, .from = width, .below = width + 1.0f, .asks = true};
+    }
     const LineBreaks made = lineBreaks(paragraph);
     const float tight = std::max(1.0f, std::ceil(made.longest));
     const auto same = [&](float candidate) {
@@ -778,13 +784,7 @@ bool TextLayoutService::reflow(uint64_t handle, float width, CreatedLayout &out)
 bool TextLayoutService::holdsWidth(uint64_t handle, float width) const noexcept
 {
     return interopOr(false, [&] {
-        float inkRight = 0.0f, inkBottom = 0.0f;
-        const float made = paragraphLayoutWidth(handle, inkRight, inkBottom);
-        const float whole = std::floor(width);
-        // A narrower container than the one made for is given a layout of
-        // its own, even where it breaks the text alike.
-        if (!(made >= 1.0f) || !(whole >= made)) return false;
-        return whole == made || paragraphBreaksAlike(handle, whole);
+        return paragraphBreaksAlike(handle, std::floor(width));
     });
 }
 
@@ -803,11 +803,6 @@ bool TextRunList::measure(
         fillTextMetrics(paragraph.get(), layout_width, outLines.data(), outLines.size(), &outMetrics);
         return true;
     });
-}
-
-void TextLayoutService::retain(uint64_t handle) const noexcept
-{
-    interopVoid([&] { retainParagraph(handle); });
 }
 
 void TextLayoutService::release(uint64_t handle) const noexcept

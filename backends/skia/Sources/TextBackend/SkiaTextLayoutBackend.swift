@@ -347,11 +347,6 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         return result
     }
 
-    package func retainLayout(_ handle: TextLayoutHandle) {
-        guard handle.rawValue != 0 else { return }
-        nucleus.text.TextLayoutService().retain(handle.rawValue)
-    }
-
     package func releaseLayout(_ handle: TextLayoutHandle) {
         guard handle.rawValue != 0 else { return }
         nucleus.text.TextLayoutService().release(handle.rawValue)

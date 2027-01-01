@@ -8,12 +8,21 @@ internal import enum NucleusGraphics.PaintCommandKind
 internal import enum NucleusGraphics.PaintShading
 
 extension ViewLayerPublisher {
-    struct PaintCacheKey: Hashable {
+    /// The pending table, accepted table and entry use the same immutable key.
+    final class PaintCacheKey: Hashable {
         let width: Float
         let height: Float
         let recording: PaintRecording
         let digest: Int
         let ink: UInt64
+
+        init(width: Float, height: Float, recording: PaintRecording, digest: Int, ink: UInt64) {
+            self.width = width
+            self.height = height
+            self.recording = recording
+            self.digest = digest
+            self.ink = ink
+        }
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(width.bitPattern)
@@ -21,7 +30,8 @@ extension ViewLayerPublisher {
             hasher.combine(digest)
         }
 
-        static func == (lhs: Self, rhs: Self) -> Bool {
+        static func == (lhs: PaintCacheKey, rhs: PaintCacheKey) -> Bool {
+            if lhs === rhs { return true }
             guard lhs.digest == rhs.digest, lhs.ink == rhs.ink,
                 lhs.width.bitPattern == rhs.width.bitPattern,
                 lhs.height.bitPattern == rhs.height.bitPattern
@@ -294,6 +304,18 @@ extension ViewLayerPublisher {
 extension PaintRecording {
     func paintDigest() -> Int {
         var hasher = Hasher()
+        // A plain text command has no path, shader or image data. A
+        // collision still compares the complete recording.
+        if commands.count == 1, commands[0].kind == .textLayout, textLayouts.count == 1 {
+            hasher.combine(textLayouts[0].text)
+            hasher.combine(commands[0].w)
+            hasher.combine(commands[0].h)
+            hasher.combine(commands[0].color.r)
+            hasher.combine(commands[0].color.g)
+            hasher.combine(commands[0].color.b)
+            hasher.combine(commands[0].color.a)
+            return hasher.finalize()
+        }
         hasher.combine(commands.count)
         hasher.combine(payload.count)
         for command in commands {

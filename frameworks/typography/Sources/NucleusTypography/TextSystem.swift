@@ -133,9 +133,8 @@ public struct AttributedText: Sendable, Equatable {
 
 /// Opaque token understood only by the backend that created it.
 ///
-/// Handles carry manual retain counts, so they stay inside the package: every
-/// balanced retain lives in `TextLayoutStorage` and `TextLayoutLease`, and no
-/// consumer outside this package can reach one to unbalance it.
+/// One storage object releases each handle. Layouts and submitted
+/// paintings hold that same object until their last use.
 package struct TextLayoutHandle: RawRepresentable, Sendable, Hashable {
     package let rawValue: UInt64
 
@@ -290,7 +289,6 @@ package protocol TextLayoutBackend: AnyObject {
     /// a layout that `asksWidths` as the layout does, so that spanning
     /// `width` would give an equal layout. Shapes nothing.
     func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool
-    func retainLayout(_ handle: TextLayoutHandle)
     func releaseLayout(_ handle: TextLayoutHandle)
     func glyphPosition(at point: Point, in handle: TextLayoutHandle) -> TextGlyphPosition?
     func caretGeometry(
@@ -408,11 +406,6 @@ package final class TextLayoutStorage {
         system.layoutGeneration == generation
     }
 
-    package func makeLease() -> TextLayoutLease {
-        backend.retainLayout(handle)
-        return TextLayoutLease(owning: handle, backend: backend)
-    }
-
     /// Whether a container `width` wide gives the lines of this layout,
     /// for one made to span its widths whose backend can be asked.
     package func holds(containerWidth width: Double) -> Bool {
@@ -432,22 +425,6 @@ package final class TextLayoutStorage {
 
     package func selectionRects(forUTF16Range range: Range<Int>) -> [TextSelectionRect]? {
         backend.selectionRects(forUTF16Range: range, in: handle)
-    }
-}
-
-/// One independently owned retain used by a registered paint recording.
-@MainActor
-package final class TextLayoutLease {
-    package let handle: TextLayoutHandle
-    private let backend: any TextLayoutBackend
-
-    package init(owning handle: TextLayoutHandle, backend: any TextLayoutBackend) {
-        self.handle = handle
-        self.backend = backend
-    }
-
-    isolated deinit {
-        backend.releaseLayout(handle)
     }
 }
 
@@ -601,14 +578,11 @@ public final class TextSystem {
         return result
     }
 
-    package func makeLayoutLease(for layout: TextLayout, scale: Float = 1) -> TextLayoutLease? {
-        if scale == 1,
-            let storage = layout.storage,
-            storage.isCurrent(in: self)
-        {
+    package func paintingStorage(for layout: TextLayout) -> TextLayoutStorage? {
+        if let storage = layout.storage, storage.isCurrent(in: self) {
             retainedLayoutHitCount &+= 1
             publishTraceMetrics()
-            return storage.makeLease()
+            return storage
         }
         guard let backend else {
             report(.missingBackend)
@@ -619,7 +593,7 @@ public final class TextSystem {
                 AttributedText(runs: layout.textRuns),
                 containerWidth: layout.containerWidth,
                 paragraphStyle: layout.paragraphStyle,
-                scale: scale
+                scale: 1
             ), measured.handle.rawValue != 0
         else {
             report(.resourceCreationFailed)
@@ -627,7 +601,11 @@ public final class TextSystem {
         }
         layoutCreationCount &+= 1
         publishTraceMetrics()
-        return TextLayoutLease(owning: measured.handle, backend: backend)
+        return TextLayoutStorage(
+            handle: measured.handle, backend: backend,
+            installationGeneration: installationGeneration,
+            inkExtent: measured.inkExtent, inkIdentity: measured.inkIdentity,
+            isRightToLeft: measured.isRightToLeft, asksWidths: measured.asksWidths)
     }
 
     private func publishTraceMetrics() {

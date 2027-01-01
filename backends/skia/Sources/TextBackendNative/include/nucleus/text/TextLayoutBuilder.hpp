@@ -292,7 +292,6 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
   /// query lays it out again as made.
   bool holdsWidth(uint64_t handle, float width) const noexcept;
 
-  void retain(uint64_t handle) const noexcept;
   void release(uint64_t handle) const noexcept;
 
   bool metrics(
