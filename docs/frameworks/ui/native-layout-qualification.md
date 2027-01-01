@@ -5174,6 +5174,92 @@ Studio with Metal (`20270101T142059.275Z-1641807826`,
 `20270101T142144.156Z-3025125048`), including resize and table comparisons
 against fresh scenes. These runs did not measure physical presentation.
 
+##### Native cost of a new cut
+
+January 1 UTC. Repeat the [synchronized sweeps](#synchronized-reflow-and-reversal)
+in optimized UI tests. At `3054a30c7`, use temporary steady-clock
+timers in the native reflow, registration and metrics calls. Average
+the six Linux and seven Studio common-prefix steps that each create
+1,920 cuts, excluding initial publication. Times in ms include probe
+overhead. The last four rows are parts of registration.
+
+| Work per 1,920 new cuts | Linux | Studio |
+| --- | ---: | ---: |
+| Look up prior paragraph | 0.13 | 0.07 |
+| Choose canonical width and read paragraph metrics | 0.13 | 0.06 |
+| Register immutable ink | 1.81 | 2.00 |
+| Read back line metrics and ink | 0.69 | 0.59 |
+| ↳ Paint into the glyph recorder | 1.30 | 1.32 |
+| ↳ Finish glyph blob | 0.09 | 0.36 |
+| ↳ Compare and share truncated ink | 0.20 | 0.14 |
+| ↳ Insert registry record | 0.15 | 0.09 |
+
+Every changed width in these groups was already laid out by the
+preceding probe. Neither the requested nor the canonical width
+needed another layout call during reflow. This excludes the cost of
+the probe itself. Initial publication and other distributions can
+require additional calls. Native traces came from
+`20270101T174001.567Z-3051375876` and `20270101T174006.431Z-2503928561`.
+
+Return single-line metrics and registered ink together, skip the
+intrinsic-width pass on bounded text, compare line breaks in place
+and clamp source ranges with one UTF-16 count. Repeat without inner
+timers, using the same test filter for each revision. The forward
+median below includes only steps that created layouts (6, 5, 7 and
+40 respectively). The return column includes all 160 steps. Times
+are UI ms before / after. One launch per revision under ordinary load.
+
+| Host and text | Forward median | Forward worst | Return worst |
+| --- | ---: | ---: | ---: |
+| Linux common | 15.11 / 14.19 | 30.89 / 14.81 | 7.31 / 7.49 |
+| Linux digits | 18.28 / 17.74 | 19.78 / 19.08 | 9.75 / 9.94 |
+| Studio common | 14.86 / 14.42 | 15.85 / 15.24 | 7.98 / 8.09 |
+| Studio digits | 7.95 / 7.73 | 11.02 / 10.46 | 5.93 / 5.70 |
+
+The 30.89 ms control step is an unexplained outlier. Its next slowest
+step took 16.02 ms. Counts of layouts and registrations matched.
+The two forward sweeps together still missed 8.33 ms on 11 Linux
+and 22 Studio steps. Four Linux return steps missed. No Studio
+return step missed. Linux control / change runs were
+`20270101T174518.931Z-1252147896` / `20270101T174426.789Z-352435176`,
+Studio `20270101T174523.691Z-3555913637` / `20270101T174431.301Z-4187218275`.
+
+Separate the phases again by asking dirty labels for baselines,
+displaying, then publishing. This changes the workload. On the
+common-prefix steps the median rejected width checks took 1.84 ms
+on Linux and 1.25 ms on Studio. Creating the replacement in native
+code took 2.20 / 2.54 ms. Converting the result in Swift took
+0.35 / 0.33 ms. These are parts of assignment and layout selection,
+not extra time on top. Runs `20270101T174541.404Z-148118846` and
+`20270101T174545.412Z-3741927506`.
+
+On Linux the five digits-first updates each created 1,920 layouts.
+Median layout selection took 7.06 ms, display 2.57 ms and publication
+4.83 ms including 0.81 ms of paint registration. Starting each table
+with an empty label history reduced selection to 4.98 ms while Swift
+conversion took 0.33 ms (`20270101T174625.210Z-3491748897`).
+Resetting the history changes both eviction and memory pressure.
+
+Time `evictOldest` directly when remembering a new cut in a full
+history, with the original sequence and no intermediate layout
+requests. Each of the five Linux digits-first changes evicted 240
+lines from the prior table, taking 1.36–1.43 ms. On Studio the
+common-prefix sweep evicted 100 lines at step 160 in 0.57 ms. The
+next table evicted 213 lines during initial publication in 1.31 ms
+and spent at most 0.49 ms per later step evicting lines. This excludes
+evictions triggered by inserting natural lines and includes timer
+overhead. Runs `20270101T175205.713Z-454453538` and
+`20270101T175211.412Z-397199443`.
+
+Without probes, all 1,052 UI tests passed on Linux and Studio
+(`20270101T174744.976Z-1161732045`, `20270101T174749.192Z-4288044744`).
+Coverage includes alternating one and more than eight lines of mixed
+text on one shape and checking source ranges, line metrics and ink
+against independent measurement and fresh layout. The `GPUViewTests`
+filter passed on Vulkan and Metal (`20270101T174823.729Z-2432695624`,
+`20270101T174827.781Z-1945862227`). Both browser suites passed
+(`20270101T174824.399Z-3502859101`). No physical timing in this comparison.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.

@@ -1,4 +1,5 @@
 #include <nucleus/text/TextRegistry.hpp>
+#include <nucleus/text/TextLayoutBuilder.hpp>
 
 #include <include/core/SkBBHFactory.h>
 #include <include/core/SkFontMgr.h>
@@ -35,6 +36,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -237,7 +239,7 @@ std::span<const char *const> defaultFontFamilies() noexcept {
   return families;
 }
 
-uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
+uint64_t registerParagraph(ParagraphPtr paragraph, ParagraphMetrics& metrics) noexcept {
   try {
     if (!paragraph) {
       return 0;
@@ -267,22 +269,16 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
     ParagraphRecord record{
         .paragraph = std::move(paragraph),
         .ink = truncated ? shareTruncatedInk(std::move(ink), handle) : std::move(ink),
-        .layoutWidth = layoutWidth,
+        .layoutWidth = metrics.width,
         .breaks = nullptr,
     };
+    const auto bounds = record.ink->bounds();
+    metrics.inkRight = bounds.right();
+    metrics.inkBottom = bounds.bottom();
+    metrics.inkIdentity = record.ink->identity;
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
     g_paragraphs.emplace(handle, std::move(record));
     return handle;
-  } catch (...) {
-    return 0;
-  }
-}
-
-uint64_t registerParagraph(
-    std::unique_ptr<skia::textlayout::Paragraph> paragraph,
-    float layoutWidth) noexcept {
-  try {
-    return registerParagraph(ParagraphPtr(std::move(paragraph)), layoutWidth);
   } catch (...) {
     return 0;
   }
@@ -324,6 +320,19 @@ ParagraphPtr lookupParagraph(uint64_t handle, bool restore) noexcept {
   }
 }
 
+static LineBreaks::Line lineBreak(const skia::textlayout::LineMetrics& line) {
+  return {
+      .start = line.fStartIndex,
+      .endExcludingWhitespaces = line.fEndExcludingWhitespaces,
+      .end = line.fEndIndex,
+      .endIncludingNewline = line.fEndIncludingNewline,
+      .width = line.fWidth,
+      .ascent = line.fAscent,
+      .descent = line.fDescent,
+      .baseline = line.fBaseline,
+  };
+}
+
 LineBreaks lineBreaks(skia::textlayout::Paragraph *paragraph) {
   std::vector<skia::textlayout::LineMetrics> metrics;
   paragraph->getLineMetrics(metrics);
@@ -332,19 +341,23 @@ LineBreaks lineBreaks(skia::textlayout::Paragraph *paragraph) {
   breaks.longest = paragraph->getLongestLine();
   breaks.height = paragraph->getHeight();
   breaks.lines.reserve(metrics.size());
-  for (const auto &line : metrics) {
-    breaks.lines.push_back({
-        .start = line.fStartIndex,
-        .endExcludingWhitespaces = line.fEndExcludingWhitespaces,
-        .end = line.fEndIndex,
-        .endIncludingNewline = line.fEndIncludingNewline,
-        .width = line.fWidth,
-        .ascent = line.fAscent,
-        .descent = line.fDescent,
-        .baseline = line.fBaseline,
-    });
+  for (const auto& line : metrics) {
+    breaks.lines.push_back(lineBreak(line));
   }
   return breaks;
+}
+
+bool LineBreaks::matches(skia::textlayout::Paragraph* paragraph) const {
+  if (paragraph->getLongestLine() != longest || paragraph->didExceedMaxLines() != exceeded ||
+      paragraph->getHeight() != height || paragraph->lineNumber() != lines.size()) return false;
+  // A width probe needs no second collection. Stop at the first changed line.
+  for (size_t i = 0; i < lines.size(); ++i) {
+    skia::textlayout::LineMetrics line;
+    if (i > std::numeric_limits<int>::max() ||
+        !paragraph->getLineMetricsAt(static_cast<int>(i), &line) ||
+        lineBreak(line) != lines[i]) return false;
+  }
+  return true;
 }
 
 bool paragraphBreaksAlike(uint64_t handle, float width) noexcept {
@@ -376,10 +389,7 @@ bool paragraphBreaksAlike(uint64_t handle, float width) noexcept {
     if (paragraph->getMaxWidth() != width) paragraph->layout(width);
     // Several previous cuts can share this shape. Most are rejected
     // by the line extent alone, without extracting every line again.
-    if (paragraph->getLongestLine() != registered->longest ||
-        paragraph->didExceedMaxLines() != registered->exceeded ||
-        paragraph->getHeight() != registered->height) return false;
-    return lineBreaks(paragraph.get()) == *registered;
+    return registered->matches(paragraph.get());
   } catch (...) {
     return false;
   }
@@ -408,24 +418,6 @@ bool borrowParagraph(
     return true;
   } catch (...) {
     return false;
-  }
-}
-
-float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom, uint64_t* identity) noexcept {
-  try {
-    if (handle == 0) {
-      return 0.0f;
-    }
-    std::lock_guard<std::mutex> lock(g_paragraph_mutex);
-    auto it = g_paragraphs.find(handle);
-    if (it == g_paragraphs.end()) return 0.0f;
-    const auto ink = it->second.ink->bounds();
-    if (identity) *identity = it->second.ink->identity;
-    inkRight = ink.right();
-    inkBottom = ink.bottom();
-    return it->second.layoutWidth;
-  } catch (...) {
-    return 0.0f;
   }
 }
 

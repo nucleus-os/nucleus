@@ -80,6 +80,38 @@ import Testing
         }
     }
 
+    @Test func reflowAcrossTheSingleLineBoundaryPreservesSourceAndInk() throws {
+        let system = try skiaTextSystem()
+        let measurer = try #require(system.measurer)
+        let text = String(repeating: "café 👩‍🔬 שלום ", count: 6) + "end"
+        let runs = [TextRun(text: text, font: Font(pointSize: 14))]
+        let source = AttributedText(runs: runs)
+        var layout = TextLayout(
+            runs: runs, lineBreakMode: .byWordWrapping, numberOfLines: 0, textSystem: system)
+        let original = layout.lines
+        #expect(original.count == 1)
+        for width in [42.0, 2048, 42, 2048] {
+            layout = layout.spanning(width, in: system)
+            let measured = try #require(
+                measurer.measure(
+                    source, containerWidth: layout.containerWidth,
+                    paragraphStyle: layout.paragraphStyle))
+            #expect(layout.lines == measured.lines)
+            #expect(layout.usedRect == measured.usedRect)
+            let fresh = TextLayout(
+                runs: runs, containerWidth: layout.containerWidth, lineBreakMode: .byWordWrapping,
+                numberOfLines: 0, textSystem: system)
+            let ink = try #require(layout.storage).inkExtent
+            #expect(ink == fresh.storage?.inkExtent)
+            if width == 42 {
+                #expect(layout.lines.count > 8)
+            } else {
+                #expect(layout.lines == original)
+                #expect(layout.lines.first?.sourceUTF16Range == 0..<text.utf16.count)
+            }
+        }
+    }
+
     @Test func measuringFromManyTasksAtOnceAgrees() async throws {
         let system = try skiaTextSystem()
         let measurer = try #require(system.measurer)

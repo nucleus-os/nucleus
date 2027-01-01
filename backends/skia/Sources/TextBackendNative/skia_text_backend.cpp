@@ -493,7 +493,7 @@ static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* parag
     const float tight = std::max(1.0f, std::ceil(made.longest));
     const auto same = [&](float candidate) {
         paragraph->layout(candidate);
-        return lineBreaks(paragraph) == made;
+        return made.matches(paragraph);
     };
 
     // The narrowest of the widths that break alike one after another
@@ -549,27 +549,15 @@ static nucleus::text::ParagraphMetrics paragraphMetrics(
     };
 }
 
-static void fillTextMetrics(
+static bool fillLines(
     skia::textlayout::Paragraph* paragraph,
-    float layout_width,
-    nucleus::text::TextLineMetrics* out_lines,
-    size_t line_capacity,
-    nucleus::text::ParagraphMetrics* out_metrics)
+    std::span<nucleus::text::TextLineMetrics> out_lines)
 {
-    std::vector<skia::textlayout::LineMetrics> lines;
-    paragraph->getLineMetrics(lines);
-    out_metrics->width = layout_width;
-    out_metrics->height = paragraph->getHeight();
-    out_metrics->minIntrinsicWidth = paragraph->getMinIntrinsicWidth();
-    out_metrics->maxIntrinsicWidth = paragraph->getMaxIntrinsicWidth();
-    out_metrics->alphabeticBaseline = paragraph->getAlphabeticBaseline();
-    out_metrics->ideographicBaseline = paragraph->getIdeographicBaseline();
-    out_metrics->lineCount = static_cast<uint32_t>(std::min<size_t>(lines.size(), std::numeric_limits<uint32_t>::max()));
-    out_metrics->didExceedMaximumLines = paragraph->didExceedMaxLines();
-
-    const size_t n = std::min<size_t>(lines.size(), line_capacity);
+    const size_t n = std::min(paragraph->lineNumber(), out_lines.size());
     for (size_t i = 0; i < n; i++) {
-        const auto& line = lines[i];
+        skia::textlayout::LineMetrics line;
+        if (i > std::numeric_limits<int>::max() ||
+            !paragraph->getLineMetricsAt(static_cast<int>(i), &line)) return false;
         out_lines[i].x = static_cast<float>(line.fLeft);
         out_lines[i].y = static_cast<float>(line.fBaseline - line.fAscent);
         out_lines[i].width = static_cast<float>(line.fWidth);
@@ -586,11 +574,33 @@ static void fillTextMetrics(
         out_lines[i].hardBreak = line.fHardBreak;
         out_lines[i].isLastVisibleLine = i + 1 == n;
     }
+    return true;
+}
+
+static bool finishLayout(
+    nucleus::text::ParagraphPtr paragraph,
+    float width,
+    const nucleus::text::WidthSpan& span,
+    nucleus::text::CreatedLayout& out)
+{
+    if (paragraph->getMaxWidth() != width) paragraph->layout(width);
+    nucleus::text::CreatedLayout created;
+    created.metrics = paragraphMetrics(paragraph.get(), width);
+    if (created.metrics.lineCount == 1 &&
+        !fillLines(paragraph.get(), std::span(&created.singleLine, 1))) return false;
+    created.widthsFrom = span.from;
+    created.widthsBelow = span.below;
+    created.asksWidths = span.asks;
+    created.handle = registerParagraph(std::move(paragraph), created.metrics);
+    if (!created.handle) return false;
+    out = created;
+    return true;
 }
 
 static float textLayoutWidth(skia::textlayout::Paragraph* paragraph, const nucleus::text::ParagraphStyle& paragraph_style) {
+    if (paragraph_style.width > 0.0f) return paragraph_style.width;
     paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
-    return paragraph_style.width > 0.0f ? paragraph_style.width : std::ceil(paragraph->getMaxIntrinsicWidth());
+    return std::ceil(paragraph->getMaxIntrinsicWidth());
 }
 
 } // namespace
@@ -747,17 +757,30 @@ bool TextLayoutService::createRuns(
     CreatedLayout &out) const noexcept
 {
     return interopOr(false, [&] {
-        CreatedLayout created;
         WidthSpan span{};
-        created.handle = registerParagraph(
-            runs.runs_, style, &created.metrics, spansWidths ? &span : nullptr);
-        if (created.handle == 0) {
+        auto paragraph = makeParagraphRuns(runs.runs_, style, &span);
+        if (!paragraph) {
             return false;
         }
-        created.widthsFrom = span.from;
-        created.widthsBelow = span.below;
-        created.asksWidths = span.asks;
-        out = created;
+        float layout_width = textLayoutWidth(paragraph.get(), style);
+        // Every width that gives these lines shares the layout for one
+        // width, whichever of them asked first.
+        if (spansWidths && std::floor(style.width) >= 1.0f) {
+            if (span.below == 0.0f) {
+                span = spannedWidths(paragraph.get(), std::floor(style.width));
+            } else {
+                // Text cut here holds its ellipsis, so only the widths
+                // the cut tried are known, and the narrowest is made for.
+                span.made = span.from;
+            }
+            layout_width = span.made;
+        }
+        const bool rtl = style.direction == ParagraphDirection::Rtl
+            || (style.direction == ParagraphDirection::Automatic && firstStrongIsRtl(runs.runs_));
+        if (!finishLayout(std::move(paragraph), layout_width, spansWidths ? span : WidthSpan{}, out)) {
+            return false;
+        }
+        out.metrics.rightToLeft = rtl;
         return true;
     });
 }
@@ -768,16 +791,7 @@ bool TextLayoutService::reflow(uint64_t handle, float width, CreatedLayout &out)
         auto paragraph = lookupParagraph(handle, false);
         if (!paragraph || !(width >= 1.0f) || !std::isfinite(width)) return false;
         const auto span = spannedWidths(paragraph.get(), std::floor(width));
-        if (paragraph->getMaxWidth() != span.made) paragraph->layout(span.made);
-        CreatedLayout created;
-        created.metrics = paragraphMetrics(paragraph.get(), span.made);
-        created.handle = registerParagraph(std::move(paragraph), span.made);
-        if (created.handle == 0) return false;
-        created.widthsFrom = span.from;
-        created.widthsBelow = span.below;
-        created.asksWidths = span.asks;
-        out = created;
-        return true;
+        return finishLayout(std::move(paragraph), span.made, span, out);
     });
 }
 
@@ -800,8 +814,8 @@ bool TextRunList::measure(
         }
         const float layout_width = textLayoutWidth(paragraph.get(), style);
         paragraph->layout(layout_width);
-        fillTextMetrics(paragraph.get(), layout_width, outLines.data(), outLines.size(), &outMetrics);
-        return true;
+        outMetrics = paragraphMetrics(paragraph.get(), layout_width);
+        return fillLines(paragraph.get(), outLines);
     });
 }
 
@@ -810,22 +824,14 @@ void TextLayoutService::release(uint64_t handle) const noexcept
     interopVoid([&] { releaseParagraph(handle); });
 }
 
-bool TextLayoutService::metrics(
+bool TextLayoutService::lines(
     uint64_t handle,
-    std::span<TextLineMetrics> outLines [[clang::noescape]],
-    ParagraphMetrics &outMetrics) const noexcept
+    std::span<TextLineMetrics> outLines [[clang::noescape]]) const noexcept
 {
     return interopOr(false, [&] {
         auto paragraph = lookupParagraph(handle);
-        if (!paragraph) {
-            return false;
-        }
-        const auto width = paragraphLayoutWidth(
-            handle, outMetrics.inkRight, outMetrics.inkBottom, &outMetrics.inkIdentity);
-        fillTextMetrics(
-            paragraph.get(), width, outLines.data(), outLines.size(),
-            &outMetrics);
-        return true;
+        return paragraph && paragraph->lineNumber() == outLines.size()
+            && fillLines(paragraph.get(), outLines);
     });
 }
 
@@ -975,45 +981,6 @@ ParagraphMetrics measureParagraph(
         const float layout_width = textLayoutWidth(paragraph.get(), style);
         paragraph->layout(layout_width);
         return paragraphMetrics(paragraph.get(), layout_width);
-    });
-}
-
-uint64_t registerParagraph(
-    const std::vector<TextRun> &runs,
-    const ParagraphStyle &style,
-    ParagraphMetrics *outMetrics,
-    WidthSpan *outSpan) noexcept
-{
-    return interopOr(uint64_t{0}, [&] {
-        WidthSpan span{};
-        auto paragraph = makeParagraphRuns(runs, style, &span);
-        if (!paragraph) {
-            return uint64_t{0};
-        }
-        paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
-        float layout_width = style.width > 0.0f
-            ? style.width
-            : std::ceil(paragraph->getMaxIntrinsicWidth());
-        // Every width that gives these lines shares the layout for one
-        // width, whichever of them asked first.
-        if (outSpan && std::floor(style.width) >= 1.0f) {
-            if (span.below == 0.0f) {
-                span = spannedWidths(paragraph.get(), std::floor(style.width));
-            } else {
-                // Text cut here holds its ellipsis, so only the widths
-                // the cut tried are known, and the narrowest is made for.
-                span.made = span.from;
-            }
-            *outSpan = span;
-            layout_width = span.made;
-        }
-        paragraph->layout(layout_width);
-        if (outMetrics) {
-            *outMetrics = paragraphMetrics(paragraph.get(), layout_width);
-            outMetrics->rightToLeft = style.direction == ParagraphDirection::Rtl
-                || (style.direction == ParagraphDirection::Automatic && firstStrongIsRtl(runs));
-        }
-        return registerParagraph(std::move(paragraph), layout_width);
     });
 }
 

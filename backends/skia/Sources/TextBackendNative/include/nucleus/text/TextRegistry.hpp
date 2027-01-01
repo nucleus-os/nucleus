@@ -41,16 +41,15 @@ struct LineBreaks final {
     /// and on an empty line changes the line's height.
     float longest{0.0f};
     float height{0.0f};
-    bool operator==(const LineBreaks&) const = default;
+    bool matches(::skia::textlayout::Paragraph* paragraph) const;
 };
 
 /// The breaks of a paragraph as it is laid out now.
 LineBreaks lineBreaks(::skia::textlayout::Paragraph *paragraph);
 
-uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept;
-uint64_t registerParagraph(
-    std::unique_ptr<::skia::textlayout::Paragraph> paragraph,
-    float layoutWidth) noexcept;
+struct ParagraphMetrics;
+/// Publish the immutable ink and return its actual bounds and identity.
+uint64_t registerParagraph(ParagraphPtr paragraph, ParagraphMetrics& metrics) noexcept;
 void releaseParagraph(uint64_t handle) noexcept;
 /// The paragraph, laid out for the width it was registered with. Layouts
 /// sharing a shaped paragraph are queried on the UI thread. Any thread
@@ -65,8 +64,6 @@ bool borrowParagraph(
     uint64_t handle,
     void *bodyContext,
     ParagraphBorrowBody body) noexcept;
-float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom,
-                           uint64_t* identity = nullptr) noexcept;
 /// The UI families text without an explicit family resolves through, most
 /// preferred first. Apple targets name the system font; every other target
 /// lists the sans families a desktop or device image is expected to carry.

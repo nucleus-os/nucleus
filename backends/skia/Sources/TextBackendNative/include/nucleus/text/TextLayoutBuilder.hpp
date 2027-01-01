@@ -175,6 +175,9 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ResolvedFontDescriptor final {
 struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED CreatedLayout final {
   uint64_t handle{0};
   ParagraphMetrics metrics;
+  /// A one-line layout is complete on return. Longer paragraphs fetch
+  /// all lines together once the caller knows the required capacity.
+  TextLineMetrics singleLine;
   /// Container widths already known to give these lines, from `widthsFrom`
   /// up to but not `widthsBelow`, which is infinite where no wider
   /// container changes them. Both are zero unless the layout was asked to
@@ -294,10 +297,9 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
 
   void release(uint64_t handle) const noexcept;
 
-  bool metrics(
+  bool lines(
       uint64_t handle,
-      std::span<TextLineMetrics> outLines [[clang::noescape]],
-      ParagraphMetrics &outMetrics) const noexcept;
+      std::span<TextLineMetrics> outLines [[clang::noescape]]) const noexcept;
 
   bool glyphPositionAt(uint64_t handle, float x, float y, TextPosition &out)
       const noexcept;
@@ -327,12 +329,5 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
 ParagraphMetrics measureParagraph(
     const std::vector<TextRun> &runs,
     const ParagraphStyle &style) noexcept;
-
-/// `outSpan`, when given, asks for the layout that spans its widths.
-uint64_t registerParagraph(
-    const std::vector<TextRun> &runs,
-    const ParagraphStyle &style,
-    ParagraphMetrics *outMetrics,
-    WidthSpan *outSpan = nullptr) noexcept;
 
 } // namespace nucleus::text

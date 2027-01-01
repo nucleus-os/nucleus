@@ -381,6 +381,15 @@ has its own canonical width and source ranges. Restore that width before
 querying its lines or hit testing. Measurements outside the UI thread
 take line metrics directly without publishing handles or recording ink.
 
+For a bounded paragraph, lay out at the requested width directly.
+Only an unbounded request needs a pass to find its intrinsic width.
+Compare a width probe to the saved lines in place, stopping at the
+first difference. A probe can leave the paragraph at the width needed
+for reflow. The [native result](../../backends/skia/Sources/TextBackendNative/include/nucleus/text/TextLayoutBuilder.hpp)
+returns the bounds and identity of the ink actually registered. It
+includes single-line metrics by value. For longer paragraphs Swift
+allocates the exact count and asks for all lines in one borrow.
+
 The Swift layout and any painting that references it share one
 `TextLayoutStorage`. Its last release returns the native handle to the
 creating backend on the UI actor. A stale layout needs fresh storage

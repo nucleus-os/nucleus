@@ -321,10 +321,14 @@ needed to publish existing cuts before changing the history again.
 The [immutable appearance comparison](../frameworks/ui/native-layout-qualification.md#immutable-appearances-through-publication)
 puts the Linux digits-first return step with no new layouts or
 registrations under 8.33 ms. Four steps with new registrations still
-miss. Both Studio return sweeps fit in one run. Profile first visits
-inside cut creation next. The native paragraph already keeps the
-width tried by the probe. Count actual rebreaks and separate line
-metrics, immutable ink capture and registration before combining any
-calls. Preserve source ranges, hit tests and ink. Keep measuring the
-return sweep separately. Measure peak live bytes before adding
-retained state.
+miss. Both Studio return sweeps fit in one run.
+
+The [native cut profile](../frameworks/ui/native-layout-qualification.md#native-cost-of-a-new-cut)
+found no second break on the common-prefix updates. Returning the
+line and ink together saves a fraction of a millisecond. Eviction
+costs up to 1.43 ms on Linux but cannot explain the whole overrun.
+Next measure the cost of preparing many independent lines together,
+from width checks through paint binding. Separate active lines from
+discarded history and count teardown in the same run. Keep the
+single-edit control, reversals, source ranges, hit tests and pixel
+checks. Measure peak live bytes before adding retained state.

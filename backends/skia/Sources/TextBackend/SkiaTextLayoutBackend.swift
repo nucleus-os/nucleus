@@ -140,8 +140,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             scale: 1, spansWidths: true)
     }
 
-    /// Breaks the retained paragraph again for `width`, and for the width
-    /// it was made for once more.
+    /// Leave the paragraph at the probed width for a possible reflow.
     package func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
         nucleus.text.TextLayoutService().holdsWidth(handle.rawValue, Float(width))
     }
@@ -162,8 +161,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 guard inputs.runs.measure(inputs.style, &span, &metrics) else { return nil }
                 let count = Int(metrics.lineCount)
                 if count <= buffer.count {
-                    buffer.removeLast(buffer.count - count)
-                    return Self.measurement(metrics, buffer, text, style, scale: 1)
+                    return Self.measurement(metrics, text, style, scale: 1) { buffer[$0] }
                 }
                 buffer = Array(repeating: nucleus.text.TextLineMetrics(), count: count)
             }
@@ -273,20 +271,24 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     }
 
     private nonisolated static func measurement(
-        _ metrics: nucleus.text.ParagraphMetrics, _ lineMetrics: [nucleus.text.TextLineMetrics],
-        _ attributedText: AttributedText, _ paragraphStyle: ParagraphStyle, scale: Float
+        _ metrics: nucleus.text.ParagraphMetrics, _ attributedText: AttributedText,
+        _ paragraphStyle: ParagraphStyle, scale: Float,
+        lineAt: (Int) -> nucleus.text.TextLineMetrics
     ) -> TextMeasurement {
         let didExceed = metrics.didExceedMaximumLines
         let sourceText = attributedText.string
+        let sourceLength = sourceText.utf16.count
         let inverseScale = 1 / Double(scale)
-        let lines = lineMetrics.enumerated().map { index, line in
+        let count = Int(metrics.lineCount)
+        let lines = (0..<count).map { index in
             TextLayoutLine(
-                line,
+                lineAt(index),
                 sourceText: sourceText,
+                sourceLength: sourceLength,
                 didExceedMaximumLineCount: didExceed,
                 lineBreakMode: paragraphStyle.lineBreakMode,
                 lineIndex: index,
-                lineCount: lineMetrics.count,
+                lineCount: count,
                 coordinateScale: inverseScale
             )
         }
@@ -303,28 +305,25 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         _ paragraphStyle: ParagraphStyle, scale: Float, rightToLeft: Bool
     ) -> TextBackendLayout? {
         let handle = created.handle
-        var metrics = created.metrics
-        let service = nucleus.text.TextLayoutService()
+        let metrics = created.metrics
         let lineCount = Int(metrics.lineCount)
-        var lineMetrics = Array(
-            repeating: nucleus.text.TextLineMetrics(),
-            count: lineCount
-        )
-        if lineCount > 0 {
-            metrics = nucleus.text.ParagraphMetrics()
+        let measured: TextMeasurement
+        if lineCount <= 1 {
+            measured = measurement(metrics, attributedText, paragraphStyle, scale: scale) { _ in
+                created.singleLine
+            }
+        } else {
+            let service = nucleus.text.TextLayoutService()
+            var lineMetrics = Array(repeating: nucleus.text.TextLineMetrics(), count: lineCount)
             var lineSpan = lineMetrics.mutableSpan
-            let metricsStatus = service.metrics(
-                handle,
-                &lineSpan,
-                &metrics
-            )
-            guard metricsStatus else {
+            guard service.lines(handle, &lineSpan) else {
                 service.release(handle)
                 return nil
             }
+            measured = measurement(metrics, attributedText, paragraphStyle, scale: scale) {
+                lineMetrics[$0]
+            }
         }
-        let measured = measurement(
-            metrics, lineMetrics, attributedText, paragraphStyle, scale: scale)
         var result = TextBackendLayout(
             handle: TextLayoutHandle(rawValue: handle),
             usedRect: measured.usedRect, lines: measured.lines,
@@ -563,15 +562,15 @@ extension TextLayoutLine {
     fileprivate init(
         _ metrics: nucleus.text.TextLineMetrics,
         sourceText: String,
+        sourceLength: Int,
         didExceedMaximumLineCount: Bool,
         lineBreakMode: LineBreakMode,
         lineIndex: Int,
         lineCount: Int,
         coordinateScale: Double
     ) {
-        let start = Int(metrics.startIndex)
-        let end = Int(metrics.endIndex)
-        let sourceRange = sourceText.clampedUTF16Range(start: start, end: end)
+        let start = min(Int(metrics.startIndex), sourceLength)
+        let end = max(start, min(Int(metrics.endIndex), sourceLength))
         let frame = Rect(
             x: Double(metrics.x) * coordinateScale,
             y: Double(metrics.y) * coordinateScale,
@@ -580,14 +579,13 @@ extension TextLayoutLine {
         )
         let isLastVisibleLine = metrics.isLastVisibleLine || lineIndex == lineCount - 1
         self.init(
-            text: sourceText.utf16Substring(
-                start: sourceRange.lowerBound, end: sourceRange.upperBound),
+            text: start == 0 && end == sourceLength
+                ? sourceText : sourceText.utf16Substring(start: start, end: end),
             frame: frame,
             baselineOffsetFromTop: Double(metrics.baseline - metrics.y) * coordinateScale,
-            sourceUTF16Range: sourceRange,
-            endExcludingWhitespace: sourceText.clampedUTF16Offset(
-                Int(metrics.endExcludingWhitespace)),
-            endIncludingNewline: sourceText.clampedUTF16Offset(Int(metrics.endIncludingNewline)),
+            sourceUTF16Range: start..<end,
+            endExcludingWhitespace: min(Int(metrics.endExcludingWhitespace), sourceLength),
+            endIncludingNewline: min(Int(metrics.endIncludingNewline), sourceLength),
             lineNumber: Int(metrics.lineNumber),
             typographicAscent: Double(metrics.ascent) * coordinateScale,
             typographicDescent: Double(metrics.descent) * coordinateScale,
@@ -663,22 +661,10 @@ extension Font.Slant {
 }
 
 extension String {
-    fileprivate func clampedUTF16Offset(_ offset: Int) -> Int {
-        max(0, min(offset, utf16.count))
-    }
-
-    fileprivate func clampedUTF16Range(start: Int, end: Int) -> Range<Int> {
-        let clampedStart = clampedUTF16Offset(start)
-        let clampedEnd = max(clampedStart, clampedUTF16Offset(end))
-        return clampedStart..<clampedEnd
-    }
-
+    /// Offsets have already been clamped to the source length.
     fileprivate func utf16Substring(start: Int, end: Int) -> String {
-        let range = clampedUTF16Range(start: start, end: end)
-        let clampedStart = range.lowerBound
-        let clampedEnd = range.upperBound
-        let utf16Start = utf16.index(utf16.startIndex, offsetBy: clampedStart)
-        let utf16End = utf16.index(utf16.startIndex, offsetBy: clampedEnd)
+        let utf16Start = utf16.index(utf16.startIndex, offsetBy: start)
+        let utf16End = utf16.index(utf16.startIndex, offsetBy: end)
         guard
             let stringStart = String.Index(utf16Start, within: self),
             let stringEnd = String.Index(utf16End, within: self)
