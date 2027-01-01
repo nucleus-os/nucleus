@@ -1,8 +1,8 @@
 # Native resize plan
 
-Status: active. Phase 7 landed and Phase 8 is next. Close the remaining
-throughput and motion gaps, then repeat the Phase 5 gate, before NitroUI
-platform Phase 2.
+Status: active. Phase 8 landed, which ends the text phases. Close the
+remaining throughput and motion gaps, then repeat the Phase 5 gate,
+before NitroUI platform Phase 2.
 
 ## Invariant
 
@@ -275,8 +275,21 @@ placements stay as they were. Timing with aligned labels is unmeasured.
 
 ## Phase 8 — Keep truncated and wrapped text across a range of widths
 
-A truncated or wrapped layout holds from its widest line's advance up to
-the width at which the next break or ellipsis changes. Have the backend
-report that range with the layout. Reuse the layout inside it and shift
-its lines as one block for alignment. Measure a wrapping resize and a
-truncating one on the replay before and after.
+A truncated or wrapped layout holds at every width that gives its lines
+and its ellipsis. Lay such text out for the whole points of its longest
+line, so every such width gets an equal layout. Have the layout answer
+for a width when a label reaches it, by breaking the retained shaped text
+again. Reuse the layout where it holds and shift its lines as one block
+for alignment. Measure a wrapping resize and a truncating one before and
+after.
+
+**Result.** [Landed](../frameworks/ui/native-layout-qualification.md#truncated-and-wrapped-text-across-widths).
+A step of 1,920 truncated lines fell from 67 to 2.9 ms of main thread
+time on Linux and from 71 to 3.2 ms on the Studio at the median, and a
+step of 192 wrapped paragraphs from 6.9 and 8.1 ms to 0.65 ms. The first
+publication costs what it did. A step that moves every cut at once still
+lays every label out. The widths that give one set of lines are not
+always contiguous, so a layout answers for each whole width and reports
+no range. Such text keeps one anchored image of its ink, and the ends of
+what a layout holds match a fresh table on Vulkan and Metal. Render
+thread time is unmeasured.

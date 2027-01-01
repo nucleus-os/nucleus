@@ -72,6 +72,77 @@ package enum TablePixels {
         try compareText(scale: scale, repeated: false, resized: true, make: make)
         try compareCutLines(make: make)
         try comparePlacedLines(scale: scale, make: make)
+        try compareSpannedText(scale: scale, make: make)
+    }
+
+    /// A cell places text that it truncates or wraps where a texture of
+    /// the cell's own size shows it: the cell is wider than the narrowest
+    /// container that gives those lines, by whole points and a fraction.
+    private static func compareSpannedText<R: GPUViewTestRenderer>(
+        scale: Double, make: () throws -> R
+    ) throws {
+        let samples = [
+            "office desk and chair by the window", "سلام عليكم ورحمة الله وبركاته",
+            "A👩‍🔬B and more text after it", "שלום עולם טוב מאוד היום",
+        ]
+        let modes: [(LineBreakMode, Int)] = [
+            (.byTruncatingTail, 1), (.byTruncatingMiddle, 1), (.byWordWrapping, 2),
+            (.byTruncatingHead, 1), (.byTruncatingTail, 2), (.byWordWrapping, 3),
+        ]
+        let alignments: [Label.Alignment] = [.leading, .center, .trailing]
+        func rendered(isolated: Bool) throws -> GPUViewTestPixels {
+            let renderer = try make()
+            defer { renderer.shutDown() }
+            renderer.attachOutput()
+            return try withUI(renderer) { context in
+                let root = View()
+                root.frame = Rect(width: 512, height: 512)
+                root.backgroundColor = Color(0.24, 0.18, 0.51, 1)
+                for row in 0..<8 {
+                    for col in 0..<3 {
+                        let id = row * 3 + col
+                        let label = Label(samples[id % samples.count])
+                        (label.lineBreakMode, label.numberOfLines) = modes[id % modes.count]
+                        label.alignment = alignments[(row + col) % alignments.count]
+                        label.fontSize = row.isMultiple(of: 2) ? 13 : 17
+                        label.frame = Rect(
+                            x: Double(col) * 170 + 3.5, y: Double(row * 64),
+                            width: 88.25 + Double(id) * 2.75, height: 62)
+                        if isolated { label.cornerRadius = 0.5 }
+                        root.addSubview(label)
+                    }
+                }
+                let publisher = ViewLayerPublisher(context: context)
+                _ = try publisher.publish(roots: [root])
+                let pixels = try renderer.capture()
+                try publisher.invalidate()
+                return pixels
+            }
+        }
+        let actual = try rendered(isolated: false)
+        let expected = try rendered(isolated: true)
+        // An ellipsis and each further line are draws of their own, so the
+        // cell shows an image of the ink and no glyphs from the atlas.
+        try #require(expected.glyphs == 0)
+        try #require(actual.bytes.count == expected.bytes.count && actual.width == expected.width)
+        var differing = 0
+        var deepest = 0
+        var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
+        for index in actual.bytes.indices where actual.bytes[index] != expected.bytes[index] {
+            differing += 1
+            deepest = max(deepest, abs(Int(actual.bytes[index]) - Int(expected.bytes[index])))
+            let (x, y) = (index / 4 % actual.width, index / 4 / actual.width)
+            (left, top, right, bottom) = (min(left, x), min(top, y), max(right, x), max(bottom, y))
+        }
+        // The two scenes paint the same text whole pixels apart. Text of
+        // 18 pixels and more is drawn from distance fields, whose coverage
+        // a GPU evaluates to within a level at a few texels of the largest
+        // glyphs. Ink that lay elsewhere would differ by far more, in far
+        // more places.
+        #expect(
+            deepest <= 1 && differing <= 64,
+            "a cell places spanned text unlike isolated text: \(differing) bytes by up to \(deepest), in pixels (\(left), \(top)) to (\(right), \(bottom)) of \(actual.width) across"
+        )
     }
 
     /// A cell places the ink of a line by its alignment and direction where
@@ -441,6 +512,154 @@ package enum TablePixels {
         }
     }
 
+    /// Text that its cell truncates or wraps, in either direction under
+    /// each alignment. The replay gives every cell a width of its own.
+    private final class SpannedTable: View {
+        static let size = Size(width: 1728, height: 576)
+        let cells: [Label]
+        var widths: [Double] {
+            didSet { setNeedsLayout() }
+        }
+
+        init(widths: [Double]) {
+            let texts = [
+                "office desk and chair by the window", "سلام عليكم ورحمة الله وبركاته",
+                "A👩‍🔬B and more text after it", "שלום עולם טוב מאוד היום",
+                "12345.678901 and 0.25 of it", "e\u{301}tude fj wraps across words",
+            ]
+            let modes: [(LineBreakMode, Int)] = [
+                (.byTruncatingTail, 1), (.byTruncatingHead, 1), (.byTruncatingMiddle, 1),
+                (.byWordWrapping, 2), (.byTruncatingTail, 2), (.byWordWrapping, 3),
+            ]
+            let alignments: [Label.Alignment] = [.leading, .center, .trailing]
+            cells = (0..<108).map { id in
+                let label = Label(texts[id % texts.count])
+                (label.lineBreakMode, label.numberOfLines) = modes[id / texts.count % modes.count]
+                label.alignment = alignments[id / 36]
+                label.fontSize = id.isMultiple(of: 4) ? 17 : 13
+                label.textColor = Color(0.42, 0.43, 0.46, 1)
+                return label
+            }
+            self.widths = widths
+            super.init()
+            frame = Rect(origin: .zero, size: Self.size)
+            for label in cells {
+                addSubview(label)
+                setIntrinsicSizeDependency(on: label, enabled: false)
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            for (id, label) in cells.enumerated() {
+                label.frame = Rect(
+                    x: Double(id % 12) * 144 + 4.25, y: Double(id / 12) * 64 + 2,
+                    width: widths[id], height: 60)
+            }
+        }
+
+        /// The widths that break or cut a cell's text as `width` does,
+        /// as its label holds them: a single line gives way to its natural
+        /// layout at the first width that holds all of it.
+        func span(of id: Int, at width: Double) -> Range<Double> {
+            let label = cells[id]
+            let natural = label.intrinsicContentSize.width
+            if label.numberOfLines == 1, natural <= width + 1 { return width..<width.nextUp }
+            let system = uiContext.services.textSystem
+            let layout = TextLayout(
+                runs: [TextRun(text: label.text, font: label.font)], spanning: width,
+                alignment: .leading, lineBreakMode: label.lineBreakMode,
+                numberOfLines: label.numberOfLines, textSystem: system)
+            guard layout.widths != nil else { return width..<width.nextUp }
+            // Ask the layout about the whole widths on either side, as far
+            // as a step moves a cell.
+            let whole = width.rounded(.down)
+            var from = whole
+            while from > 1, whole - from < 10, layout.holds(containerWidth: from - 1, in: system) {
+                from -= 1
+            }
+            var below = whole + 1
+            while below - whole <= 10, layout.holds(containerWidth: below, in: system) {
+                below += 1
+            }
+            guard label.numberOfLines == 1 else { return from..<below }
+            let end = min(below, (natural - 1).rounded(.down))
+            return from..<max(from.nextUp, end)
+        }
+    }
+
+    /// Give every truncated or wrapped cell a width, then the two ends of
+    /// the widths that break its text alike. Each is the scene a fresh
+    /// table of those widths shows, and the two ends ask for no paragraph,
+    /// no drawing and no paint.
+    private static func resizeSpanned<R: GPUViewTestRenderer>(
+        _ live: R, _ reference: R,
+        attach: (R, Double, Double) throws -> Void, detach: (R) -> Void
+    ) throws {
+        let size = SpannedTable.size
+        try attach(live, size.width, size.height)
+        defer { detach(live) }
+        try withUI(live) { context in
+            let count = 108
+            let table = SpannedTable(widths: Array(repeating: 30, count: count))
+            let text = table.uiContext.services.textSystem
+            let publisher = ViewLayerPublisher(context: context)
+            var held = 0
+            for (step, base) in [44.5, 71, 103.25, 126, 58, 71].enumerated() {
+                let spans = (0..<count).map { table.span(of: $0, at: base) }
+                let ends = [
+                    Array(repeating: base, count: count),
+                    spans.map { max($0.lowerBound, base - 9.5) },
+                    spans.map { span in
+                        let top = span.upperBound.isFinite ? span.upperBound - 0.25 : base + 9.75
+                        return max(span.lowerBound, min(top, base + 9.75))
+                    },
+                ]
+                for (end, widths) in ends.enumerated() {
+                    table.widths = widths
+                    let before = text.layoutCreationCount
+                    if end > 0 {
+                        table.layoutIfNeeded()
+                        let dirty = table.subviews.filter { $0.needsDisplay }.count
+                        try #require(dirty == 0, "\(dirty) recordings at step \(step) end \(end)")
+                        held += zip(widths, ends[0]).filter { abs($0 - $1) >= 1 }.count
+                    }
+                    _ = try publisher.publish(roots: [table])
+                    if end > 0 {
+                        let created = text.layoutCreationCount - before
+                        try #require(created == 0, "\(created) paragraphs at step \(step)")
+                        try #require(publisher.lastMetrics.registrationsCreated == 0)
+                        try #require(publisher.lastMetrics.paintBytes == 0)
+                        try #require(publisher.lastMetrics.paintReplacements == 0)
+                    }
+                    let shown = try live.capture()
+                    if step == 0, end > 0 {
+                        // The image of the ink is the one already painted.
+                        // Later steps replace text, and the frames after
+                        // move what that leaves on a sparse page.
+                        try #require(shown.repainted == 0, "repainted at end \(end)")
+                    }
+                    let actual = shown.bytes
+                    try attach(reference, size.width, size.height)
+                    let expected = try withUI(reference) { fresh in
+                        let other = SpannedTable(widths: widths)
+                        let oracle = ViewLayerPublisher(context: fresh)
+                        _ = try oracle.publish(roots: [other])
+                        let pixels = try reference.capture()
+                        try oracle.invalidate()
+                        return pixels.bytes
+                    }
+                    detach(reference)
+                    let matches = actual.elementsEqual(expected)
+                    try #require(matches, "spanned text at step \(step) end \(end) of \(base)")
+                }
+            }
+            // The ends lie whole points from where the text was laid out.
+            try #require(held > count, "only \(held) cells moved within their widths")
+            try publisher.invalidate()
+        }
+    }
+
     package static func resize<R: GPUViewTestRenderer>(
         following: Bool, make: () throws -> R,
         attach: (R, Double, Double) throws -> Void, detach: (R) -> Void
@@ -451,6 +670,7 @@ package enum TablePixels {
         defer { reference.shutDown() }
         if !following {
             try compareClippedLabels(live, reference, attach: attach, detach: detach)
+            try resizeSpanned(live, reference, attach: attach, detach: detach)
         }
         try resize(
             following: following, live, reference, attach: attach, detach: detach,

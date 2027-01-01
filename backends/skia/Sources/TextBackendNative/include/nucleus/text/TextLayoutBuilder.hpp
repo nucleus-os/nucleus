@@ -175,6 +175,27 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ResolvedFontDescriptor final {
 struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED CreatedLayout final {
   uint64_t handle{0};
   ParagraphMetrics metrics;
+  /// Container widths already known to give these lines, from `widthsFrom`
+  /// up to but not `widthsBelow`, which is infinite where no wider
+  /// container changes them. Both are zero unless the layout was asked to
+  /// span its widths.
+  float widthsFrom{0.0f};
+  float widthsBelow{0.0f};
+  /// Whether `TextLayoutService::holdsWidth` can tell for any other width.
+  bool asksWidths{false};
+};
+
+/// What a layout made to span its widths knows of them.
+struct WidthSpan final {
+  /// The width the text is laid out for: one that depends on its lines
+  /// alone, so that every container that gives them gets an equal layout.
+  float made{0.0f};
+  /// Whole container widths known to give the lines, from `from` up to but
+  /// not `below`.
+  float from{0.0f};
+  float below{0.0f};
+  /// Whether breaking the text again can tell for a width outside them.
+  bool asks{false};
 };
 
 /// An owning batch of styled UTF-8 runs. Swift constructs this value before
@@ -241,9 +262,25 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
       uint32_t slant,
       FontMetrics &outMetrics) const noexcept;
 
+  /// Lays the runs out for `style.width`. When `spansWidths` and that
+  /// width holds a whole point, lays them out instead for a whole width
+  /// that gives the same lines and depends on those lines alone, usually
+  /// the longest line's. Every container that breaks and cuts the text
+  /// alike then gets an equal layout. A paragraph lays out within the
+  /// whole points of its width, so a width and its whole part always give
+  /// the same lines.
   std::optional<CreatedLayout> createRuns(
       const TextRunList &runs,
-      const ParagraphStyle &style) const noexcept;
+      const ParagraphStyle &style,
+      bool spansWidths) const noexcept;
+
+  /// Whether a container `width` wide breaks and cuts the text of a layout
+  /// that `asksWidths` as the layout does, and would be given an equal
+  /// layout. Breaks the shaped text again for that width and shapes
+  /// nothing. Call it where the layout's other queries are made: it
+  /// leaves the retained paragraph laid out for `width`, and the next
+  /// query lays it out again as made.
+  bool holdsWidth(uint64_t handle, float width) const noexcept;
 
   bool measureRuns(
       const TextRunList &runs,
@@ -287,9 +324,11 @@ ParagraphMetrics measureParagraph(
     const std::vector<TextRun> &runs,
     const ParagraphStyle &style) noexcept;
 
+/// `outSpan`, when given, asks for the layout that spans its widths.
 uint64_t registerParagraph(
     const std::vector<TextRun> &runs,
     const ParagraphStyle &style,
-    ParagraphMetrics *outMetrics) noexcept;
+    ParagraphMetrics *outMetrics,
+    WidthSpan *outSpan = nullptr) noexcept;
 
 } // namespace nucleus::text

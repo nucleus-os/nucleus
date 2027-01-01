@@ -4822,8 +4822,106 @@ checked against values worked out by hand, a narrower cell included.
 **Limits.** The ink moves by whole pixels, so a centered line lies up to
 half a pixel from where fractional placement put it before. Timing with
 aligned labels is unmeasured: the measured table is leading-aligned and
-takes the same path as before. A width that truncates or wraps still
-takes a layout of its own.
+takes the same path as before. A width that truncates or wraps took a
+layout of its own until
+[its layout held across widths](#truncated-and-wrapped-text-across-widths).
+
+##### Truncated and wrapped text across widths
+
+A width decides truncated and wrapped text only through its line breaks
+and its ellipsis. The [text backend](../../../backends/skia/Sources/TextBackendNative/skia_text_backend.cpp)
+lays such text out for the whole points its longest line takes, so that
+every container that gives those lines gets an equal layout, and keeps
+the shaped paragraph. A [label](../../../frameworks/ui/Sources/NucleusUI/Label.swift)
+that reaches another whole width asks its layout whether that width
+gives the same lines. The backend breaks the shaped text once for that
+width and compares the lines with the ones it keeps, and lays the
+paragraph out again as made only when a query needs it. A label whose
+layout holds keeps its paragraph and its drawing and only moves: a
+single line by its anchor, several lines as one block. The renderer draws
+an ellipsis and each further line as draws of their own, so this text
+keeps one anchored image of its ink instead of atlas glyphs, painted
+once for every width that gives those lines.
+
+The widths that give one set of lines are not always contiguous. A
+space that does not break followed by a tail ellipsis, a forced break
+before an ellipsis, and a run of spaces cut at the line limit each fit
+one width and not the next one up. The layout therefore answers for each
+whole width and infers nothing from its neighbors.
+
+**Result.** January 1, 2027 UTC, before at `cd947fb36`. Optimized test
+builds, ordinary desktop load, three passes in one launch on each host:
+Linux x86_64 on the workstation and the M2 Ultra Studio. Each pass widens
+a table by 8 points 160 times from 1,600 points and times the frame
+assignment and publication on the main thread, with no rendering.
+The truncating table holds 1,920 single lines of 13-point text with a
+tail ellipsis in 32 columns, so a cell gains 0.25 points a step. The
+wrapping table holds 192 three-line sentences in 6 columns, which gain
+1.33 points a step. Ranges span the passes.
+
+| Main thread per step | Linux before | Linux after | Studio before | Studio after |
+| --- | ---: | ---: | ---: | ---: |
+| Truncating, median | 67.0–67.5 ms | 2.8–3.0 ms | 71.3–71.4 ms | 3.2 ms |
+| Truncating, 90th percentile | 70 ms | 14.9–15.2 ms | 73–74 ms | 16.5–16.6 ms |
+| Truncating, slowest | 80–87 ms | 64–72 ms | 75–80 ms | 73–76 ms |
+| Truncating, layouts | 1,920 | 72.6 | 1,920 | 72.0 |
+| Truncating, first publication | 75–77 ms | 75–76 ms | 88 ms | 88–91 ms |
+| Wrapping, median | 6.9 ms | 0.63–0.66 ms | 8.1 ms | 0.63–0.66 ms |
+| Wrapping, 90th percentile | 7.6–8.1 ms | 1.6–1.7 ms | 8.2 ms | 2.0 ms |
+| Wrapping, slowest | 9–13 ms | 7.7–8.1 ms | 8.6 ms | 3.9 ms |
+| Wrapping, layouts | 192 | 9.1 | 192 | 8.4 |
+| Wrapping, first publication | 6.8–7.5 ms | 7.2 ms | 8.0–8.7 ms | 8.5 ms |
+
+The first publication of a pass that follows another is shown. A step
+that moves no cell to another whole point asks nothing. One that does
+asks every label once, and lays out those whose cut or break moved. The
+truncating labels share most of their text, so their cuts move together:
+the slowest step lays nearly all of them out and costs what the first
+publication costs.
+
+An earlier form found each layout's whole range of widths when it made
+the layout, by breaking the text at neighboring widths. Its median steps
+were 2.5 and 0.31 ms on Linux, but the first publication of the wrapping
+table rose to 12.9–13.3 ms and of the truncating table to 84–88 ms, paid
+by text that never resizes. Asking as a label reaches a width keeps the
+first publication where it was.
+
+Runs: Linux `20270101T081844.690Z-1231038695` before and
+`20270101T085908.808Z-60333566` after, Studio
+`20270101T082218.804Z-1442167667` before and
+`20270101T085911.096Z-4035016891` after, with a temporary table and
+timer that are not in the tree.
+
+**Checks.** Ten texts in Latin, Arabic, Hebrew, Japanese and emoji, with
+forced breaks and spaces that do not break, are laid out to span every
+whole width under nine combinations of break mode and line limit. Each
+layout has the lines its width gives alone. Every width a layout holds
+gives those lines and is given an equal layout when it asks itself, so
+no order of widths shows different text. A layout that can be asked
+refuses no wider container that shows the same text, and its selection
+rectangles still answer for the width it was made for afterward.
+Twenty-four truncated and wrapped cells under three alignments match
+isolated text at eleven scales: byte for byte on Vulkan, and on Metal
+but for one byte at scale 3.5 and six at 4, each one level apart, in
+three wrapped lines of 17-point Arabic. The check allows one level in at
+most 64 bytes. The cause was not isolated. Skia draws text of 18 pixels
+and more from distance fields, and the two scenes paint it whole pixels
+apart. A table of 108 such labels
+runs the [resize replay](#resize-replay) through six widths and the two
+ends of what each layout holds on Vulkan and Metal: the ends request no
+display and create
+no paragraph, registration, paint bytes or paint replacement, and every
+step matches a fresh table.
+
+**Limits.** Head and middle truncation now keep what fits the whole
+points of the width, as the paragraph itself lays out, which can show
+one grapheme fewer than before. Several aligned lines move by whole
+points of the view's width. A layout holds no width narrower than its
+longest line, and a container narrower than a glyph takes the earlier
+neighbor search. Each layout that is asked keeps its line breaks, about
+64 bytes a line. After text changes, page compaction still repaints
+moved images for a few frames. Render thread time, memory and the Air
+were not measured, and nobody has looked at this text on a display.
 
 ##### Placement and Metal residency
 

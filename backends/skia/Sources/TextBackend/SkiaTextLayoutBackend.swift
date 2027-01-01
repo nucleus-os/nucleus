@@ -114,6 +114,26 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             scale: scale)
     }
 
+    /// A paragraph lays out within the whole points of its width. Lay the
+    /// text out for the longest line's own width where that gives the
+    /// same lines, and otherwise for the narrowest neighboring width that
+    /// does.
+    package func createLayout(
+        _ attributedText: AttributedText,
+        spanning containerWidth: Double,
+        paragraphStyle: ParagraphStyle
+    ) -> TextBackendLayout? {
+        Self.layOut(
+            attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+            scale: 1, spansWidths: true)
+    }
+
+    /// Breaks the retained paragraph again for `width`, and for the width
+    /// it was made for once more.
+    package func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
+        nucleus.text.TextLayoutService().holdsWidth(handle.rawValue, Float(width))
+    }
+
     /// Measures through the same layout as `createLayout`, on any thread: the
     /// text layout service is safe on any thread, and the measurer releases
     /// each layout before it returns.
@@ -139,7 +159,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         _ attributedText: AttributedText,
         containerWidth: Double?,
         paragraphStyle: ParagraphStyle,
-        scale: Float
+        scale: Float,
+        spansWidths: Bool = false
     ) -> TextBackendLayout? {
         Trace.zone("nucleus.text.layout", color: Trace.Color.green) {
             Trace.plot("swift.nucleus.text.layout.runs", UInt64(attributedText.runs.count))
@@ -213,7 +234,8 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             guard
                 let created = nucleus.text.TextLayoutService().createRuns(
                     cRuns,
-                    cParagraphStyle
+                    cParagraphStyle,
+                    spansWidths
                 ).value
             else {
                 return nil
@@ -267,6 +289,10 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 didExceedMaximumLineCount: didExceed
             )
             result.isRightToLeft = rightToLeft
+            if created.widthsBelow > created.widthsFrom {
+                result.widths = Double(created.widthsFrom)..<Double(created.widthsBelow)
+            }
+            result.asksWidths = created.asksWidths
             // The recorded picture includes overhang beyond the advance.
             // A view clips negative bearings. Include the far antialias
             // fringe even if the first cell clips it.

@@ -378,7 +378,8 @@ static std::vector<nucleus::text::TextRun> ellipsizedTextRuns(
     return result;
 }
 
-static bool textRunsFit(
+/// The advance of the runs on one line, or infinite if they cannot be built.
+static float singleLineAdvance(
     const std::vector<nucleus::text::TextRun>& runs,
     const nucleus::text::ParagraphStyle& paragraph_style)
 {
@@ -388,19 +389,42 @@ static bool textRunsFit(
     probe_style.ellipsizeTail = false;
     probe_style.ellipsisMode = nucleus::text::EllipsisMode::None;
     auto paragraph = buildParagraphRuns(runs, probe_style);
-    if (!paragraph) return false;
+    if (!paragraph) return std::numeric_limits<float>::infinity();
     paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
-    return paragraph->getMaxIntrinsicWidth() <= paragraph_style.width;
+    return paragraph->getMaxIntrinsicWidth();
 }
 
+/// Keep as many graphemes beside the ellipsis as fit the whole points of
+/// the width, which are what the paragraph lays out within. `span` receives
+/// the whole widths that keep the same graphemes: every candidate that was
+/// tried fits or overflows each of them alike.
 static std::vector<nucleus::text::TextRun> truncateTextRuns(
     const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style)
+    const nucleus::text::ParagraphStyle& paragraph_style,
+    nucleus::text::WidthSpan* span)
 {
+    const float limit = std::floor(paragraph_style.width);
+    float widest_fit = 0.0f;
+    float narrowest_overflow = std::numeric_limits<float>::infinity();
+    const auto fits = [&](const std::vector<nucleus::text::TextRun>& candidate) {
+        const float advance = singleLineAdvance(candidate, paragraph_style);
+        if (advance <= limit) {
+            widest_fit = std::max(widest_fit, advance);
+            return true;
+        }
+        narrowest_overflow = std::min(narrowest_overflow, advance);
+        return false;
+    };
+    const auto finish = [&](std::vector<nucleus::text::TextRun> result) {
+        span->from = std::max(1.0f, std::ceil(widest_fit));
+        span->below = std::ceil(narrowest_overflow);
+        return result;
+    };
+
     std::string text;
     for (const auto& run : runs) text += run.text;
     const auto breaks = graphemeBreakOffsets(text);
-    if (text.empty() || breaks.size() <= 1 || textRunsFit(runs, paragraph_style)) return runs;
+    if (text.empty() || breaks.size() <= 1 || fits(runs)) return finish(runs);
 
     size_t low = 0;
     size_t high = breaks.size() - 1;
@@ -408,26 +432,99 @@ static std::vector<nucleus::text::TextRun> truncateTextRuns(
         const size_t keep = (low + high + 1) / 2;
         const auto candidate = ellipsizedTextRuns(
             runs, text.size(), breaks, keep, paragraph_style.ellipsisMode);
-        if (textRunsFit(candidate, paragraph_style)) low = keep;
+        if (fits(candidate)) low = keep;
         else high = keep - 1;
     }
-    return ellipsizedTextRuns(runs, text.size(), breaks, low, paragraph_style.ellipsisMode);
+    return finish(ellipsizedTextRuns(runs, text.size(), breaks, low, paragraph_style.ellipsisMode));
 }
 
+/// `span` is left empty unless the runs were cut here for the width.
 static std::unique_ptr<skia::textlayout::Paragraph> makeParagraphRuns(
     const std::vector<nucleus::text::TextRun>& runs,
-    const nucleus::text::ParagraphStyle& paragraph_style)
+    const nucleus::text::ParagraphStyle& paragraph_style,
+    nucleus::text::WidthSpan* span = nullptr)
 {
     const bool custom_ellipsis = paragraph_style.ellipsisMode == nucleus::text::EllipsisMode::Start
         || paragraph_style.ellipsisMode == nucleus::text::EllipsisMode::Middle;
     if (!custom_ellipsis || paragraph_style.width <= 0.0f || paragraph_style.maximumNumberOfLines > 1) {
         return buildParagraphRuns(runs, paragraph_style);
     }
-    auto truncated = truncateTextRuns(runs, paragraph_style);
+    nucleus::text::WidthSpan cut{};
+    auto truncated = truncateTextRuns(runs, paragraph_style, &cut);
+    if (span) *span = cut;
     nucleus::text::ParagraphStyle final_style = paragraph_style;
     final_style.ellipsizeTail = false;
     final_style.ellipsisMode = nucleus::text::EllipsisMode::None;
     return buildParagraphRuns(truncated, final_style);
+}
+
+using nucleus::text::LineBreaks;
+using nucleus::text::lineBreaks;
+
+/// A span of widths that break or cut text ends at a multiple of this
+/// many points at the latest, whichever of its widths asks.
+constexpr float kWidthBlock = 64.0f;
+
+/// The width to lay a shaped paragraph out for in place of the whole
+/// `width`, and what is known of the widths that break it alike. Breaking
+/// the same shaped text again for another width shapes nothing.
+///
+/// The width made for depends on the lines alone, so that every container
+/// that gives them gets an equal layout, whichever asks. Usually that is
+/// the longest line's own width, and one more break confirms it. Any
+/// other width is then asked as it comes, with `holdsWidth`: the widths
+/// that give one set of lines are not always contiguous, since an ellipsis
+/// or a space that does not break can fit a width and not the next one up.
+///
+/// Where the longest line's width breaks the text differently, or is wider
+/// than `width`, try each neighbor of `width` in turn to the ends of its
+/// block and stop at the first that differs. Every width in that span was
+/// tried, and each of them finds the same span and its narrowest width.
+/// Leaves the paragraph laid out for some width that was tried.
+static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* paragraph, float width) {
+    paragraph->layout(width);
+    const LineBreaks made = lineBreaks(paragraph);
+    const float tight = std::max(1.0f, std::ceil(made.longest));
+    const auto same = [&](float candidate) {
+        paragraph->layout(candidate);
+        return lineBreaks(paragraph) == made;
+    };
+
+    // The narrowest of the widths that break alike one after another
+    // down from `start`, no lower than `floor`.
+    const auto down = [&](float start, float floor) {
+        float from = start;
+        while (from - 1.0f >= floor && same(from - 1.0f)) from -= 1.0f;
+        return from;
+    };
+
+    const float block = std::floor(width / kWidthBlock) * kWidthBlock;
+    float below = block + kWidthBlock;
+    // A container that holds every line whole never meets a break. Its
+    // lines stay as they are at every width that holds the longest, so
+    // only the widths under that one need trying, to the start of its
+    // block. A word no container breaks keeps its line below that too.
+    constexpr float unbounded = 1 << 20;
+    if (!made.exceeded && same(unbounded)) {
+        const float open = down(
+            tight, std::max(1.0f, std::floor(tight / kWidthBlock) * kWidthBlock));
+        if (width >= open) {
+            return {.made = open, .from = open, .below = std::numeric_limits<float>::infinity()};
+        }
+        below = std::min(below, open);
+    } else if (same(tight)) {
+        if (tight <= width) {
+            return {.made = tight, .from = width, .below = width + 1.0f, .asks = true};
+        }
+        // From the longest line's width up, that width is the one made for.
+        below = std::min(below, tight);
+    }
+    nucleus::text::WidthSpan span{};
+    span.from = down(width, std::max(1.0f, block));
+    span.made = span.from;
+    span.below = width + 1.0f;
+    while (span.below < below && same(span.below)) span.below += 1.0f;
+    return span;
 }
 
 static nucleus::text::ParagraphMetrics paragraphMetrics(
@@ -641,15 +738,34 @@ bool TextLayoutService::queryFontMetrics(
 
 std::optional<CreatedLayout> TextLayoutService::createRuns(
     const TextRunList &runs,
-    const ParagraphStyle &style) const noexcept
+    const ParagraphStyle &style,
+    bool spansWidths) const noexcept
 {
     return interopOr(std::optional<CreatedLayout>{}, [&]() -> std::optional<CreatedLayout> {
         CreatedLayout created;
-        created.handle = registerParagraph(runs.runs_, style, &created.metrics);
+        WidthSpan span{};
+        created.handle = registerParagraph(
+            runs.runs_, style, &created.metrics, spansWidths ? &span : nullptr);
         if (created.handle == 0) {
             return std::nullopt;
         }
+        created.widthsFrom = span.from;
+        created.widthsBelow = span.below;
+        created.asksWidths = span.asks;
         return created;
+    });
+}
+
+bool TextLayoutService::holdsWidth(uint64_t handle, float width) const noexcept
+{
+    return interopOr(false, [&] {
+        float inkRight = 0.0f, inkBottom = 0.0f;
+        const float made = paragraphLayoutWidth(handle, inkRight, inkBottom);
+        const float whole = std::floor(width);
+        // A narrower container than the one made for is given a layout of
+        // its own, even where it breaks the text alike.
+        if (!(made >= 1.0f) || !(whole >= made)) return false;
+        return whole == made || paragraphBreaksAlike(handle, whole);
     });
 }
 
@@ -842,17 +958,32 @@ ParagraphMetrics measureParagraph(
 uint64_t registerParagraph(
     const std::vector<TextRun> &runs,
     const ParagraphStyle &style,
-    ParagraphMetrics *outMetrics) noexcept
+    ParagraphMetrics *outMetrics,
+    WidthSpan *outSpan) noexcept
 {
     return interopOr(uint64_t{0}, [&] {
-        auto paragraph = makeParagraphRuns(runs, style);
+        WidthSpan span{};
+        auto paragraph = makeParagraphRuns(runs, style, &span);
         if (!paragraph) {
             return uint64_t{0};
         }
         paragraph->layout(std::numeric_limits<float>::max() / 4.0f);
-        const float layout_width = style.width > 0.0f
+        float layout_width = style.width > 0.0f
             ? style.width
             : std::ceil(paragraph->getMaxIntrinsicWidth());
+        // Every width that gives these lines shares the layout for one
+        // width, whichever of them asked first.
+        if (outSpan && std::floor(style.width) >= 1.0f) {
+            if (span.below == 0.0f) {
+                span = spannedWidths(paragraph.get(), std::floor(style.width));
+            } else {
+                // Text cut here holds its ellipsis, so only the widths
+                // the cut tried are known, and the narrowest is made for.
+                span.made = span.from;
+            }
+            *outSpan = span;
+            layout_width = span.made;
+        }
         paragraph->layout(layout_width);
         if (outMetrics) {
             *outMetrics = paragraphMetrics(paragraph.get(), layout_width);

@@ -218,6 +218,14 @@ package struct TextBackendLayout: Sendable, Equatable {
     package var inkExtent: Size = .zero
     /// The resolved base direction, which places leading and trailing lines.
     package var isRightToLeft = false
+    /// Container widths already known to give these lines, for a layout
+    /// that was asked to span its widths and could. Such a layout is made
+    /// for a width that depends on the lines alone, which `usedRect`
+    /// reports.
+    package var widths: Range<Double>?
+    /// Whether the backend can tell for any other width, through
+    /// `layout(_:holdsContainerWidth:)`.
+    package var asksWidths = false
     package var handle: TextLayoutHandle
     package var usedRect: Rect
     package var lines: [TextLayoutLine]
@@ -261,6 +269,22 @@ package protocol TextLayoutBackend: AnyObject {
         paragraphStyle: ParagraphStyle,
         scale: Float
     ) -> TextBackendLayout?
+    /// Lays the text out at scale 1 for a container that breaks and
+    /// truncates it as one `containerWidth` wide does, chosen by those
+    /// lines alone. The layout is then the same one whichever width that
+    /// gives them asked for it. `widths` reports the widths already known
+    /// to give them, and `asksWidths` whether any other can be asked. A
+    /// backend that cannot tell lays out for `containerWidth` and reports
+    /// none.
+    func createLayout(
+        _ attributedText: AttributedText,
+        spanning containerWidth: Double,
+        paragraphStyle: ParagraphStyle
+    ) -> TextBackendLayout?
+    /// Whether a container `width` wide breaks and truncates the text of
+    /// a layout that `asksWidths` as the layout does, so that spanning
+    /// `width` would give an equal layout. Shapes nothing.
+    func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool
     func retainLayout(_ handle: TextLayoutHandle)
     func releaseLayout(_ handle: TextLayoutHandle)
     func glyphPosition(at point: Point, in handle: TextLayoutHandle) -> TextGlyphPosition?
@@ -273,6 +297,22 @@ package protocol TextLayoutBackend: AnyObject {
         forUTF16Range range: Range<Int>,
         in handle: TextLayoutHandle
     ) -> [TextSelectionRect]?
+}
+
+extension TextLayoutBackend {
+    package func createLayout(
+        _ attributedText: AttributedText,
+        spanning containerWidth: Double,
+        paragraphStyle: ParagraphStyle
+    ) -> TextBackendLayout? {
+        createLayout(
+            attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+            scale: 1)
+    }
+
+    package func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
+        false
+    }
 }
 
 public enum TextSystemIssue: Sendable, Equatable {
@@ -288,6 +328,9 @@ public struct TextLayoutResult: Sendable, Equatable {
     public var lines: [TextLayoutLine]
     public var didExceedMaximumLineCount: Bool
     package var storage: TextLayoutStorage?
+    /// Container widths known to give this layout, when it was made to
+    /// span its widths. Its storage tells for any other.
+    package var widths: Range<Double>?
 
     public init(
         usedRect: Rect,
@@ -327,16 +370,20 @@ package final class TextLayoutStorage {
     package let isRightToLeft: Bool
     package let handle: TextLayoutHandle
     private let backend: any TextLayoutBackend
+    /// Whether the backend tells for any width whether it gives these
+    /// lines. Otherwise only the widths reported with the layout do.
+    package let asksWidths: Bool
     package nonisolated let generation: TextSystem.LayoutGeneration
 
     package init(
         handle: TextLayoutHandle,
         backend: any TextLayoutBackend,
         installationGeneration: UInt64,
-        inkExtent: Size = .zero, isRightToLeft: Bool = false
+        inkExtent: Size = .zero, isRightToLeft: Bool = false, asksWidths: Bool = false
     ) {
         self.inkExtent = inkExtent
         self.isRightToLeft = isRightToLeft
+        self.asksWidths = asksWidths
         self.handle = handle
         self.backend = backend
         generation = .init(
@@ -355,6 +402,12 @@ package final class TextLayoutStorage {
     package func makeLease() -> TextLayoutLease {
         backend.retainLayout(handle)
         return TextLayoutLease(owning: handle, backend: backend)
+    }
+
+    /// Whether a container `width` wide gives the lines of this layout,
+    /// for one made to span its widths whose backend can be asked.
+    package func holds(containerWidth width: Double) -> Bool {
+        asksWidths && backend.layout(handle, holdsContainerWidth: width)
     }
 
     package func glyphPosition(at point: Point) -> TextGlyphPosition? {
@@ -464,6 +517,19 @@ public final class TextSystem {
         containerWidth: Double?,
         paragraphStyle: ParagraphStyle
     ) -> TextLayoutResult {
+        layout(
+            attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+            spansWidths: false)
+    }
+
+    /// With `spansWidths`, the result may be laid out for another
+    /// container width that gives the same lines: see `TextLayoutBackend`.
+    package func layout(
+        _ attributedText: AttributedText,
+        containerWidth: Double?,
+        paragraphStyle: ParagraphStyle,
+        spansWidths: Bool
+    ) -> TextLayoutResult {
         layoutRequestCount &+= 1
         publishTraceMetrics()
         guard !attributedText.runs.isEmpty else {
@@ -485,14 +551,19 @@ public final class TextSystem {
                 paragraphStyle: paragraphStyle
             )
         }
-        guard
-            let measured = backend.createLayout(
-                attributedText,
-                containerWidth: containerWidth,
-                paragraphStyle: paragraphStyle,
-                scale: 1
-            ), measured.handle.rawValue != 0
-        else {
+        let created =
+            if spansWidths, let containerWidth {
+                backend.createLayout(
+                    attributedText, spanning: containerWidth, paragraphStyle: paragraphStyle)
+            } else {
+                backend.createLayout(
+                    attributedText,
+                    containerWidth: containerWidth,
+                    paragraphStyle: paragraphStyle,
+                    scale: 1
+                )
+            }
+        guard let measured = created, measured.handle.rawValue != 0 else {
             report(.layoutFailed)
             return fallbackLayout(
                 attributedText,
@@ -502,7 +573,7 @@ public final class TextSystem {
         }
         layoutCreationCount &+= 1
         publishTraceMetrics()
-        return TextLayoutResult(
+        var result = TextLayoutResult(
             usedRect: measured.usedRect,
             lines: measured.lines,
             didExceedMaximumLineCount: measured.didExceedMaximumLineCount,
@@ -510,9 +581,12 @@ public final class TextSystem {
                 handle: measured.handle,
                 backend: backend,
                 installationGeneration: installationGeneration,
-                inkExtent: measured.inkExtent, isRightToLeft: measured.isRightToLeft
+                inkExtent: measured.inkExtent, isRightToLeft: measured.isRightToLeft,
+                asksWidths: measured.asksWidths
             )
         )
+        result.widths = measured.widths
+        return result
     }
 
     package func makeLayoutLease(for layout: TextLayout, scale: Float = 1) -> TextLayoutLease? {

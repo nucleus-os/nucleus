@@ -45,11 +45,11 @@ public struct PaintRecording: Sendable, Equatable {
     /// the anchor and clips it.
     struct Anchoring: Sendable, Equatable {
         var anchor: PaintAnchor
-        /// The narrowest view the drawing still holds for.
-        var above: Double
+        /// The view widths the drawing can hold for. Within them the view
+        /// tells whether a width breaks and truncates the text as drawn.
+        var widths: Range<Double>
     }
     var anchoring: Anchoring?
-    var anchoredAbove: Double? { anchoring?.above }
     var anchorsText: Bool { anchoring != nil }
 
     @MainActor var anchoredLayout: TextLayoutStorage? {

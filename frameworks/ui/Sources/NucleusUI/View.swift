@@ -784,15 +784,22 @@ open class View: Responder, Accessible, ~Sendable {
             setNeedsLayout()
             // Geometry still publishes and damages both placements. Only
             // the existing complete drawing can waive a new display pass.
-            if styleOverride == nil, let minimum = cachedRecording.anchoredAbove,
-                rect.size.width >= minimum, let layout = cachedRecording.anchoredLayout,
-                layout.isCurrent(in: uiContext.services.textSystem)
+            if styleOverride == nil, let widths = cachedRecording.anchoring?.widths,
+                widths.contains(rect.size.width), let layout = cachedRecording.anchoredLayout,
+                layout.isCurrent(in: uiContext.services.textSystem),
+                anchoredDrawingHolds(atWidth: rect.size.width)
             {
                 return
             }
             setNeedsDisplay()
         }
     }
+
+    /// Whether the anchored drawing in `cachedRecording` is the one a view
+    /// `width` wide draws, for a width its recording admits. A label asks
+    /// the layout it drew, which tells the widths that break its text
+    /// alike.
+    func anchoredDrawingHolds(atWidth width: Double) -> Bool { true }
 
     // Keep Size metadata and the invalidation walk off the arrangement path.
     @inline(never)

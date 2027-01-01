@@ -247,29 +247,63 @@ its alignment and the paragraph's direction within the whole points of
 its width, and its bounds cut what lies past them. Labels of every
 alignment share the one layout. A clipped line narrower than its text
 shows cut ink, never a shorter line. Measurement still reports the
-proposed width. Only a truncated, wrapped or multi-line label asks
-the backend for a layout of that exact width, and never inserts it
-under a different width in the shared history.
+proposed width.
+A truncated, wrapped or multi-line label asks the backend for the
+layout that spans its width. The backend lays the text out for a
+container width that the lines alone decide, so every width that
+breaks and cuts the text alike gets an equal layout, whatever width
+asked first. That width is the whole points the longest line and its
+ellipsis take, wherever it gives the same lines and is no wider than
+the asked width. Making the layout then costs one more break of the
+shaped text, and the layout knows only the asked whole width. Each
+other whole width asks the layout as a label reaches it: the backend
+breaks the retained shaped text again for that width, shapes nothing,
+and compares the lines with the ones it keeps. A layout holds no width
+narrower than the one it was made for. The answer for a width never
+follows from its neighbors, since an ellipsis or a space that does not
+break can fit one width and not the next one up. Text that fits its
+natural lines holds for every wider container without asking. Where
+the longest line's width breaks the text differently, as in a
+container narrower than a glyph, and for head and middle truncation,
+the backend lays out for the narrowest neighboring width that gives
+the lines and reports the range it tried, which ends at a multiple of
+64 points at the latest. The label keeps its layout at every width the
+layout holds, and labels that share the layout share its answers. It
+lays a single line out from the
+leading edge and places it as it places a natural line. Several lines
+keep the alignment the backend gave them within the width made for,
+and the label moves them as one block by the alignment's share of the
+whole points its width adds. Head and middle truncation keep as many
+graphemes as fit the whole points of the width. The shared history
+holds the four latest layouts of a short bounded line.
 A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
 interns registered paint by full recording and drawing size. An
-unstyled label with a natural line records its ink from the
+unstyled label records its ink from the
 recording's own origin and states an anchor: the share of the view's
-width before the line, which alignment and direction give, and an
-offset of that share of the line's advance. The anchor never follows
-from where one width happened to put the line. Use the far bounds of
+width before the text, which alignment and direction give, and an
+offset. For a single line the offset is that share of the line's
+advance. For several lines it is that share of the whole points their
+layout was made for. The anchor never follows
+from where one width happened to put the text. Use the far bounds of
 the recorded ink plus the antialias fringe for registration. The
-recording carries the narrowest view it holds for: none for a clipped
+recording carries the view widths it holds for. A natural line holds
+from a lowest width up: none for a clipped
 line of at most 64 UTF-8 bytes, the line's advance where a narrower
 view truncates or wraps, and the ink's width for longer text, so
-that a registration never covers much ink that no view shows. A
-resize at or above that width changes placement and clipping without
+that a registration never covers much ink that no view shows.
+Truncated and wrapped text holds at the widths its layout holds, which
+the label asks at each resize, and a single line gives way where its
+natural line takes over. Such
+text of more than 64 UTF-8 bytes is anchored only in a view at least as
+tall as its lines. A
+resize within those widths changes placement and clipping without
 requesting display, under every alignment. The renderer places the
-ink whole pixels from the cell's origin. A label that draws its line
-itself, below that width or with a style, places it by the same
+ink whole pixels from the cell's origin. A label that draws its text
+itself, outside those widths or with a style, places it by the same
 anchor and marks the command to start on a whole pixel, so both show
 the same pixels. A
 resize cannot clear pending display work. A partial

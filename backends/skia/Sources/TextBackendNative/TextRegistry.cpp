@@ -75,6 +75,11 @@ struct ParagraphRecord final {
   ParagraphPtr paragraph;
   sk_sp<SkPicture> picture;
   float layoutWidth{0.0f};
+  /// The width the paragraph is laid out for now, which differs from
+  /// `layoutWidth` after a question about another width.
+  float brokenWidth{0.0f};
+  /// The breaks `layoutWidth` gives, kept from the first question on.
+  std::shared_ptr<const LineBreaks> breaks;
   uint32_t refCount{1};
 };
 
@@ -181,6 +186,8 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
         .paragraph = std::move(paragraph),
         .picture = recorder.finishRecordingAsPicture(),
         .layoutWidth = layoutWidth,
+        .brokenWidth = layoutWidth,
+        .breaks = nullptr,
         .refCount = 1,
     };
     if (!record.picture) return 0;
@@ -241,11 +248,77 @@ ParagraphPtr lookupParagraph(uint64_t handle) noexcept {
     if (handle == 0) {
       return nullptr;
     }
-    std::lock_guard<std::mutex> lock(g_paragraph_mutex);
-    auto it = g_paragraphs.find(handle);
-    return it == g_paragraphs.end() ? nullptr : it->second.paragraph;
+    ParagraphPtr paragraph;
+    float registered = 0.0f;
+    bool moved = false;
+    {
+      std::lock_guard<std::mutex> lock(g_paragraph_mutex);
+      auto it = g_paragraphs.find(handle);
+      if (it == g_paragraphs.end()) return nullptr;
+      paragraph = it->second.paragraph;
+      registered = it->second.layoutWidth;
+      moved = it->second.brokenWidth != registered;
+      it->second.brokenWidth = registered;
+    }
+    if (moved) paragraph->layout(registered);
+    return paragraph;
   } catch (...) {
     return nullptr;
+  }
+}
+
+LineBreaks lineBreaks(skia::textlayout::Paragraph *paragraph) {
+  std::vector<skia::textlayout::LineMetrics> metrics;
+  paragraph->getLineMetrics(metrics);
+  LineBreaks breaks;
+  breaks.exceeded = paragraph->didExceedMaxLines();
+  breaks.longest = paragraph->getLongestLine();
+  breaks.height = paragraph->getHeight();
+  breaks.lines.reserve(metrics.size());
+  for (const auto &line : metrics) {
+    breaks.lines.push_back({
+        .start = line.fStartIndex,
+        .endExcludingWhitespaces = line.fEndExcludingWhitespaces,
+        .end = line.fEndIndex,
+        .endIncludingNewline = line.fEndIncludingNewline,
+        .width = line.fWidth,
+        .ascent = line.fAscent,
+        .descent = line.fDescent,
+        .baseline = line.fBaseline,
+    });
+  }
+  return breaks;
+}
+
+bool paragraphBreaksAlike(uint64_t handle, float width) noexcept {
+  try {
+    if (handle == 0) {
+      return false;
+    }
+    ParagraphPtr paragraph;
+    std::shared_ptr<const LineBreaks> registered;
+    {
+      std::lock_guard<std::mutex> lock(g_paragraph_mutex);
+      auto it = g_paragraphs.find(handle);
+      if (it == g_paragraphs.end()) return false;
+      paragraph = it->second.paragraph;
+      registered = it->second.breaks;
+      if (registered) it->second.brokenWidth = width;
+    }
+    if (!registered) {
+      // Nothing has asked before, so the paragraph is laid out as
+      // registered.
+      registered = std::make_shared<const LineBreaks>(lineBreaks(paragraph.get()));
+      std::lock_guard<std::mutex> lock(g_paragraph_mutex);
+      auto it = g_paragraphs.find(handle);
+      if (it == g_paragraphs.end()) return false;
+      it->second.breaks = registered;
+      it->second.brokenWidth = width;
+    }
+    paragraph->layout(width);
+    return lineBreaks(paragraph.get()) == *registered;
+  } catch (...) {
+    return false;
   }
 }
 

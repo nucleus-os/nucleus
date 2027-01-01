@@ -13,6 +13,10 @@ public struct TextLayout: Sendable, Equatable {
     public private(set) var lines: [TextLayoutLine]
     public private(set) var didExceedMaximumLineCount: Bool
     package var storage: TextLayoutStorage?
+    /// Container widths known to give these lines when the layout was
+    /// made, for one made to span them. `containerWidth` is the width it
+    /// was made for, which need not be among them.
+    package private(set) var widths: Range<Double>?
 
     public var alignment: TextAlignment { paragraphStyle.alignment }
     public var lineBreakMode: LineBreakMode { paragraphStyle.lineBreakMode }
@@ -79,6 +83,56 @@ public struct TextLayout: Sendable, Equatable {
         self.lines = result.lines
         self.didExceedMaximumLineCount = result.didExceedMaximumLineCount
         self.storage = result.storage
+    }
+
+    /// Lays the runs out for a container that breaks and truncates them as
+    /// one `width` wide does, which the backend chooses by those lines
+    /// alone: any width that gives them gets an equal layout.
+    /// `containerWidth` is the width made for, `widths` holds the widths
+    /// known to give the lines and `holds(containerWidth:in:)` tells for
+    /// any other. A backend that cannot tell lays out for `width` itself.
+    @MainActor
+    package init(
+        runs: [TextRun],
+        spanning width: Double,
+        alignment: TextAlignment,
+        lineBreakMode: LineBreakMode,
+        numberOfLines: Int,
+        textSystem: TextSystem
+    ) {
+        let normalizedRuns = runs.filter { !$0.text.isEmpty }
+        self.textRuns = normalizedRuns
+        self.text = normalizedRuns.map(\.text).joined()
+        self.font = normalizedRuns.first?.font ?? .systemFont(ofSize: 14)
+        self.paragraphStyle = ParagraphStyle(
+            alignment: alignment,
+            lineBreakMode: lineBreakMode,
+            maximumLineCount: numberOfLines
+        )
+        let result = textSystem.layout(
+            AttributedText(runs: normalizedRuns),
+            containerWidth: width,
+            paragraphStyle: paragraphStyle,
+            spansWidths: true
+        )
+        self.containerWidth = result.widths == nil ? width : result.usedRect.size.width
+        self.widths = result.widths
+        self.usedRect = result.usedRect
+        self.lines = result.lines
+        self.didExceedMaximumLineCount = result.didExceedMaximumLineCount
+        self.storage = result.storage
+    }
+
+    /// Whether a container `width` wide breaks and truncates the runs as
+    /// this layout does, so that spanning `width` would give an equal
+    /// layout. A width outside `widths` asks the backend, which breaks the
+    /// shaped text again and shapes nothing.
+    @MainActor
+    package func holds(containerWidth width: Double, in textSystem: TextSystem) -> Bool {
+        guard let widths else { return false }
+        if widths.contains(width) { return true }
+        guard let storage, storage.isCurrent(in: textSystem) else { return false }
+        return storage.holds(containerWidth: width)
     }
 
     @MainActor

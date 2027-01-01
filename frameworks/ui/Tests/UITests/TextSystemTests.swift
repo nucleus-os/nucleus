@@ -11,6 +11,13 @@ import Testing
         var creationCount = 0
         var inkExtent = Size.zero
         var rightToLeft = false
+        /// The container widths that break the text alike, span by span.
+        var spans: [Range<Double>] = []
+        /// The span each layout was made for, by handle.
+        var made: [UInt64: Range<Double>] = [:]
+        /// How often a layout was asked about another width.
+        var askCount = 0
+        var alignments: [TextAlignment] = []
         var retainCount = 0
         var releaseCount = 0
         var glyphQueryCount = 0
@@ -60,6 +67,7 @@ import Testing
             scale: Float
         ) -> TextBackendLayout? {
             creationCount += 1
+            alignments.append(paragraphStyle.alignment)
             var result = TextBackendLayout(
                 handle: TextLayoutHandle(rawValue: UInt64(creationCount)),
                 usedRect: Rect(x: 0, y: 0, width: 40, height: 10),
@@ -74,6 +82,32 @@ import Testing
             result.inkExtent = inkExtent
             result.isRightToLeft = rightToLeft
             return result
+        }
+
+        /// Makes the layout for the narrowest width of the span that holds
+        /// `containerWidth`, and knows only the asked whole width of it, as
+        /// a backend that spans widths does.
+        func createLayout(
+            _ attributedText: AttributedText,
+            spanning containerWidth: Double,
+            paragraphStyle: ParagraphStyle
+        ) -> TextBackendLayout? {
+            var result = createLayout(
+                attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+                scale: 1)
+            if let widths = spans.first(where: { $0.contains(containerWidth) }) {
+                let whole = containerWidth.rounded(.down)
+                result?.widths = whole..<(whole + 1)
+                result?.asksWidths = true
+                result?.usedRect.size.width = widths.lowerBound
+                made[UInt64(creationCount)] = widths
+            }
+            return result
+        }
+
+        func layout(_ handle: TextLayoutHandle, holdsContainerWidth width: Double) -> Bool {
+            askCount += 1
+            return made[handle.rawValue]?.contains(width) == true
         }
 
         func retainLayout(_ handle: TextLayoutHandle) {
@@ -259,7 +293,7 @@ import Testing
         }
         // The backend's line is 40 wide. A clipped line holds at any width.
         let first = draw(70)
-        #expect(first.anchoredAbove == 0)
+        #expect(first.anchoring?.widths == 0..<Double.infinity)
         #expect(draw(90) == first)
         #expect(draw(12) == first)
         _ = label.layoutBaselines(for: label.frame.size)
@@ -267,7 +301,7 @@ import Testing
         #expect(backend.creationCount == 1)
         label.lineBreakMode = .byTruncatingTail
         let whole = draw(70)
-        #expect(whole.anchoredAbove == 40)
+        #expect(whole.anchoring?.widths == 40..<Double.infinity)
         #expect(draw(40) == whole)
         #expect(backend.creationCount == 2)
         #expect(draw(39.99) != whole)
@@ -278,6 +312,129 @@ import Testing
         label.fontSize += 1
         _ = draw(101)
         #expect(backend.creationCount == 5)
+    }
+
+    /// A truncated line keeps its layout and its drawing at every width
+    /// the backend says cuts it alike, and takes another outside them.
+    @Test func aTruncatedLineHoldsAcrossTheWidthsThatCutItAlike() {
+        let label = Label("Value")
+        let system = label.uiContext.services.textSystem
+        let backend = RecordingBackend()
+        backend.inkExtent = Size(width: 42, height: 11)
+        backend.spans = [20..<28, 28..<36, 36..<48]
+        system.installBackend(backend)
+        label.lineBreakMode = .byTruncatingTail
+        label.alignment = .center
+        func draw(_ width: Double) -> PaintRecording {
+            label.frame = Rect(width: width, height: 20)
+            label.displayIfNeeded()
+            return label.cachedRecording
+        }
+        // The natural line, 40 wide, and the layout for 28 up to 36. Only
+        // the width asked for is known of it.
+        let cut = draw(30)
+        #expect(backend.creationCount == 2 && backend.askCount == 0)
+        label.frame = Rect(width: 30.75, height: 20)
+        #expect(!label.needsDisplay && backend.askCount == 0)
+        // Each other whole width asks the layout once and shapes nothing.
+        for width in [35.5, 28, 33] {
+            label.frame = Rect(width: width, height: 20)
+            #expect(!label.needsDisplay, "\(width)")
+            #expect(draw(width) == cut)
+            #expect(label.measure(LayoutConstraints(maxWidth: width)).width == Double(Float(width)))
+        }
+        #expect(backend.creationCount == 2 && backend.askCount == 3)
+        label.frame = Rect(width: 33.75, height: 20)
+        #expect(!label.needsDisplay && backend.askCount == 3)
+        // The line is laid out from its leading edge and placed by the
+        // label: half of what 33 whole points leave beside its 40.
+        #expect(backend.alignments == [.leading, .leading])
+        #expect(label.anchoredLineOrigin == -3.5)
+        // A width that cuts the line elsewhere takes another layout, and
+        // asking the one drawn again is not needed to find that out twice.
+        label.frame = Rect(width: 27.5, height: 20)
+        #expect(label.needsDisplay && backend.askCount == 4)
+        let narrower = draw(27.5)
+        #expect(narrower != cut)
+        #expect(backend.creationCount == 3 && backend.askCount == 4)
+        // The shared history still holds the wider layout.
+        #expect(draw(30) == cut)
+        #expect(backend.creationCount == 3)
+        // The natural line takes over at the first width that holds it,
+        // though the backend cuts the line alike up to 48.
+        let last = draw(39)
+        #expect(last != cut && backend.creationCount == 4)
+        label.frame = Rect(width: 39.5, height: 20)
+        #expect(!label.needsDisplay)
+        label.frame = Rect(width: 40, height: 20)
+        #expect(label.needsDisplay)
+        #expect(draw(40).anchoring?.widths == 40..<Double.infinity)
+        #expect(backend.creationCount == 4)
+        // A width the backend tells nothing about has a layout of its
+        // own, for that width alone.
+        _ = draw(12)
+        #expect(backend.creationCount == 5)
+        label.frame = Rect(width: 12.5, height: 20)
+        #expect(label.needsDisplay)
+    }
+
+    /// Measuring at another width lays out for it and leaves the drawing
+    /// with the layout it drew.
+    @Test func measuringElsewhereKeepsTheDrawnLayout() {
+        let label = Label("Value")
+        let backend = RecordingBackend()
+        backend.inkExtent = Size(width: 42, height: 11)
+        backend.spans = [20..<28, 28..<36]
+        label.uiContext.services.textSystem.installBackend(backend)
+        label.lineBreakMode = .byTruncatingTail
+        label.frame = Rect(width: 30, height: 20)
+        label.displayIfNeeded()
+        let cut = label.cachedRecording
+        _ = label.measure(LayoutConstraints(maxWidth: 22))
+        #expect(backend.creationCount == 3)
+        label.frame = Rect(width: 34, height: 20)
+        #expect(!label.needsDisplay && label.cachedRecording == cut)
+        label.frame = Rect(width: 22, height: 20)
+        #expect(label.needsDisplay)
+    }
+
+    /// Several lines hold their alignment within the width their layout
+    /// was made for. A wider view of the same span moves them as a block.
+    @Test func severalLinesMoveAsOneBlockAcrossTheirWidths() throws {
+        for (alignment, rightToLeft, unit) in [
+            (Label.Alignment.leading, false, 0.0), (.center, false, 0.5), (.trailing, false, 1),
+            (.leading, true, 1), (.trailing, true, 0),
+        ] {
+            let label = Label("Value")
+            let system = label.uiContext.services.textSystem
+            let backend = RecordingBackend()
+            backend.inkExtent = Size(width: 42, height: 11)
+            backend.rightToLeft = rightToLeft
+            backend.spans = [50..<70]
+            system.installBackend(backend)
+            label.numberOfLines = 2
+            label.lineBreakMode = .byWordWrapping
+            label.alignment = alignment
+            label.frame = Rect(width: 61.5, height: 40)
+            let note: Comment = "\(alignment) rtl \(rightToLeft)"
+            #expect(try #require(label.anchoredLineOrigin) == unit * 11, note)
+            #expect(Double(try #require(label.recordedOrigin)) == 0, note)
+            // The lines keep the alignment the backend gave them.
+            #expect(backend.alignments.last == alignment.expected, note)
+            let first = label.cachedRecording
+            label.frame = Rect(width: 50, height: 40)
+            #expect(!label.needsDisplay, note)
+            #expect(label.anchoredLineOrigin == 0, note)
+            #expect(label.cachedRecording == first && backend.creationCount == 1, note)
+            // A drawing into another context moves the block the same way.
+            label.frame = Rect(width: 69.75, height: 40)
+            let context = GraphicsContext(textSystem: system)
+            label.draw(in: context)
+            #expect(Double(try #require(context.recording.commands.first).x) == unit * 19, note)
+            #expect(!label.needsDisplay && backend.creationCount == 1, note)
+            label.frame = Rect(width: 70, height: 40)
+            #expect(label.needsDisplay, note)
+        }
     }
 
     @Test func aWholeLabelRecordingRequiresPlainStateAndCurrentInk() {
@@ -507,10 +664,21 @@ extension Label {
         return cachedRecording.commands.first?.x
     }
 
-    /// Where a view of the label's width places its anchored line; nil when
+    /// Where a view of the label's width places its anchored text; nil when
     /// the drawing is not anchored.
     fileprivate var anchoredLineOrigin: Double? {
         displayIfNeeded()
         return cachedRecording.anchoring?.anchor.origin(in: Double(frame.size.width))
+    }
+}
+
+extension Label.Alignment {
+    /// The alignment a backend is asked for when it places the lines.
+    fileprivate var expected: TextAlignment {
+        switch self {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
     }
 }

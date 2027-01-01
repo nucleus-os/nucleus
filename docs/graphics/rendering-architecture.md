@@ -346,7 +346,10 @@ cell and ancestor clips. An isolated texture uses this same mapping. If
 any visible cell needs the recording rasterizer, use it for the shared
 request. A text command that snaps starts on the nearest whole pixel, so
 a line that its view places itself shows the pixels its anchored ink
-shows.
+shows. Only a line of one run takes glyphs from the atlas. An ellipsis
+and each further line are draws of their own, so truncated and wrapped
+text keeps one image of its ink, anchored the same way and painted once
+for every width that gives those lines.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned
