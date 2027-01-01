@@ -58,12 +58,11 @@ Test documentation and availability on the published version.
 Preserve native consumers without Web tooling. Linux and DocC
 qualification proceed on their existing gates.
 
-The [worker migration](../platforms/web/web-render-concurrency-plan.md#phase-6--qualify-the-threaded-sdk)
-replaces the current browser archive. Keep one descriptor, one pthread
-runtime and one application build. Verify worker assets with the loader
+The [Web archive](../platforms/web/web-platform-qualification.md#threaded-sdk-delivery)
+has one descriptor, one pthread runtime and one application build.
+Verify worker assets with the loader
 and Wasm. Require the [hosting contract](../platforms/web/bitmeadow-web-platform-plan.md#web-deployment)
 in package instructions, staged consumers and deployment examples.
-Remove the unshared build and its release checks at cutover.
 
 ## Decisions
 

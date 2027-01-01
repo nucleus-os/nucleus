@@ -38,7 +38,7 @@ func Probe(name string, web webframework.Modules) task.Task {
 	}
 	files := []string{fixture + source, fixture + "run.mjs"}
 	if name != Control {
-		needs = []string{webcompiler.Name, websdk.Threaded}
+		needs = []string{webcompiler.Name, websdk.Name}
 		if name == Snapshot {
 			files = append(files, fixture+"Snapshot.swift")
 		} else {
@@ -76,12 +76,12 @@ func Probe(name string, web webframework.Modules) task.Task {
 				if err = w.Mount(webcompiler.Name, webcompiler.Mount); err != nil {
 					return nil, err
 				}
-				if err = w.Mount(websdk.Threaded, "/sdk"); err != nil {
+				if err = w.Mount(websdk.Name, "/sdk"); err != nil {
 					return nil, err
 				}
 				// Declare the actual runtime ABI. A Synchronization module alone
 				// also exists in the single-threaded portable Swift SDK.
-				flags := slices.Concat(webframework.Flags("/sdk"), webframework.PthreadFlags(), []string{"-I", "/work"})
+				flags := slices.Concat(webframework.Flags("/sdk"), []string{"-I", "/work"})
 				for _, module := range modules {
 					sources, err := web.Sources(env.Workspace, module)
 					if err != nil {

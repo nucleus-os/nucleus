@@ -43,13 +43,14 @@ public struct GPUViewSize: Sendable, Equatable, Hashable {
 }
 
 /// Draws one kind of content. `GPUView`'s `prepare` creates it on a worker.
-/// Then only its view uses it, on the UI actor. A final class is simplest, and
+/// On the Web the render worker owns it and takes Sendable content. On
+/// native hosts drawing uses the UI actor. A final class is simplest, and
 /// needs no `Sendable`. A struct that holds pipelines or buffers is
 /// `~Copyable`, as they are, and its initializer must create everything that
 /// can throw before it sets a stored property.
 public protocol GPUViewRenderer: ~Copyable {
     /// The values one frame needs, taken on the UI actor.
-    #if NUCLEUS_WASM_PTHREADS
+    #if arch(wasm32)
     associatedtype Content: Sendable
     #else
     associatedtype Content
@@ -128,9 +129,12 @@ public final class GPUView<Renderer: GPUViewRenderer & ~Copyable>: View, ~Sendab
             host: { [weak viewport] in viewport?.gpuViewHost ?? .empty },
             prepare: { [weak self, weak viewport] target in
                 self?.observeDevice()
-                #if NUCLEUS_WASM_PTHREADS
+                #if arch(wasm32)
                 return DeviceViewSession(
-                    target: target, shaders: shaders, prepare: prepare, viewport: viewport)
+                    target: target, shaders: shaders, prepare: prepare, viewport: viewport
+                ) { [weak self] session, content, result in
+                    self?.lifecycle.completed(session, content: content, result: result)
+                }
                 #else
                 let prepared = try await prepareGPUView(
                     target: target, shaders: shaders, prepare: prepare)

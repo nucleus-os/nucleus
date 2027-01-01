@@ -19,6 +19,34 @@ private struct Revision: Sendable {
 }
 
 private let pending = Lock<Revision?>(nil)
+private struct Delivery: Sendable {
+    let id: UInt64
+    let generation: UInt64
+    var result: Result<Void, any Error>
+}
+private let delivered = Lock<[Delivery]>([])
+
+// A matching completion owns the publication credit. The worker has
+// finished with both slots before the document calls a view's code.
+@MainActor
+func finishImages(_ ticket: UInt64, accepted: Bool) {
+    if !accepted {
+        pending.withLock { slot in
+            if slot?.ticket == ticket { slot = nil }
+        }
+    }
+    let results = delivered.withLock { slot in
+        defer { slot = [] }
+        return slot
+    }
+    guard accepted else { return }
+    for item in results {
+        guard let lent = externalImages.frames[item.id], lent.generation == item.generation else {
+            continue
+        }
+        lent.frame.completed(item.result)
+    }
+}
 
 @MainActor
 func publishWorkerFrame(
@@ -41,7 +69,7 @@ func publishWorkerFrame(
 private final class WorkerRenderer {
     struct Producer {
         let factory: WebImageFactory
-        let owner: AnyObject
+        var owner: AnyObject?
         var generation: UInt64?
         var image: WebGPUImage?
     }
@@ -50,34 +78,84 @@ private final class WorkerRenderer {
     var producers: [UInt64: Producer] = [:]
     private var moving: Revision?
     private var nextEnd: UInt64?
+    private var deliveries: [Delivery] = []
 
-    private func prepareImages(_ frame: Revision) throws -> Bool {
+    private enum Preparation { case ready, validating, failed }
+
+    private func prepareImages(_ frame: Revision) -> Preparation {
         producers = producers.filter { frame.images[$0.key]?.frame.factory === $0.value.factory }
         for (id, request) in frame.images {
             let factory = request.frame.factory
-            if producers[id] == nil {
-                guard let handle = webDevice() else { return false }
-                let owner = try factory.create(OpaquePointer(handle))
-                producers[id] = Producer(factory: factory, owner: owner)
+            var producer = producers[id] ?? Producer(factory: factory)
+            guard producer.generation != request.generation else { continue }
+            let result: Result<Void, any Error>
+            do {
+                let owner: AnyObject
+                if let existing = producer.owner {
+                    owner = existing
+                } else {
+                    guard let handle = webDevice() else { return .failed }
+                    owner = try factory.create(OpaquePointer(handle))
+                    producer.owner = owner
+                }
+                // Never bind a pipeline while the browser is still checking
+                // its shader modules. Yield the worker turn before drawing.
+                guard try factory.validated(owner) else {
+                    producers[id] = producer
+                    return .validating
+                }
+                producer.image = WebGPUImage(borrowing: try request.frame.draw(owner))
+                result = .success(())
+            } catch {
+                // A refused producer leaves transparent pixels. Keep the
+                // rest of the window drawable while the UI handles retry.
+                guard let handle = webDevice() else { return .failed }
+                producer.image = WebGPUImage(
+                    .init(
+                        width: Int32(request.frame.width), height: Int32(request.frame.height),
+                        range: .standard), on: OpaquePointer(handle))
+                result = .failure(error)
             }
-            guard var producer = producers[id], producer.generation != request.generation else {
-                continue
-            }
-            producer.image = WebGPUImage(borrowing: try request.frame.draw(producer.owner))
+            deliveries.append(Delivery(id: id, generation: request.generation, result: result))
             producer.generation = request.generation
             producers[id] = producer
         }
+        return .ready
+    }
+
+    // Called after the queue fence. WebGPU reports drawing errors
+    // asynchronously, on this worker's event loop.
+    func finish() -> Bool {
+        guard !deliveries.isEmpty else { return true }
+        for index in deliveries.indices {
+            guard case .success = deliveries[index].result,
+                let producer = producers[deliveries[index].id], let owner = producer.owner
+            else { continue }
+            do {
+                guard try producer.factory.validated(owner) else { return false }
+            } catch {
+                deliveries[index].result = .failure(error)
+            }
+        }
+        delivered.withLock { $0 = deliveries }
+        deliveries = []
         return true
     }
 
     // Each sample starts at the original publication. Integrating a delta
     // from the previous callback would accumulate drift on missed turns.
     // Only an adopted revision may change producers or borrow new images.
-    func draw(_ incoming: Revision?, at time: UInt64) throws -> Int32 {
+    func draw(_ incoming: Revision?, at time: UInt64) -> Int32 {
         guard let frame = incoming ?? moving else { return -1 }
         moving = nil
         if incoming != nil {
-            guard try prepareImages(frame) else { return WindowRenderer.Outcome.failed.rawValue }
+            switch prepareImages(frame) {
+            case .ready: break
+            case .failed: return WindowRenderer.Outcome.failed.rawValue
+            case .validating:
+                pending.withLock { $0 = frame }
+                return 8
+            }
             nextEnd = frame.nextEnd
         }
         let sample = frame.publication.sampled(at: time)
@@ -125,11 +203,12 @@ func drawRevision(_ handle: UnsafeMutableRawPointer, _ ticket: UInt64, _ millise
         guard frame != nil else { return -1 }
     }
     let renderer = Unmanaged<WorkerRenderer>.fromOpaque(handle).takeUnretainedValue()
-    do {
-        return try renderer.draw(frame, at: UInt64(milliseconds * 1_000_000))
-    } catch {
-        return WindowRenderer.Outcome.failed.rawValue
-    }
+    return renderer.draw(frame, at: UInt64(milliseconds * 1_000_000))
+}
+
+@c(finishRevision)
+func finishRevision(_ handle: UnsafeMutableRawPointer) -> Bool {
+    Unmanaged<WorkerRenderer>.fromOpaque(handle).takeUnretainedValue().finish()
 }
 
 @c(closeRenderer)

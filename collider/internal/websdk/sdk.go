@@ -18,7 +18,6 @@ import (
 
 const (
 	Name        = "web.swift-sdk"
-	Threaded    = "web.threads.runtime"
 	observation = "platforms/web/patches/observation-pthreads.patch"
 	Development = "85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f"
 	processing  = "86d0b57972ffe10fae19f82005181c90d3ff580d"
@@ -29,26 +28,24 @@ var (
 	stringsSource = webcompiler.Input{URL: "https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/" + processing, SHA256: "290887468586c8edc417a4242432e53b285012bc19a46d95bdb1d22d84250682"}
 )
 
-func Task(name string) task.Task {
+func Task() task.Task {
 	// LLVM 22 is the cross-build's own, a tree no native task reads.
 	return linuxroot.WebRuntime.Reads(task.Task{
-		Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+		Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
 		Needs: []string{webcompiler.Name}, Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(webcompiler.Name, "tree")
-			in := identity.Inputs{Consumed: map[string]string{webcompiler.Name + ":tree": digest}, Arguments: []string{name, Sources.SHA256, stringsSource.SHA256, webcompiler.Emscripten.SHA256}}
-			if err == nil && name == Threaded {
+			in := identity.Inputs{Consumed: map[string]string{webcompiler.Name + ":tree": digest}, Arguments: []string{Sources.SHA256, stringsSource.SHA256, webcompiler.Emscripten.SHA256}}
+			if err == nil {
 				in.Sources, err = identity.GitSources(ctx, env.Workspace, []string{observation})
 			}
 			return in, err
 		},
-		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			return build(ctx, env, dir, name)
-		},
+		Run: build,
 	})
 }
 
-func build(ctx context.Context, env *task.Env, dir, name string) (map[string]string, error) {
+func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 	const d = "/work"
 	bin := webcompiler.Mount + "/usr/bin"
 	sys := d + "/install/emscripten/cache/sysroot"
@@ -62,7 +59,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	install, err := webcompiler.Install(ctx, env, root, name)
+	install, err := webcompiler.Install(ctx, env, root, Name)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +71,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 	}
 	var actions []task.Action
 	step := func(label, class, tool string, args ...string) {
-		action := task.Action{Name: name + "." + label, Class: class, Command: process.Command{
+		action := task.Action{Name: Name + "." + label, Class: class, Command: process.Command{
 			Path: tool, Args: args, Dir: d, Isolated: true, Root: root,
 			Env: []string{"PATH=/usr/bin", "HOME=/tmp", "LC_ALL=C", "SOURCE_DATE_EPOCH=0"},
 		}}
@@ -93,17 +90,12 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		root = root.With(process.Bind{Source: file, Target: path})
 		step(fmt.Sprintf("extract%d", i), task.Acquire, "/usr/bin/tar", "-xf", path)
 	}
-	threading, single := "none", "ON"
-	swiftFlags, cFlags := "-Xfrontend;-internalize-at-link", "-isystem;"+sys+"/include/compat"
-	if name == Threaded {
-		// The pinned wasm32 Observation uses empty lock operations. Build
-		// its registrar on the same libc and pthread ABI as the application.
-		root = root.With(process.Bind{Source: filepath.Join(env.Workspace, observation), Target: "/observation.patch"})
-		step("observation", task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-d", "swift-"+Development, "-p1", "-i", "/observation.patch")
-		threading, single = "pthreads", "OFF"
-		swiftFlags += ";-Xcc;-pthread;-Xcc;-matomics;-Xcc;-mbulk-memory"
-		cFlags += ";-pthread"
-	}
+	// The pinned wasm32 Observation uses empty lock operations. Build
+	// its registrar on the same libc and pthread ABI as the application.
+	root = root.With(process.Bind{Source: filepath.Join(env.Workspace, observation), Target: "/observation.patch"})
+	step("observation", task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-d", "swift-"+Development, "-p1", "-i", "/observation.patch")
+	swiftFlags := "-Xfrontend;-internalize-at-link;-Xcc;-pthread;-Xcc;-matomics;-Xcc;-mbulk-memory"
+	cFlags := "-isystem;" + sys + "/include/compat;-pthread"
 	step("configure", task.Generate, "/usr/bin/cmake", "-G", "Ninja", "-S", "swift-"+Development, "-B", "stdlib",
 		"-DSWIFT_STDLIB_EXTRA_SWIFT_COMPILE_FLAGS="+swiftFlags, "-DSWIFT_ENABLE_SYNCHRONIZATION=ON",
 		"-DZLIB_LIBRARY=/usr/lib/x86_64-linux-gnu/libz.so", "-DZLIB_INCLUDE_DIR=/usr/include",
@@ -113,7 +105,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		"-DCMAKE_AR="+bin+"/llvm-ar", "-DCMAKE_RANLIB="+bin+"/llvm-ranlib",
 		"-DSWIFT_NATIVE_CLANG_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_LLVM_TOOLS_PATH="+bin, "-DSWIFT_NATIVE_SWIFT_TOOLS_PATH="+bin,
 		"-DSWIFT_EMSCRIPTEN_SYSROOT_PATH="+sys, "-DSWIFT_PRIMARY_VARIANT_SDK=EMSCRIPTEN", "-DSWIFT_PRIMARY_VARIANT_ARCH=wasm32",
-		"-DSWIFT_SDKS=EMSCRIPTEN", "-DSWIFT_THREADING_PACKAGE="+threading, "-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY="+single,
+		"-DSWIFT_SDKS=EMSCRIPTEN", "-DSWIFT_THREADING_PACKAGE=pthreads", "-DSWIFT_STDLIB_SINGLE_THREADED_CONCURRENCY=OFF",
 		"-DSWIFT_STDLIB_EXTRA_C_COMPILE_FLAGS="+cFlags,
 		"-DSWIFT_STDLIB_BUILD_TYPE=Release", "-DBOOTSTRAPPING_MODE=CROSSCOMPILE", "-DSWIFT_BUILD_RUNTIME_WITH_HOST_COMPILER=OFF",
 		"-DCMAKE_C_COMPILER_WORKS=ON", "-DCMAKE_CXX_COMPILER_WORKS=ON", "-DCMAKE_Swift_COMPILER_WORKS=ON", "-DLLVM_COMPILER_CHECKED=ON",

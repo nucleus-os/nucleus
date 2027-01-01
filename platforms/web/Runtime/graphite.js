@@ -18,13 +18,6 @@ function beginDrawing(app) {
         throw Error("Graphite initialization failed")
 }
 
-export async function startGraphite(module, device, fail, options = {}) {
-    const create = typeof module === "function" ? module : (await import(module)).default
-    const app = await create({ ...options, preinitializedWebGPUDevice: device, onAbort: fail })
-    beginDrawing(app)
-    return app
-}
-
 // The application calls `acquire` for the texture it draws a frame into, during
 // `draw` alone. The submitted commands hold references of their own.
 export function drawInto(app, acquire, draw) {

@@ -290,8 +290,24 @@ package final class GPUViewLifecycle<Session: GPUViewSession, Target: Equatable>
             return fail(error)
         }
         pending = nil
+        #if !arch(wasm32)
         didSubmit?(content)
+        #endif
     }
+
+    #if arch(wasm32)
+    // The browser host accepts a drawing request before the render worker
+    // can validate shaders. Ignore results from an abandoned device or view.
+    package func completed(
+        _ sender: Session, content: Session.Content, result: Result<Void, any Error>
+    ) {
+        guard session === sender, !hostMayDiffer else { return }
+        switch result {
+        case .success: didSubmit?(content)
+        case .failure(let error): fail(error)
+        }
+    }
+    #endif
 
     private func advance(size: ExternalImageView.PixelSize, at time: FrameTime) {
         let now = time.targetPresentationNanoseconds

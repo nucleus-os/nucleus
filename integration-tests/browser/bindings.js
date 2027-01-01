@@ -1,90 +1,38 @@
 // What the checks need from the page: the canvas's pixels, when frames stop,
-// how long the page was ever blocked, which shaders drew, and ways to resize
+// whether the page makes progress, which shaders drew, and ways to resize
 // the canvas and to lose the GPU device.
 export function bind(signal) {
     const canvas = () => document.querySelector("canvas")
-    let last, device, frames = 0
-
-    // Replace a method for as long as the page runs.
-    function intercept(type, name, make) {
-        const original = type.prototype[name]
-        type.prototype[name] = make(original)
-        signal.addEventListener("abort", () => { type.prototype[name] = original }, { once: true })
+    const channel = globalThis.browserChannel
+    const drawn = new Set(), pending = new Map()
+    let next = 0, frames = 0
+    channel.onmessage = ({ data }) => {
+        if (data.frame) return ++frames
+        if (data.shader) return drawn.add(data.shader)
+        const request = pending.get(data.id)
+        pending.delete(data.id)
+        if (data.error) request.reject(Error(data.error))
+        else request.resolve(data.image)
     }
-
-    // The browser expires the canvas texture after the frame, so keep a copy.
-    intercept(GPUCanvasContext, "getCurrentTexture", current => function () {
-        const texture = current.call(this)
-        if (this.canvas !== canvas()) return texture
-        device = this.getConfiguration().device
-        frames++
-        const owner = device
-        queueMicrotask(() => {
-            const { width, height, format } = texture
-            if (!last || last.owner !== owner || last.copy.width !== width || last.copy.height !== height) {
-                last = {
-                    owner,
-                    copy: owner.createTexture({
-                        size: [width, height], format,
-                        usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
-                    }),
-                }
-            }
-            const encoder = owner.createCommandEncoder()
-            encoder.copyTextureToTexture({ texture }, { texture: last.copy }, [width, height])
-            owner.queue.submit([encoder.finish()])
-        })
-        return texture
-    })
-
-    const shaders = new WeakMap(), drawn = new Set()
-    intercept(GPUDevice, "createRenderPipeline", create => function (descriptor) {
-        const pipeline = create.call(this, descriptor)
-        shaders.set(pipeline, descriptor.fragment?.entryPoint)
-        return pipeline
-    })
-    intercept(GPUDevice, "createRenderPipelineAsync", create => async function (descriptor) {
-        const pipeline = await create.call(this, descriptor)
-        shaders.set(pipeline, descriptor.fragment?.entryPoint)
-        return pipeline
-    })
-    intercept(GPURenderPassEncoder, "setPipeline", set => function (pipeline) {
-        drawn.add(shaders.get(pipeline))
-        return set.call(this, pipeline)
-    })
-
-    // The pixels of a part of the last frame, without padding.
-    async function read(x, y, width, height) {
-        const { owner, copy } = last
-        const bytesPerRow = Math.ceil(width / 64) * 256
-        const buffer = owner.createBuffer({
-            size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-        })
-        const encoder = owner.createCommandEncoder()
-        encoder.copyTextureToBuffer(
-            { texture: copy, origin: [x, y] }, { buffer, bytesPerRow }, [width, height])
-        owner.queue.submit([encoder.finish()])
-        await buffer.mapAsync(GPUMapMode.READ)
-        const mapped = new Uint8Array(buffer.getMappedRange())
-        const data = new Uint8Array(width * height * 4)
-        for (let row = 0; row < height; row++)
-            data.set(mapped.subarray(row * bytesPerRow, row * bytesPerRow + width * 4), row * width * 4)
-        buffer.destroy()
-        return { width, height, data }
+    function read(rect) {
+        const id = ++next
+        const request = Promise.withResolvers()
+        pending.set(id, request)
+        channel.postMessage({ id, rect })
+        return request.promise
     }
-
+    signal.addEventListener("abort", () => channel.close(), { once: true })
     const images = []
     globalThis.browserCheck = {
         sleep: time => new Promise(resolve => setTimeout(resolve, time)),
         frames: () => frames,
         async pixel(x, y) {
-            const scale = last.copy.width / canvas().clientWidth
-            const { data } = await read(Math.floor(x * scale), Math.floor(y * scale), 1, 1)
+            const { data } = await read({ x, y, width: canvas().clientWidth })
             return Array.from(data)
         },
         // Keep the whole of the last frame, to compare another with.
         async keep() {
-            images.push(await read(0, 0, last.copy.width, last.copy.height))
+            images.push(await read())
             return images.length - 1
         },
         // In how many pixels two of those differ, by how much and where.
@@ -108,25 +56,21 @@ export function bind(signal) {
         },
         // The fragment shaders that drew, by the names of their entry points.
         shaders: () => Array.from(drawn).filter(Boolean),
-        // The longest the page went without running its event loop.
+        // Count independent document turns with new worker submissions.
         watch() {
-            let longest = 0, previous = performance.now(), running = true
-            const channel = new MessageChannel()
-            channel.port1.onmessage = () => {
-                const now = performance.now()
-                longest = Math.max(longest, now - previous)
-                previous = now
-                if (running) channel.port2.postMessage(0)
-            }
-            channel.port2.postMessage(0)
-            return () => { running = false; return longest }
+            let previous = frames, advances = 0
+            const timer = setInterval(() => {
+                if (previous !== frames) advances++
+                previous = frames
+            }, 0)
+            return () => { clearInterval(timer); return advances }
         },
         // Give the canvas a size in points, or nothing to have it fill the page.
         resize(width, height) {
             canvas().style.width = width ? width + "px" : ""
             canvas().style.height = height ? height + "px" : ""
         },
-        loseDevice() { device.destroy() },
+        loseDevice() { channel.postMessage({ lose: true }) },
         finish(failures) { globalThis.nucleusReport(failures) },
     }
 }

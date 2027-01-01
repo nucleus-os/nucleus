@@ -9,7 +9,7 @@ const checkScript = `// Loaded only by the loopback check. A headless compositor
     const capture = document.currentScript.hasAttribute("data-capture")
     const status = document.querySelector("aside")
     const main = document.querySelector("main")
-    let sent = false, image
+    let sent = false, captured = !capture, visible = false
     function send(type, body) {
         if (sent) return
         sent = true
@@ -21,22 +21,54 @@ const checkScript = `// Loaded only by the loopback check. A headless compositor
     window.addEventListener("error", event => fail(event.message || "Script failed to load"))
     window.addEventListener("unhandledrejection", event => fail(event.reason))
 
-    if (capture && globalThis.GPUCanvasContext) {
+    function finish() {
+        if (!visible || !captured) return
+        if (capture) send("image/png", captured)
+        else send("application/octet-stream", "")
+    }
+    if (capture) {
+        const name = crypto.randomUUID()
+        const channel = new BroadcastChannel(name)
+        channel.onmessage = ({ data }) => {
+            if (data.error) return fail(data.error)
+            captured = data
+            channel.close()
+            finish()
+        }
+        // Install the probe in the disposable worker only. The SDK has no
+        // screenshot API or document access to WebGPU objects.
+        const create = URL.createObjectURL
+        URL.createObjectURL = function (blob) {
+            if (blob.type.includes("javascript")) {
+                const prefix = "(" + observe + ")(" + JSON.stringify(name) + "," + snapshot + ");\n"
+                blob = new Blob([prefix, blob], { type: blob.type })
+            }
+            return create.call(URL, blob)
+        }
+    }
+
+    function observe(name, snapshot) {
+        const channel = new BroadcastChannel(name)
         const proto = GPUCanvasContext.prototype
         const current = proto.getCurrentTexture
+        const request = self.requestAnimationFrame.bind(self)
+        let copy
         proto.getCurrentTexture = function () {
             const texture = current.call(this)
-            if (this.canvas !== document.querySelector("canvas")) return texture
             const { device } = this.getConfiguration()
-            // The SDK submits synchronously after acquiring its RGBA8 target.
-            // Queue the readback before the browser expires that target.
-            queueMicrotask(() => {
-                if (sent || image) return
-                image = snapshot(device, texture)
-                image.catch(fail)
-            })
+            copy = () => snapshot(device, texture)
             return texture
         }
+        // Submit the copy before returning from the worker callback.
+        self.requestAnimationFrame = callback => request(time => {
+            callback(time)
+            if (!copy) return
+            proto.getCurrentTexture = current
+            self.requestAnimationFrame = request
+            copy().then(blob => channel.postMessage(blob),
+                error => channel.postMessage({ error: String(error) }))
+            copy = null
+        })
     }
 
     async function snapshot(device, texture) {
@@ -68,13 +100,15 @@ const checkScript = `// Loaded only by the loopback check. A headless compositor
     }
 
     // The SDK reveals the semantic root only after the first GPU fence.
-    const observer = new MutationObserver(async () => {
-        if (!status.hidden) return fail(status.textContent)
+    const observer = new MutationObserver(() => {
+        if (!status.hidden) {
+            if (!status.textContent.startsWith("Preparing")) fail(status.textContent)
+            return
+        }
         if (main.hidden) return
         observer.disconnect()
-        if (!capture) return send("application/octet-stream", "")
-        if (!image) return fail("No WebGPU canvas was submitted")
-        try { send("image/png", await image) } catch (error) { fail(error) }
+        visible = true
+        finish()
     })
     observer.observe(status, { attributes: true, childList: true, subtree: true })
     observer.observe(main, { attributes: true, attributeFilter: ["hidden"] })

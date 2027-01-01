@@ -1,4 +1,4 @@
-#if NUCLEUS_WASM_PTHREADS
+#if arch(wasm32)
 internal import GPUViewLifecycle
 internal import NucleusGPU
 internal import NucleusUI
@@ -36,6 +36,12 @@ private final class WorkerRenderer<Renderer: GPUViewRenderer & ~Copyable> {
         self.device = device
     }
 
+    func validated() throws -> Bool {
+        guard device.validationComplete else { return false }
+        try device.checkHealth()
+        return true
+    }
+
     // The browser returns the only submission credit after the queue fence.
     func draw(_ content: Renderer.Content, size: GPUViewSize) throws -> OpaquePointer {
         try device.checkHealth()
@@ -61,6 +67,7 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
         init(_ size: GPUViewSize) { self.size = size }
     }
 
+    private let completed: (DeviceViewSession, Renderer.Content, Result<Void, any Error>) -> Void
     private let factory: WebImageFactory
     private let target: GPUViewTarget
     private weak var viewport: ExternalImageView?
@@ -68,13 +75,22 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
     init(
         target: GPUViewTarget, shaders: GPUViewShaders,
         prepare: @escaping @Sendable (inout sending GPUViewDevice) throws -> sending Renderer,
-        viewport: ExternalImageView?
+        viewport: ExternalImageView?,
+        completed: @escaping (DeviceViewSession, Renderer.Content, Result<Void, any Error>) -> Void
     ) {
+        self.completed = completed
         self.target = target
         self.viewport = viewport
-        factory = WebImageFactory { handle in
-            try WorkerRenderer<Renderer>(handle: handle, shaders: shaders, prepare: prepare)
-        }
+        factory = WebImageFactory(
+            create: { handle in
+                try WorkerRenderer<Renderer>(handle: handle, shaders: shaders, prepare: prepare)
+            },
+            validated: {
+                guard let owner = $0 as? WorkerRenderer<Renderer> else {
+                    throw GPUError.invalidResource
+                }
+                return try owner.validated()
+            })
     }
 
     func checkDevice() throws {
@@ -87,7 +103,13 @@ final class DeviceViewSession<Renderer: GPUViewRenderer & ~Copyable>: GPUViewSes
 
     func draw(_ content: Renderer.Content, into image: Image) {
         let size = image.size
-        image.frame = WebImageFrame(width: size.width, height: size.height, factory: factory) {
+        image.frame = WebImageFrame(
+            width: size.width, height: size.height, factory: factory,
+            completed: { [weak self] result in
+                guard let self else { return }
+                completed(self, content, result)
+            }
+        ) {
             guard let owner = $0 as? WorkerRenderer<Renderer> else {
                 throw GPUError.invalidResource
             }

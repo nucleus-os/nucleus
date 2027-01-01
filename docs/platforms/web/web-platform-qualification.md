@@ -11,7 +11,7 @@ The [worker application](#worker-application) adds a real Swift window,
 retained painting, GPUView, document events and a native pixel reference.
 Broader browser services and display timing remain unqualified.
 
-The [threaded SDK](web-render-concurrency-plan.md) is the sole application
+The [threaded SDK](#threaded-sdk-delivery) is the sole application
 target for Web Phase 6. Historical single-thread results establish the
 starting point. Serial compiler and recording fixtures below test portable
 contracts only. They supply no evidence of worker rendering or SDK delivery.
@@ -113,7 +113,7 @@ presentation timing remain unmeasured.
 
 ## Threaded rendering investigation
 
-For [Web render concurrency](web-render-concurrency-plan.md), use
+For [Web render concurrency](../../graphics/rendering-architecture.md#browser-execution), use
 the same Swift source, browser, GPU, scene, scale and input for
 controlled comparisons. Check serial preparation with deterministic
 fixtures and native references. Exercise the threaded application under
@@ -172,10 +172,9 @@ unavailable observations explicitly and name the change needed to retry.
 
 ### Threaded runtime controls
 
-Run on Linux x86_64. Today these explicitly selected Collider tasks sit
-outside hosted selection and the Web SDK dependency graph. Only the Swift
-probes add the Swift compiler and a threaded runtime built from the
-[SDK pins](../../../collider/internal/websdk/sdk.go).
+Run on Linux x86_64. Select these Collider tasks explicitly. The Swift
+probes reuse the application compiler and [pthread runtime](../../../collider/internal/websdk/sdk.go).
+The C++ control requires neither.
 
 ```sh
 collider plan web.threads.control web.threads.swift web.threads.snapshot
@@ -289,7 +288,7 @@ Use hardware WebGPU on Linux x86_64. Run the [worker check](../../../collider/in
 explicitly. It builds the pthread Skia archives with the same Emdawn port
 as the application. It reads Swift annotations from the threaded SDK and
 links the [device bridge](../../../platforms/web/Sources/WebRendering/GraphiteDevice.cpp)
-without a Swift application. The current external SDK has no worker option.
+without a Swift application. The external SDK always uses a worker.
 
 ```sh
 collider plan web.threads.graphics
@@ -300,7 +299,7 @@ Check that the hardware task executed before recording new evidence.
 Use the CLI's isolated loopback server and a disposable Chrome profile.
 The [document](../../../platforms/web/qualification/threads/graphics.js)
 transfers each unused canvas through a MessagePort to an
-[Emscripten pthread](../../../platforms/web/qualification/threads/graphics.cpp).
+[Emscripten pthread](../../../platforms/web/Sources/WebRendering/RenderThread.cpp).
 Require shared Wasm memory and cross-origin isolation on both sides.
 
 1. In a [worker animation callback](../../../platforms/web/qualification/threads/worker.js),
@@ -398,8 +397,8 @@ changes. A headless document without OS focus needs a focus event after
 changing the active element. Real activation and permission prompts,
 IME integration, browser zoom, navigation and display timing need
 separate acceptance. This check uses a single outstanding revision.
-Worker preparation failures currently fail the check. Before SDK cutover,
-deliver them to the owning GPUView's failure and retry callbacks.
+The [packaged GPUView check](#threaded-sdk-delivery) exercises preparation
+failure and retry through the owning view.
 
 ### Independent progress
 
@@ -1014,8 +1013,9 @@ The [application entry](../../../platforms/web/Package/main.js)
 starts [WebHost](../../../platforms/web/Sources/WebHost/WebAppHost.swift)
 with the JavaScriptKit runtime and a single document root. The Swift
 scene owns input and semantic state independently of the drawing device.
-The [canvas](../../../platforms/web/Runtime/canvas.js) owns surface
-replacement and the [Graphite session](../../../platforms/web/Runtime/graphite.js)
+The document transfers a fresh canvas on device replacement. The
+[worker](../../../platforms/web/Runtime/renderer.js) configures the surface
+and its [Graphite session](../../../platforms/web/Runtime/graphite.js)
 owns submission limits, asynchronous completion and device retirement.
 A late callback cannot publish into a replacement scene.
 
@@ -1052,7 +1052,7 @@ if supported APIs expose a live active range or canvas highlighting.
 ## External browser SDK
 
 Build the Web SDK on Linux x86_64 with the [browser build prerequisites](#browser-build-products).
-Protected CI builds `web.distribution` for `sdk.package.web`. At cutover
+Protected CI builds `web.distribution` for `sdk.package.web`. On ABI changes
 trace the resolved graph from this archive through every Wasm object and
 the final link. Require one pthread runtime, a matching worker bootstrap
 and no dependency on an unshared application build. Check worker asset
@@ -1094,6 +1094,92 @@ descriptor.
 Run applications directly using the [samples repository](https://github.com/nucleus-os/samples).
 That repository owns application source, SDK pins, build instructions and
 serving. Use the Nucleus CLI for preview and headless inspection.
+
+### Threaded SDK delivery
+
+Stage a single archive and its descriptor. Build the [external client](../../../integration-tests/browser/Startup/Sources/Startup/Client.swift)
+with the CLI builder, a temporary SwiftPM lock and only the descriptor
+in the SDK checkout. Run on Linux x86_64 with Chromium and WebGPU.
+
+```sh
+collider build web.distribution sdk.package.web \
+  --output web.distribution:archive=.nucleus/NucleusWeb-wasm32.tar.gz \
+  --output web.distribution:descriptor=.nucleus/NucleusWeb.json
+collider build web.threads.control web.threads.swift web.threads.snapshot \
+  web.threads.graphics web.threads.application web.threads.progress
+collider test rendering.web.linux-x86_64 gpu-view.web.linux-x86_64
+cd collider
+NUCLEUS_WEB_ARCHIVE="$PWD/../.nucleus/NucleusWeb-wasm32.tar.gz" \
+  collider --go-tool test -count=1 ./internal/nucleusrun -run '^TestThreadedDelivery$'
+```
+
+The [delivery check](../../../collider/internal/nucleusrun/webdelivery_test.go)
+passed loopback PNG capture and a nested HTTPS navigation. Trust the
+temporary server key only in the disposable browser. Check Swift
+Observation and a 64-bit atomic, one application launch, one live worker
+and shared Wasm memory. Simulate a background tab during worker startup.
+The startup deadline must stop while hidden and restart on return.
+Remove COOP and COEP separately. Both failures
+must explain isolation before launch. Supply a bad Wasm integrity digest,
+block worker construction, deny worker WebGPU and refuse context creation
+after canvas transfer in separate attempts. Each showed a diagnostic,
+left no live worker or application and succeeded once on a fresh canvas
+after clearing the fault. These are local hosting checks.
+
+Runs `20270101T011358.674Z-1102235878` and `20270101T011657.329Z-2119401786`
+built the pthread runtime with the Observation patch, libraries and
+bridges. The runtime controls passed in `20270101T012904.905Z-651492300`.
+Run `20270101T013703.843Z-675101193` staged the archive and SDK package
+and passed the graphics, application and progress controls. Archive
+SHA-256 `dd3c1b646b48a11f840703d52d95e0d7ccdb289aa91c0de2a28937d864a0296d`
+matched the descriptor. The selection checks rejected substituted bytes
+and conflicting pins. The pinned compiler warned about isolation in
+`_deinitOnExecutor` and Emscripten warned about the JavaScript cost of
+growing shared memory.
+
+Run `20270101T012155.528Z-285246982` first failed readback on an expired
+canvas texture. Copy the submitted texture inside the worker callback.
+The invalid WGSL case in `20270101T012412.254Z-1618350089` then exposed
+a bind before validation. Yield the worker until the error scopes settle
+and return the failure to the matching view. Both packaged browser suites
+passed in `20270101T013851.519Z-1273427728`, including invalid shaders,
+retry and device replacement. Use document turns between worker frames
+for headless progress checks. Keep timing on a physical display.
+
+Run `collider build web.threads.startup --output web.threads.startup:record=.nucleus/startup.json`
+separately on an active display. The [startup probe](../../../integration-tests/browser/startup.js)
+uses the same static client and measures from navigation. Run
+`20270101T013818.712Z-3547694466` used the final staged archive,
+a fresh Wayland Chrome 159.0.8154.58 profile on loopback and the
+display-connected RTX 4090 with driver 620.85.02 at 3840×2160 and
+119.98 Hz. Chrome warned about Wayland and Vulkan but acquired hardware
+WebGPU. Another browser and developer tools shared the machine. One-minute
+load was 1.88 before launch. The CPU governor was powersave. GPU clocks
+read 2535 MHz in P2 before launch. Clock locking was unverified.
+This is one observation, with no comparison threshold.
+
+| Event | ms from navigation |
+| --- | ---: |
+| Worker script prepared | 141.13 |
+| Worker entry | 152.47 |
+| Worker Wasm instance | 155.54 |
+| First canvas submission | 442.92 |
+| Queue completion | 478.79 |
+| Document revealed | 480.04 |
+
+The worker and document share the same script. Compress each original
+asset once with the browser's gzip stream after the measurement.
+
+| Asset | Bytes | Gzip bytes |
+| --- | ---: | ---: |
+| site.js | 132,261 | 42,264 |
+| app.wasm | 17,701,418 | 6,424,570 |
+
+One second after completion shared Wasm capacity including stacks was
+16,777,216 bytes. Graphite reported 598,444 budgeted context bytes and
+4,282,368 recorder bytes. These counters omit browser and GPU process
+totals. Live Wasm allocations, network latency and physical presentation
+need separate instrumentation.
 
 ### Retained controls
 

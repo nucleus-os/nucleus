@@ -23,14 +23,10 @@ import (
 )
 
 const Name = "web.javascriptkit"
-const Threaded = "web.threads.javascriptkit"
 
-func Task(name string) task.Task {
-	sdk := websdk.Name
-	if name == Threaded {
-		sdk = websdk.Threaded
-	}
-	return linuxroot.Base.Reads(task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
+func Task() task.Task {
+	const sdk = websdk.Name
+	return linuxroot.Base.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release",
 		Recipe: identity.Module + "/internal/webkitbindings", Needs: []string{sdk, webcompiler.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			compiler, err := env.Digest(webcompiler.Name, "tree")
@@ -98,10 +94,8 @@ func build(ctx context.Context, env *task.Env, dir, runtimeSDK string) (map[stri
 		"-whole-module-optimization", "-O", "-I", "bindings", "-module-alias", "WasmLibc=EmscriptenLibc",
 		"-emit-object", "-avoid-emit-module-source-info"}
 	cflags := []string{"--target=wasm32-unknown-emscripten", "--sysroot=" + sys, "-O2"}
-	if runtimeSDK == websdk.Threaded {
-		flags = append(flags, "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory")
-		cflags = append(cflags, "-pthread", "-matomics", "-mbulk-memory")
-	}
+	flags = append(flags, "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory")
+	cflags = append(cflags, "-pthread", "-matomics", "-mbulk-memory")
 	for _, name := range []string{"JavaScriptKit", "JavaScriptEventLoop"} {
 		c := "_C" + name
 		src := "Sources/" + c

@@ -3,7 +3,7 @@
 // window's device, `openDevice(for:shaders:)`, and a `GPUViewLoan` that lends
 // an image to the window, with `makeLentTexture(_:)` for the image itself.
 
-#if !NUCLEUS_WASM_PTHREADS
+#if !arch(wasm32)
 internal import GPUViewLifecycle
 internal import NucleusGPU
 internal import NucleusUI
@@ -24,10 +24,6 @@ func prepareGPUView<Renderer: ~Copyable>(
     // Building pipelines takes longest, and the view may have left by now.
     try Task.checkCancellation()
     let renderer = try prepare(&device)
-    #if arch(wasm32)
-    // The browser checks shaders and pipelines after creating them.
-    try await device.finishCreation()
-    #endif
     return PreparedGPUView(device: device, renderer: renderer)
 }
 

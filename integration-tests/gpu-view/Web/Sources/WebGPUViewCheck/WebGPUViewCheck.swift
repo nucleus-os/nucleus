@@ -140,8 +140,8 @@ private final class Checks {
         test.supply = { count in GPUViewUpdate(.busy, continues: count < 12) }
         test.view.setNeedsDraw()
         await settle(test)
-        let longest = stop().number ?? .infinity
-        expect(longest < 100, "the page stood still for \(longest) ms")
+        let advances = stop().number ?? 0
+        expect(advances > 1, "no independent document turns between GPU frames")
         expect(test.submitted.last == .busy, "the last frame never drew")
         await expectPixel(20, 20, [255, 255, 255, 255])
         end(test)
@@ -225,6 +225,7 @@ private final class Checks {
 
     private func begin(_ name: String, shaders: GPUViewShaders = FillRenderer.shaders) -> ViewTest {
         check = name
+        print("Checking GPUView \(name)")
         let test = root.uiContext.construct { ViewTest(shaders: shaders) }
         test.view.frame = Rect(x: 10, y: 10, width: 60, height: 60)
         root.addSubview(test.view)

@@ -30,12 +30,15 @@ func frameworkObjects(names []string) []string {
 	return objects
 }
 
-func (a application) link(environment, fontPath, output string) []string {
+func (a application) link(fontPath, output string) []string {
 	const render = "/repo/" + rendering
 	bridge := "/repo/" + webrender.Bridge(a.Modules)
 	const runtime = "/sdk/emscripten"
-	flags := append(webrender.GraphiteFlags(render), render+"WebGraphite.cpp", "-I/skia/third_party/libpng",
-		"--embed-file", "/skia/resources/fonts/Roboto-Regular.ttf@/font.ttf", "-sENVIRONMENT="+environment)
+	flags := append(webrender.GraphiteFlags(render), render+"WebGraphite.cpp", render+"RenderThread.cpp", "-I/skia/third_party/libpng",
+		"--embed-file", "/skia/resources/fonts/Roboto-Regular.ttf@/font.ttf", "-sENVIRONMENT=web,worker",
+		"-pthread", "-g2", "-Wl,--export-memory", "-sPTHREAD_POOL_SIZE=1", "-sALLOW_BLOCKING_ON_MAIN_THREAD=0",
+		"-sDYNAMIC_EXECUTION=0", "-Wl,--export=openRenderer", "-Wl,--export=drawRevision", "-Wl,--export=finishRevision",
+		"-Wl,--export=closeRenderer", "-Wl,--export=submittedUIFrame", "-Wl,--export=completeUIFrame")
 	flags = append(flags, "/skia/out/libskparagraph.a", "-lswift_RegexParser", "-lswiftObservation", "-lswiftSynchronization")
 	for _, obj := range strings.Fields("TextBackend TextRegistry skia_text_backend TextRenderingBridge") {
 		flags = append(flags, "/render/"+obj+".o")

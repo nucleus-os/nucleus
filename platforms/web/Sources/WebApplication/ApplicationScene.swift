@@ -16,11 +16,7 @@ private final class ApplicationScene {
     let store: RetainedTreeStore
     let scene: WindowScene
     let window: Window
-    #if NUCLEUS_WASM_PTHREADS
     var submitted: UInt64?
-    #else
-    let renderer = WindowRenderer()
-    #endif
 
     init() throws {
         guard let application, application.ready, let active = application.scene,
@@ -45,18 +41,13 @@ private final class ApplicationScene {
                     windowOriginInSurface: .zero, surfaceOriginInOutput: .zero,
                     backingScaleFactor: BackingScaleFactor(Float(size.fractionalScale)))))
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
-        #if NUCLEUS_WASM_PTHREADS
         // The publisher starts and retires animations. The drawing owner
         // samples the intervening frames without reentering the UI.
         store.prepareFrame(atPresentationNs: time)
-        #else
-        if store.evaluateAnimations(atPresentationNs: time) { scene.uiContext.requestFrame() }
-        #endif
         guard
             let publication = store.publishScene(
                 rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
         else { preconditionFailure("Another publisher consumed the browser frame credit") }
-        #if NUCLEUS_WASM_PTHREADS
         let outcome = publishWorkerFrame(
             publication, ticket: ticket + 1, size: size, isOwed: isOwed,
             resources: store.resourceHost, images: externalImages,
@@ -65,13 +56,6 @@ private final class ApplicationScene {
             ticket += 1
             submitted = store.revision
         }
-        #else
-        let outcome = renderer.draw(
-            size, isOwed: isOwed, publication: publication, resources: store.resourceHost,
-            generations: externalImages.generations, next: externalImages.nextGeneration,
-            image: externalImages.image)
-        if outcome.rawValue >= 0, renderer.shows(store.revision) { store.markPresented() }
-        #endif
         if outcome.rawValue >= 0 { application?.publish() }
         return outcome
     }
@@ -79,7 +63,6 @@ private final class ApplicationScene {
 
 @MainActor private var host: ApplicationScene?
 
-#if NUCLEUS_WASM_PTHREADS
 // A surface can change without changing the scene revision. Number the
 // handoffs independently, across replacement windows as well as canvases.
 @MainActor private var ticket: UInt64 = 0
@@ -95,30 +78,21 @@ func completeUIFrame(_ completed: UInt64, _ accepted: Bool) -> Bool {
     if accepted && submitted == host.store.revision { host.store.markPresented() }
     host.submitted = nil
     _ = host.store.reclaimSnapshots()
+    finishImages(completed, accepted: accepted)
     return true
 }
-#endif
 
 // Before the first frame there are no outstanding leases. Later frames
 // use a single synchronous publisher between this check and uiFrame.
 @MainActor @c(prepareUIFrame)
 public func prepareUIFrame() -> Bool {
     guard let host else { return true }
-    #if NUCLEUS_WASM_PTHREADS
     guard host.submitted == nil else { return false }
-    #endif
-    if host.store.canPublish() { return true }
-    #if !NUCLEUS_WASM_PTHREADS
-    if host.store.snapshotUsage.pending == 0 { host.renderer.dropBaseline() }
-    #endif
-    return false
+    return host.store.canPublish()
 }
 
 @MainActor @c(releaseWebImages)
 public func releaseWebImages() {
-    #if !NUCLEUS_WASM_PTHREADS
-    host?.renderer.deviceWasLost()
-    #endif
     externalImages.deviceWasLost()
 }
 

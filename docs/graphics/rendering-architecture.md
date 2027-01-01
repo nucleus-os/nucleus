@@ -573,13 +573,25 @@ capabilities clearly. Keep presentation policy with each host.
 
 ### Browser execution
 
-Today the Swift Wasm host samples, prepares, records and submits inside
-a document callback. The [required worker migration](../platforms/web/web-render-concurrency-plan.md)
-moves that work to the dedicated render worker. The document owns input,
-layout and scene mutation. Publish immutable revisions through bounded
-shared storage and return capacity asynchronously. Only the worker owns
-the transferred canvas, Graphite and WebGPU objects. It samples published
-animations on its own callbacks, even when a UI turn runs long.
+The [Web SDK](../platforms/web/web-platform-qualification.md#threaded-sdk-delivery)
+uses one execution model. A cross-origin-isolated document runs Swift UI
+with shared Wasm memory and a dedicated render pthread. Keep DOM access,
+input, user activation, accessibility, layout and scene mutation on the
+document. Publish immutable revisions through bounded shared storage
+and return capacity asynchronously. Only the worker owns the transferred
+canvas context, Graphite, Emdawn handles and WebGPU objects. It samples
+published animations on its own callbacks, even when a UI turn runs long.
+Keep pixels on the GPU between passes. Never proxy individual draw calls
+or block the document waiting for the worker.
+
+The [loader](../../platforms/web/Package/main.js) verifies the module and
+Wasm before starting the pthread. Transfer an unused canvas after device
+creation. Launch the application once the worker connects. On startup
+failure tear down the attempt, show the reason and retry with a fresh
+canvas. There is no alternate renderer. On device loss replace the
+surface and device while retaining the UI. Wait for asynchronous GPU
+validation before binding a prepared pipeline. Route a failed preparation
+to the owning GPUView so it can report the failure and retry.
 
 The [worker surface](../../platforms/web/Runtime/worker-surface.js) owns
 the transferred context. Size and visibility updates invalidate callbacks

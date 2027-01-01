@@ -56,7 +56,11 @@ func siteHandler(root *os.Root, host, script string, reports chan<- browserRepor
 			writeBrowserUsage(w, measured.Load())
 			return
 		}
-		if reports != nil && r.URL.Path == endpoint && r.Method == "POST" && r.Header.Get("Origin") == "http://"+host {
+		origin := "http://" + host
+		if r.TLS != nil {
+			origin = "https://" + host
+		}
+		if reports != nil && r.URL.Path == endpoint && r.Method == "POST" && r.Header.Get("Origin") == origin {
 			data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
 			if err == nil {
 				switch r.Header.Get("Content-Type") {
@@ -87,14 +91,23 @@ func siteHandler(root *os.Root, host, script string, reports chan<- browserRepor
 			http.Error(w, "method not allowed", 405)
 			return
 		}
-		switch r.URL.Path {
-		case "/", "/index.html":
+		// Only a document navigation may fall back to the entry page. Keep
+		// missing assets and unsafe paths as 404s, including during checks.
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		deep := filepath.IsLocal(path) && filepath.Clean(path) == strings.TrimSuffix(path, "/") &&
+			filepath.Ext(path) == "" && strings.Contains(r.Header.Get("Accept"), "text/html")
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" || deep {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("X-Frame-Options", "DENY")
-			w.Write(index)
+			page := index
+			if deep {
+				page = bytes.Replace(index, []byte(`src="./`), []byte(`src="/`), 1)
+			}
+			w.Write(page)
 			return
-		case "/check.js":
+		}
+		if r.URL.Path == "/check.js" {
 			if reports != nil {
 				w.Header().Set("Content-Type", "text/javascript")
 				io.WriteString(w, script)
@@ -209,6 +222,10 @@ func serve(ctx context.Context, site, script string, check, capture, visible boo
 			return err
 		}
 	}
+	return launchBrowser(ctx, url, measured, reports, stopped, accept)
+}
+
+func launchBrowser(ctx context.Context, url string, measured *atomic.Int64, reports <-chan browserReport, stopped <-chan error, accept func([]byte) error, extra ...string) error {
 	browser := ""
 	for _, name := range []string{"google-chrome", "chromium", "chromium-browser"} {
 		if path, err := exec.LookPath(name); err == nil {
@@ -230,7 +247,8 @@ func serve(ctx context.Context, site, script string, check, capture, visible boo
 	defer cancel()
 	args := []string{"--no-first-run", "--no-default-browser-check",
 		"--disable-background-networking", "--user-data-dir=" + profile}
-	if visible {
+	args = append(args, extra...)
+	if measured != nil {
 		// Leave compositing and WebGPU backend selection to Chrome.
 		args = append(args, "--ozone-platform=wayland", "--window-size=440,260", "--app="+url)
 	} else {

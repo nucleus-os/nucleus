@@ -153,7 +153,7 @@ verification below.
    [retained imports and recovery](desktop/compositor/compositor-hardware-qualification.md#retained-imports-and-renderer-recovery-on-2026-12-21),
    [retirement checks](graphics/swift-vulkan-qualification.md#ownership-and-retirement),
    [held-reader control](graphics/render-benchmarking.md#held-revision-publication)
-   and [Web handoff constraints](platforms/web/web-render-concurrency-plan.md#phase-2--transfer-immutable-revisions).
+   and [Web handoff constraints](platforms/web/web-platform-qualification.md#shared-snapshot-handoff).
    [Cadence across displays](desktop/compositor/compositor-hardware-qualification.md#cadence-across-displays)
    still needs displays of different refresh rates.
 8. Multi-GPU sessions are complete. Every display on the seat lights,
@@ -216,14 +216,12 @@ owning contracts change. Keep the native desktop sequence above.
    and [normal browser acceptance](platforms/web/browser-graphite-qualification.md#normal-browser-acceptance).
 5. Web Phase 5 closed with the [single-window browser host](platforms/web/web-platform-qualification.md#browser-application-host).
 6. [Web Phase 6](platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
-   is active. Replace the current single-threaded archive with one
-   cross-origin-isolated SDK using pthreads, shared Wasm memory and a
-   dedicated render worker. The [concurrency plan](platforms/web/web-render-concurrency-plan.md)
-   passed its runtime, snapshot and [worker graphics checks](platforms/web/web-platform-qualification.md#worker-graphics)
-   in Chromium. The [worker application](platforms/web/web-platform-qualification.md#worker-application)
-   passed with NucleusUI and GPUView and [kept drawing during document stalls](platforms/web/web-platform-qualification.md#independent-progress).
-   Next qualify the threaded archive. Require [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
-   and [graphics effects](graphics/ui-graphics-effects-plan.md) on that build.
+   is active. The [staged threaded SDK](platforms/web/web-platform-qualification.md#threaded-sdk-delivery)
+   passed external client, isolation, retry, rendering and GPUView checks
+   in Chromium. The [render worker](graphics/rendering-architecture.md#browser-execution)
+   [kept drawing during document stalls](platforms/web/web-platform-qualification.md#independent-progress).
+   Next verify [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
+   and [graphics effects](graphics/ui-graphics-effects-plan.md) before public delivery.
 
 ### Text interaction
 

@@ -18,26 +18,23 @@ import (
 )
 
 const Name = "web.skia"
-const Threaded = "web.threads.skia"
 const revision = "b91e0874186d8b054ec8421253908d9f8cdfc092"
 const patch = "platforms/web/patches/emdawn.patch"
 
-func Task(name string) task.Task {
-	return webtools.Reads(task.Task{Name: name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webskia", Needs: []string{webport.Name}, Outputs: []string{"tree"},
+func Task() task.Task {
+	return webtools.Reads(task.Task{Name: Name, Role: role.Linux, Target: "wasm32-unknown-emscripten", Configuration: "release", Recipe: identity.Module + "/internal/webskia", Needs: []string{webport.Name}, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(webport.Name, "tree")
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			files, err := identity.GitSources(ctx, env.Workspace, []string{patch})
-			return identity.Inputs{Arguments: []string{name, webcompiler.Emscripten.SHA256, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256}, Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
-		}, Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
-			return build(ctx, env, dir, name)
-		}})
+			return identity.Inputs{Arguments: []string{webcompiler.Emscripten.SHA256, revision, skia.LinuxGN.SHA256, skia.LinuxNinja.SHA256}, Sources: files, Consumed: map[string]string{webport.Name + ":tree": digest}}, err
+		}, Run: build})
 }
 
-func build(ctx context.Context, env *task.Env, dir, name string) (map[string]string, error) {
-	w, err := webtools.Open(ctx, env, dir, name)
+func build(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+	w, err := webtools.Open(ctx, env, dir, Name)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +70,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
  skia_use_system_libpng=false skia_use_libpng_decode=false skia_use_libpng_encode=false skia_use_libjpeg_turbo_decode=false
  skia_use_libjpeg_turbo_encode=false skia_use_libwebp_decode=false skia_use_libwebp_encode=false
  skia_use_piex=false skia_use_wuffs=false
- extra_cflags=["-sSUPPORT_LONGJMP=wasm","-I/port/webgpu/include","-I/port/webgpu_cpp/include"]`
-	if name == Threaded {
-		// Every archive linked into shared Wasm memory must allow atomics.
-		args += ` extra_cflags+=["-pthread"]`
-	}
+ extra_cflags=["-pthread","-sSUPPORT_LONGJMP=wasm","-I/port/webgpu/include","-I/port/webgpu_cpp/include"]`
 	if err := w.Run(task.Generate, "/work/skia", "/work/gn", "gen", "out", "--args="+args); err != nil {
 		return nil, err
 	}

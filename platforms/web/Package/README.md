@@ -27,10 +27,10 @@ Python 3.12 or newer is required. Run this command from the package root.
 ```sh
 swift package resolve
 nucleus build --platform web --output ./site
-python3 -m http.server 8000 --bind 127.0.0.1 --directory ./site
+nucleus run --platform web
 ```
 
-Open http://127.0.0.1:8000/ in Chrome. The output directory must be new.
+Open the printed loopback URL in Chrome. The output directory must be new.
 The first build downloads a pinned Linux Swift development compiler,
 Emscripten and esbuild into the user's cache under `nucleus-web`. Reserve space for about
 2.5 GB of downloads plus extracted tools. Each cache entry is named and
@@ -67,8 +67,12 @@ The browser slice includes JavaScriptKit for service adapters.
 Keep rendering and UI code in Swift.
 
 The preview supports retained NucleusUI drawing, browser document input,
-Swift Observation and integer atomics from Swift Synchronization on the
-single browser thread. Keep observable models on that thread. The preview
+Swift Observation and integer atomics from Swift Synchronization. Keep
+observable models and DOM access on the document thread. The render
+pthread owns WebGPU, Graphite and the transferred canvas. The browser
+requires worker WebGPU, OffscreenCanvas and shared Wasm memory.
+Supply immutable `Sendable` values as `GPUViewRenderer.Content`. Handle
+view-specific failures with `stateDidChange` and `retry()`. The preview
 excludes Swift Foundation, native system services,
 additional windows, GPU compute and GPU readback.
 Verify accessibility, editing, fonts and input behavior for each app.
@@ -78,6 +82,21 @@ No Safari, mobile or assistive-technology support is claimed.
 ## Deploy
 
 Serve the output directory under HTTPS or loopback with a trailing slash.
+Set these response headers on every application document, including
+rewritten deep links, and serve runtime assets with the same policy.
+
+```http
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+Cross-Origin-Resource-Policy: same-origin
+```
+
+Keep cross-origin isolation enabled in Permissions Policy. On nested
+routes resolve the module URL from the site's deployment root. Keep its
+integrity value intact. The CLI preview handles nested HTML navigations.
+Serve missing assets as errors. Review cross-origin embeds and sign-in
+popups under this policy.
+
 Set index.html to text/html with Cache-Control: no-cache. Serve site.js as
 text/javascript and app.wasm as application/wasm. Both live in one
 content-addressed directory suitable for Cache-Control: public, max-age=31536000,
@@ -91,6 +110,9 @@ The module includes the Wasm digest, runtime, JS bindings and text resources.
 Wasm includes Graphite, the Swift runtime and fonts. Keep them on the same
 origin. The page's CSP permits same-origin script and fetch, WebAssembly
 compilation, the hashed startup error handler and inline styles for
-semantic positioning. No cross-origin isolation, shared memory, eval,
-service worker or browser flag is required. Keep source maps, optional
-debug files and private data out of public assets.
+semantic positioning. Retain `worker-src blob:`. The document fetches
+the same module with the HTML integrity value and gives the verified
+bytes to the worker through a private blob URL. The worker inherits
+the page's isolation policy. A failed preflight leaves an accessible
+diagnostic. Retry starts a fresh worker and canvas. Keep source maps,
+optional debug files and private data out of public assets.

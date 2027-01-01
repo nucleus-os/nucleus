@@ -171,7 +171,7 @@ def build(work, options):
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", node, "/tools/node",
         "--bind", work, "/work", "--chdir", "/work", "--ro-bind", ROOT / "Shaders", "/shaders",
     ]
-    for mount in ("repo", "frameworks", "sdk", "render", "host", "kit", "objects", "port", "skia"):
+    for mount in ("repo", "frameworks", "sdk", "render", "host", "kit", "objects", "port", "skia", "runtime"):
         sandbox.extend(["--ro-bind", ROOT / mount, "/" + mount])
     for file in files:
         sandbox.extend(["--ro-bind", file.resolve(), "/client/" + str(file)])

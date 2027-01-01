@@ -212,11 +212,6 @@ public struct WebGPUDevice: RenderDevice, ~Copyable {
         if let failure = context.failure { throw .deviceUnavailable(failure) }
     }
 
-    /// Wait until the browser has checked everything created so far, and throw
-    /// what it refused. This suspends, so the page keeps running.
-    package borrowing func finishCreation() async throws {
-        let context = context
-        await context.settle()
-        try checkHealth()
-    }
+    /// Whether the worker has received the results of every error scope.
+    package var validationComplete: Bool { context.unanswered == 0 }
 }

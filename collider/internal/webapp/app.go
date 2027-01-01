@@ -41,7 +41,7 @@ type application struct {
 func (a application) sources() []string {
 	var files []string
 	for directory, names := range map[string]string{
-		assembly:                        "Launch ApplicationScene WebExternalImages",
+		assembly:                        "Launch ApplicationScene WebExternalImages WorkerRenderer",
 		rendering:                       "WebPainter WebFrameComposer WindowRenderer",
 		a.Path("Renderer") + "/render/": "PaintProducer PaintRasterizer CompiledEffects",
 	} {
@@ -62,7 +62,7 @@ func Task(m webframework.Modules) task.Task {
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			bridge := webrender.Bridge(m)
 			files := append(a.sources(), bridge+"/include", bridge+"/DrawingPriv.hpp", webrender.TextBridge(m)+"/include",
-				rendering+"GraphiteDevice.cpp", rendering+"GraphiteDevice.hpp", rendering+"WebGraphite.cpp", rendering+"WebGraphite.hpp")
+				rendering+"GraphiteDevice.cpp", rendering+"GraphiteDevice.hpp", rendering+"WebGraphite.cpp", rendering+"WebGraphite.hpp", rendering+"RenderThread.cpp")
 			files = append(files, m.Headers()...)
 			files = append(files, distributionInputs()...)
 			in, err := webframework.Inputs(ctx, env, needs, files)
@@ -95,7 +95,7 @@ func (a application) build(ctx context.Context, env *task.Env, dir string) (map[
 	if err = webrender.HeaderView(dir, sdk); err != nil {
 		return nil, err
 	}
-	if err = a.compile(ctx, env, w, webrender.Name); err != nil {
+	if err = a.compile(ctx, env, w); err != nil {
 		return nil, err
 	}
 	if err = os.Mkdir(dir+"/out", 0755); err != nil {
@@ -118,9 +118,9 @@ func (a application) hostFlags() []string {
 	return append(flags, "-I", "/render", "-Xcc", "-fmodule-map-file=/render/Text.modulemap")
 }
 
-func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace, renderer string) error {
+func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Workspace) error {
 	run := func(args []string) error { return w.Run(task.Compile, "/work", webframework.Compiler, args...) }
-	render, err := env.Tree(ctx, renderer)
+	render, err := env.Tree(ctx, webrender.Name)
 	if err != nil {
 		return err
 	}
@@ -140,10 +140,6 @@ func (a application) compile(ctx context.Context, env *task.Env, w *webtools.Wor
 		return err
 	}
 	flags := a.hostFlags()
-	if renderer == webrender.Threaded {
-		flags = append(flags, webframework.PthreadFlags()...)
-		flags = append(flags, "/repo/"+assembly+"WorkerRenderer.swift")
-	}
 	for _, file := range a.sources() {
 		flags = append(flags, "/repo/"+file)
 	}

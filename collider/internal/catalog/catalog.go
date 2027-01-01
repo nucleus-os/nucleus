@@ -219,12 +219,10 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
-		local = append(local, webskia.Task(webskia.Threaded), websdk.Task(websdk.Threaded),
-			webthreads.Probe(webthreads.Control, web), webthreads.Probe(webthreads.Swift, web),
-			webthreads.Probe(webthreads.Snapshot, web), webgraphics.Task(web),
-			webkitbindings.Task(webkitbindings.Threaded), web.Task(webframework.Threaded),
-			web.Task(webframework.WorkerHost), webrender.Task(webrender.Threaded, web))
+		local = append(local, webthreads.Probe(webthreads.Control, web), webthreads.Probe(webthreads.Swift, web),
+			webthreads.Probe(webthreads.Snapshot, web), webgraphics.Task(web))
 		local = append(local, webapp.WorkerTasks(web)...)
+		local = append(local, webcheck.Startup())
 	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {
@@ -428,10 +426,10 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			release.Package(packageOf(WindowsTarget), windowsSlice, windowsReport.Name, windowsSymbols.Name),
 			androidrelease.Package(packageOf(AndroidTarget)))
 		web := webframework.Resolve(modules.Declared())
-		tasks = append(tasks, webcompiler.Task(), websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
-			webkitbindings.Task(webkitbindings.Name), webskia.Task(webskia.Name),
+		tasks = append(tasks, webcompiler.Task(), websdk.Task(), webport.Task(), webruntime.Task(),
+			webkitbindings.Task(), webskia.Task(),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
-			webrender.Task(webrender.Name, web), webapp.Task(web), webapp.Package(packageOf(WebTarget)))
+			webrender.Task(web), webapp.Task(web), webapp.Package(packageOf(WebTarget)))
 		tasks = append(tasks, webcheck.Tasks()...)
 	}
 	for index := range tasks {
