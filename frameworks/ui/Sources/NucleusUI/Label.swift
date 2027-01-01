@@ -143,7 +143,18 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
 
     override func unstyledRecording() -> PaintRecording? {
         guard !drawsFocusRing else { return nil }
-        let drawing = paragraph(containerWidth: Double(frame.size.width))
+        // Keep the recorded destination paired with the original paragraph.
+        // Substituting the wider frame there would stretch the glyphs.
+        let width = frame.size.width
+        let drawing: LabelParagraph
+        if let held = boundedLayout, let storage = held.layout.storage,
+            let minimum = storage.minimumDrawingWidth, width >= minimum,
+            storage.isCurrent(in: uiContext.services.textSystem)
+        {
+            drawing = held
+        } else {
+            drawing = paragraph(containerWidth: width)
+        }
         if let recording = drawing.glyphs?.plainLabel(color: textColor) { return recording }
         let context = GraphicsContext(textSystem: uiContext.services.textSystem)
         drawing.draw(in: context, color: textColor)

@@ -1,6 +1,6 @@
 # Native resize plan
 
-Status: active. Phase 1 is next. Review the [native UI baseline](../README.md#native-ui)
+Status: active. Phase 2 is next. Review the [native UI baseline](../README.md#native-ui)
 after Phase 5 and before NitroUI platform Phase 2.
 
 ## Invariant
@@ -66,6 +66,13 @@ marks, fallback, emoji, alignment, text scale and wrapping. Use normal
 layout whenever the proof fails. Measure cold cost and eviction too.
 Report reuse over the full trace so restricting eligibility to a few
 widths cannot pass on a zero-miss count alone.
+
+**Result.** The [26-step replay](../frameworks/ui/native-layout-qualification.md#resize-replay)
+found zero paragraph creations between fully fitting widths on all
+three machines. Keep the proof conservative. Narrow widths still
+pay for paragraph creation. Separate shaping from line breaking and
+recording before considering another run cache. Keep the replay as
+a control through Phase 4 and measure live delivery in Phase 5.
 
 ## Phase 2 — Separate the drawing from its placement
 

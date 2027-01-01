@@ -8,6 +8,7 @@ import Testing
     final class RecordingBackend: TextLayoutBackend {
         var generation: UInt64 = 1
         var creationCount = 0
+        var minimumDrawingWidth: Double?
         var retainCount = 0
         var releaseCount = 0
         var glyphQueryCount = 0
@@ -57,7 +58,7 @@ import Testing
             scale: Float
         ) -> TextBackendLayout? {
             creationCount += 1
-            return TextBackendLayout(
+            var result = TextBackendLayout(
                 handle: TextLayoutHandle(rawValue: UInt64(creationCount)),
                 usedRect: Rect(x: 0, y: 0, width: 40, height: 10),
                 lines: [
@@ -68,6 +69,8 @@ import Testing
                     )
                 ]
             )
+            result.minimumDrawingWidth = minimumDrawingWidth
+            return result
         }
 
         func retainLayout(_ handle: TextLayoutHandle) {
@@ -153,6 +156,33 @@ import Testing
         #expect(draw(first) != refreshed)
         #expect(replacement.creationCount == 1)
         #expect(backend.releaseCount < backend.creationCount)
+    }
+
+    @Test func widthReuseIsForDrawingOnlyAndExpiresWithTheBackend() {
+        let label = Label("Value")
+        let system = label.uiContext.services.textSystem
+        let backend = RecordingBackend()
+        backend.minimumDrawingWidth = 41
+        system.installBackend(backend)
+        func draw(_ width: Double) -> PaintRecording {
+            label.frame = Rect(width: width, height: 20)
+            label.displayIfNeeded()
+            return label.cachedRecording
+        }
+        let first = draw(70)
+        #expect(draw(90) == first)
+        #expect(draw(41) == first)
+        #expect(backend.creationCount == 1)
+        _ = label.layoutBaselines(for: label.frame.size)
+        #expect(backend.creationCount == 2)
+        #expect(draw(40.99) != first)
+        #expect(backend.creationCount == 3)
+        backend.generation += 1
+        _ = draw(100)
+        #expect(backend.creationCount == 4)
+        label.fontSize += 1
+        _ = draw(101)
+        #expect(backend.creationCount == 5)
     }
 
     @Test func aWholeLabelRecordingRequiresPlainStateAndCurrentInk() {

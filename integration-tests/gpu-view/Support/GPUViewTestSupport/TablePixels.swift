@@ -67,25 +67,31 @@ package enum TablePixels {
     package static func compareText<R: GPUViewTestRenderer>(
         scale: Double, make: () throws -> R
     ) throws {
-        for repeated in [false, true] {
-            try compareText(scale: scale, repeated: repeated, make: make)
-        }
+        try compareText(scale: scale, repeated: false, make: make)
+        try compareText(scale: scale, repeated: true, make: make)
+        try compareText(scale: scale, repeated: false, resized: true, make: make)
     }
 
     private static func compareText<R: GPUViewTestRenderer>(
-        scale: Double, repeated: Bool, make: () throws -> R
+        scale: Double, repeated: Bool, resized: Bool = false, make: () throws -> R
     ) throws {
         let samples =
-            repeated
+            resized
             ? [
-                "iiiiiiiiiiiiii", "jjjjjjjjjjjj", "llllllllllllll", "oooooooooo",
-                "WWWWWW", "0000000000", "nnnnnnnnnn", "rrrrrrrrrrrrrr",
-                "mmmmmmm", "AAAAAAAAA", "iiiiiaiiiiiii", "iiiiibiiiiiii",
+                "office", "center", "trailing", "e\u{301}", "سَلَام abc",
+                "text that is long enough to truncate at both sizes", "重叠", "🙂", "A👩‍🔬B", "fj",
+                "wrapping across several words and lines", "  abc ",
             ]
-            : [
-                "0123456789", "WAVY office fi", "Italic fj", "e\u{301} a\u{308}", "سَلَام",
-                "שָׁלוֹם", "重叠", "🙂", "A👩‍🔬B", "jÁfÅ", "fꜛg", "///---",
-            ]
+            : repeated
+                ? [
+                    "iiiiiiiiiiiiii", "jjjjjjjjjjjj", "llllllllllllll", "oooooooooo",
+                    "WWWWWW", "0000000000", "nnnnnnnnnn", "rrrrrrrrrrrrrr",
+                    "mmmmmmm", "AAAAAAAAA", "iiiiiaiiiiiii", "iiiiibiiiiiii",
+                ]
+                : [
+                    "0123456789", "WAVY office fi", "Italic fj", "e\u{301} a\u{308}", "سَلَام",
+                    "שָׁלוֹם", "重叠", "🙂", "A👩‍🔬B", "jÁfÅ", "fꜛg", "///---",
+                ]
         func rendered(isolated: Bool) throws -> GPUViewTestPixels {
             let renderer = try make()
             defer { renderer.shutDown() }
@@ -104,6 +110,25 @@ package enum TablePixels {
                         label.fontSize = col == 0 ? 13 : 27
                         label.textColor = col == 0 ? Color(0.82, 0.54, 0.65, 1) : Color(1, 1, 1, 1)
                         if isolated { label.cornerRadius = 0.5 }
+                        if resized {
+                            switch row {
+                            case 1: label.alignment = .center
+                            case 2: label.alignment = .trailing
+                            case 5: label.lineBreakMode = .byTruncatingTail
+                            case 10:
+                                label.numberOfLines = 2
+                                label.lineBreakMode = .byWordWrapping
+                            default: break
+                            }
+                        }
+                        if resized && !isolated {
+                            // Compare a resized label with isolated text laid
+                            // out directly at the final width.
+                            let target = label.frame
+                            label.frame = Rect(width: col == 0 ? 154.25 : 299.25, height: 42)
+                            label.displayIfNeeded()
+                            label.frame = target
+                        }
                         if repeated {
                             // Interleave disjoint backgrounds with the ink. The
                             // isolated reference must agree after batching.
@@ -198,6 +223,96 @@ package enum TablePixels {
                     }
                 }
             }
+        }
+    }
+
+    private static func sizes() -> [Rect] {
+        let probe = Label("100.0")
+        probe.fontSize = 13
+        let fit = (probe.intrinsicContentSize.width + 12) * 32
+        let widths = [800, 960.5, 1210, fit - 1, fit, fit + 1, 1900, 2160, 2560]
+        let trace =
+            widths + [2340, 2090] + widths.dropLast().reversed() + [
+                1210, 1900, 2160, 1900, 1900, 1900, 800,
+            ]
+        return trace.enumerated().map { step, width in
+            let height =
+                step == trace.count - 3 || step == trace.count - 2
+                ? 1100 : 600 + (width - 800) * 840 / 1760
+            return Rect(width: width, height: height)
+        }
+    }
+
+    /// Time only mutation through acceptance, with no readback or submission.
+    package static func resizePublication(_ renderer: any GPUViewTestRenderer) throws {
+        defer { renderer.shutDown() }
+        try withUI(renderer) { context in
+            let table = LabelTable(at: 0)
+            let publisher = ViewLayerPublisher(context: context)
+            let text = table.uiContext.services.textSystem
+            var previousWidth = 0.0
+            for (step, frame) in sizes().enumerated() {
+                let before = text.layoutCreationCount
+                let start = ContinuousClock.now
+                table.frame = frame
+                _ = try publisher.publish(roots: [table])
+                let elapsed = start.duration(to: .now) / .nanoseconds(1)
+                let created = text.layoutCreationCount - before
+                if previousWidth >= 1900 && frame.size.width >= 1900 {
+                    try #require(created == 0, "new paragraphs at step \(step)")
+                }
+                previousWidth = frame.size.width
+                print(
+                    "publication \(step) \(frame.size.width) \(renderer.store.revision) \(created) \(Int(elapsed))"
+                )
+            }
+            try publisher.invalidate()
+        }
+    }
+
+    package static func resize<R: GPUViewTestRenderer>(
+        following: Bool, make: () throws -> R,
+        attach: (R, Double, Double) throws -> Void, detach: (R) -> Void
+    ) throws {
+        let live = try make()
+        defer { live.shutDown() }
+        let reference = try make()
+        defer { reference.shutDown() }
+        try withUI(live) { context in
+            let table = LabelTable(at: 0)
+            let publisher = ViewLayerPublisher(context: context)
+            var previous = [UInt8]()
+            var last = Rect.zero
+            for (step, frame) in sizes().enumerated() {
+                let w = following ? frame.size.width : 2560
+                let h = following ? frame.size.height : 1440
+                if step == 0 || (following && frame != last) { try attach(live, w, h) }
+                table.frame = frame
+                _ = try publisher.publish(roots: [table])
+                if frame == last {
+                    try #require(publisher.lastMetrics.commits == 0)
+                } else {
+                    previous = try live.capture().bytes
+                }
+                try attach(reference, w, h)
+                let expected = try withUI(reference) { fresh in
+                    let other = LabelTable(at: 0)
+                    other.frame = frame
+                    let oracle = ViewLayerPublisher(context: fresh)
+                    _ = try oracle.publish(roots: [other])
+                    let pixels = try reference.capture()
+                    try oracle.invalidate()
+                    return pixels.bytes
+                }
+                detach(reference)
+                let matches = previous.elementsEqual(expected)
+                try #require(
+                    matches,
+                    "size \(frame) step \(step) revision \(live.store.revision) following \(following)"
+                )
+                last = frame
+            }
+            try publisher.invalidate()
         }
     }
 

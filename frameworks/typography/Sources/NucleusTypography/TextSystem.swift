@@ -213,6 +213,9 @@ package struct TextMeasurer: Sendable {
 }
 
 package struct TextBackendLayout: Sendable, Equatable {
+    /// Lower bound for drawing this same paragraph at its original origin
+    /// and scale. Measurement and hit testing still use the requested width.
+    package var minimumDrawingWidth: Double? = nil
     package var handle: TextLayoutHandle
     package var usedRect: Rect
     package var lines: [TextLayoutLine]
@@ -318,6 +321,7 @@ public struct TextLayoutResult: Sendable, Equatable {
 
 @MainActor
 package final class TextLayoutStorage {
+    package let minimumDrawingWidth: Double?
     package let handle: TextLayoutHandle
     private let backend: any TextLayoutBackend
     package nonisolated let generation: TextSystem.LayoutGeneration
@@ -325,8 +329,10 @@ package final class TextLayoutStorage {
     package init(
         handle: TextLayoutHandle,
         backend: any TextLayoutBackend,
-        installationGeneration: UInt64
+        installationGeneration: UInt64,
+        minimumDrawingWidth: Double? = nil
     ) {
+        self.minimumDrawingWidth = minimumDrawingWidth
         self.handle = handle
         self.backend = backend
         generation = .init(
@@ -499,7 +505,8 @@ public final class TextSystem {
             storage: TextLayoutStorage(
                 handle: measured.handle,
                 backend: backend,
-                installationGeneration: installationGeneration
+                installationGeneration: installationGeneration,
+                minimumDrawingWidth: measured.minimumDrawingWidth
             )
         )
     }

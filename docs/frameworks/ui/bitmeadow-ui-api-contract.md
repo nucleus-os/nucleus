@@ -240,6 +240,12 @@ ring can use that recording whole when it matches the initial state of a
 fresh context. A manual draw with a transform cannot supply that result.
 Custom drawing still receives a fresh context on every requested display
 pass. Live labels retain their own layouts across eviction.
+For unstyled drawing only, the backend may certify a lower width
+bound for the last constrained paragraph. Above or at that bound
+reuse its original drawing extent and origin. Keep the new frame
+for placement and interaction. Measurement and baselines still
+query the exact proposed width. Never insert an old paragraph
+under a different width in the shared history.
 A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.

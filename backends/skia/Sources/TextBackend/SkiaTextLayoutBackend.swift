@@ -254,7 +254,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 )
             }
             Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
-            return TextBackendLayout(
+            var result = TextBackendLayout(
                 handle: TextLayoutHandle(rawValue: handle),
                 usedRect: Rect(
                     x: 0,
@@ -265,6 +265,23 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 lines: lines,
                 didExceedMaximumLineCount: didExceed
             )
+            // A complete, left-anchored line keeps its positions above
+            // the intrinsic advance. SkParagraph can round the offered
+            // width down. Keep a whole device unit of clearance. The
+            // recorded picture includes overhang beyond the advance.
+            if let containerWidth, paragraphStyle.maximumLineCount == 1,
+                paragraphStyle.lineBreakMode == .byClipping,
+                paragraphStyle.alignment == .leading, lines.count == 1,
+                !didExceed, lines[0].frame.origin.x == 0,
+                lines[0].sourceUTF16Range == 0..<sourceText.utf16.count,
+                sourceText.utf8.allSatisfy({ (33...126).contains($0) })
+            {
+                let minimum = (Double(metrics.maxIntrinsicWidth).rounded(.up) + 1) * inverseScale
+                if minimum > 0, containerWidth >= minimum {
+                    result.minimumDrawingWidth = minimum
+                }
+            }
+            return result
         }
     }
 

@@ -18,13 +18,15 @@ import WindowClientRender
 private final class LinuxRenderer: GPUViewTestRenderer {
     private let node: ExternalImageDmaBufTests.NodeCore
     private let clientImages: WindowClientExternalImages
-    private let output: ScanoutBuffer
+    private var output: ScanoutBuffer
 
-    private let side: Int
+    private var side: Int
+    private var height: Int
     private let scale: Double
 
     init(side: Int = 64, scale: Double = 2) throws {
         self.side = side
+        height = side
         self.scale = scale
         node = try ExternalImageDmaBufTests.NodeCore(applicationName: "GPUViewTests")
         let core = node.core
@@ -45,6 +47,20 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 
     func detachOutput() { node.scene.detachOutput(1) }
 
+    func resize(_ w: Double, _ h: Double) throws {
+        side = Int((w * scale).rounded())
+        height = Int((h * scale).rounded())
+        output = try requireValue(
+            ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(side),
+                height: UInt32(height), modifiers: node.renderableAdvertisedModifiers(clientImages),
+                usage: .renderableOnly, device: node.core.gpu.device, keepDmaBufFdForKms: false),
+            "resize target")
+        node.core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: w, logicalHeight: h,
+            pixelWidth: UInt32(side), pixelHeight: UInt32(height), fractionalScale: scale)
+    }
+
     func attachOutput() {
         node.core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / scale,
@@ -61,7 +77,8 @@ private final class LinuxRenderer: GPUViewTestRenderer {
         var misses: UInt64 = 0
         var repainted: UInt64 = 0
         let image = try ExternalImageDmaBufTests().captureComposition(
-            scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side
+            scene: node.scene, target: output.frameTarget(on: node.core.gpu), side: side,
+            height: height
         ) {
             reused = $0.telemetry?.planning.reused
             rebound = $0.telemetry?.planning.rebound ?? 0
@@ -95,6 +112,18 @@ private final class LinuxRenderer: GPUViewTestRenderer {
     func gpuDRM_glyphsMatchIsolatedText(scale: Double) throws {
         try TablePixels.compareText(scale: scale) {
             try LinuxRenderer(side: Int(512 * scale), scale: scale)
+        }
+    }
+
+    @Test func gpuDRM_resizePublication() throws {
+        try TablePixels.resizePublication(LinuxRenderer())
+    }
+
+    @Test(arguments: [1.0, 1.5, 2]) func gpuDRM_resizeTable(scale: Double) throws {
+        for following in [false, true] {
+            try TablePixels.resize(
+                following: following, make: { try LinuxRenderer(scale: scale) },
+                attach: { try $0.resize($1, $2) }, detach: { $0.detachOutput() })
         }
     }
 

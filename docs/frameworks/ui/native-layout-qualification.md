@@ -4089,6 +4089,61 @@ tail latency or display cadence. Compare identical requested sizes in
 both directions and measure rendering separately before attributing a
 visible improvement.
 
+#### Resize replay
+
+[TablePixels](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+starts at step zero of the ordinary table. Run the filter
+`resize(Table|Publication)` in `apple-gpu.GPUViewportTests.macos-arm64`
+or `gpu-drm.linux-x86_64`. The pixel test compares a retained table
+to a new table with independent UI context, registries and output
+history at every step. Compare within each backend at 1×, 1.5× and
+2×, on a fixed 2560 × 1440 logical target and one following the
+requested size. The height-only change publishes. The exact repeat
+keeps revision 24 and compares the last image without submitting.
+The first 24-step control passed before changing text. Add two
+previously unseen contraction widths for the 26-step timing pair
+and final pixel checks. Each changed step captures synchronously.
+
+The separate publication test prints step, logical width, accepted
+revision, paragraph creations and elapsed ns. Time frame assignment
+through publication only. No GPU work, readback or profiling inside
+the interval. These are diagnostic GPU test lanes with their normal
+validation settings. Compare the two columns within a machine, never
+with live host frame times. Arithmetic means in ms, one replay per
+version, before → after.
+
+| Steps | Studio | Air | Linux |
+| --- | ---: | ---: | ---: |
+| 0 cold | 40.74 → 41.19 | 23.51 → 24.52 | 37.51 → 37.55 |
+| 1–2 narrow expansion | 36.18 → 36.70 | 21.46 → 21.53 | 34.57 → 35.08 |
+| 3–5 crossing up | 35.81 → 35.27 | 20.53 → 19.97 | 32.93 → 30.29 |
+| 7–8 fitting expansion | 37.19 → 21.00 | 20.53 → 11.00 | 32.14 → 18.37 |
+| 9–10 fitting contraction | 35.80 → 20.98 | 20.52 → 11.01 | 32.08 → 18.89 |
+| 13–15 crossing down | 35.73 → 21.61 | 20.69 → 11.47 | 32.97 → 19.34 |
+| 16–18 narrow contraction | 35.80 → 31.32 | 20.78 → 17.90 | 32.85 → 27.87 |
+
+The crossing probes bracket the measured width of “100.0” plus
+padding across 32 columns (1,472 points). Skia certifies a complete
+leading, clipping line of printable ASCII without spaces when its
+origin is zero and the offered width covers the rounded-up intrinsic
+advance plus one device unit. Keep the original drawing including
+overhang. Public measurement still uses the proposed width.
+
+Step 6 warms the fitting range at 1,900. Steps 7–10 each dropped
+from 900 new paragraphs to zero. Returning through the crossing also
+benefits from exact-width entries surviving in the bounded history.
+After eviction the return to 1,900 at step 20 costs 900 again.
+All 26 steps together fell from 17,880 creations to 8,575 on each
+Mac and 8,088 on Linux. Both narrow expansion steps still cost 900
+each. Creation counts alone cannot distinguish shaping from line
+breaking or picture construction. No new cache or wider history.
+
+| Host | Publication before | Publication and pixels after |
+| --- | --- | --- |
+| Studio | `20261231T235758.140Z-270714374` | `20261231T235845.007Z-3283179926` |
+| Air | `20261231T235759.184Z-1507057659` | `20261231T235901.399Z-1565433817` |
+| Linux | `20261231T235753.563Z-25816347` | `20261231T235839.110Z-2890448142` |
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

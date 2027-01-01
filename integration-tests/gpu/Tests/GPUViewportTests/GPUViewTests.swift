@@ -23,7 +23,7 @@ private struct IgnoredWake: AsyncRenderWakeSink {
 private final class MacRenderer: GPUViewTestRenderer {
     private let core: RenderCore<MetalRenderGPU>
     private let scene: ScenePublisher<MetalRenderGPU>
-    let presenter: MetalOffscreenPresenter
+    private(set) var presenter: MetalOffscreenPresenter
     private let session: AppleRenderExecutor.Session
     private let clientImages: AppleExternalImages
 
@@ -56,6 +56,15 @@ private final class MacRenderer: GPUViewTestRenderer {
 
     func detachOutput() { scene.detachOutput(1) }
 
+    func resize(_ w: Double, _ h: Double) throws {
+        let x = Int((w * scale).rounded()), y = Int((h * scale).rounded())
+        presenter = try #require(
+            MetalOffscreenPresenter(gpu: core.gpu, outputID: 1, width: x, height: y))
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: w, logicalHeight: h,
+            pixelWidth: UInt32(x), pixelHeight: UInt32(y), fractionalScale: scale)
+    }
+
     func attachOutput() {
         core.attachOutputGeometry(
             outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(side) / scale,
@@ -83,10 +92,12 @@ private final class MacRenderer: GPUViewTestRenderer {
         try #require(rendered)
         presenter.waitForPresentation()
         let output = try #require(presenter.presentedTexture)
-        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let side = output.width
+        var bytes = [UInt8](repeating: 0, count: side * output.height * 4)
         bytes.withUnsafeMutableBytes {
             unsafe output.getBytes(
-                $0.baseAddress!, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side),
+                $0.baseAddress!, bytesPerRow: side * 4,
+                from: MTLRegionMake2D(0, 0, side, output.height),
                 mipmapLevel: 0)
         }
         core.waitForGpuIdle()
@@ -115,6 +126,18 @@ private final class MacRenderer: GPUViewTestRenderer {
     func glyphsMatchIsolatedText(scale: Double) throws {
         try TablePixels.compareText(scale: scale) {
             try MacRenderer(side: Int(512 * scale), scale: scale)
+        }
+    }
+
+    @Test func resizePublication() throws {
+        try TablePixels.resizePublication(MacRenderer())
+    }
+
+    @Test(arguments: [1.0, 1.5, 2]) func resizeTable(scale: Double) throws {
+        for following in [false, true] {
+            try TablePixels.resize(
+                following: following, make: { try MacRenderer(scale: scale) },
+                attach: { try $0.resize($1, $2) }, detach: { $0.detachOutput() })
         }
     }
 
