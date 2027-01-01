@@ -4903,10 +4903,8 @@ rectangles still answer for the width it was made for afterward.
 Twenty-four truncated and wrapped cells under three alignments match
 isolated text at eleven scales: byte for byte on Vulkan, and on Metal
 but for one byte at scale 3.5 and six at 4, each one level apart, in
-three wrapped lines of 17-point Arabic. The check allows one level in at
-most 64 bytes. The cause was not isolated. Skia draws text of 18 pixels
-and more from distance fields, and the two scenes paint it whole pixels
-apart. A table of 108 such labels
+three wrapped lines of 17-point Arabic. The [follow-up](#rebreaking-shaped-text)
+narrows the comparison to those samples. A table of 108 such labels
 runs the [resize replay](#resize-replay) through six widths and the two
 ends of what each layout holds on Vulkan and Metal: the ends request no
 display and create
@@ -4922,6 +4920,59 @@ neighbor search. Each layout that is asked keeps its line breaks, about
 64 bytes a line. After text changes, page compaction still repaints
 moved images for a few frames. Render thread time, memory and the Air
 were not measured, and nobody has looked at this text on a display.
+
+##### Rebreaking shaped text
+
+On January 1 UTC, isolated steps that change every tail ellipsis at
+once. Repeat in the optimized UI tests using the counting context in
+`PaintRegistrationTests`, under ordinary load. This measures frame
+assignment through publication with no GPU work. Use 1,920 distinct
+13-point labels reading `Value received for item N` with zero-based
+decimal indices and disabled intrinsic dependencies on the root.
+Set the table to 1,600 × 1,200 then add 8 points of width 160 times.
+Place 32 columns at a pitch of width / 32 and 60 rows at a pitch of
+20. Subtract 12 points from each cell's width and two from its height.
+Count layout creations and registrations across each step. Exclude
+first publication from the distribution. These strings deliberately
+share a prefix. The distribution differs from the earlier text sweep.
+
+| Host and build | Median ms | p99 ms | Worst ms | First ms | Steps changing all cuts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux, shape again | 2.61 | 70.10 | 72.75 | 99.52 | 6 |
+| Linux, reuse | 2.66 / 2.61 | 37.74 / 37.53 | 37.85 / 38.16 | 72.91 / 70.34 | 6 |
+| Studio, reuse | 3.04 / 3.12 | 38.12 / 38.15 | 38.18 / 40.08 | 75.97 / 75.41 | 7 |
+| Air, reuse | 1.54 / 1.57 | 23.51 / 23.88 | 23.65 / 24.13 | 49.37 / 49.24 | 7 |
+
+Linux baseline `20270101T092914.280Z-2423449061`, repeats
+`20270101T093722.206Z-254481737` and `20270101T094019.180Z-3714398462`.
+Studio `20270101T093756.943Z-3317270711` and `20270101T094025.620Z-3946470519`.
+Air `20270101T093754.606Z-957684783` and `20270101T094026.565Z-439771484`.
+Only Linux has a matched before run. Each cut still makes 1,920 layouts
+and 1,920 registrations. The other steps create no layouts. On Linux
+median assignment on those six steps stayed near 4.5 ms. Publication
+fell from 65 to 33 ms. All three machines still miss a refresh on those
+steps before drawing starts. Separate line breaking, immutable picture
+recording and paint registration before changing the representation again.
+
+The [width tests](../../../frameworks/ui/Tests/UITests/TextWidthSpanTests.swift)
+compare reflow with fresh layouts across fractional widths, direction,
+scripts and break modes. Retain earlier handles, then probe other widths
+and compare hit testing and selection in reverse order. Font generation
+and backend replacement invalidate reuse. Cut head and middle runs
+still require fresh shaping.
+
+**Isolated ink.** On both Macs, reversing cell creation order left the
+same one RGB byte at 3.5× and six at 4× one level apart. Moving the
+17-point Arabic sample in each affected cell by changing its alignment
+moved the differences within that cell. This does not isolate their cause.
+The [comparison](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/TablePixels.swift)
+now allows only those counts within the respective cells. Require exact
+alpha, every other cell, every other scale and all Vulkan bytes. The
+resized versus fresh comparison remains exact on both backends.
+Original, reversed and realigned runs were Studio
+`20270101T092544.616Z-3265516535`, `20270101T092747.394Z-2096832780`,
+`20270101T092931.212Z-1654325880` and Air `20270101T092536.039Z-3023497270`,
+`20270101T092730.649Z-3686649647`, `20270101T092918.552Z-1714041545`.
 
 ##### Placement and Metal residency
 
@@ -5111,6 +5162,150 @@ eviction. The RTX 4090 passed the GPU suite
 (`20270101T070235.225Z-3398495994`). Both backends matched fresh
 pixels at 1×, 1.5× and 2× and passed the warmed five-width replay
 with both changing and fixed targets.
+
+##### Reading the published geometry
+
+On January 1 UTC we repeated the [SDK display procedure](#reusing-metal-memory-during-resize)
+on the M2 Ultra Studio at 5120 × 2880, 120 Hz and M5 Air at 60 Hz
+(3420 × 2148 usable backing on a 2560 × 1664 panel). Both used AC,
+automatic clocks, macOS 27.4 and Xcode 27.3 (27C47) under ordinary
+desktop load.
+First compare `635ab3831` with a walk that borrows the node and reads
+placement, damage and content separately. Then remove the compiler's
+second geometry and clip tables. Its view holds the published tree
+and the paint index. The walk resolves geometry for the actual
+parent and pixel grid. The data below precede the text reflow change.
+
+| Run in order | Studio | Air |
+| --- | --- | --- |
+| Baseline | `20270101T092418.645Z-1898681014` | `20270101T092420.116Z-3533241761` |
+| Borrow only | `20270101T092644.854Z-1792627405` | `20270101T092642.206Z-574514237` |
+| Resolve during walk | `20270101T092835.445Z-755638936` | `20270101T092837.113Z-1798647815` |
+| Remove unused paths | `20270101T093439.093Z-835369335` | `20270101T093436.329Z-183392413` |
+
+Median render start through submission in ms. The 50 ms series submitted
+all 80 requested steps in each build. Fullscreen sizes can coalesce.
+The last column gives baseline and final nearest-rank p95 in ms.
+
+| Host and series | Baseline | Borrow | Resolve | Final | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Studio small | 7.50 | 7.03 | 6.58 | 6.46 | 8.04 → 7.12 |
+| Studio large | 4.96 | 4.60 | 4.11 | 4.05 | 7.18 → 5.87 |
+| Studio entry | 5.03 | 4.90 | 4.26 | 4.07 | 6.81 → 5.55 |
+| Air small | 5.28 | 5.08 | 4.82 | 4.82 | 6.79 → 5.89 |
+| Air entry | 3.84 | 3.81 | 3.33 | 3.33 | 5.25 → 4.45 |
+
+Studio entry submitted 53, 51, 53 and 54 sizes. Air submitted 29,
+30, 30 and 30. Median exit fell from 4.86 to 4.11 ms on Studio and
+3.59 to 3.17 ms on Air. Only three Studio and two Air entry submissions
+in the last launch had shown timestamps. These times exclude UI,
+acquisition and presentation. They cannot establish a visible frame rate.
+
+On Studio entry median compilation fell from 0.79 to 0.07 ms, planning
+fell from 1.84 to 1.63 ms and damage held at 0.98 ms. On the 80 large
+steps, whole-process instructions per submission fell from 120.3 to
+112.2 million and reported energy from 38.0 to 32.7 mJ. The small
+series fell from 103.1 to 94.2 million
+instructions on Studio and 101.3 to 92.0 million on Air. Peak process
+footprint through exit was 627 → 621 MiB and 384 → 412 MiB respectively.
+Do not infer sustained energy or memory savings from these single launches.
+Repeat the Linux instruction profile before comparing with its render-only
+target. The Studio remains above 4 ms.
+
+##### Display checks after text reflow
+
+January 1 UTC, renderer `0147e5e81` and text `7ae998b10`. One launch
+per control unless specified, in the same Mac modes as
+[the geometry comparison](#reading-the-published-geometry).
+The Linux workstation used the i9-13900KF and RTX 4090 for Vulkan and
+scanout at 3840 × 2160, 120 Hz, NVIDIA 620.85.02. Ordinary load,
+default clocks, no change to power policy. The Linux desktop remained
+open in its own session. Use `ApplicationSceneTests` on `mac-display`
+and `session-seat` with coordinated display use and `--interrupt-desktop`.
+
+| Host | Display run | Table submit p50 / p99 ms | 360 replacements median / worst ms | Callback to visible p50 / p99 ms |
+| --- | --- | ---: | ---: | ---: |
+| Studio | `20270101T094759.510Z-1920931881` | 3.34 / 4.60 | 4.43 / 4.73 | 15.83 / 15.90 |
+| Air | `20270101T094405.871Z-3713166353` | 5.64 / 7.48 | 7.02 / 7.56 | 32.84 / 32.91 |
+| Linux | `20270101T094129.188Z-2607489675` | 2.55 / 4.51 | 3.41 / 4.60 | 9.62 / 10.58 |
+
+All three showed 250/250 ordinary edits with zero plan rebuilds,
+glyph misses, repaints or discards. The largest group has 31 samples.
+Visible time is the drawable timestamp on Mac and a compositor estimate
+on Linux. The longest interval was one period on each machine. In
+Studio, Air, Linux order the p99 UI turn was 2.78, 5.47, 2.47 ms and
+the renderer timer 0.78, 1.00, 1.03 ms. Composition GPU p99 on the Macs
+was 0.16 and 0.75 ms, unavailable on Linux. The p99 submission intervals
+were 10.63, 19.60 and 10.32 ms. Do not add overlapping percentiles.
+
+`mutationToPresentation` showed all 360 submissions in each of its
+five cases on each machine. The small text / wrapping edits took
+15.66 / 15.68 ms on Studio, 32.87 / 32.86 ms on Air and 9.41 / 9.40 ms
+on Linux at the median from edit to visible. One Studio small-edit
+interval spanned two periods. `glassMoves` passed on all three.
+`scrollAfterIdle` retired 720 frames on each, timed 718, 718 and 720
+and discarded none. Resume to first reported frame was 37.81, 76.11
+and 6.10 ms. Scroll peak RSS was 107, 106 and 280 MB. Mac process
+energy for scrolling was 0.27 and 0.17 J. Each Mac retired one
+`editAfterIdle` submission with no shown timestamp.
+
+**Dense motion.** `denseResize` captured 22 intermediate images on
+Studio and 26 on Air. Separately, `resizeCost` submitted 52 entry and
+60 exit sizes on Studio. Render through submit median / maximum was
+4.10 / 6.20 ms entering and 4.14 / 8.20 ms exiting. Air submitted 30
+and 31 with 3.23 / 5.38 ms and 3.15 / 6.33 ms respectively. Shown
+timestamps covered just four and two submissions on Studio and two
+each on Air. Studio also passed normal and interrupted transitions.
+
+**Studio variation.** The large 50 ms series took 6.66 ms at the
+median on this launch. In a repeat of `resizeCost` alone
+(`20270101T095231.579Z-4128449463`) it took 4.07 ms. Both submitted
+all 80 sizes. Four and one respectively exceeded 8.33 ms. Process
+instructions per step were 112.9 and 111.5 million. Planning moved
+from 2.75 to 1.62 ms, damage from 1.66 to 0.96 ms and submission
+from 0.11 to 0.10 ms. The processor counters cover all threads and
+cannot identify the cause. The repeat submitted 48 entry sizes at
+3.84 ms median and 60 exit sizes at 3.93 ms. Keep the 4 ms target
+open and compare distributions across launches.
+
+**Air motion.** `windowTransitions` and `interruptedTransitions` passed
+in `20270101T094133.559Z-1450588242`. In `liveResize`,
+`20270101T094319.025Z-103034456`, the static edge drag had 56 layouts
+and the animated corner drag 140. Both grew and shrank. During the
+pause the animation received 77 consecutive callbacks at unchanged
+size. Settled corners, scale and geometry passed and the observer
+reported smooth motion through both drags. This window shows markers
+and text. It cannot establish smooth delivery of a resizing table.
+
+**Linux motion.** In `20270101T094129.188Z-2607489675` the Wayland
+`WindowTurnoverTests/resizeAndTurnoverAfterIdle` control exercised
+growth, shrink, an eight-size sweep and client replacement twice,
+once with a preceding key. Both sweeps showed all eight requested
+widths and missed zero of seven scored intervals each. Across the 22
+changes including replacement, request to flip ranged from 4.58 to
+16.55 ms. This control tests delivery of a simple surface independently
+of UI layout.
+
+**Pixels and interaction.** The four Metal lanes passed on the Studio
+(`20270101T094136.397Z-2515084806`) and the Air
+(`20270101T094603.695Z-744595814`). The full Vulkan lane passed
+(`20270101T094538.693Z-1232329332`). Deployed Vulkan
+(`20270101T094943.659Z-2055532751`) passed all eleven isolated text
+scales, publication, the fresh pixel comparisons at 1×, 1.5× and 2×
+and the replay on both fixed and following targets.
+Linux UI, render model, planning,
+execution and renderer suites passed in `20270101T094538.672Z-4150223032`.
+Studio UI, planning and execution passed in `20270101T095107.687Z-3841134209`.
+Compact iPhone and 11-inch iPad Simulator passed activation, restoration
+and interaction in `20270101T094524.051Z-203590274`. Mobile timing and
+physical device behavior were not measured.
+
+**Decision.** Stay on native work. The ordinary edit control is healthy
+on this hardware. The [synchronized cuts](#rebreaking-shaped-text) alone
+overrun a period on every host. The dense table still lacks continuous
+presentation evidence. The attended Studio drag, live accessibility
+during motion, sustained power and memory and matched repetitions of
+the full gate remain open.
 
 ##### Ordered commands during resize
 

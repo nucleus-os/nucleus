@@ -1,8 +1,8 @@
 # Native resize plan
 
-Status: active. Phase 8 landed, which ends the text phases. Close the
-remaining throughput and motion gaps, then repeat the Phase 5 gate,
-before NitroUI platform Phase 2.
+Status: active. Phases 1–4 and 6–8 landed. Phase 5 is under review
+after [display checks with text reflow](../frameworks/ui/native-layout-qualification.md#display-checks-after-text-reflow).
+Keep NitroUI platform Phase 2 pending.
 
 ## Invariant
 
@@ -220,8 +220,10 @@ before application mutation. Neither result proves refresh compliance.
    The [residency measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
    isolated a size-dependent cost in the deployed Mac display path.
    [Reusing Metal memory](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize)
-   reduced median submission time. The 4 ms render goal remains open.
-   Studio instruction counts and the shipping build on the identical
+   reduced median submission time. [Reading published geometry](../frameworks/ui/native-layout-qualification.md#reading-the-published-geometry)
+   brought median render time through submission during Studio entry
+   to 4.07 ms. The 4 ms goal remains open.
+   Stage instruction counts and the Studio shipping build on the identical
    five-width replay remain outstanding.
 2. The [Linux wake trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)
    clears the scheduler. Four wakeups onto idle processors carry a
@@ -234,9 +236,11 @@ before application mutation. Neither result proves refresh compliance.
    with a browser burst that
    moved the render thread to an efficiency core. Capture Studio thread
    states if the off-CPU wait recurs.
-3. Repeat this gate after Phase 8, including attended Studio and live
-   accessibility checks. Require presentation evidence before claiming
-   smoothness.
+3. The first repeat after Phase 8 covered the ordinary table, small
+   edits, scrolling, glass, Wayland resize and an attended Air drag.
+   Follow up the synchronized cuts below. Repeat matched launches,
+   including attended Studio and live accessibility checks. Require
+   presentation evidence before claiming smoothness on the dense table.
 
 ## Phase 6 — Keep a single line independent of its width
 
@@ -293,3 +297,9 @@ always contiguous, so a layout answers for each whole width and reports
 no range. Such text keeps one anchored image of its ink, and the ends of
 what a layout holds match a fresh table on Vulkan and Metal. Render
 thread time is unmeasured.
+
+**When every cut changes.** [Reusing shaped text](../frameworks/ui/native-layout-qualification.md#rebreaking-shaped-text)
+reduced the worst step of a synchronized tail-ellipsis sweep on Linux
+from 73 to 38 ms. New lines still require recording and registration.
+Measure each separately before broadening the cache or changing
+the publication contract.
