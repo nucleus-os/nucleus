@@ -1,6 +1,6 @@
 # Native resize plan
 
-Status: active. Phase 4 is next. Review the [native UI baseline](../README.md#native-ui)
+Status: active. Phase 5 is next. Review the [native UI baseline](../README.md#native-ui)
 after Phase 5 and before NitroUI platform Phase 2.
 
 ## Invariant
@@ -154,6 +154,12 @@ fresh comparisons and [partial scene checks](render-benchmarking.md#partial-scen
 Drop a prototype that only improves a local counter. If changing the
 target leaves little work safe to reuse, record that result and keep
 the ordinary walk.
+
+**Result.** [Rendering the resized table](../frameworks/ui/native-layout-qualification.md#rendering-the-resized-table)
+got cheaper by reading bindings, clips and parent links independently.
+Keep incremental planning on a fixed target. A fresh walk saved planning
+time but lost it in damage. Changed targets still need a full walk and
+full repair. Studio render time alone still exceeds one 120 Hz interval.
 
 ## Phase 5 — Qualify motion and review the baseline
 

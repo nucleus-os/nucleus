@@ -319,6 +319,18 @@ import Testing
         #expect(try bench.show().damage.full)
     }
 
+    @Test func resizingOneOutputLeavesTheOtherIdle() throws {
+        let bench = try FrameBench(outputs: [1, 2])
+        try bench.show(1)
+        try bench.show(2)
+        for side: UInt32 in [96, 64] {
+            bench.admission.attach(outputID: 1, target: FrameBench.target(1, side: side))
+            #expect(refusal(bench.start(2)) == .unchanged)
+            #expect(try bench.show(1).damage.full)
+            #expect(refusal(bench.start(2)) == .unchanged)
+        }
+    }
+
     /// Removing the output that lags finishes what the others show.
     @Test func theOutputsThatStayFinishARevision() throws {
         let bench = try FrameBench(outputs: [1, 2])

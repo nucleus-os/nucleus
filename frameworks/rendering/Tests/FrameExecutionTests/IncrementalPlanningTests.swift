@@ -179,10 +179,14 @@ import Testing
         }
     }
 
-    @Test func movingParentIncludesReboundDescendant() throws {
+    @Test(arguments: [false, true])
+    func movingParentIncludesReboundDescendant(moveChild: Bool) throws {
         let store = try make(3, painted: true)
         var attach = Transaction(contextId: compositorContextId)
-        attach.inserted = [LayerInserted(nodeId: 2, parentId: 1, index: 0)]
+        attach.inserted = [
+            LayerInserted(nodeId: 2, parentId: 1, index: 0),
+            LayerInserted(nodeId: 3, parentId: 1, index: 1),
+        ]
         try store.ingest(attach).get()
         let compiler = CompiledScene()
         let first = draft(
@@ -195,6 +199,11 @@ import Testing
         var move = LayerPropertyUpdate(nodeId: 1)
         move.position = .init(x: 12, y: 24)
         edit.propertyUpdates = [move]
+        if moveChild {
+            var child = LayerPropertyUpdate(nodeId: 2)
+            child.position = .init(x: 8, y: 6)
+            edit.propertyUpdates.append(child)
+        }
         edit.paintReplacements = [.init(nodeId: 2, paint: .init(raw: 3))]
         try store.ingest(edit).get()
         let snapshot = try #require(store.publish())
@@ -202,7 +211,7 @@ import Testing
         let fresh = PresentationWalk.buildFramePlan(
             tree: snapshot.tree, damage: snapshot.damage, target: target, frame: next.plan.frame)
         let expected = fresh.damage(since: first.plan.drawn, preservesContents: true)
-        #expect(next.plan.reused && next.plan.work.visited == 2)
+        #expect(next.plan.reused && next.plan.work.visited == 3)
         #expect(next.plan.work.rebound == 0)
         #expect(next.plan.drawn == fresh.drawn)
         #expect(next.repair.damage.repair == expected.repair)

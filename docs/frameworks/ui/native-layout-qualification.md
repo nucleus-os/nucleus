@@ -4221,6 +4221,57 @@ and contraction was 4.22 and 4.11 ms on Studio, 2.17 and 2.11 on Air,
 | Air | `20270101T001937.427Z-1666538909` | `20270101T002228.104Z-3898371606` |
 | Linux | `20270101T002125.216Z-146274250` | `20270101T002221.385Z-530470886` |
 
+#### Rendering the resized table
+
+On December 31, 2026, we profiled the 1,920-label table in the physical Mac
+display fixture (Metal, 2×, automatic clocks, seed 1394). Count submitted
+intermediate widths during fullscreen entry from 800 × 600. Then alternate
+the table width between 96% and 100% for 32 steps on the final target,
+holding cell values fixed. Temporary timers bracketed `renderReady` through
+submission, excluding UI publication, attachment, drawable acquisition
+and presentation. Match Metal 4 composition feedback by submission serial.
+One launch per variant gives directional medians in ms. Stage medians
+need not sum. GPU time runs separately.
+
+| Host and target | Frames before / after | CPU before → after | Compile before → after | Plan after | Damage after | Resolve after | Encode after | Submit after | GPU after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| M2 Ultra Studio 120 Hz changing | 29 / 31 | 9.66 → 9.21 | 2.45 → 1.72 | 3.11 | 1.33 | 0.76 | 0.93 | 1.25 | 0.16 |
+| Studio fixed 5120 × 2880 | 31 / 32 | 9.07 → 8.38 | 1.80 → 1.36 | 3.45 | 1.75 | 0.76 | 0.91 | 0.07 | 0.19 |
+| M5 Air 60 Hz changing | 24 / 25 | 8.32 → 7.65 | 1.62 → 1.21 | 2.15 | 0.96 | 2.25 | 0.55 | 0.61 | 1.20 |
+| Air fixed 3420 × 2148 | 31 / 32 | 6.81 → 6.26 | 1.46 → 1.07 | 2.71 | 1.34 | 0.48 | 0.58 | 0.05 | 1.31 |
+
+Attachment took at most 0.005 ms at the median. The first invalidation
+was legitimate. Each changed target required new placement and full
+repair (12.60 and 6.17 million pixels at the median after the change).
+Immutable content survived. Each entry had 35 glyph misses, fixed steps
+had none and neither series repainted a painting. All fixed steps reused
+their plans, repairing 14.19 and 6.84 million pixels respectively.
+Every sampled submission had GPU feedback. At most one was outstanding
+at each report. Peak sampled Metal device allocations across both series
+were 246.3 and 157.3 MB before and after. The subsequent 250 ordinary
+edits retired all 250 submissions with zero rebuilds on both machines.
+
+Keep the existing target rules. Forcing a fresh walk on dense fixed
+updates reduced Studio planning from 3.72 to 2.97 ms but raised damage
+from 1.74 to 2.47 ms. CPU elapsed rose to 9.18 ms. Air reached 6.73 ms.
+Instead, read previous bindings and compiled clips directly, follow
+parent links without joining content and skip paths a changed ancestor
+already covers. Studio still exceeds 8.33 ms before presentation.
+
+| Run | Studio | Air |
+| --- | --- | --- |
+| Baseline | `20270101T003753.759Z-3011917775` | `20270101T003754.686Z-2367592976` |
+| Fresh walk | `20270101T003915.413Z-4218532126` | `20270101T003915.325Z-4120517145` |
+| Final profile | `20270101T004243.790Z-4091943010` | `20270101T004245.549Z-512991574` |
+| Fresh pixels and publication | `20270101T004331.338Z-3101568662` | `20270101T004333.380Z-2059444347` |
+| Uninstrumented table and moving glass | `20270101T004435.994Z-2402722378` | `20270101T004437.774Z-1570568087` |
+
+Linux Vulkan fresh comparisons passed in `20270101T004326.244Z-2885143340`.
+Shared planning, execution and model tests passed in
+`20270101T004325.879Z-3852443432`, including moving ancestors and clipped
+reentry. Resizing one target left the second idle in the admission test
+`20270101T004445.195Z-2977285380`. See also [partial scene selection](../../graphics/render-benchmarking.md#partial-scene-selection).
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

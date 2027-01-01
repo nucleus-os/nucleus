@@ -264,6 +264,17 @@ package struct LayerTable: Sendable {
         return result
     }
 
+    package enum ParentLookup {
+        case known(UInt64?)
+        case missing
+    }
+
+    /// Walking topology needs neither content bindings nor pending damage.
+    package func parent(of id: UInt64) -> ParentLookup {
+        guard let layer = index[id] else { return .missing }
+        return .known(layer.parent)
+    }
+
     package func contains(_ id: UInt64) -> Bool { index.contains(id) }
     func index(forKey id: UInt64) -> UInt64? { index.contains(id) ? id : nil }
 

@@ -117,9 +117,8 @@ package final class CompiledScene {
         pending = nil
         func compile(_ id: UInt64, registration: PaintContentStore.Registration? = nil) {
             let layer = scene.tree.get(id)
-            let previous = view.tree.get(id)
-            updateClip(id, from: previous, to: layer)
-            let old = previous?.content
+            updateClip(id, to: layer)
+            let old = view.tree.layers.bindings[id]
             let next = layer?.content
             if old != next {
                 if case .paint(let handle) = old { remove(id, from: handle) }
@@ -155,13 +154,13 @@ package final class CompiledScene {
         return ids.count
     }
 
-    private func updateClip(_ id: UInt64, from previous: Layer?, to layer: Layer?) {
+    private func updateClip(_ id: UInt64, to layer: Layer?) {
         if let layer, let clip = layer.model.properties.clip {
             view.clips[id] = ComposeHelpers.scaledClipForBounds(
                 clip: clip,
                 modelBounds: layer.model.properties.bounds, effectiveBounds: layer.effectiveBounds()
             )
-        } else if previous?.model.properties.clip != nil {
+        } else if view.clips[id] != nil {
             view.clips[id] = nil
         }
     }

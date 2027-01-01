@@ -102,17 +102,21 @@ package enum PresentationWalk {
         for id in changed {
             var current = id
             while seen.insert(current).inserted {
-                guard let layer = scene.tree.get(current) else { return nil }
-                guard entries?.contains(current) != true, let parent = layer.parent else {
+                guard case .known(let parent) = scene.tree.layers.parent(of: current) else {
+                    return nil
+                }
+                guard entries?.contains(current) != true, let parent else {
                     if let entries, !entries.contains(current) { return nil }
                     roots.append(current)
                     break
                 }
+                // A changed parent walks all its children in scene order.
+                // It will find its own route to the selected root.
+                if changed.contains(parent) { break }
                 paths[parent, default: []].insert(current, at: 0)
                 current = parent
             }
         }
-        for id in changed { paths.removeValue(forKey: id) }
         var frame = frame
         frame.width = target.pixelSize.width
         frame.height = target.pixelSize.height

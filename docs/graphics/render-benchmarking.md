@@ -2040,6 +2040,12 @@ For 1,000 / 10,000 / 100,000 layers, the 128 warm steps spent
 and 0.022 ms selecting at each size. The small viewport kept counting
 visible placements.
 
+After [resize Phase 4](../frameworks/ui/native-layout-qualification.md#rendering-the-resized-table),
+run `20270101T004503.886Z-1092576798` passed the same checks at all three
+sizes. Each run compiled 256 layers, rebound 128 visible placements and
+made zero registry reads. Compilation took 0.121 / 0.131 / 0.136 ms,
+planning 0.355 / 0.357 / 0.362 ms and selection 0.022 / 0.023 / 0.023 ms.
+
 ### Held revision publication
 
 Run `benchmark.core.linux-x86_64` and select the two

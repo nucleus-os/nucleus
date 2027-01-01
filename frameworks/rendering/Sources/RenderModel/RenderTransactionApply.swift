@@ -243,11 +243,6 @@ package enum TransactionApplier: Sendable {
         case parent(UInt64)
     }
 
-    private enum ParentLookup {
-        case known(UInt64?)
-        case missing
-    }
-
     /// The transaction-local final topology. Unchanged parent links are read
     /// lazily from the retained tree; no full-tree shadow is constructed.
     private struct ValidationTopology {
@@ -269,7 +264,7 @@ package enum TransactionApplier: Sendable {
         func parent(
             of id: UInt64,
             diagnostics: inout ApplyDiagnostics
-        ) -> ParentLookup {
+        ) -> LayerTable.ParentLookup {
             if let override = parentOverrides[id] {
                 switch override {
                 case .root:
@@ -280,8 +275,8 @@ package enum TransactionApplier: Sendable {
             }
 
             diagnostics.validationNodesVisited &+= 1
-            if let index = tree.layers.index(forKey: id) {
-                return .known(tree.layers[index]!.parent)
+            if case .known(let parent) = tree.layers.parent(of: id) {
+                return .known(parent)
             }
             if createdIDs.contains(id) {
                 return .known(nil)
