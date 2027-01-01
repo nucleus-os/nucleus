@@ -80,8 +80,9 @@ Preserve the [display qualifications](desktop/compositor/compositor-hardware-qua
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
 1. Follow the [native resize plan](graphics/native-resize-plan.md) on
-   Linux and macOS, including [scene representation](graphics/scene-representation-plan.md)
-   and [accessibility publication through Phase 5](frameworks/ui/accessibility-publication-plan.md).
+   Linux and macOS, including [scene representation](graphics/scene-representation-plan.md).
+   [Accessibility publication](frameworks/ui/accessibility-publication-plan.md)
+   passed the Linux controls. UIKit qualification continues independently.
    The [Swift structural checks](#native-ui) passed.
    Review motion and frame cost against the native baseline before
    moving on.
@@ -463,7 +464,7 @@ improvement remains unproved. Keep it as a control in the resize review.
 
 **Next on Linux and macOS.** [Intermediate delivery](frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up)
 passed the dense resize check. Resolve remaining Studio frame cost,
-reduce [accessibility work in the Linux main turn](frameworks/ui/accessibility-publication-plan.md)
+use the [Linux main turn measurements](frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
 and repeat the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
 before starting NitroUI platform Phase 2.
 Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)

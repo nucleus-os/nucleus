@@ -224,9 +224,10 @@ before application mutation. Neither result proves refresh compliance.
    clears the scheduler. Four wakeups onto idle processors carry a
    callback to the edit in 0.3 ms. The main thread's turn runs 6.1 ms of
    each period. Accessibility publication accounts for 69% of main-thread
-   samples. Follow the [publication plan](../frameworks/ui/accessibility-publication-plan.md)
-   through Phase 5 to reduce that work and preserve direct bus clients.
-   Test a direct render wake separately. The one missed frame coincided
+   samples in that baseline. [Incremental publication](../frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
+   reduced main CPU per step from 6.09 to 3.40 ms. The direct wake gave
+   no clear gain. Retain the existing path and check the remaining
+   two-period gaps under load. The original missed frame coincided
    with a browser burst that
    moved the render thread to an efficiency core. Capture Studio thread
    states if the off-CPU wait recurs.

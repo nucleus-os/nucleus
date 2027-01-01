@@ -4823,6 +4823,114 @@ that follows at least 1 ms of quiet and falls 6.5 ms or more after a
 vblank event as the callback. Walk `thread_state` wakers back from each
 main turn.
 
+##### Incremental accessibility on the Linux display
+
+Keep incremental publication and the existing clock wake. Main-thread
+CPU per step fell 44%. The slowest updates can still span two periods.
+The tree finished before the next callback in all 250 samples. Three
+callbacks overlapped the remaining export by up to 0.289 ms. Investigate
+event cost again if that overlap repeatedly limits delivery with a real
+client. Keep the [direct client contract](accessibility-architecture.md#current-linux-implementation).
+
+Replayed the [table trace](#linux-frame-wake-and-main-turn) on the
+i9-13900KF, RTX 4090 rendering and scanout, NVIDIA 620.85.02, HDMI-A-2
+3840 × 2160 fixed 120 Hz. CPU powersave with performance preference,
+ordinary desktop load. Each row is one launch. The two new runs queried
+`GetRegisteredEvents` on the fixture session bus before motion. Both
+returned zero. Warm fixture RSS was 329,236 and 328,696 KiB respectively.
+Historical listener state and RSS are unknown. The temporary probe read
+the fixture's process status before the measured interval.
+
+| Trace directory under `.nucleus/traces/` | Main turn median / p99 ms | Main CPU ms per step | Tree median ms | Wake to UI median / p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Prior `20270101T023453.680Z` | 6.301 / 8.134 | 6.086 | 3.436 | 0.425 / 0.672 |
+| Incremental `20270101T032714.360Z` | 3.487 / 8.035 | 3.397 | 0.901 | 0.369 / 1.089 |
+| Direct wake experiment `20270101T033024.831Z` | 3.453 / 8.805 | 3.334 | 0.870 | 0.409 / 0.953 |
+
+Run `20270101T032714.458Z-3016275314` measured 2.168 ms for the bridge at
+the median. The tree took 0.901 ms, projection 0.682 ms, delivery 0.568 ms
+and the residual including scene combination 0.010 ms. Compute the
+residual within each turn before taking medians. For 120, 240 or 360
+changed labels the tree visited 123, 243 or 363 entries and the service
+generated 240, 480 or 720 events. UI publication including the edit
+took 0.698 ms against 0.735 ms previously. The [retained checks](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+separate mutation, unchanged state and inherited movement.
+
+Run `20270101T033024.928Z-3089520191` signaled the render descriptor on
+an awaited due reply and consumed its clock on the main actor. Both new
+runs showed 250 of 250 table updates with no rebuilds or discards.
+Estimated visible intervals were 8.33 ms median and 16.67 ms maximum
+in each. Callback to estimated visible time was 9.84 and 10.00 ms at the
+median. The direct wake added coordination without a clear delivery gain.
+Keep it out of the host. Neither run supplies measured scanout timestamps.
+
+Run `20270101T032809.947Z-1546724944` passed `mutationToPresentation` and
+`scrollAfterIdle` on the same seat. Small, large, row, plain and motion
+each presented 360 steps. Scroll presented 720 after idle. All six
+reported zero missed deadlines and one unchanged frame. Scroll's first
+edit reached estimated presentation in 9.39 ms.
+
+**Repeat with Perfetto.** Load `test.session-seat.linux-x86_64.pftrace`
+from each directory. Select the final 250 edits preceding the terminal
+rest, checking the interval against the fixture stamps. Approximate a
+turn by the first main-thread run after sleep before UI publication
+through the first sleep after the tree. Count a shared interval once
+(249 intervals on the direct path). This reanalysis applies one rule to
+all three runs. Use the last compositor wake after 1 ms of quiet before
+each publication as a callback proxy. Its association is inferred.
+Sum main-thread running time in the measured span for CPU per step.
+
+```sql
+INCLUDE PERFETTO MODULE slices.with_context;
+CREATE PERFETTO TABLE turns AS
+WITH app AS (
+  SELECT utid,ts,dur,name FROM thread_slice
+  WHERE process_name GLOB '*/LinuxHostFixtureApp'
+), frames AS (
+  SELECT utid,ts,lead(ts) OVER (ORDER BY ts) nxt FROM app
+  WHERE name='nucleus.window_scene.publish' ORDER BY ts DESC LIMIT 250 OFFSET 1
+), bounds AS (
+  SELECT m.utid,m.ts,a.ts ats,a.dur adur,
+    (SELECT max(ts+dur) FROM thread_state s
+     WHERE s.utid=m.utid AND s.state='S' AND s.ts+s.dur<=m.ts) wake,
+    (SELECT min(ts) FROM thread_state s
+     WHERE s.utid=m.utid AND s.state='S' AND s.ts>=a.ts+a.dur) finish
+  FROM frames m JOIN app a USING(utid)
+  WHERE a.name='nucleus.accessibility.publish' AND a.ts BETWEEN m.ts AND m.nxt-1
+)
+SELECT *, (SELECT min(t.ts) FROM thread_state t
+  WHERE t.utid=b.utid AND t.state='Running' AND t.ts>=b.wake) start FROM bounds b;
+CREATE PERFETTO TABLE wakes AS
+WITH w AS (
+  SELECT s.ts,lag(s.ts) OVER(PARTITION BY s.utid ORDER BY s.ts) prior
+  FROM thread_state s JOIN thread t USING(utid) JOIN process p ON p.upid=t.upid
+    JOIN thread source ON source.utid=s.waker_utid
+  WHERE p.name GLOB '*/LinuxHostFixtureApp' AND source.name='NucleusComposit'
+)
+SELECT ts FROM w WHERE ts-prior>1e6;
+with spans as (
+  select distinct start, finish from turns
+)
+select count(*) windows, percentile((finish-start)/1e6,50) p50,
+  percentile((finish-start)/1e6,99) p99 from spans;
+with steps as (
+  select ts, (select max(c.ts) from wakes c where c.ts<a.ts) cb,
+    lag(finish) over(order by ts) prev_sleep,
+    lag(ats+adur) over(order by ts) prev_tree,
+    (select max(s.ts+s.dur) from thread_slice s where s.name='nucleus.atspi.publish'
+      and s.utid=a.utid and s.ts<a.ts) prev_export
+  from turns a
+)
+select percentile((ts-cb)/1e6,50) to_ui, percentile((ts-cb)/1e6,99) to_ui99,
+  sum(cb<prev_sleep) overlaps, sum(cb<prev_tree) tree_busy, sum(cb<prev_export) export_busy,
+  max(max(prev_export-cb,0))/1e6 max_hold from steps;
+SELECT name, count(*), percentile(dur/1e6,50), percentile(dur/1e6,99)
+FROM thread_slice WHERE utid=(SELECT utid FROM turns LIMIT 1)
+  AND ts BETWEEN (SELECT min(start) FROM turns) AND (SELECT max(finish) FROM turns)
+  AND (name GLOB 'nucleus.atspi.*' OR name='nucleus.accessibility.publish')
+GROUP BY name;
+```
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

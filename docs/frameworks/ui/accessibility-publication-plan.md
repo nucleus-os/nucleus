@@ -1,7 +1,6 @@
 # Incremental accessibility publication
 
-Status: active. The Linux export consumes incremental publications.
-Phase 5 is next.
+Status: active. Linux qualification passed. Phase 6 is next.
 
 A single label edit should change one semantic record even when the
 window contains thousands of siblings. A client arriving after that edit
@@ -117,6 +116,12 @@ projection and emission separately. Keep the service responsive while
 idle and the disconnected queue bounded.
 
 ## Phase 5 — Recheck the main turn and frame delivery
+
+Complete. [Linux physical measurements](native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
+showed 3.40 ms of main-thread CPU per step against 6.09 previously.
+Three callbacks overlapped export. The direct wake experiment gave no
+clear improvement. All controls passed. Keep occasional two-period
+table gaps open in the resize review.
 
 Repeat the retained and live controls, then the [physical Linux trace](native-layout-qualification.md#linux-frame-wake-and-main-turn)
 with listener state recorded. Include the changing table, isolated edits,
