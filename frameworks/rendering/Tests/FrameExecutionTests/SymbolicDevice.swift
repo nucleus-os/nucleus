@@ -285,7 +285,9 @@ import Testing
         for reference in composition.imports {
             sources.clients[reference] = clients[reference.handle.raw]
         }
-        for (content, shown) in drawn.layouts {
+        for (request, layout) in zip(composition.paintings, drawn.paintings.foreground) {
+            guard let shown = layout else { continue }
+            let content = request.content
             precondition(shown.tiles.isEmpty, "no painting here is large")
             switch content {
             case .texture(let reference):

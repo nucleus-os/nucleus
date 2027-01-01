@@ -648,6 +648,37 @@ import Testing
         #expect(draws.glyphs.last?.atlas == SIMD4(1004, 1016, 20, 8))
     }
 
+    @Test func aMissingPaintingKeepsTheIndicesOfSharedAndSplitDraws() throws {
+        func cell(_ id: UInt64, _ x: Float) -> TextureQuad {
+            TextureQuad(
+                role: .paint, texture: .init(raw: id),
+                dst: PlanRect(x: x, y: 0, w: 20, h: 8), src: nil, alpha: 1)
+        }
+        let plan = Self.plan(cell(9, 0), cell(4, 30), cell(4, 60))
+        let repair = Region(rectangles: [
+            RegionRect(x: 0, y: 0, width: 35, height: 8),
+            RegionRect(x: 40, y: 0, width: 40, height: 8),
+        ])
+        let scene = FrameComposition(plan, output: Self.output, repair: repair)
+        try #require(scene.paintings.map { $0.reference.handle.raw } == [9, 4])
+        var shown = FrameDraws.Shown(width: 20, height: 8)
+        shown.glyphRun = .init(
+            page: 2,
+            glyphs: [
+                .init(area: RegionRect(x: 0, y: 0, width: 20, height: 8), dx: 0, dy: 0)
+            ])
+        let graph = FrameGraph(scene, of: plan, for: [])
+        var draws = FrameDraws()
+        try draws.draw(
+            graph, of: plan, paints: [:], scale: 1, over: Self.ground,
+            paintings: .init(foreground: [nil, shown])
+        ) { _ in
+            Issue.record("A painting was looked up as an external image")
+            return nil
+        }
+        #expect(draws.glyphs.map(\.origin) == [SIMD2(30, 0), SIMD2(40, 0), SIMD2(60, 0)])
+    }
+
     @Test func aGlyphRunJoinsOnlyItsVisibleQuadsAcrossRepairPieces() throws {
         let plan = Self.plan(
             TextureQuad(

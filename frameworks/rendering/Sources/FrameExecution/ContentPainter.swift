@@ -81,7 +81,8 @@ extension PaintedImages {
         package init() {}
 
         package internal(set) var layouts: [FrameComposition.Content: FrameDraws.Shown] = [:]
-        private(set) var parts: [FrameComposition.Content: [Part]] = [:]
+        package internal(set) var paintings = FrameDraws.Paintings()
+        fileprivate(set) var parts: [FrameComposition.Content: [Part]] = [:]
 
         package mutating func set(_ image: Shown, for content: FrameComposition.Content) {
             layouts[content] = image.layout
@@ -95,6 +96,8 @@ extension PaintedImages {
 
         package mutating func removeAll(keepingCapacity: Bool) {
             layouts.removeAll(keepingCapacity: keepingCapacity)
+            paintings.foreground.removeAll(keepingCapacity: keepingCapacity)
+            paintings.retained.removeAll(keepingCapacity: keepingCapacity)
             parts.removeAll(keepingCapacity: keepingCapacity)
         }
     }
@@ -117,7 +120,7 @@ extension PaintedImages {
         _ composition: FrameComposition,
         paints: FramePaints, target: RenderTarget,
         by painter: some ContentPainter<Image>,
-        into images: inout Sources
+        into images: inout Sources, retained: Bool = false
     ) -> Resolution {
         let output = target.outputId
         for layer in composition.layersInPlace {
@@ -129,7 +132,21 @@ extension PaintedImages {
             time.plot()
             if drawingNs > 0 { Trace.plot("swift.producer.paint.draw_ns", drawingNs) }
         }
-        images.layouts.reserveCapacity(images.layouts.count + composition.paintings.count)
+        var resolved: [FrameDraws.Shown?] = []
+        if retained {
+            swap(&resolved, &images.paintings.retained)
+        } else {
+            swap(&resolved, &images.paintings.foreground)
+        }
+        defer {
+            if retained {
+                swap(&resolved, &images.paintings.retained)
+            } else {
+                swap(&resolved, &images.paintings.foreground)
+            }
+        }
+        resolved.removeAll(keepingCapacity: true)
+        resolved.reserveCapacity(composition.paintings.count)
         var isComplete = true
         for request in composition.paintings {
             func show(_ glyphs: FrameDraws.GlyphRun, of run: GlyphRunKey) {
@@ -137,13 +154,14 @@ extension PaintedImages {
                 var result = FrameDraws.Shown(width: run.width, height: run.height)
                 result.glyphRun = glyphs
                 result.anchor = request.anchor
-                images.layouts[request.content] = result
+                resolved.append(result)
             }
             let status: Resolution = time.measure { drew in
                 if let same = unchanged(request, scale: target.fractionalScale, outputID: output) {
                     var image = same
                     image.anchor = request.anchor
-                    images.set(image, for: request.content)
+                    resolved.append(image.layout)
+                    images.parts[request.content] = image.parts
                     return .complete
                 }
                 let run = GlyphRunKey(request, scale: target.fractionalScale)
@@ -183,7 +201,8 @@ extension PaintedImages {
                     var image = Shown(
                         width: production.width, height: production.height, parts: parts)
                     image.anchor = request.anchor
-                    images.set(image, for: request.content)
+                    resolved.append(image.layout)
+                    images.parts[request.content] = image.parts
                     return .complete
                 case .drawn, .failed: return .partial
                 case .refused: return .refused
@@ -191,7 +210,9 @@ extension PaintedImages {
             }
             switch status {
             case .complete: break
-            case .partial: isComplete = false
+            case .partial:
+                resolved.append(nil)
+                isComplete = false
             case .refused: return .refused
             }
         }

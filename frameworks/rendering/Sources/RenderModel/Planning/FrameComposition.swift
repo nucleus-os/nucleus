@@ -26,6 +26,9 @@ package struct FrameComposition: Sendable {
         package var isFlat = false
         /// Draw a painting's commands directly instead of sampling a texture.
         package fileprivate(set) var inPlace = false
+        /// Index in this composition's requests. Every visible fragment
+        /// of a painting references its final, merged request.
+        package fileprivate(set) var painting: Int32 = -1
         var location: PlanOperations.Location?
 
         package func command(in plan: FramePlan) -> PlanOp {
@@ -598,7 +601,7 @@ package struct FrameComposition: Sendable {
         var clientOperations: Set<Int> = []
         var paintings: [FramePaintRequest] = []
         /// Where each is among `paintings`.
-        var painted: [PlanTextureReference: Int] = [:]
+        var painted: [UInt64: Int] = [:]
         var passes: [Pass] = []
         if let restored {
             // The stack is read only where it shows. What hides it elsewhere
@@ -633,6 +636,7 @@ package struct FrameComposition: Sendable {
         }
         var covered: UInt64 = 0
         var run: [Piece] = []
+        if backdrops.isEmpty { run.reserveCapacity(reached.count) }
         func endRun() {
             guard !run.isEmpty else { return }
             passes.append(.draw(run))
@@ -680,6 +684,7 @@ package struct FrameComposition: Sendable {
                 }
                 continue
             }
+            let firstPiece = run.count
             Self.append(
                 use.operation, command: op, location: use.location,
                 visible: use.visible, inPlace: false, to: &run)
@@ -717,7 +722,10 @@ package struct FrameComposition: Sendable {
                         } == true
                     let allowsGlyphs =
                         quad.allowsGlyphs && (!anchored || cell != nil) && !standalone
-                    if let place = painted[reference] {
+                    let existing = painted[handle.raw]
+                    let index = Int32(existing ?? paintings.count)
+                    for part in firstPiece..<run.count { run[part].painting = index }
+                    if let place = existing {
                         var request = paintings[place]
                         if standalone { request.requiresRecording = true }
                         if request.glyphLayout != nil,
@@ -738,7 +746,7 @@ package struct FrameComposition: Sendable {
                         paintings[place] = request
                         continue
                     }
-                    painted[reference] = paintings.count
+                    painted[handle.raw] = paintings.count
                     paintings.append(
                         FramePaintRequest(
                             layerID: quad.layerId, reference: reference,

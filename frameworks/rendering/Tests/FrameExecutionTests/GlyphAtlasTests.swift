@@ -174,7 +174,7 @@ private extension GlyphAtlas {
             var shown = PaintedImages<Int>.Sources()
             _ = images.resolve(
                 composition, paints: paints, target: target, by: painter, into: &shown)
-            return shown.layouts[composition.paintings[0].content]?.glyphRun?.glyphs
+            return shown.paintings.foreground[0]?.glyphRun?.glyphs
         }
 
         let first = try #require(try draw(16))

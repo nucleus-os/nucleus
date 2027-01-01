@@ -248,6 +248,15 @@ uses those requests directly. For other compositions determine the
 reads of each pass from its own pieces so the last reader stays exact.
 Flat command streams already address bound commands directly.
 
+Every piece of a sampled painting carries the index of the merged
+request within that composition. Resolution writes one layout per
+request in order, leaving an empty slot for missing ink. A retained
+stack and its foreground have independent orders. External images
+remain keyed by their source. A glyph run goes straight from that
+layout to its clipped instances, keeping the same placement across
+all repair rectangles. It blends over the background and cannot
+replace a clear. Resource leases still follow submission and retirement.
+
 Geometry edits rebuild the affected masks. Painting replacements share
 them with older frames. A version token identifies the immediate
 predecessor without retaining earlier versions.

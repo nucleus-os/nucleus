@@ -294,12 +294,14 @@ step of 192 wrapped paragraphs from 6.9 and 8.1 ms to 0.65 ms. The first
 publication costs what it did. A step that moves every cut at once still
 lays every label out. The widths that give one set of lines are not
 always contiguous, so a layout answers for each whole width and reports
-no range. Such text keeps one anchored image of its ink, and the ends of
-what a layout holds match a fresh table on Vulkan and Metal. Render
-thread time is unmeasured.
+no general range. The ends of what a layout holds match a fresh table
+on Vulkan and Metal. Eligible wrapped and truncated labels can now use
+the atlas. Measure their render time separately from the clipping table.
 
 **When every cut changes.** [Reusing shaped text](../frameworks/ui/native-layout-qualification.md#rebreaking-shaped-text)
 reduced the worst step of a synchronized tail-ellipsis sweep on Linux
-from 73 to 38 ms. New lines still require recording and registration.
-Measure each separately before broadening the cache or changing
-the publication contract.
+from 73 to 38 ms. [Positioned ink and combined publication](../frameworks/ui/native-layout-qualification.md#positioned-text-through-publication)
+reduced it to 17.90 ms on Linux and 18.37 ms on the Studio. All 1,920
+layouts still change on those steps. Compare visible strings that
+differ as well as those with a common prefix before generalizing the
+registration savings.

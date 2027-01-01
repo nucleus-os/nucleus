@@ -142,6 +142,13 @@ package struct FrameDraws: Sendable {
         let glyphs: [Glyph]
     }
 
+    /// A retained stack and its foreground have independent request
+    /// orders, even when both sample the same content.
+    package struct Paintings: Sendable {
+        package internal(set) var foreground: [Shown?] = []
+        package internal(set) var retained: [Shown?] = []
+    }
+
     /// What shows some content: one image of all its pixels, an image for each
     /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
@@ -327,6 +334,7 @@ package struct FrameDraws: Sendable {
         _ graph: FrameGraph, of plan: FramePlan,
         paints: FramePaints, scale: Double,
         over background: Float4, copies: [FrameGraph.Copy] = [],
+        paintings: Paintings? = nil,
         shown: (FrameComposition.Content) -> Shown?
     ) throws(Refusal) {
         quads.removeAll(keepingCapacity: true)
@@ -385,7 +393,9 @@ package struct FrameDraws: Sendable {
                     try draw(
                         part, of: plan, paints: paints, scale: scale, bounds: graph.storage,
                         sampling: pass.reads.first?.version.resource, over: ground, within: area,
-                        after: first, load: &load, shown: shown)
+                        after: first, load: &load,
+                        paintings: image == .retained ? paintings?.retained : paintings?.foreground,
+                        shown: shown)
                 case .blur(let index, let pyramid):
                     let step = pyramid.steps[index]
                     guard let read = pass.reads.first,
@@ -422,6 +432,7 @@ package struct FrameDraws: Sendable {
         paints: FramePaints, scale: Double,
         bounds: [FrameGraph.Resource: FrameGraph.Storage], sampling source: FrameGraph.Resource?,
         over ground: SIMD4<Float>, within area: RegionRect, after first: Int, load: inout Load,
+        paintings: [Shown?]?,
         shown: (FrameComposition.Content) -> Shown?
     ) throws(Refusal) {
         switch pass {
@@ -449,10 +460,12 @@ package struct FrameDraws: Sendable {
             let firstGlyph = glyphs.count
             // What `operation` draws.
             var drawn: (operation: Int, isFlat: Bool)?
+            var label: PlacedGlyphs?
             for piece in pieces {
                 if drawn?.operation != piece.operation || drawn?.isFlat != piece.isFlat {
                     drawn = (piece.operation, piece.isFlat)
-                    operation.removeAll(keepingCapacity: true)
+                    label = nil
+                    if !operation.isEmpty { operation.removeAll(keepingCapacity: true) }
                     let op = piece.command(in: plan)
                     if piece.inPlace {
                         guard case .textureQuad(let quad) = op, let handle = quad.texture,
@@ -461,8 +474,10 @@ package struct FrameDraws: Sendable {
                         Self.append(
                             content, shownBy: quad, scale: scale, shown: shown, to: &operation)
                     } else {
-                        try Self.append(op, isFlat: piece.isFlat, shown: shown, to: &operation)
-                        if operation.isEmpty, let hidden = op.opaqueArea {
+                        try Self.append(
+                            op, isFlat: piece.isFlat, index: piece.painting,
+                            paintings: paintings, shown: shown, label: &label, to: &operation)
+                        if label == nil, operation.isEmpty, let hidden = op.opaqueArea {
                             // The planner leaves out what an operation hides,
                             // so one that cannot be drawn shows the background
                             // there.
@@ -471,6 +486,11 @@ package struct FrameDraws: Sendable {
                                     Quad(color: ground), .quad, nil, clip: hidden, opaque: hidden))
                         }
                     }
+                }
+                if let label {
+                    if !bare.isEmpty { fillBare(with: ground) }
+                    append(label, in: piece.area)
+                    continue
                 }
                 for (index, draw) in operation.enumerated() {
                     // Under something that hides everything nothing is cleared,
@@ -636,6 +656,14 @@ package struct FrameDraws: Sendable {
         quad.texels = SIMD4(0.5, 0.5, Float(source.width) - 0.5, Float(source.height) - 0.5)
         quad.features = .image
     }
+    /// Glyphs always blend, never hide a background, and require no
+    /// decomposition. Keep their placement across all repair fragments.
+    private struct PlacedGlyphs {
+        let run: GlyphRun
+        let origin: SIMD2<Int32>
+        let clip: RegionRect
+    }
+
     /// How one operation, a tile of what it shows or one command of a painting
     /// is drawn wherever it shows.
     enum Draw {
@@ -644,7 +672,6 @@ package struct FrameDraws: Sendable {
         case quad(Quad, Program, Source?, clip: RegionRect?, opaque: RegionRect?)
         case decoded(Decoded, Source, clip: RegionRect?, opaque: RegionRect?)
         case styled(Styled, opaque: RegionRect?)
-        case glyphs(GlyphRun, origin: SIMD2<Int32>, clip: RegionRect)
 
         /// Whether nothing beneath shows in any pixel of `area`.
         func isHiding(_ area: RegionRect) -> Bool {
@@ -652,15 +679,13 @@ package struct FrameDraws: Sendable {
             case .quad(_, _, _, clip: _, let opaque), .decoded(_, _, clip: _, let opaque),
                 .styled(_, let opaque):
                 opaque?.intersection(area) == area
-            case .glyphs: false
             }
         }
 
         /// The part of `area` it draws.
         func clipped(to area: RegionRect) -> RegionRect? {
             switch self {
-            case .quad(_, _, _, let clip?, opaque: _), .decoded(_, _, let clip?, opaque: _),
-                .glyphs(_, _, let clip):
+            case .quad(_, _, _, let clip?, opaque: _), .decoded(_, _, let clip?, opaque: _):
                 clip.intersection(area)
             case .quad, .decoded, .styled: area
             }
@@ -688,7 +713,6 @@ package struct FrameDraws: Sendable {
                 return (area, quad)
             }
             switch self {
-            case .glyphs: return nil
             case .quad(let quad, let program, let source, let clip, let opaque):
                 return unmasked(quad).map {
                     ($0.area, .quad($0.quad, program, source, clip: clip, opaque: opaque))
@@ -715,7 +739,9 @@ package struct FrameDraws: Sendable {
     /// Append how `op` is drawn: nothing when there is no image of what it
     /// shows. Where `isFlat`, it is one color.
     private static func append(
-        _ op: PlanOp, isFlat: Bool, shown: (FrameComposition.Content) -> Shown?,
+        _ op: PlanOp, isFlat: Bool, index: Int32, paintings: [Shown?]?,
+        shown: (FrameComposition.Content) -> Shown?,
+        label: inout PlacedGlyphs?,
         to draws: inout [Draw]
     ) throws(Refusal) {
         switch op {
@@ -730,7 +756,9 @@ package struct FrameDraws: Sendable {
             guard let handle = texture.texture else { return }
             let content = FrameComposition.Content.texture(
                 PlanTextureReference(role: texture.role, handle: handle))
-            guard let shown = shown(content) else { return }
+            let selected =
+                if index >= 0, let paintings { paintings[Int(index)] } else { shown(content) }
+            guard let shown = selected else { return }
             let size = shown.size
             let (mapping, isCut) = texture.placing(
                 width: size.width, height: size.height, anchor: shown.anchor)
@@ -744,7 +772,7 @@ package struct FrameDraws: Sendable {
                     whole.width == size.width, whole.height == size.height
                 else { preconditionFailure("glyphs require a one-to-one mapping") }
                 guard let visible = whole.intersection(clip ?? whole) else { return }
-                draws.append(.glyphs(run, origin: SIMD2(whole.x, whole.y), clip: visible))
+                label = PlacedGlyphs(run: run, origin: SIMD2(whole.x, whole.y), clip: visible)
                 return
             }
             /// Draw the part of the content that an image of `size` holds.
@@ -969,28 +997,33 @@ package struct FrameDraws: Sendable {
         }
     }
 
+    private mutating func append(_ label: PlacedGlyphs, in piece: RegionRect) {
+        guard let area = label.clip.intersection(piece) else { return }
+        let origin = label.origin
+        let run = label.run
+        // Clip once in the run's coordinates. Every visible glyph blends
+        // from the same page, so they join the batch together, in order.
+        let local = RegionRect(
+            x: area.x - origin.x, y: area.y - origin.y, width: area.width, height: area.height)
+        let first = glyphs.count
+        for glyph in run.glyphs {
+            guard let part = glyph.area.intersection(local) else { continue }
+            glyphs.append(
+                GlyphInstance(
+                    origin: SIMD2(part.x + origin.x, part.y + origin.y),
+                    atlas: SIMD4(
+                        UInt16(part.x + glyph.dx), UInt16(part.y + glyph.dy),
+                        UInt16(part.width), UInt16(part.height))))
+        }
+        if first < glyphs.count {
+            join(
+                .glyph, replaces: false, source: .glyphs(run.page), at: first,
+                count: glyphs.count - first)
+        }
+    }
+
     private mutating func append(_ draw: Draw, over area: RegionRect) {
         switch draw {
-        case .glyphs(let run, let origin, _):
-            // Clip once in the run's coordinates. Every visible glyph blends
-            // from the same page, so they join the batch together, in order.
-            let local = RegionRect(
-                x: area.x - origin.x, y: area.y - origin.y, width: area.width, height: area.height)
-            let first = glyphs.count
-            for glyph in run.glyphs {
-                guard let part = glyph.area.intersection(local) else { continue }
-                glyphs.append(
-                    GlyphInstance(
-                        origin: SIMD2(part.x + origin.x, part.y + origin.y),
-                        atlas: SIMD4(
-                            UInt16(part.x + glyph.dx), UInt16(part.y + glyph.dy),
-                            UInt16(part.width), UInt16(part.height))))
-            }
-            if first < glyphs.count {
-                join(
-                    .glyph, replaces: false, source: .glyphs(run.page), at: first,
-                    count: glyphs.count - first)
-            }
         case .quad(var quad, let program, let source, clip: _, opaque: _):
             let isHiding = draw.isHiding(area)
             if isHiding, source == nil { return fill(area, with: quad.color) }

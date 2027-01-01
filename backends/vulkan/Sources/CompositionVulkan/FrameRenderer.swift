@@ -218,7 +218,8 @@ package final class FrameRenderer {
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             resolve(
-                group.materialize, content: frame.content, target: frame.target, inputs)
+                group.materialize, content: frame.content, target: frame.target, inputs,
+                retained: true)
                 != .complete
         {
             stores.replay(&drawing)
@@ -454,12 +455,12 @@ package final class FrameRenderer {
     /// draw those of its paintings that are missing.
     private func resolve(
         _ composition: FrameComposition, content: FrameContent,
-        target: RenderTarget, _ inputs: some FrameInputs
+        target: RenderTarget, _ inputs: some FrameInputs, retained: Bool = false
     ) -> Contents.Resolution {
         painter.gather(composition.images)
         var found = stores.paintings.resolve(
             composition, paints: content.paints, target: target,
-            by: Painting(renderer: self), into: &contents)
+            by: Painting(renderer: self), into: &contents, retained: retained)
         for reference in composition.imports where !lend(.texture(reference), from: inputs) {
             if found == .complete { found = .partial }
         }
@@ -583,7 +584,7 @@ package final class FrameRenderer {
         do throws(FrameDraws.Refusal) {
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: background,
-                copies: work.copies
+                copies: work.copies, paintings: contents.paintings
             ) { contents.layouts[$0] }
         } catch { throw discarded(.refused(error)) }
         let laidOut = clock.now

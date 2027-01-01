@@ -116,7 +116,8 @@ import SkiaGraphiteBridge
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
             try resolve(
-                group.materialize, content: frame.content, target: frame.target, source)
+                group.materialize, content: frame.content, target: frame.target, source,
+                retained: true)
                 != .complete
         {
             stores.replay(&drawing)
@@ -324,7 +325,7 @@ import SkiaGraphiteBridge
         do throws(FrameDraws.Refusal) {
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: ground,
-                copies: work.copies
+                copies: work.copies, paintings: contents.paintings
             ) { contents.layouts[$0] }
         } catch {
             throw ComposerFailure(.unsupported(String(describing: error)), isPainted: false)
@@ -417,7 +418,7 @@ import SkiaGraphiteBridge
     /// draw those of its paintings that are missing.
     private func resolve(
         _ composition: FrameComposition, content: FrameContent,
-        target: RenderTarget, _ source: any ComposerSource
+        target: RenderTarget, _ source: any ComposerSource, retained: Bool = false
     ) throws(ComposerFailure) -> Contents.Resolution {
         painter.sources = painter.driver.paintSources(of: content)
         for handle in composition.images {
@@ -425,7 +426,8 @@ import SkiaGraphiteBridge
                 source.picture(handle, outputID: UInt64(target.outputId)), for: handle)
         }
         var found = stores.paintings.resolve(
-            composition, paints: content.paints, target: target, by: painter, into: &contents)
+            composition, paints: content.paints, target: target, by: painter, into: &contents,
+            retained: retained)
         for reference in composition.imports where try !lend(reference, from: source) {
             if found == .complete { found = .partial }
         }

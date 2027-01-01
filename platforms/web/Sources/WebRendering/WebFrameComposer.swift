@@ -119,7 +119,7 @@ final class WebFrameComposer {
         else { throw .exhausted }
         // A stationary stack that lacks something must not be kept.
         if let group = drawing.scene.group,
-            try resolve(group.materialize, of: frame, lent: lent) != .complete
+            try resolve(group.materialize, of: frame, lent: lent, retained: true) != .complete
         {
             stores.replay(&drawing)
         }
@@ -149,7 +149,8 @@ final class WebFrameComposer {
         do {
             try draws.draw(
                 graph, of: frame.plan, paints: frame.content.paints,
-                scale: frame.target.fractionalScale, over: Self.ground
+                scale: frame.target.fractionalScale, over: Self.ground,
+                paintings: contents.paintings
             ) { contents.layouts[$0] }
         } catch {
             throw .failed("\(error)")
@@ -212,7 +213,8 @@ final class WebFrameComposer {
     /// Find the images of all that `composition` samples, and have the painter
     /// draw those of its paintings that are missing.
     private func resolve(
-        _ composition: FrameComposition, of frame: PreparedFrame, lent: (UInt64) -> WebGPUImage?
+        _ composition: FrameComposition, of frame: PreparedFrame, lent: (UInt64) -> WebGPUImage?,
+        retained: Bool = false
     ) throws(Failure) -> Contents.Resolution {
         painter.sources = PaintSources(
             effects: frame.content.effects, compiled: effects,
@@ -229,7 +231,7 @@ final class WebFrameComposer {
         }
         var found = stores.paintings.resolve(
             composition, paints: frame.content.paints, target: frame.target,
-            by: painter, into: &contents)
+            by: painter, into: &contents, retained: retained)
         for reference in composition.imports {
             guard reference.role == .content else {
                 throw .failed("a browser shows no \(reference.role)")
