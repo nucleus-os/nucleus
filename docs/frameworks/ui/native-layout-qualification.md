@@ -4665,20 +4665,24 @@ and ordinary desktop load, SDK display run
 Median render through submission was 7.70 ms and eight exceeded 8.33 ms.
 One transition cannot establish a latency gain.
 
-##### Distinct sizes during a resize
+##### Cells narrower than their text
 
-A resize through sizes the window has not had lays out every label's
-text again on the main thread and places every glyph run again on the
-render thread. The `resizeRender` replay hides both, because its five
-widths stay cached: it creates no paragraph, and its steps call
-`GlyphAtlas.cached` 900 times and `GlyphAtlas.place` never.
+A resize among widths narrower than the labels' text laid out every
+label again on the main thread and placed every glyph run again on the
+render thread. Only a fitting, leading line of printable ASCII without
+spaces kept its drawing, as the [resize replay](#resize-replay) recorded
+for its narrow steps. The `resizeRender` replay hides both costs, because
+its five widths all fit: it creates no paragraph, and its steps call
+`GlyphAtlas.cached` 900 times and `GlyphAtlas.place` never. A single
+line now [keeps its natural layout](#a-single-line-at-every-width).
 
 **Method.** January 1, 2027 UTC at `53957ef16`, Studio M2 Ultra,
 macOS 27.4 (26D5036l), 5120 × 2880 at 120 Hz with 2× backing, Low Power
 Mode off, ordinary desktop load, SDK build in the Mac display lane. A
 temporary addition to `denseResize` grew the 1,920-label window from
 800 × 600 to 960 × 720 points and back in steps of 4 × 3 points, so 41
-sizes recur. `sample` recorded the fixture every millisecond over 480
+sizes recur. Its cells are 13 to 18 points wide and each text about 35.
+`sample` recorded the fixture every millisecond over 480
 steps 30 ms apart (`20270101T052414.329Z-775562268`). Sampling slowed the
 fixture past the test's deadline, so read shares from it and no times.
 A second run without the sampler timed the main thread's CPU over 160
@@ -4697,9 +4701,10 @@ of the same steps put the render thread at 7.21 ms.
 | Retained tree publication | 7% |
 
 [`Label.paragraph`](../../../frameworks/ui/Sources/NucleusUI/Label.swift)
-holds one bounded layout, for one exact container width. Its shared
-cache also keys on that width. Every label whose width changes builds a
-new `TextLayout`, including a single line that fits both widths.
+held one bounded layout, for one exact container width, and its shared
+cache keyed on that width. A label outside the certified case built a new
+`TextLayout` whenever its width changed: every label narrower than its
+text, and every label with a space, another script or another alignment.
 
 **Render thread.** Of the samples inside the render call:
 
@@ -4711,27 +4716,82 @@ new `TextLayout`, including a single line that fits both widths.
 | Submission | 11% |
 | Composition and repair | 11% |
 
-`GlyphAtlas.place` takes 77% of paint resolution. A
+`GlyphAtlas.place` took 77% of paint resolution. A
 [run's key](../../../frameworks/rendering/Sources/FrameExecution/GlyphAtlas.swift)
 holds the painting, its layout and its pixel extent, and a page keeps
-4,096 runs, about two sizes of this table. Each size therefore misses,
-new or revisited, and the run is built again: a quarter of paint
-resolution reads
-the glyphs back from the paragraph, and generic metadata, ink lookups and
-array growth take most of the rest. No glyph is drawn again. Unspecialized
-code is not the main cost here: run-time generic metadata is about 9% of
-paint resolution.
-
-**What it justifies.** Keep a label's text layout when a new width
-cannot change its lines, and identify its glyph run by that layout. The
-main thread then skips the layout and the render thread finds the run.
-Measure again with these steps before changing planning records:
-text costs the main thread more than the whole render call.
+4,096 runs, about two sizes of this table. Each size replaced every
+painting, so each run missed and was built again: a quarter of paint
+resolution read the glyphs back from the paragraph, and generic metadata,
+ink lookups and array growth took most of the rest. No glyph was drawn
+again. Unspecialized code was not the main cost: run-time generic
+metadata was about 9% of paint resolution.
 
 **Repeat.** Step the fixture's window through sizes it has not had, run
 `sample MacHostFixtureApp 24 1 -wait -mayDie` beside the lane, and read
 the `Nucleus Metal` and main threads. Time the main thread with
 `CLOCK_THREAD_CPUTIME_ID` around the steps in a run without the sampler.
+
+##### A single line at every width
+
+A single line depends on a width only where that width truncates or wraps
+it. The [label](../../../frameworks/ui/Sources/NucleusUI/Label.swift)
+keeps the natural layout for every other width, places the line by its
+alignment and the paragraph's direction, and lets its bounds cut it. A
+clipped line narrower than its text shows cut ink instead of a shorter
+line. The backend reports ink and direction and certifies no widths.
+
+**Result.** January 1, 2027 UTC at `66e16d2c7`, same Studio, mode, load
+and steps as [above](#cells-narrower-than-their-text), medians over 160
+submissions of one launch. Another launch gave 6.61 ms on the main
+thread and 7.77 ms on the render thread.
+
+| Per step | Before | After |
+| --- | ---: | ---: |
+| Main thread CPU | 28.3 ms | 6.58 ms |
+| Scene publication | 1.72 ms | 0.54 ms |
+| Render thread CPU | 7.21 ms | 7.74 ms |
+| Scene compilation | 0.91 ms | 1.10 ms |
+| Planning | 1.84 ms | 2.84 ms |
+| Damage and repair | 0.97 ms | 1.44 ms |
+| Paint resolution | 2.42 ms | 0.72 ms |
+| Composition | 0.52 ms | 0.91 ms |
+| Submission | 0.35 ms | 0.44 ms |
+
+Every submission found all 1,920 glyph runs and repainted nothing. The
+stock `denseResize`, a single animated size change, laid out 48 and 44
+sizes in the two launches and its capture showed 23 and 21 intermediate
+images. One launch at `1031d336f` laid out 27 and showed 12
+(`20270101T062143.225Z-2633049214`). The same steps from 1,600 × 900 points,
+where every cell holds its line, took 7.07 ms on the main thread and
+2.83, 1.47 and 0.74 ms for planning, damage and paint resolution: a cell
+that cuts its line now costs what a cell that holds it costs.
+
+The render thread gained nothing. Planning, damage and composition cost
+1.86 ms more for 1,926 moved operations whose paintings stayed than they
+did when every painting was replaced, which offsets the 1.70 ms that paint
+resolution saved. That belongs to the
+[scene representation plan](../../graphics/scene-representation-plan.md).
+Runs: `20270101T061700.986Z-2492855238` and
+`20270101T061831.172Z-814558198`, with a temporary probe and stepped
+resize that are not in the tree.
+
+**Checks.** The [resize replay](#resize-replay) now requires zero
+paragraphs, recordings, registrations and paint bytes at every step
+after the first, narrow steps included, and compares each step with a
+fresh scene on Vulkan and Metal. A cell narrower than its line matches a
+wide label under an ancestor of that width byte for byte at eleven
+scales. A placed line lies within 0.01 points of the backend's own
+alignment for leading, centered and trailing text in both directions, at
+whole and fractional widths. The two cannot match byte for byte: the
+label adds its shift to the line and the backend to each glyph, and the
+last bit of that sum moves a glyph to the next quarter pixel at some
+scales.
+
+**Limits.** A line placed away from the view's origin, which is centered,
+trailing or right-to-left text, still records at the view's size and
+displays again when the width changes, without a new layout. A width
+that truncates or wraps still takes a layout of its own. Linux, the Air
+and memory were not measured.
 
 ##### Placement and Metal residency
 

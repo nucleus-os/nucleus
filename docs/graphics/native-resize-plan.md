@@ -1,7 +1,8 @@
 # Native resize plan
 
-Status: active. Phase 5 confirmed intermediate delivery. Close the
-remaining throughput and motion gaps before NitroUI platform Phase 2.
+Status: active. Phase 6 landed and Phase 7 is next. Close the remaining
+throughput and motion gaps, then repeat the Phase 5 gate, before NitroUI
+platform Phase 2.
 
 ## Invariant
 
@@ -69,10 +70,10 @@ widths cannot pass on a zero-miss count alone.
 
 **Result.** The [26-step replay](../frameworks/ui/native-layout-qualification.md#resize-replay)
 found zero paragraph creations between fully fitting widths on all
-three machines. Keep the proof conservative. Narrow widths still
-pay for paragraph creation. Separate shaping from line breaking and
-recording before considering another run cache. Keep the replay as
-a control through Phase 4 and measure live delivery in Phase 5.
+three machines. Narrow widths still paid for paragraph creation, which
+[Phase 6](#phase-6--keep-a-single-line-independent-of-its-width) removes
+along with the backend's proof. Keep the replay as a control through
+Phase 4 and measure live delivery in Phase 5.
 
 ## Phase 2 — Separate the drawing from its placement
 
@@ -231,5 +232,42 @@ before application mutation. Neither result proves refresh compliance.
    with a browser burst that
    moved the render thread to an efficiency core. Capture Studio thread
    states if the off-CPU wait recurs.
-3. Repeat this gate, including attended Studio and live accessibility
-   checks. Require presentation evidence before claiming smoothness.
+3. Repeat this gate after Phase 8, including attended Studio and live
+   accessibility checks. Require presentation evidence before claiming
+   smoothness.
+
+## Phase 6 — Keep a single line independent of its width
+
+A single line depends on a width only where that width truncates or wraps
+it. Keep its natural layout at every other width. Place the line in the
+label by alignment and resolved direction, and let the label's bounds cut
+it. Remove the backend's width proof: the backend reports ink and
+direction, and the label decides what a width can change. Anchor the
+drawing whenever the line starts at the view's origin, with the narrowest
+width it holds for.
+
+**Result.** [Landed](../frameworks/ui/native-layout-qualification.md#a-single-line-at-every-width).
+On the Studio a step among cells narrower than their text fell from 28.3
+to 6.58 ms of main thread CPU, and costs what a step among fitting cells
+costs. Every step finds all glyph runs. The render thread stayed at 7.7
+ms: planning, damage and composition took back what paint resolution
+saved, which the [scene representation plan](scene-representation-plan.md)
+owns. A clipped line narrower than its text now shows cut ink.
+
+## Phase 7 — Place a line by its anchor
+
+Centered, trailing and right-to-left lines keep their layout but record
+at the view's size, so each width displays them again. Carry the line's
+anchor in layer placement, as the unit point that alignment and direction
+give. Resolve the origin from the cell's width where the planner already
+resolves the anchored extent, snapped to whole output pixels. The drawing
+then holds for every alignment and only placement changes. Compare each
+alignment and direction with a fresh scene across the replay's widths.
+
+## Phase 8 — Keep truncated and wrapped text across a range of widths
+
+A truncated or wrapped layout holds from its widest line's advance up to
+the width at which the next break or ellipsis changes. Have the backend
+report that range with the layout. Reuse the layout inside it and shift
+its lines as one block for alignment. Measure a wrapping resize and a
+truncating one on the replay before and after.
