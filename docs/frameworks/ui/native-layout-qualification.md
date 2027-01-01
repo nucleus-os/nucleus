@@ -5890,14 +5890,89 @@ with no long stage.
 
 **Decision.** Keep the chain's order. Its stages fit a refresh with
 room, and the refreshes it misses wait on AppKit or the window server.
-The open cost is the lag. The host view scales its last image to the
-window's bounds, so the display shows each size scaled toward a window
-four or five refreshes ahead. No one has looked at that, and the trace
-cannot show it. Measure presenting a transition's drawable inside the
+The open cost is the mismatch between an image and its window. The host
+view scales its last image to the window's bounds. The window's frame
+takes its own time to reach the display, which the trace does not show,
+so the mismatch is smaller than the four or five refreshes of lag.
+[Captures of the window](#transition-frames-presented-with-the-windows-transaction)
+measure it. Measure presenting a transition's drawable inside the
 Core Animation transaction that carries the window's frame, which is
 what [`presentsWithTransaction`](https://developer.apple.com/documentation/quartzcore/cametallayer/presentswithtransaction)
 exists for. Count the main thread's wait for rendering against the
-removed lag.
+removed mismatch.
+
+##### Transition frames presented with the window's transaction
+
+A prototype presented each transition drawable on the main thread,
+inside the transaction that carries the window's frame. It removed the
+scaling that captures show during entry and halved the time from a size
+to its present request. It cost refreshes: layout and rendering now run
+in series on the main thread's time, and their sum nearly fills a
+120 Hz refresh for this table. The prototype was not landed.
+
+**Method.** The Mac display lane ran the dense 1,920-label table on the
+Studio at 5120 × 2880 and 120 Hz in the SDK build, six launches of each
+mode in two alternating runs under ordinary desktop load. Work from
+other checkouts on the Studio was not checked.
+
+- **Prototype.** During a transition the layer presents with its
+  transaction. After the scene takes a size, the geometry callback runs
+  the UI turn, waits for the render thread's frame and presents the
+  drawable before returning to AppKit. The render thread acquires the
+  drawable as soon as it learns the size, while the UI lays out.
+- **Captures.** During a second entry and exit the fixture captured the
+  upper left of its own window through ScreenCaptureKit, 7 to 35 ms
+  apart, and measured a corner mark that is 128 pixels square when its
+  image shows unscaled. A capture is the window server's composition of
+  the window. It is not the display.
+
+| Six launches of each mode | Presented separately | Presented with the transaction |
+|---|---:|---:|
+| Entry captures with the mark scaled by more than a pixel | 95 of 235 | 7 of 172 |
+| Largest error in the mark's width | 27% | 1.6% |
+| Size to present request, entry | 14.1–14.3 ms | 6.9–7.1 ms |
+| Size to present request, exit | 12.4–14.1 ms | 6.4–6.8 ms |
+| Entry images one refresh apart | 266 of 297 | 208 of 277 |
+| Exit images one refresh apart | 344 of 352 | 258 of 318 |
+| Images presented per entry | 48–55 | 46–48 |
+| Images presented per exit | 58–60 | 53–56 |
+| Main thread busy per transition | 346–403 ms | 488–544 ms |
+
+One launch presenting separately took 9.4 ms from size to request on
+entry. The busy time is out of the 1.63 to 1.73 s marked around each
+transition.
+
+- **Scaling.** Presented separately, the mark's width was off by 0.8%
+  at the median, 3.9 to 7.0% at the 90th percentile and 27% at most
+  over the first 620 ms of entry. With the transaction its width stayed
+  within two pixels. The seven captures it leaves show the mark 4 to
+  34 pixels short in height alone. Captures like them occur in both
+  modes and are unexplained.
+- **Exit.** The captures come back empty from 126 to 557 ms after the
+  exit starts in both modes, so nothing measures scaling during exit.
+- **Where the refreshes go.** A main-thread pass that carries one size
+  takes 7.0 to 8.7 ms at the median: 0.2 ms of AppKit before the size,
+  3.1 to 3.2 ms of UI turn, 3.3 to 3.6 ms waiting for the frame and
+  0.4 ms after it. 96 of 213 such passes on entry and 73 of 270 on exit
+  outlast a refresh, and AppKit's animation then skips a step.
+- **Early acquisition matters.** One launch that acquired the drawable
+  only after publication waited 6.3 ms for the frame on entry and showed
+  23 of 37 images one refresh apart.
+- **Held sizes disappear.** Presented separately, 39 to 59 of each
+  transition's sizes waited behind an acquisition in eleven of twelve
+  transitions. With the transaction none did, because the main thread
+  returns to AppKit only after presenting.
+
+**Decision.** Present a resized frame with its window's transaction. An
+image that matches its window outranks the refreshes it costs, and a
+size that AppKit dictates, in a drag or a programmatic frame change,
+allows nothing else. The cost follows the sum of the UI turn and
+rendering, 6.7 ms here, which leaves 1.6 ms of a refresh. The host
+drives the fullscreen animation itself, so it need not pay that sum
+there: it can lay out the next size while the previous one renders and
+set each window frame together with its finished drawable. Build both
+in one change, and have someone watch a transition in each mode on the
+Studio first. Nobody has.
 
 ##### Ordered commands during resize
 

@@ -260,9 +260,17 @@ before application mutation. Neither result proves refresh compliance.
    refreshes wait on AppKit or the window server, most of them in the
    first 225 ms of entry and at each end. A size reaches the display
    four to five refreshes after AppKit delivers it, three of them
-   after the present request. Measure presentation inside the
-   transaction that carries the window's frame next, and have someone
-   watch a transition. Judge render time on the fullscreen series:
+   after the present request. Presented separately, 95 of 235 entry
+   captures show the image scaled to its window, by up to 27%.
+   [Presented with the window's transaction](../frameworks/ui/native-layout-qualification.md#transition-frames-presented-with-the-windows-transaction)
+   in a prototype, its width stays within two pixels, and images one
+   refresh apart
+   fall from 90% to 75% on entry and from 98% to 81% on exit, because
+   layout and rendering then share one refresh in series. Present
+   resized frames with the transaction, and let the host's fullscreen
+   animation lay out one size ahead of the one it shows, in one
+   change. Have someone watch a transition in each mode first. Judge
+   render time on the fullscreen series:
    the Studio's clock falls from 3.2 to 1.75 GHz when sizes arrive
    50 ms apart.
 
