@@ -296,6 +296,30 @@ private final class PayloadPaintView: View {
         #expect(claims.balance.withLock { $0 } == 0)
     }
 
+    @Test func aLabelSharesItsAppearanceButEachPublisherOwnsItsBinding() throws {
+        let (first, firstContext) = makeCountingContext()
+        let (second, secondContext) = makeCountingContext()
+        let a = ViewLayerPublisher(context: firstContext)
+        let b = ViewLayerPublisher(context: secondContext)
+        let label = Label("A shared drawing")
+        label.frame = Rect(width: 180, height: 22)
+        _ = try a.publish(roots: [label])
+        let initial = label.cachedAppearance
+        #expect(initial.recording.anchorsText)
+        #expect(a.visualLayers[label.id]?.paint?.key === initial)
+        _ = try b.publish(roots: [label])
+        #expect(b.visualLayers[label.id]?.paint?.key === initial)
+        #expect(first.registrationCount == 1 && second.registrationCount == 1)
+        label.alignment = .center
+        _ = try a.publish(roots: [label])
+        #expect(label.cachedAppearance !== initial)
+        #expect(a.visualLayers[label.id]?.paint?.key === label.cachedAppearance)
+        #expect(b.visualLayers[label.id]?.paint?.key === initial)
+        #expect(first.registrationCount == 2 && second.registrationCount == 1)
+        try a.invalidate()
+        try b.invalidate()
+    }
+
     @Test func editedLabelsReuseAcceptedPaintWithinThePublisher() throws {
         let (registrar, context) = makeCountingContext()
         let publisher = ViewLayerPublisher(context: context)

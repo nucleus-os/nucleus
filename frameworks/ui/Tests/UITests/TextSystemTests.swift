@@ -564,9 +564,16 @@ import Testing
             #expect(line.text == "Active")
             #expect(line.containerWidth == Double(width))
         }
-        for width in stride(from: 5, through: 35, by: 5) { try draw(width) }
+        var appearances: [Int: PaintAppearance] = [:]
+        for width in stride(from: 5, through: 35, by: 5) {
+            try draw(width)
+            appearances[width] = active.cachedAppearance
+        }
         let count = backend.creationCount
-        for width in stride(from: 30, through: 5, by: -5) { try draw(width) }
+        for width in stride(from: 30, through: 5, by: -5) {
+            try draw(width)
+            #expect(active.cachedAppearance === appearances[width])
+        }
         #expect(backend.creationCount == count)
         _ = Label("Cold").intrinsicContentSize
         #expect(backend.creationCount == count + 1)

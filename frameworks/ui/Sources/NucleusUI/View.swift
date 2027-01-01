@@ -150,7 +150,19 @@ open class View: Responder, Accessible, ~Sendable {
         get { extras?.otherPendingDisplay ?? [] }
         _modify { yield &activeExtras.otherPendingDisplay }
     }
-    package var cachedRecording: PaintRecording
+    private(set) final var cachedAppearance: PaintAppearance = .empty
+    package var cachedRecording: PaintRecording { cachedAppearance.recording }
+
+    /// A general recording can stretch after display. Anchored text always
+    /// binds at its own ink extent, independent of the current view size.
+    final var paintKey: PaintAppearance {
+        let key = cachedAppearance
+        if key.recording.anchorsText || key.recording.isEmpty { return key }
+        let width = Float(frame.size.width)
+        let height = Float(frame.size.height)
+        if key.width == width, key.height == height { return key }
+        return PaintAppearance(key.recording, width: width, height: height)
+    }
     // Full invalidations (including every initial resize) need no rectangles.
     // A pending partial repaint and the last recording's damage can coexist.
     private final class PartialDamage {
@@ -188,9 +200,9 @@ open class View: Responder, Accessible, ~Sendable {
         return damage
     }
 
-    func finishPaint(_ recording: PaintRecording, damage: Rect?) {
-        if recording != cachedRecording {
-            cachedRecording = recording
+    func finishPaint(_ change: PaintAppearance?, damage: Rect?) {
+        if let appearance = change {
+            cachedAppearance = appearance
             // A nested display during draw may have cleared the previous damage.
             if damage != nil && partialDamage == nil { partialDamage = PartialDamage() }
             partialDamage?.cached = damage
@@ -475,7 +487,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.cachedRecording = PaintRecording()
         self.dirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = .zero
         self.storedIsHidden = false
@@ -504,7 +515,6 @@ open class View: Responder, Accessible, ~Sendable {
         self.childViews = []
         self.intrinsicContentSizeNeedsUpdate = false
         self.displayNeedsUpdate = true
-        self.cachedRecording = PaintRecording()
         self.dirtyGenerations = ViewDirtyGenerations()
         self.storedFrame = layerDescriptor.frame
         self.storedIsHidden = layerDescriptor.isHidden
@@ -1293,12 +1303,18 @@ open class View: Responder, Accessible, ~Sendable {
 
     /// A closed control can supply the entire unstyled recording. Custom
     /// drawing always gets a fresh context, including its focus pass.
-    func unstyledRecording() -> PaintRecording? { nil }
+    func unstyledAppearance() -> PaintAppearance? { nil }
 
-    final func recordDisplay() -> PaintRecording {
+    /// Compare custom drawings before hashing or allocating a new appearance.
+    final func recordDisplay() -> PaintAppearance? {
         if styleOverride == nil {
             styleVisual = nil
-            if let recording = unstyledRecording() { return recording }
+            if let appearance = unstyledAppearance() {
+                if appearance === cachedAppearance || appearance.recording == cachedRecording {
+                    return nil
+                }
+                return appearance
+            }
         }
         let context = GraphicsContext(textSystem: uiContext.services.textSystem)
         if var style = styleOverride?.value {
@@ -1314,7 +1330,10 @@ open class View: Responder, Accessible, ~Sendable {
         }
         draw(in: context)
         drawFocusRing(in: context)
-        return context.recording
+        let drawing = context.recording
+        if drawing == cachedRecording { return nil }
+        if drawing.isEmpty { return .empty }
+        return PaintAppearance(drawing, width: Float(frame.width), height: Float(frame.height))
     }
 
     struct RingInputs: Equatable {

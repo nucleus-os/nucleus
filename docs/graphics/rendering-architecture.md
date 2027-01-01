@@ -364,6 +364,16 @@ When an anchored label moves and its lines change together, publication
 can send both placement and paint replacement in the same transaction.
 Implicit actions and general property changes still need a snapshot.
 
+The paragraph keeps one plain [appearance](../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
+for its last color, anchor and reflow limits. The view, traversal and
+publisher share its immutable recording and registration dimensions by
+reference. Both the paint-only change and the complete snapshot capture
+that reference before the sink can edit the view again. The publisher
+alone owns the binding. Two publishers can register the same appearance
+independently. Compare the whole recording for display changes even
+when two labels can share registered ink. A general drawing binds at
+the current view size and can stretch when that size changes.
+
 When the lines change, rebreak the same shaped runs on the UI thread
 if the text, style, backend and font generation still match. Head and
 middle truncation change the runs and must shape again. Each layout

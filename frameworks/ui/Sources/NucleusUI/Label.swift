@@ -159,17 +159,11 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         )
     }
 
-    override func unstyledRecording() -> PaintRecording? {
+    override func unstyledAppearance() -> PaintAppearance? {
         guard !drawsFocusRing else { return nil }
         let width = Double(frame.size.width)
         let drawing = paragraph(containerWidth: width)
         let anchor = anchor(of: drawing.layout)
-        func record(at x: Double) -> PaintRecording {
-            if x == 0, let existing = drawing.recording(color: textColor) { return existing }
-            let context = GraphicsContext(textSystem: uiContext.services.textSystem)
-            drawing.draw(in: context, color: textColor, at: x)
-            return context.recording
-        }
         // Text keeps its ink while the view moves and resizes around it,
         // at every width that breaks and truncates it alike: the drawing
         // starts at its own origin and states where a view places it. Only
@@ -188,21 +182,24 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
                 // The layout tells which widths break and cut the text
                 // alike. A single line gives way to its natural layout
                 // at the first width that holds all of it.
-                widths = 0..<(numberOfLines == 1 ? laidOut(in: nil).lineWidth : .infinity)
+                if numberOfLines == 1 {
+                    widths = naturalLayout.map { 0..<$0.lineWidth }
+                } else {
+                    widths = 0..<Double.infinity
+                }
             } else {
                 widths = nil
             }
-            if let widths, widths.contains(width) {
-                var recording = record(at: 0)
-                if recording.commands.count == 1, recording.textLayouts.count == 1 {
-                    recording.anchoring = .init(anchor: anchor, widths: widths)
-                    anchoredParagraph = drawing
-                    return recording
-                }
+            if let widths, widths.contains(width),
+                let appearance = drawing.appearance(
+                    color: textColor, anchoring: .init(anchor: anchor, widths: widths))
+            {
+                anchoredParagraph = drawing
+                return appearance
             }
         }
         anchoredParagraph = nil
-        return record(at: anchor?.origin(in: width) ?? 0)
+        return nil
     }
 
     override func anchoredDrawingHolds(atWidth width: Double) -> Bool {

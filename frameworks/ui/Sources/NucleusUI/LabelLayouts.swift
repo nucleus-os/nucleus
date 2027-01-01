@@ -4,13 +4,19 @@ final class LabelParagraph {
     let layout: TextLayout
     /// A hint only. A live label can outlast its slot or the entire ring.
     fileprivate var slot: Int?
-    private var plain: (color: Color, recording: PaintRecording)?
+    private var plain: (color: Color, key: PaintAppearance)?
 
-    func recording(color: Color) -> PaintRecording? {
-        if let plain, plain.color == color { return plain.recording }
-        guard let drawing = PaintRecording.plainLabel(layout, color: color) else { return nil }
-        plain = (color, drawing)
-        return drawing
+    func appearance(color: Color, anchoring: PaintRecording.Anchoring) -> PaintAppearance? {
+        if let plain, plain.color == color, plain.key.recording.anchoring == anchoring {
+            return plain.key
+        }
+        guard let size = layout.storage?.inkExtent,
+            var drawing = PaintRecording.plainLabel(layout, color: color)
+        else { return nil }
+        drawing.anchoring = anchoring
+        let key = PaintAppearance(drawing, width: Float(size.width), height: Float(size.height))
+        plain = (color, key)
+        return key
     }
 
     /// The container widths known to give this layout: the ones its

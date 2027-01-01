@@ -5130,6 +5130,50 @@ rendering through submission took 3.46 / 3.55 ms at median and 5.33 /
 8.02 ms at worst across 51 / 61 sizes. Only 3 / 2 had presentation
 timestamps. The capture saw 22 intermediate images. No attended checks.
 
+##### Immutable appearances through publication
+
+January 1 UTC. Repeat the [synchronized sweeps](#synchronized-reflow-and-reversal)
+with an immutable drawing shared from the paragraph through the paint
+binding. Use the same counting registrar and temporary UI timer as above.
+Compare one optimized launch per revision under ordinary load. Each row
+has 160 steps each way, excluding initial publication. Times are worst
+UI-thread ms. Miss counts use 8.33 ms, before rendering or presentation.
+
+| Host and text | Forward before / after | Return before / after | Forward misses before / after | Return misses before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Linux common | 15.38 / 15.18 | 7.90 / 7.32 | 6 / 6 | 0 / 0 |
+| Linux digits | 19.24 / 19.18 | 10.55 / 9.66 | 5 / 5 | 5 / 4 |
+| Studio common | 16.36 / 15.87 | 8.99 / 8.17 | 7 / 7 | 7 / 0 |
+| Studio digits | 11.02 / 10.78 | 6.08 / 5.86 | 17 / 16 | 0 / 0 |
+
+Layout and registration counts matched. The Linux digits return at
+step 189 changed all bindings with zero new layouts or registrations
+in 8.83 / 7.61 ms. Step 269 created 1,920 registrations and zero layouts
+in 10.53 / 9.66 ms. The earlier instrumented step 189 included probe
+overhead. The forward medians moved from 2.61–2.64 to 2.66–2.72 ms
+on Linux and from 3.13–3.15 to 3.16–3.17 ms on Studio. The clearest
+improvement is returning to earlier widths. The cost of creating a
+new cut still needs work.
+
+| Host | Control at `117ca1ebf` | Shared appearance | Peak process MiB before / after |
+| --- | --- | --- | ---: |
+| Linux | `20270101T141817.879Z-1327411223` | `20270101T141937.683Z-2482445609` | 146.7 / 148.0 |
+| Studio | `20270101T141822.002Z-2335879734` | `20270101T141942.272Z-392921571` | 157.4 / 155.3 |
+
+Use the process high water mark from `getrusage` after both sweeps.
+The final launch also ran the two identity checks. This includes other
+test state and does not isolate live cache bytes. A separate run with
+only the sweep and the shared appearance before the final cleanup
+reached 147.5 / 155.8 MiB on Linux / Studio
+(`20270101T141716.476Z-3831180261`, `20270101T141721.440Z-468954797`).
+
+After removing the timer, all 1,051 UI tests passed on Linux and Studio
+(`20270101T142058.732Z-1153651697`, `20270101T142104.438Z-151830830`).
+The `GPUViewTests` filter passed on the RTX 4090 with Vulkan and on the
+Studio with Metal (`20270101T142059.275Z-1641807826`,
+`20270101T142144.156Z-3025125048`), including resize and table comparisons
+against fresh scenes. These runs did not measure physical presentation.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.

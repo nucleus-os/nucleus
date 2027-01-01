@@ -7,60 +7,67 @@ internal import struct NucleusGraphics.PaintCommandFlags
 internal import enum NucleusGraphics.PaintCommandKind
 internal import enum NucleusGraphics.PaintShading
 
-extension ViewLayerPublisher {
-    /// The pending table, accepted table and entry use the same immutable key.
-    final class PaintCacheKey: Hashable {
-        let width: Float
-        let height: Float
-        let recording: PaintRecording
-        let digest: Int
-        let ink: UInt64
+/// The view and traversal share the immutable drawing and registration
+/// dimensions. Equality here is for binding ink. Display invalidation
+/// compares recordings, which also carry the source text and reflow limits.
+final class PaintAppearance: Hashable {
+    let width: Float
+    let height: Float
+    let recording: PaintRecording
+    private let digest: Int
+    private let ink: UInt64
 
-        init(width: Float, height: Float, recording: PaintRecording, digest: Int, ink: UInt64) {
-            self.width = width
-            self.height = height
-            self.recording = recording
-            self.digest = digest
-            self.ink = ink
-        }
+    @MainActor static let empty = PaintAppearance(PaintRecording(), width: 0, height: 0)
 
-        func hash(into hasher: inout Hasher) {
-            hasher.combine(width.bitPattern)
-            hasher.combine(height.bitPattern)
-            hasher.combine(digest)
-        }
-
-        static func == (lhs: PaintCacheKey, rhs: PaintCacheKey) -> Bool {
-            if lhs === rhs { return true }
-            guard lhs.digest == rhs.digest, lhs.ink == rhs.ink,
-                lhs.width.bitPattern == rhs.width.bitPattern,
-                lhs.height.bitPattern == rhs.height.bitPattern
-            else { return false }
-            if lhs.ink == 0 { return lhs.recording == rhs.recording }
-            // Only the label owns the source ranges and the widths at
-            // which it needs to reflow. The registration owns the anchor.
-            return lhs.recording.anchoring?.anchor == rhs.recording.anchoring?.anchor
-                && lhs.recording.commands == rhs.recording.commands
-                && lhs.recording.textLayouts[0].storage?.generation
-                    == rhs.recording.textLayouts[0].storage?.generation
-        }
-
-        var labelGeneration: TextSystem.LayoutGeneration? {
-            guard recording.commands.count == 1, let command = recording.commands.first,
-                command.kind == .textLayout, command.overridesForeground,
-                recording.payload.isEmpty, recording.shaderSources.isEmpty,
-                recording.textLayouts.count == 1, let layout = recording.textLayouts.first,
-                layout.numberOfLines == 1, layout.text.utf8.count <= 64,
-                (layout.font.descriptor.familyName?.utf8.count ?? 0) <= 64
-            else { return nil }
-            return layout.storage?.generation
-        }
+    @MainActor init(_ recording: PaintRecording, width: Float, height: Float) {
+        self.width = width
+        self.height = height
+        self.recording = recording
+        ink = recording.anchoredLayout?.inkIdentity ?? 0
+        digest =
+            ink == 0
+            ? recording.retainedDigest ?? recording.paintDigest()
+            : Int(truncatingIfNeeded: ink)
     }
 
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(width.bitPattern)
+        hasher.combine(height.bitPattern)
+        hasher.combine(digest)
+    }
+
+    static func == (lhs: PaintAppearance, rhs: PaintAppearance) -> Bool {
+        if lhs === rhs { return true }
+        guard lhs.digest == rhs.digest, lhs.ink == rhs.ink,
+            lhs.width.bitPattern == rhs.width.bitPattern,
+            lhs.height.bitPattern == rhs.height.bitPattern
+        else { return false }
+        if lhs.ink == 0 { return lhs.recording == rhs.recording }
+        // Only the label owns the source ranges and the widths at
+        // which it needs to reflow. The registration owns the anchor.
+        return lhs.recording.anchoring?.anchor == rhs.recording.anchoring?.anchor
+            && lhs.recording.commands == rhs.recording.commands
+            && lhs.recording.textLayouts[0].storage?.generation
+                == rhs.recording.textLayouts[0].storage?.generation
+    }
+
+    var labelGeneration: TextSystem.LayoutGeneration? {
+        guard recording.commands.count == 1, let command = recording.commands.first,
+            command.kind == .textLayout, command.overridesForeground,
+            recording.payload.isEmpty, recording.shaderSources.isEmpty,
+            recording.textLayouts.count == 1, let layout = recording.textLayouts.first,
+            layout.numberOfLines == 1, layout.text.utf8.count <= 64,
+            (layout.font.descriptor.familyName?.utf8.count ?? 0) <= 64
+        else { return nil }
+        return layout.storage?.generation
+    }
+}
+
+extension ViewLayerPublisher {
     /// Locally interned. Every appearance and every pending change uses
     /// this identity once the recording has been compared at lookup.
     final class PaintCacheEntry {
-        let key: PaintCacheKey
+        let key: PaintAppearance
         let content: PaintContent
         var users = 0
         var recent = false
@@ -68,7 +75,7 @@ extension ViewLayerPublisher {
         /// true if any of its departing users edited a label.
         var pendingEdit: Bool?
 
-        init(_ key: PaintCacheKey, _ content: PaintContent) {
+        init(_ key: PaintAppearance, _ content: PaintContent) {
             self.key = key
             self.content = content
         }
@@ -130,12 +137,8 @@ extension ViewLayerPublisher {
         didMutate: inout Bool,
         metrics: inout ViewPublicationMetrics
     ) throws(LayerError) {
-        let recording = snapshot.recording
-        let ink = recording.anchoredLayout?.inkExtent
-        let width = ink.map { Float($0.width) } ?? Float(snapshot.frame.width)
-        let height = ink.map { Float($0.height) } ?? Float(snapshot.frame.height)
-
-        if recording.isEmpty {
+        let key = snapshot.paintKey
+        if key.recording.isEmpty {
             if state.paint != nil {
                 stagePaintReferenceRemoval(
                     for: state,
@@ -151,11 +154,12 @@ extension ViewLayerPublisher {
             return
         }
 
-        let sameSize = state.paint?.key.width == width && state.paint?.key.height == height
-        if sameSize, state.paint?.key.recording == recording { return }
+        if key === state.paint?.key { return }
+        let sameSize = state.paint?.key.width == key.width && state.paint?.key.height == key.height
+        if sameSize, state.paint?.key.recording == key.recording { return }
 
         let entry = try bind(
-            recording, width: width, height: height, replacing: state.paint,
+            key, replacing: state.paint,
             editedLabel: sameSize && snapshot.view is Label,
             cacheDelta: &cacheDelta, metrics: &metrics)
         var update = LayerPropertyUpdate(content: .paint(entry.content))
@@ -172,21 +176,14 @@ extension ViewLayerPublisher {
     }
 
     func bind(
-        _ recording: PaintRecording, width: Float, height: Float,
+        _ cacheKey: PaintAppearance,
         replacing previous: PaintCacheEntry?,
         editedLabel: Bool, cacheDelta: inout PublicationCacheDelta,
         metrics: inout ViewPublicationMetrics
     ) throws(LayerError) -> PaintCacheEntry {
-        let ink = recording.anchoredLayout?.inkIdentity ?? 0
-        let cacheKey = PaintCacheKey(
-            width: width, height: height, recording: recording,
-            digest: ink == 0
-                ? recording.retainedDigest ?? recording.paintDigest()
-                : Int(truncatingIfNeeded: ink),
-            ink: ink)
-        if recording.retainedDigest == nil {
+        if cacheKey.recording.retainedDigest == nil {
             metrics.recordingsHashed &+= 1
-            metrics.paintPayloadBytesHashed &+= UInt64(recording.payload.count)
+            metrics.paintPayloadBytesHashed &+= UInt64(cacheKey.recording.payload.count)
         }
         let entry: PaintCacheEntry
         if let cached = paintCache[cacheKey] ?? cacheDelta.paintInsertions[cacheKey] {
@@ -199,9 +196,9 @@ extension ViewLayerPublisher {
             }
             let started = ViewPublicationMetrics.measureTime ? ContinuousClock.now : nil
             let registered = try PaintRegistration.register(
-                recording,
-                width: width,
-                height: height,
+                cacheKey.recording,
+                width: cacheKey.width,
+                height: cacheKey.height,
                 in: context,
                 textSystem: textSystem
             )
@@ -221,8 +218,8 @@ extension ViewLayerPublisher {
         }
         cacheDelta.change(entry, .acquire)
         metrics.paintBytes &+=
-            UInt64(recording.payload.count)
-            &+ UInt64(recording.commands.count)
+            UInt64(cacheKey.recording.payload.count)
+            &+ UInt64(cacheKey.recording.commands.count)
             &* UInt64(MemoryLayout<PaintCommand>.stride)
         return entry
     }

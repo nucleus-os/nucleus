@@ -37,7 +37,7 @@ package final class ViewLayerPublisher: ~Sendable {
     weak var semanticContext: UIContext?
     var visualLayers: [ViewID: VisualLayerCache] = [:]
     var placementLayers: [WindowID: PlacementLayerCache] = [:]
-    var paintCache: [PaintCacheKey: PaintCacheEntry] = [:]
+    var paintCache: [PaintAppearance: PaintCacheEntry] = [:]
     var recentLabels = LabelPaints()
     var publishedRootViewIDs: [ViewID] = []
     /// The links the renderer holds, by the view that follows.
@@ -559,19 +559,18 @@ package final class ViewLayerPublisher: ~Sendable {
                 switch entry.change {
                 case .descendants, .unchangedFrame: continue
                 case .bound: preconditionFailure("Paint already staged")
-                case .paint(let layer, let previous, let recording, let damage, let revision):
+                case .paint(let layer, let previous, let key, let damage, let revision):
                     if let edit = revision.placement {
                         transaction.placements.append(edit)
                         didMutate = true
                         metrics.propertyUpdates &+= 1
                     }
-                    if recording == previous.key.recording {
+                    if key === previous.key || key.recording == previous.key.recording {
                         traversalUpdates[position].change = .bound(nil, revision)
                         continue
                     }
-                    let size = recording.anchoredLayout?.inkExtent ?? entry.view.frame.size
                     let paint = try bind(
-                        recording, width: Float(size.width), height: Float(size.height),
+                        key,
                         replacing: previous, editedLabel: entry.view is Label,
                         cacheDelta: &cacheDelta, metrics: &metrics)
                     transaction.paintReplacements.append(

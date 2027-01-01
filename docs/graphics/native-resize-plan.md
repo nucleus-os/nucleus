@@ -318,9 +318,13 @@ First visits still exceed 8.33 ms. Preserve line ranges, hit tests
 and pixels on reversals. Measure new cuts separately from the work
 needed to publish existing cuts before changing the history again.
 
-The Linux digits-first reversal took 9.34 ms on a step with zero new
-layouts or registrations. Compare carrying a single immutable label
-appearance by reference through display, traversal and binding against
-reconstructing a general paint recording. Preserve the general path for
-custom drawing. Measure first visits and reversals in the same run,
-including peak live bytes before considering more retained state.
+The [immutable appearance comparison](../frameworks/ui/native-layout-qualification.md#immutable-appearances-through-publication)
+puts the Linux digits-first return step with no new layouts or
+registrations under 8.33 ms. Four steps with new registrations still
+miss. Both Studio return sweeps fit in one run. Profile first visits
+inside cut creation next. The native paragraph already keeps the
+width tried by the probe. Count actual rebreaks and separate line
+metrics, immutable ink capture and registration before combining any
+calls. Preserve source ranges, hit tests and ink. Keep measuring the
+return sweep separately. Measure peak live bytes before adding
+retained state.

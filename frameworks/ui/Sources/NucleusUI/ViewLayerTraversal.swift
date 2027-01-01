@@ -20,7 +20,7 @@ extension ViewLayerPublisher {
         var shadow: Shadow?
         var layerKind: LayerKind
         var backdropMaterial: BackdropMaterial
-        var recording: PaintRecording
+        var paintKey: PaintAppearance
         var paintDamage: Rect?
         var external: ExternalLayerFrame?
         var role: LayerRole
@@ -51,7 +51,7 @@ extension ViewLayerPublisher {
         enum Change {
             case descendants
             case snapshot(Int)
-            case paint(LayerID, PaintCacheEntry, PaintRecording, Rect?, PaintRevision)
+            case paint(LayerID, PaintCacheEntry, PaintAppearance, Rect?, PaintRevision)
             case bound(PaintCacheEntry?, PaintRevision)
             case unchangedFrame(UInt64)
             case placement(LayerPlacement, generation: UInt64)
@@ -82,14 +82,14 @@ extension ViewLayerPublisher {
             let moved = previous.geometry != view.dirtyGenerations.geometry
             previous.geometry = view.dirtyGenerations.geometry
             guard previous == view.dirtyGenerations, let old = state.paint,
-                !view.cachedRecording.isEmpty
+                !view.cachedAppearance.recording.isEmpty
             else { return nil }
             let frame = view.frame.canonicalized
             var placement: LayerPlacement?
             if moved {
                 // A different cut can replace ink and move the same cell.
                 // Both writes are independent, accepted by one transaction.
-                guard old.key.recording.anchorsText, view.cachedRecording.anchorsText,
+                guard old.key.recording.anchorsText, view.cachedAppearance.recording.anchorsText,
                     view.layerPresentation.actionPolicy == .none,
                     (view.storedMutationActionPolicies[.geometry] ?? ActionPolicy.none)
                         == ActionPolicy.none
@@ -100,7 +100,7 @@ extension ViewLayerPublisher {
                 return nil
             }
             return .paint(
-                state.layer.id, old, view.cachedRecording,
+                state.layer.id, old, view.paintKey,
                 moved ? nil : paintDamage(view, from: base),
                 .init(
                     content: previous.content, accessibility: previous.accessibility,
@@ -304,8 +304,7 @@ extension ViewLayerPublisher {
         rootPlacementID: WindowID?,
         siblingIndex: UInt32
     ) -> ViewLayerSnapshot {
-        let content = view.layerContent
-        let presentation = content.presentation
+        let presentation = view.layerPresentation
         let frame = view.frame
         let backdropMaterial =
             view.properties.backdropMaterial ?? view.semanticBackdropMaterial
@@ -330,12 +329,12 @@ extension ViewLayerPublisher {
             clipsToBounds: view.clipsToBounds,
             transform: view.transform,
             cornerRadius: view.cornerRadius,
-            shadow: content.shadow,
+            shadow: view.shadow == .none ? nil : view.shadow,
             layerKind: view.semanticLayerKind,
             backdropMaterial: backdropMaterial,
-            recording: content.recording,
+            paintKey: view.paintKey,
             paintDamage: paintDamage(view, from: acceptedContent),
-            external: content.external,
+            external: view.externalLayerFrame,
             role: presentation.role,
             backdropGroup: presentation.backdropGroup,
             actionPolicies: presentation.actionPolicy == .none

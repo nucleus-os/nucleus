@@ -57,7 +57,7 @@ extension ViewLayerPublisher {
         var placementUpserts: [WindowID: PlacementLayerCache] = [:]
         var placementRemovals: Set<WindowID> = []
         var hiddenLayerCountDelta = 0
-        var paintInsertions: [PaintCacheKey: PaintCacheEntry] = [:]
+        var paintInsertions: [PaintAppearance: PaintCacheEntry] = [:]
         var paintReferenceChanges: [PaintReferenceChange] = []
 
         mutating func change(_ entry: PaintCacheEntry, _ kind: PaintReferenceChange.Kind) {
