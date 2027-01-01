@@ -1,0 +1,50 @@
+# Scene representation during resize
+
+Status: active. Start with warmed text and placement costs.
+
+The [resize plan](native-resize-plan.md) owns the motion and delivery
+decision. This work reduces CPU work per delivered size. Linux scheduling
+has a separate investigation. Keep its changes fixed in comparisons.
+
+## Controls
+
+Use the [resize profile](../frameworks/ui/native-layout-qualification.md#resize-render-cost-profile)
+and its warmed 1,920-label replay. Compare following and fixed targets
+separately. Count CPU instructions in the same deployed build, excluding
+driver polling. Keep zero new paragraphs, glyph misses and repaints.
+Compare pixels with fresh rendering across clipping and fit boundaries.
+An unchanged target with all layers moving also changes the plan and
+damage paths. It cannot isolate the cost of attachment.
+
+Aim for 35–40 million Linux render instructions per following step and
+under 4 ms through submission on the Studio during physical transitions.
+These are investigation targets. Instruction share alone predicts neither
+elapsed time nor visible delivery.
+
+## Sequence
+
+1. Remove backend image metadata from warmed glyph lookup and draw
+   construction. Check ordinary images, tiles, duplicate uses, eviction
+   and failed admissions. Compare the deployed Linux replay and Studio
+   display build. Keep ordinary Metal test builds separate.
+2. Separate placement writes from stable layer state in published
+   snapshots. Count copied leaf bytes. Preserve old snapshots, animated
+   presentation, detach, reparent and ID reuse. Exercise mixed transactions.
+3. Read placement and stable fields directly during compilation and the
+   presentation walk. Reconstruct a full layer only for consumers that
+   require one. Count copies and compare transformed and clipped scenes.
+4. Share ordered primitive storage across planning, repair, composition
+   and encoding where lifetimes agree. Keep output-local damage, stable
+   ordering and submission ownership. Check sparse changes and repair
+   against fresh frames before removing any derived index.
+5. Attribute Metal submission on changing targets in the deployed build.
+   Separate acquisition, allocation, encoding, submission and retirement.
+   Hold the scene work fixed. Require evidence before changing resource
+   lifetimes or pacing.
+6. Repeat physical resize, small edits, scrolling, mixed images and dense
+   updates on both Macs and Linux. Record latency distributions, delivered
+   sizes, memory and energy alongside pixel and lifecycle checks. Return
+   the results to the resize review, identifying unmeasured cases.
+
+Reprofile after each change. Stop or revise a proposed optimization when
+the measured cost disappears or the controls regress.

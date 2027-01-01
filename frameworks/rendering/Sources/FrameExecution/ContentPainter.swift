@@ -46,7 +46,6 @@ extension PaintedImages {
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
-        var glyphRun: FrameDraws.GlyphRun?
         var anchorsText = false
         /// How to read a client's colors; nil where they are the working space's.
         private let decoding: ColorDecoding?
@@ -72,9 +71,32 @@ extension PaintedImages {
                 width: width, height: height,
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place, decoding: decoding)
-            shown.glyphRun = glyphRun
             shown.anchorsText = anchorsText
             return shown
+        }
+    }
+
+    /// Draw construction needs only layout. Keep backend images out of that
+    /// lookup, especially for glyph runs that sample a shared atlas page.
+    package struct Sources {
+        package init() {}
+
+        package internal(set) var layouts: [FrameComposition.Content: FrameDraws.Shown] = [:]
+        private(set) var parts: [FrameComposition.Content: [Part]] = [:]
+
+        package mutating func set(_ image: Shown, for content: FrameComposition.Content) {
+            layouts[content] = image.layout
+            parts[content] = image.parts
+        }
+
+        package func image(_ content: FrameComposition.Content, tile: Int) -> Image? {
+            guard let samples = parts[content], samples.indices.contains(tile) else { return nil }
+            return samples[tile].image
+        }
+
+        package mutating func removeAll(keepingCapacity: Bool) {
+            layouts.removeAll(keepingCapacity: keepingCapacity)
+            parts.removeAll(keepingCapacity: keepingCapacity)
         }
     }
 
@@ -96,7 +118,7 @@ extension PaintedImages {
         _ composition: FrameComposition,
         paints: FramePaints, target: RenderTarget,
         by painter: some ContentPainter<Image>,
-        into images: inout [FrameComposition.Content: Shown]
+        into images: inout Sources
     ) -> Resolution {
         let output = target.outputId
         for layer in composition.layersInPlace {
@@ -108,36 +130,40 @@ extension PaintedImages {
             time.plot()
             if drawingNs > 0 { Trace.plot("swift.producer.paint.draw_ns", drawingNs) }
         }
-        images.reserveCapacity(images.count + composition.paintings.count)
+        images.layouts.reserveCapacity(images.layouts.count + composition.paintings.count)
         var isComplete = true
         for request in composition.paintings {
-            func show(_ glyphs: FrameDraws.GlyphRun, of run: GlyphAtlas<Image>.Run) -> Outcome<
-                Shown
-            > {
+            func show(_ glyphs: FrameDraws.GlyphRun, of run: GlyphRunKey) {
                 drawsInPlace(layerID: request.layerID, outputID: output)
-                var result = Shown(width: run.width, height: run.height, parts: [])
+                var result = FrameDraws.Shown(width: run.width, height: run.height)
                 result.glyphRun = glyphs
-                return .drawn(result)
+                result.anchorsText = request.anchorsText
+                images.layouts[request.content] = result
             }
-            let handle = PaintContentHandle(raw: request.reference.handle.raw)
-            let shown: Outcome<Shown> = time.measure { drew in
+            let status: Resolution = time.measure { drew in
                 if let same = unchanged(request, scale: target.fractionalScale, outputID: output) {
-                    return .drawn(same)
+                    var image = same
+                    image.anchorsText = request.anchorsText
+                    images.set(image, for: request.content)
+                    return .complete
                 }
-                let run = GlyphAtlas<Image>.Run(request, scale: target.fractionalScale)
+                let run = GlyphRunKey(request, scale: target.fractionalScale)
                 if let run, let glyphs = atlas.cached(run, work: &work) {
-                    return show(glyphs, of: run)
+                    show(glyphs, of: run)
+                    return .complete
                 }
-                guard let content = paints[handle] else { return .failed }
+                let handle = PaintContentHandle(raw: request.reference.handle.raw)
+                guard let content = paints[handle] else { return .partial }
                 let production = request.production(
                     content: content, scale: target.fractionalScale)
                 let range = painter.range(of: content)
                 if let run, range == .standard,
                     let glyphs = atlas.place(run, of: production, by: painter, work: &work)
                 {
-                    return show(glyphs, of: run)
+                    show(glyphs, of: run)
+                    return .complete
                 }
-                return paint(
+                let outcome = paint(
                     production,
                     pictures: painter.dependencies(on: request.images, headroom: target.headroom),
                     range: range,
@@ -152,16 +178,21 @@ extension PaintedImages {
                         if let start { drawingNs += elapsedNanoseconds(start, .now) }
                     }
                     return painter.image(of: production, as: drawing)
-                }.map {
-                    Shown(width: production.width, height: production.height, parts: $0)
+                }
+                switch outcome {
+                case .drawn(let parts) where !parts.isEmpty:
+                    var image = Shown(
+                        width: production.width, height: production.height, parts: parts)
+                    image.anchorsText = request.anchorsText
+                    images.set(image, for: request.content)
+                    return .complete
+                case .drawn, .failed: return .partial
+                case .refused: return .refused
                 }
             }
-            switch shown {
-            case .drawn(let shown) where !shown.parts.isEmpty || shown.glyphRun != nil:
-                var image = shown
-                image.anchorsText = request.anchorsText
-                images[request.content] = image
-            case .drawn, .failed: isComplete = false
+            switch status {
+            case .complete: break
+            case .partial: isComplete = false
             case .refused: return .refused
             }
         }
@@ -191,17 +222,5 @@ private struct PaintTime {
     func plot() {
         if hit > 0 { Trace.plot("swift.producer.paint.hit_ns", hit) }
         if miss > 0 { Trace.plot("swift.producer.paint.miss_ns", miss) }
-    }
-}
-
-extension PaintedImages.Outcome {
-    fileprivate func map<Other>(
-        _ transform: (Value) -> Other
-    ) -> PaintedImages.Outcome<Other> {
-        switch self {
-        case .drawn(let value): .drawn(transform(value))
-        case .failed: .failed
-        case .refused: .refused
-        }
     }
 }

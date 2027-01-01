@@ -4627,15 +4627,16 @@ times the 0.61 ms here. The traces differ, so that excess is unexplained.
   a plan.
 - **Generic metadata lookups need no redesign.** The painted-image and
   glyph caches run unspecialized over the painter type and look up
-  metadata 19,500 times per frame. Specializing them removes 11% of
-  render instructions.
+  metadata 19,500 times per frame. The 11% instruction share is an
+  upper estimate for eliminating that work. Measure the saving in the
+  [scene representation plan](../../graphics/scene-representation-plan.md).
 - **Metal submission on a changed target is backend work.** No scene
   representation changes it. Measure it with the Studio in its shipping
   configuration.
 
 Stage logic bounds the gain from representation alone near three times.
 Halving Studio render time takes most of the copying, counting and
-hashing out. The specialization alone gives 1.13 times.
+hashing out. Verify each change independently.
 
 **Repeat.** Run `gpuDRM_resizeRender` from the deployed lane's program
 under Callgrind with `--zero-before` and `--dump-after` on
@@ -4644,6 +4645,22 @@ for the render-only split. Callgrind counts calls outside the collected
 region, so take call counts from the run without it. The replay passed
 without timers on Linux in `20270101T022314.230Z-107272946` and on the
 Studio in `20270101T022344.923Z-1675010867`.
+
+**Concrete glyph layouts.** Draw construction now reads a concrete
+layout table. Only sampled images carry backend parts. The 1,920 labels
+resolve 900 distinct requests each step. A temporary timer around
+`PaintedImages.resolve` in deployed Linux run
+`20270101T023755.133Z-3152554558` measured median 0.29 ms following and
+0.28 ms fixed after ten warmups each, against 0.50 ms previously.
+This is CPU evidence only. Instruction counts remain outstanding.
+Timer-free replays passed on Vulkan and Metal in
+`20270101T023540.134Z-3701693855` and `20270101T023647.444Z-3727209673`.
+
+On the Studio M2 Ultra at 5120 × 2880 and 120 Hz, automatic clocks
+and ordinary desktop load, SDK display run
+`20270101T023856.331Z-2448659320` recorded 34 intermediate sizes.
+Median render through submission was 7.70 ms and eight exceeded 8.33 ms.
+One transition cannot establish a latency gain.
 
 ## Layout performance
 

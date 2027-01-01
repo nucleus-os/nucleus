@@ -172,10 +172,10 @@ private extension GlyphAtlas {
                 plan, output: RegionRect(x: 0, y: 0, width: 100, height: 100),
                 repair: nil, paints: paints)
             try #require(composition.paintings.count == 1)
-            var shown: [FrameComposition.Content: PaintedImages<Int>.Shown] = [:]
+            var shown = PaintedImages<Int>.Sources()
             _ = images.resolve(
                 composition, paints: paints, target: target, by: painter, into: &shown)
-            return shown[composition.paintings[0].content]?.glyphRun?.glyphs
+            return shown.layouts[composition.paintings[0].content]?.glyphRun?.glyphs
         }
 
         let first = try #require(try draw(16))

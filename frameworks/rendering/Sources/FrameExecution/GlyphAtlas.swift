@@ -41,36 +41,38 @@ package struct AtlasGlyph {
     }
 }
 
+struct GlyphRunKey: Hashable {
+    let revision: UInt64
+    let layout: UInt64
+    let scale: Double
+    let width: Int32
+    let height: Int32
+
+    init?(_ request: FramePaintRequest, scale: Double) {
+        guard let layout = request.glyphLayout, let extent = request.extent,
+            let width = Int32(exactly: extent.width),
+            let height = Int32(exactly: extent.height),
+            scale.isFinite, scale > 0
+        else { return nil }
+        revision = request.reference.handle.raw
+        self.layout = layout
+        self.scale = scale
+        self.width = width
+        self.height = height
+    }
+
+    func hash(into hasher: inout Hasher) {
+        // A revision already identifies an immutable painting. Equality
+        // also checks the layout and exact pixel mapping.
+        hasher.combine(revision)
+        hasher.combine(scale)
+    }
+}
+
 /// Keep each run on a single page. Spill into at most two further
 /// optional pages, each admitted and evicted by the shared image ledger.
 final class GlyphAtlas<Image> {
-    struct Run: Hashable {
-        let revision: UInt64
-        let layout: UInt64
-        let scale: Double
-        let width: Int32
-        let height: Int32
-
-        init?(_ request: FramePaintRequest, scale: Double) {
-            guard let layout = request.glyphLayout, let extent = request.extent,
-                let width = Int32(exactly: extent.width),
-                let height = Int32(exactly: extent.height),
-                scale.isFinite, scale > 0
-            else { return nil }
-            revision = request.reference.handle.raw
-            self.layout = layout
-            self.scale = scale
-            self.width = width
-            self.height = height
-        }
-
-        func hash(into hasher: inout Hasher) {
-            // A revision already identifies an immutable painting. Equality
-            // also checks the layout and exact pixel mapping.
-            hasher.combine(revision)
-            hasher.combine(scale)
-        }
-    }
+    typealias Run = GlyphRunKey
 
     private let storage: ImageStorage
     private let side: Int32
@@ -134,7 +136,7 @@ final class GlyphAtlas<Image> {
 /// The ink is premultiplied in the painter's color space, including
 /// foreground-dependent coverage. Each page is append-only.
 private final class GlyphPage<Image> {
-    typealias Run = GlyphAtlas<Image>.Run
+    typealias Run = GlyphRunKey
     var used: UInt64 = 0
 
     private struct Ink: Hashable {

@@ -149,7 +149,7 @@ package final class FrameRenderer {
 
     // A submission's own, kept for their storage.
     private var draws = FrameDraws()
-    private var contents: [FrameComposition.Content: Contents.Shown] = [:]
+    private var contents = Contents.Sources()
     /// How long the CPU took over each part of it.
     private var timings = RenderFrameTimings()
     private let clock = ContinuousClock()
@@ -238,7 +238,8 @@ package final class FrameRenderer {
         let clients = drawing.clients(
             of: frame, in: graph,
             hasImage: {
-                contents[.texture($0)] != nil || (try? inputs.image(of: .texture($0))) != nil
+                contents.layouts[.texture($0)] != nil
+                    || (try? inputs.image(of: .texture($0))) != nil
             }, hasPendingAcquire: isPending)
 
         work.images[.composition] = drawing.composition
@@ -474,9 +475,10 @@ package final class FrameRenderer {
     ) -> Bool {
         do throws(UnsupportedContent) {
             guard let lent = try inputs.image(of: content) else { return false }
-            contents[content] = Contents.Shown(
-                lent.image, width: lent.image.width, height: lent.image.height,
-                decoding: lent.decoding)
+            contents.set(
+                Contents.Shown(
+                    lent.image, width: lent.image.width, height: lent.image.height,
+                    decoding: lent.decoding), for: content)
             return true
         } catch {
             unsupported = error
@@ -568,7 +570,7 @@ package final class FrameRenderer {
         as serial: UInt64, drawing: FrameDrawing<CompositionImage>? = nil,
         _ inputs: some FrameInputs
     ) throws(Failure) -> [UInt64] {
-        for reference in graph.imports where contents[.texture(reference)] == nil {
+        for reference in graph.imports where contents.layouts[.texture(reference)] == nil {
             lend(.texture(reference), from: inputs)
         }
         for image in graph.imagesInPlace { lend(.image(image), from: inputs) }
@@ -583,14 +585,14 @@ package final class FrameRenderer {
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: background,
                 copies: work.copies
-            ) { contents[$0]?.layout }
+            ) { contents.layouts[$0] }
         } catch { throw discarded(.refused(error)) }
         let laidOut = clock.now
         timings.compositeNs = elapsedNanoseconds(started, laidOut)
         var waits = work.waits
         var acquired: [UInt64] = []
         for id in graph.clientSurfaceIDs {
-            guard contents[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
+            guard contents.layouts[.texture(.init(role: .content, handle: .init(raw: id)))] != nil,
                 let acquire = inputs.acquire(ofClientSurfaceID: id)
             else { continue }
             waits.append(acquire)
@@ -614,9 +616,7 @@ package final class FrameRenderer {
             ) { source in
                 switch source {
                 case .content(let content, let tile):
-                    contents[content].flatMap {
-                        $0.parts.indices.contains(tile) ? $0.parts[tile].image : nil
-                    }
+                    contents.image(content, tile: tile)
                 case .page(let number): stores.paintings.page(number)
                 case .glyphs(let index): stores.paintings.glyphPage(index)
                 case .image(let image): work.images[image]

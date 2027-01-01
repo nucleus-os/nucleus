@@ -277,7 +277,7 @@ import Testing
 
     /// Nil when no room is left for something `composition` samples.
     private func resolve(_ composition: FrameComposition, of frame: PreparedFrame) -> Sources? {
-        var drawn: [FrameComposition.Content: PaintedImages<Image>.Shown] = [:]
+        var drawn = PaintedImages<Image>.Sources()
         let found = bench.content.stores.paintings.resolve(
             composition, paints: frame.content.paints, target: frame.target,
             by: Painter(device: self), into: &drawn)
@@ -286,15 +286,15 @@ import Testing
         for reference in composition.imports {
             sources.clients[reference] = clients[reference.handle.raw]
         }
-        for (content, shown) in drawn {
-            precondition(shown.layout.tiles.isEmpty, "no painting here is large")
+        for (content, shown) in drawn.layouts {
+            precondition(shown.tiles.isEmpty, "no painting here is large")
             switch content {
             case .texture(let reference):
-                sources.paintings[reference] = shown.parts.first.map { part in
-                    guard let place = shown.layout.place else { return .image(part.image) }
+                sources.paintings[reference] = drawn.image(content, tile: 0).map { image in
+                    guard let place = shown.place else { return .image(image) }
                     let area = RegionRect(
-                        x: place.x, y: place.y, width: shown.width, height: shown.height)
-                    return .image(part.image, area)
+                        x: place.x, y: place.y, width: shown.size.width, height: shown.size.height)
+                    return .image(image, area)
                 }
             case .image: preconditionFailure("a decoded image is not drawn")
             }

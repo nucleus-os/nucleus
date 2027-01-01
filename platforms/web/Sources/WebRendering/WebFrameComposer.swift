@@ -26,7 +26,7 @@ final class WebFrameComposer {
     let stores: FrameStores<WebGPUImage, PaintImage>
     private let painter: WebPainter
     private let composer: Composer
-    private var contents: [FrameComposition.Content: Contents.Shown] = [:]
+    private var contents = Contents.Sources()
     private var draws = FrameDraws()
     /// What one submission alone draws into and reads.
     private var scratch = KeptImages<CompositionFormat, WebGPUImage>()
@@ -151,7 +151,7 @@ final class WebFrameComposer {
             try draws.draw(
                 graph, of: frame.plan, paints: frame.content.paints,
                 scale: frame.target.fractionalScale, over: Self.ground
-            ) { contents[$0]?.layout }
+            ) { contents.layouts[$0] }
         } catch {
             throw .failed("\(error)")
         }
@@ -169,9 +169,7 @@ final class WebFrameComposer {
                 case .page(let number): stores.paintings.page(number)?.image
                 case .glyphs(let index): stores.paintings.glyphPage(index)?.image
                 case .content(let content, let tile):
-                    contents[content].flatMap {
-                        $0.parts.indices.contains(tile) ? $0.parts[tile].image.image : nil
-                    }
+                    contents.image(content, tile: tile)?.image
                 }
             }
         } catch {
@@ -206,8 +204,10 @@ final class WebFrameComposer {
     // MARK: - What a frame samples
 
     private func show(_ image: WebGPUImage, as content: FrameComposition.Content) {
-        contents[content] = Contents.Shown(
-            PaintImage(image), width: Int32(image.width), height: Int32(image.height))
+        contents.set(
+            Contents.Shown(
+                PaintImage(image), width: Int32(image.width), height: Int32(image.height)),
+            for: content)
     }
 
     /// Find the images of all that `composition` samples, and have the painter

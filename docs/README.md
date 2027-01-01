@@ -80,7 +80,8 @@ Preserve the [display qualifications](desktop/compositor/compositor-hardware-qua
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
 1. Follow the [native resize plan](graphics/native-resize-plan.md) on
-   Linux and macOS. The [Swift structural checks](#native-ui) passed.
+   Linux and macOS, including the [scene representation work](graphics/scene-representation-plan.md).
+   The [Swift structural checks](#native-ui) passed.
    Review motion and frame cost against the native baseline before
    moving on.
 2. Start [Hermes and Nitro](#nitroui-sdk) and establish the

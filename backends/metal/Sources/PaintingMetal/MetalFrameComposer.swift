@@ -23,7 +23,7 @@ import SkiaGraphiteBridge
     let queue: CompositionQueue
     private let composer: Composer
     let stores: FrameStores<any MTLTexture, PaintImage>
-    private var contents: [FrameComposition.Content: Contents.Shown] = [:]
+    private var contents = Contents.Sources()
     private var draws = FrameDraws()
     private struct Conversion {
         let pipeline: OutputColorPipeline
@@ -130,7 +130,7 @@ import SkiaGraphiteBridge
             of: frame, target: frame.composition.output, copies: work.copies)
         try lendPictures(to: graph, on: frame.outputID, from: source)
         let clients = drawing.clients(
-            of: frame, in: graph, hasImage: { contents[.texture($0)] != nil },
+            of: frame, in: graph, hasImage: { contents.layouts[.texture($0)] != nil },
             hasPendingAcquire: pending)
         work.images[.composition] = drawing.composition
         work.images[.retained] = drawing.retained
@@ -323,7 +323,7 @@ import SkiaGraphiteBridge
             try draws.draw(
                 graph, of: plan, paints: work.paints, scale: work.scale, over: ground,
                 copies: work.copies
-            ) { contents[$0]?.layout }
+            ) { contents.layouts[$0] }
         } catch {
             throw ComposerFailure(.unsupported(String(describing: error)), isPainted: false)
         }
@@ -341,9 +341,7 @@ import SkiaGraphiteBridge
                 case .page(let number): stores.paintings.page(number)?.texture
                 case .glyphs(let index): stores.paintings.glyphPage(index)?.texture
                 case .content(let content, let tile):
-                    contents[content].flatMap {
-                        $0.parts.indices.contains(tile) ? $0.parts[tile].image.texture : nil
-                    }
+                    contents.image(content, tile: tile)?.texture
                 }
             }
         } catch {
@@ -373,9 +371,10 @@ import SkiaGraphiteBridge
         _ texture: any MTLTexture, as content: FrameComposition.Content,
         decoding: ColorDecoding? = nil
     ) {
-        contents[content] = Contents.Shown(
-            PaintImage(texture), width: Int32(texture.width), height: Int32(texture.height),
-            decoding: decoding)
+        contents.set(
+            Contents.Shown(
+                PaintImage(texture), width: Int32(texture.width), height: Int32(texture.height),
+                decoding: decoding), for: content)
     }
 
     /// Have the submission sample the pictures that `graph` shows by themselves.
