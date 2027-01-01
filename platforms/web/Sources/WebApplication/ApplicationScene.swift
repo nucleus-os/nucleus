@@ -44,8 +44,13 @@ private final class ApplicationScene {
                     windowOriginInSurface: .zero, surfaceOriginInOutput: .zero,
                     backingScaleFactor: BackingScaleFactor(Float(size.fractionalScale)))))
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
-        // Nothing but this turn draws, so what moves needs the next one.
+        #if NUCLEUS_WASM_PTHREADS
+        // The publisher starts and retires animations. The drawing owner
+        // samples the intervening frames without reentering the UI.
+        store.prepareFrame(atPresentationNs: time)
+        #else
         if store.evaluateAnimations(atPresentationNs: time) { scene.uiContext.requestFrame() }
+        #endif
         guard
             let publication = store.publishScene(
                 rootContexts: [1: [.init(raw: Layers.ContextID.root.rawValue)]])
@@ -53,7 +58,8 @@ private final class ApplicationScene {
         #if NUCLEUS_WASM_PTHREADS
         let outcome = publishWorkerFrame(
             publication, ticket: ticket + 1, size: size, isOwed: isOwed,
-            resources: store.resourceHost, images: externalImages)
+            resources: store.resourceHost, images: externalImages,
+            nextEnd: store.nextAnimationEndNanoseconds)
         if outcome == .drawn {
             ticket += 1
             submitted = store.revision

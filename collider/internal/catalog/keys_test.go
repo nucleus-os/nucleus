@@ -85,6 +85,14 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	if !slices.Equal(names, want) || application[len(application)-1].Hardware == "" {
 		t.Fatalf("unexpected worker application closure: %v", names)
 	}
+	for _, name := range []string{webapp.Progress, webapp.Measure} {
+		tasks := selectWeb(name)
+		last := tasks[len(tasks)-1]
+		if last.Name != name || last.Hardware == "" || last.Measures != (name == webapp.Measure) ||
+			!slices.Equal(last.Needs, []string{webapp.WorkerClient}) {
+			t.Fatalf("wrong worker probe selection for %s", name)
+		}
+	}
 	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "sdk.package.web"} {
 		var baseline, threaded bool
 		for _, product := range selectWeb(name) {

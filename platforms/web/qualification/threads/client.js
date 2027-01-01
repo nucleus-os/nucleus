@@ -51,6 +51,10 @@ async function check() {
     const ready = wait()
     port.onmessage = ({ data }) => {
         if (data.error) return report(data.stack ?? data.error)
+        if (data.wake) {
+            if (data.wake === app._submittedUIFrame()) wake(data.wake)
+            return
+        }
         if (data.paused) return stalled()
         response.resolve(data)
     }
@@ -62,6 +66,22 @@ async function check() {
     const invalidate = () => { ++invalidations }
     const host = bindDocument(app, region, document.getElementById("type-size"), invalidate)
     host.binding.resource = () => null
+    let wake = invalidate
+    if (globalThis.progress) {
+        phase = "independent progress"
+        app._motionInput(0, 0)
+        await launchApplication(app, runtime, host.binding, invalidate, signal)
+        const canvas = document.querySelector("canvas")
+        host.attach(canvas, signal)
+        const { compare } = await import("./progress.js")
+        const result = await compare(app, port, wait, canvas, region, Boolean(globalThis.measure),
+            callback => { wake = callback })
+        host.detach()
+        app._closeUI()
+        port.close()
+        await report(null, { browser: navigator.userAgent, ...result })
+        return
+    }
     // Never read or write the machine's clipboard. Keep the browser adapter
     // and the JS promise boundary, including a request outstanding at detach.
     const reading = Promise.withResolvers(), late = Promise.withResolvers()
@@ -102,7 +122,8 @@ async function check() {
         if (options.stale && (app._completeUIFrame(options.stale, true) || app._prepareUIFrame()))
             throw Error("Late completion released the current frame")
         const result = wait()
-        port.postMessage({ ticket, width, height, ...options }, [options.target, options.replacement].filter(Boolean))
+        port.postMessage({ ticket, width, height, origin: performance.timeOrigin, ...options },
+            [options.target, options.replacement].filter(Boolean))
         const { ticket: completed, accepted } = await result
         if (accepted !== !options.replacement) throw Error("Wrong canvas generation")
         if (!app._completeUIFrame(completed, accepted)) throw Error("Wrong frame credit")

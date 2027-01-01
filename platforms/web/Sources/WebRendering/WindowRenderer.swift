@@ -72,7 +72,7 @@ final class WindowRenderer {
     func draw(
         _ size: OutputTargetMetadata, isOwed: Bool, publication: ScenePublication,
         resources: SwiftResourceHost, generations: [UInt64: UInt64], next: UInt64,
-        image: (UInt64) -> WebGPUImage?
+        image: (UInt64) -> WebGPUImage?, adopting: Bool = true, sampled: Bool = false
     ) -> Outcome {
         prepare()
         guard let composer else { return .retry }
@@ -86,9 +86,11 @@ final class WindowRenderer {
             admission.oweEveryOutput()
         }
         let snapshot = publication.scene
-        evict(admission.adopt(snapshot))
+        // Only publications carry new damage. A later presentation sample
+        // of the same publication still needs an incremental frame plan.
+        if adopting { evict(admission.adopt(snapshot)) }
         scene.update(snapshot, paints: resources.paintContents)
-        if composer.update(from: resources, of: scene) { pictures += 1 }
+        if adopting, composer.update(from: resources, of: scene) { pictures += 1 }
         let output = Self.output
         let held = Held(
             pictures: pictures, lent: generations,
@@ -96,7 +98,7 @@ final class WindowRenderer {
         let due: FrameAdmission.DueFrame
         switch admission.start(
             outputID: output, scene: publication.scene, imageRevision: pictures,
-            isReady: { true }, wantsFrame: { false })
+            isReady: { true }, wantsFrame: { sampled })
         {
         case .none(.unchanged): return .unchanged
         case .none: return .failed

@@ -1,7 +1,7 @@
 # Web render concurrency
 
-Status: active. Phases 1–4 passed in isolated Chromium checks. Phase 5
-is next. The current SDK still draws on the document thread. Completing
+Status: active. Phases 1–5 passed in isolated Chromium. Phase 6 qualifies
+the threaded archive. The current SDK still draws on the document thread. Completing
 this plan is required for [Web Phase 6](bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 
 ## Invariant
@@ -93,21 +93,21 @@ Swift while recording was paused.
 The panel matched the native controls through resize and root replacement.
 Retired work could neither consume a new publication nor return its credit.
 
-Keep this check independent of the SDK package until Phase 6. It exercises
-one frame at a time with a document-driven clock and controlled browser
-events. Qualify actual user activation, failure delivery, independent
-sampling and performance separately.
+Keep this check independent of the SDK package until Phase 6. It uses
+controlled browser events. Qualify actual user activation and failure
+delivery with the SDK.
 
 ## Phase 5 — Measure independent progress
 
-Integrate bounded [frame preparation](../../graphics/rendering-architecture.md#scene-and-execution-graph).
-Exercise published animations, scrolling momentum and overload.
-Preserve browser callback timing throughout.
-
-**Gate.** Compare normal load with controlled UI stalls on the threaded
-build. Require advancing samples and submissions for published work,
-bounded queues and recovery to the latest revision. Measure input latency,
-startup, memory and CPU/GPU costs against budgets set before the run.
+Complete. The [worker](../../graphics/rendering-architecture.md#browser-execution)
+sampled a published spring and scroll on its own callback clock. In the
+[physical comparison](web-platform-qualification.md#independent-progress)
+each of three 250 ms document stalls contained 30 completed frames,
+matching its free partner. Startup, input, memory and CPU and GPU costs
+met the fixture budgets. One outstanding frame bounded submission.
+After interruption the next publication included the last of 64 edits.
+Separate completion checks retired both motions without waiting for a
+new input event.
 
 ## Phase 6 — Qualify the threaded SDK
 

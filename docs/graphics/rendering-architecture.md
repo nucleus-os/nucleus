@@ -688,6 +688,21 @@ The document returns capacity after a matching completion. A presentation
 acknowledges only the current revision. This leaves edits made during
 recording dirty. A quiet frame never acquires a canvas texture.
 
+The [worker frame loop](../../platforms/web/Runtime/worker-frames.js)
+uses the worker's animation callback time plus the difference between
+worker and document time origins. Start each sample from the published
+scene. Adopt its damage and update resources only once. A new publication
+takes priority over another sample. Keep one callback scheduled or one
+frame in flight and wait for queue completion before scheduling again.
+The worker can keep drawing while the document is busy.
+
+The publisher starts animations and supplies their earliest end time.
+When that time arrives the worker signals the document once for that
+publication, even if other motion continues. Reject a signal carrying
+an old ticket. The UI owns retirement, completion handlers and the next
+publication. The [progress check](../platforms/web/web-platform-qualification.md#independent-progress)
+exercises this handoff and interruption during continuous motion.
+
 Preserve the same frame and repair rules through the move. A canvas gives
 each frame a fresh texture. Draw changes into a retained image owned by
 the renderer, then copy the complete image to the canvas. Acquire the

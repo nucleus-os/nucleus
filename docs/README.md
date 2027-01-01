@@ -225,8 +225,8 @@ owning contracts change. Keep the native desktop sequence above.
    dedicated render worker. The [concurrency plan](platforms/web/web-render-concurrency-plan.md)
    passed its runtime, snapshot and [worker graphics checks](platforms/web/web-platform-qualification.md#worker-graphics)
    in Chromium. The [worker application](platforms/web/web-platform-qualification.md#worker-application)
-   passed with NucleusUI and GPUView. Next measure independent progress and qualify the
-   threaded archive. Require [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
+   passed with NucleusUI and GPUView and [kept drawing during document stalls](platforms/web/web-platform-qualification.md#independent-progress).
+   Next qualify the threaded archive. Require [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
    and [graphics effects](graphics/ui-graphics-effects-plan.md) on that build.
 
 ### Text interaction

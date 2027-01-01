@@ -401,6 +401,118 @@ separate acceptance. This check uses a single outstanding revision.
 Worker preparation failures currently fail the check. Before SDK cutover,
 deliver them to the owning GPUView's failure and retry callbacks.
 
+### Independent progress
+
+Set budgets before the comparison. Use a 360×160 window with a spring
+and a released finger scroll. Run three matched pairs, alternating order,
+after warming the pipeline. Compare a free document with a 250 ms busy
+turn after the same input. Keep the worker callback clock, publication,
+GPU work and instrumentation identical. Use the physical display only
+for measurements. Headless runs check order, pixels and ownership only.
+
+For this small workload require the following in each measured trial.
+
+* Hold at most one pending publication, one active scene and one GPU
+  submission awaiting completion. Recover the latest eligible edit.
+* Observe at least three distinct spring positions and scroll samples
+  with completed submissions during the busy turn. The busy trial must
+  retain at least half the completed frames of its free partner.
+* Allow 100 ms from the triggering event to the first worker submission
+  and 100 ms from the interruption after recovery to its submission.
+  Charge synchronous encoding and the GPU queue span separately. Allow
+  8 ms each at the 95th percentile and two CPU cores on average for the
+  browser process tree, including the injected busy loop.
+* Allow 5 s from navigation to the first submission, 256 MiB of shared
+  Wasm capacity and 16 MiB of additional capacity after warmup.
+  Record allocation requests, crossings and missed callback estimates.
+
+These are regression limits for this fixture. A completion does not
+establish when a physical pixel became visible.
+
+Run the first check headless on hardware WebGPU. The second opens a
+small temporary Chrome window on the active Wayland desktop. Verify the
+[physical display](../../graphics/render-benchmarking.md#render-benchmarking)
+and hardware timestamps before using its results. Collider runs the
+measurement alone. A cached record repeats an earlier observation.
+
+```sh
+collider build web.threads.progress --output web.threads.progress:record=.nucleus/progress.json
+collider build web.threads.measure --output web.threads.measure:record=.nucleus/web-measure.json
+```
+
+The [document](../../../platforms/web/qualification/threads/progress.js)
+presses the motion panel's button and publishes once. After the first
+completion it opens a shared gate. Either yield to the event loop or
+stay in a synchronous turn. The [worker](../../../platforms/web/qualification/threads/progress-worker.js)
+counts callbacks, submitted frames and completions separately. Count
+only frames begun and completed inside the gate, including readback.
+Locate the card on one row and hash a column of scrolling stripes.
+Interrupt at x = 72 after recovery. Issue 64 more presses while that
+frame owns the credit. Reject each extra publication and require x = 208
+on the next one. An interrupted spring must never report completion.
+The headless check also lets both motions finish and checks that the
+spring completes once. No timing enters its result.
+
+Measure navigation to the first submission. Sample 30 document callback
+intervals, record ten 250 ms intervals on the static first frame, then
+warm the motion path once. Compare three pairs in alternating order.
+Measure input from synthetic dispatch to the worker's return from
+submission. The second event starts after the stall. A blocked document
+cannot dispatch new DOM input. Estimate skipped callback opportunities
+from successive worker timestamps and the median document interval.
+Bracket the drawing commands with WebGPU timestamps. That span includes
+gaps in feeding the queue. The completion observation also covers probe
+copies. Neither metric isolates GPU utilization.
+
+**Linux x86_64, January 1, 2027 UTC.** Run `20270101T010839.172Z-2516000386`
+executed both checks with client `b121d124f064`, Swift snapshot
+2026-12-11-a, threaded runtime source `85458febdc1f`, Emscripten 7.0.5
+and Chrome 159.0.8154.58. The RTX 4090 at `01:00.0` rendered and drove
+the 3840×2160 HDMI display at 119.98 Hz with driver 620.85.02.
+WebGPU reported NVIDIA Lovelace and the Chrome GPU process ran on that
+device. Chrome logged a Wayland Vulkan surface warning even with default
+backend selection. Hardware timestamps and canvas readbacks succeeded.
+The CPU governor was powersave. GPU clocks were unchanged from the desktop
+configuration, observed at P2 and 2535 MHz before launch. Clock locks
+were unverified. A browser with video decode, terminal and development
+tools shared the desktop. The one-minute load average was 2.15.
+
+Every interval contained 30 callbacks, 30 submitted frames and 30
+completions. Each showed 30 distinct spring positions and 29–30 scroll
+samples. No callback gap suggested a missed interval at 8.335 ms.
+Times below are milliseconds. Encoding, GPU span and submission to queue
+completion are per-trial 95th percentiles.
+
+| Pair | Document | Input | Interrupt | Encoding | GPU span | Completion | CPU cores |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Free | 7.505 | 3.760 | 0.445 | 1.180 | 1.240 | 0.36 |
+| 1 | Busy | 7.305 | 2.770 | 0.510 | 1.442 | 1.395 | 1.43 |
+| 2 | Busy | 7.330 | 4.375 | 0.435 | 0.983 | 0.965 | 1.39 |
+| 2 | Free | 6.575 | 3.715 | 0.575 | 1.442 | 1.660 | 0.99 |
+| 3 | Free | 7.335 | 3.620 | 0.440 | 1.245 | 1.465 | 0.28 |
+| 3 | Busy | 0.955 | 3.795 | 0.510 | 1.442 | 1.440 | 1.51 |
+
+Startup took 417 ms. Shared Wasm capacity stayed at 16 MiB after warmup.
+This excludes browser and GPU memory. Each trial recorded 1,344 worker
+import calls and 7,149 worker allocation requests in 32 draws through
+interruption. The document made 1,081–1,108 requests through recovery.
+Counts cover wrapped malloc, calloc and realloc calls. One frame at a
+time drained all 233 submissions, including warmup and recovery.
+
+The first default-backend run `20270101T010216.866Z-155354725` exceeded
+the two-core limit on the fourth trial with the document free (2.04).
+CPU estimates sum the disposable Chrome tree's user and system ticks
+from Linux procfs at 10 ms resolution. The sampling interval straddles
+the gate. Separate fresh-profile activity with the fixed static interval
+above. Its sixth sample reached 1.51 cores in `20270101T010628.558Z-2630674836`
+and 1.71 in the final run without motion. Both warmed comparisons passed
+the original limits with no baseline subtraction.
+
+Run `20270101T010557.188Z-2846551673` also passed the application and
+worker graphics controls. Run `20270101T010639.854Z-1960066300` passed
+browser rendering, GPUView, runtime graph and frame execution and reused
+the portable Wasm, render model, frame planning and UI records.
+
 ## Portable frame preparation
 
 Run `collider test wasm-frame.linux-x86_64` and export the
