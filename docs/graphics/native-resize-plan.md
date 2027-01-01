@@ -160,7 +160,7 @@ the ordinary walk.
 got cheaper by reading bindings, clips and parent links independently.
 Keep incremental planning on a fixed target. A fresh walk saved planning
 time but lost it in damage. Changed targets still need a full walk and
-full repair. Studio render time alone still exceeds one 120 Hz interval.
+full repair. At this stage Studio render time alone exceeded one 120 Hz interval.
 
 ## Phase 5 — Qualify motion and review the baseline
 
@@ -222,9 +222,13 @@ before application mutation. Neither result proves refresh compliance.
    [Reusing Metal memory](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize)
    reduced median submission time. [Reading published geometry](../frameworks/ui/native-layout-qualification.md#reading-the-published-geometry)
    brought median render time through submission during Studio entry
-   to 4.07 ms. The 4 ms goal remains open.
-   Stage instruction counts and the Studio shipping build on the identical
-   five-width replay remain outstanding.
+   to 4.07 ms. [Direct glyph batches and paint indices](../frameworks/ui/native-layout-qualification.md#paint-indices-and-direct-glyph-batches)
+   brought it to 3.43 ms on entry and 3.46 ms on exit, meeting the
+   median goal. Linux measured 38.44 million render instructions per
+   changing size, within the 35–40 million target. The Studio shipping
+   build on the identical five-width replay remains unmeasured.
+   Sparse presentation evidence during fullscreen still limits the
+   motion decision.
 2. The [Linux wake trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)
    clears the scheduler. Four wakeups onto idle processors carry a
    callback to the edit in 0.3 ms. The main thread's turn runs 6.1 ms of
@@ -302,6 +306,11 @@ the atlas. Measure their render time separately from the clipping table.
 reduced the worst step of a synchronized tail-ellipsis sweep on Linux
 from 73 to 38 ms. [Positioned ink and combined publication](../frameworks/ui/native-layout-qualification.md#positioned-text-through-publication)
 reduced it to 17.90 ms on Linux and 18.37 ms on the Studio. All 1,920
-layouts still change on those steps. Compare visible strings that
-differ as well as those with a common prefix before generalizing the
-registration savings.
+layouts still change on those steps. Moving different digits to the
+front reduced the worst Studio step to 12.35 ms but spread the changes
+over 40 steps. Of those, 22 missed the period before rendering. On
+Linux all 1,920 registrations changed together in five steps, with
+22.82 ms at worst. Keep both distributions.
+The next text comparison should separate probing
+widths from constructing changed layouts and publishing their ink.
+Require equivalent line ranges, hit tests and pixels on reversals.

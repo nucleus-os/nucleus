@@ -3,9 +3,10 @@
 Status: active. Steps 1–5 landed. See [placement and Metal residency](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency),
 [ordered commands](../frameworks/ui/native-layout-qualification.md#ordered-commands-during-resize)
 and [Metal memory reuse](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize).
-Step 6 is open. The [display checks](../frameworks/ui/native-layout-qualification.md#display-checks-after-text-reflow)
+Step 6 met both [render targets](../frameworks/ui/native-layout-qualification.md#paint-indices-and-direct-glyph-batches).
+The [display checks](../frameworks/ui/native-layout-qualification.md#display-checks-after-text-reflow)
 cover both Macs, Linux and an attended Air drag. The Studio drag,
-matched repeats and sustained memory and energy measurements remain open.
+matched repeats on the Air and sustained memory and energy measurements remain open.
 
 The [resize plan](native-resize-plan.md) owns the motion and delivery
 decision. This work reduces CPU work per delivered size. Linux scheduling
@@ -54,19 +55,24 @@ elapsed time nor visible delivery.
 Reprofile after each change. Stop or revise a proposed optimization when
 the measured cost disappears or the controls regress.
 
-## Next comparison
+## Render decision
 
 Keep the command pages shared by repair and encoding. Paint history
 now follows each output's damage. The walk's unique layer positions
 index the retained drawings directly. The deployed Linux replay fell
 from 65.14 to 55.15 million render instructions per changing size.
 Building the repair index accounts for 2.66 million. Replacing the pages
-alone cannot close the gap to 35–40 million.
+alone could not close the gap to 35–40 million.
 [Reading published geometry](../frameworks/ui/native-layout-qualification.md#reading-the-published-geometry)
 directly and dropping the duplicate geometry and clip tables reduced
 median rendering through submission during Studio fullscreen entry
-from 5.03 to 4.07 ms. Repeat the Linux render-only profile before
-another storage change. Check damage and repair as well as the walk.
+from 5.03 to 4.07 ms. Indexing only reached paintings, emitting glyphs
+directly and reading registrations in place brought the Linux following
+replay from 44.50 to 38.44 million instructions. The fixed control took
+62.54 million. Studio entry and exit reached 3.43 and 3.46 ms at median,
+then 3.48 and 3.42 ms on repeat.
+Keep the shared command pages. There is no measured case here for
+replacing them or changing the presentation clock.
 
 On Metal, committing a fresh allocation dominated submission during
 resize. Reusing a retired heap with an exact-size texture removed most

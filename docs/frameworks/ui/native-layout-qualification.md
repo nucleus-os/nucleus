@@ -4978,7 +4978,7 @@ Original, reversed and realigned runs were Studio
 
 January 1 UTC. Repeat the 160-step truncation sweep above in optimized
 UI tests with the same labels, counting context and ordinary load.
-These are CPU times in ms through publication, excluding rendering.
+These are elapsed ms on the UI thread through publication, excluding rendering.
 Each row is one launch. The first step is outside the distribution.
 
 | Host and change | First | Median | p99 | Worst | Run |
@@ -5001,6 +5001,24 @@ and recording took another 2.9 ms. Publication after frame assignment
 took 24–25 ms overall. The final sweep still misses 120 Hz on all six
 Linux and seven Studio synchronized changes. The diagnostic clocks and
 sweep were removed.
+
+**Change the visible prefix.** Use four leading digits instead, from
+`1000 received for item` to `2919 received for item`. Retain the same
+cell sizes and 160 steps. Some digits still fall beyond the cut. This
+also changes line widths, so the sweep cannot isolate registration
+cost. Counts of slow steps include assignment through publication only.
+
+| Host | First ms | Median ms | p99 ms | Worst ms | Steps creating layouts | Most new layouts / registrations in one warm step | Steps over 8.33 ms | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Studio | 127.39 | 3.21 | 11.48 | 12.35 | 40 | 733 / 733 | 22 | `20270101T104056.344Z-1088880586` |
+| Linux | 77.50 | 2.65 | 21.24 | 22.82 | 5 | 1,920 / 1,920 | 5 | `20270101T104035.343Z-488785088` |
+
+The Studio's slowest step spent 3.67 ms assigning frames including
+width probes and another 8.68 ms publishing. A smaller maximum than
+the common-prefix sweep can coexist with more missed intervals.
+On Linux the five changes still aligned across all columns. The
+slowest took 3.51 ms assigning frames and 19.32 ms publishing. Every
+changed layout needed its own registration. The probe was removed.
 
 The Studio Metal suites passed in `20270101T101006.461Z-1881593856`
 before the combined update. At 1× the spanned comparison now requires
@@ -5245,6 +5263,123 @@ footprint through exit was 627 → 621 MiB and 384 → 412 MiB respectively.
 Do not infer sustained energy or memory savings from these single launches.
 Repeat the Linux instruction profile before comparing with its render-only
 target. The Studio remains above 4 ms.
+
+##### Paint indices and direct glyph batches
+
+On January 1 UTC repeat `ApplicationSceneTests/(resizeCost|denseResize)`
+in the mac-display SDK lane on the M2 Ultra Studio driving the same
+5120 × 2880 display at 120 Hz. AC, automatic clocks, ordinary desktop
+load. The repeat also ran the ordinary table, mutations, scrolling,
+idle and glass. Times are median ms from rendering start through
+submission, excluding UI, acquisition and presentation. Both stepped
+series use 50 ms spacing and submitted all 80 sizes.
+
+| Code | Small | Large | Entry | Exit | Entry / exit samples | Run |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Positioned text | 6.41 | 4.04 | 4.05 | 4.13 | 51 / 61 | `20270101T101906.963Z-355797807` |
+| Index each painting | 6.23 | 3.82 | 3.90 | 3.85 | 52 / 61 | `20270101T102043.998Z-1950931564` |
+| Stream glyphs, simplify request lookup | 5.80 | 3.53 | 3.67 | 3.69 | 52 / 61 | `20270101T102524.896Z-2084841450` |
+| Repeat | 5.94 | 3.54 | 3.75 | 3.71 | 52 / 61 | `20270101T102636.217Z-968637443` |
+| Read the registration in place | 5.54 | 3.33 | 3.43 | 3.46 | 52 / 61 | `20270101T103442.888Z-1514674855` |
+| Repeat in place | 5.72 | 3.35 | 3.48 | 3.42 | 54 / 60 | `20270101T104137.507Z-387250046` |
+
+The two launches streaming glyphs stayed under 4 ms at median entry and exit.
+The slowest entry / exit submissions took 5.50 / 7.30 and 5.85 / 5.46
+ms. No entry or exit repainted or missed the glyph cache. On entry
+median composition went from 0.56 to 0.29 ms, resolution from 0.48 to
+0.43 ms and damage from 0.97 to 0.88 ms on the repeat. Only 2 / 1 and
+3 / 1 submissions had shown timestamps. The separate dense captures
+observed 22 and 23 intermediate images. No one watched these runs.
+One large step in the first streaming run took 8.71 ms. The repeat peaked
+at 6.59 ms. Large-series whole-process instructions per step went
+from 111.9 M to 109.2 and 108.1 M. Reported energy went from 33.5 to
+31.0 and 32.0 mJ. These short runs cannot establish sustained energy
+savings.
+
+The Studio repeat showed 250/250 table frames with zero plan rebuilds,
+glyph misses, repaints or discards. Median / p99 callback to submission
+was 3.24 / 4.66 ms and to shown 15.82 / 15.93 ms. The 31 largest edits
+took 4.31 / 4.78 ms to submit at median / worst. UI, rendering and GPU
+p99 were 2.85, 0.57 and 0.15 ms. All five mutation controls showed
+360/360. Scrolling timed 718/720 without discards but first reported
+presentation after idle took 48.78 ms. The isolated idle edit retired
+without a shown timestamp. Do not infer idle latency from the table.
+
+Reading the registration directly and skipping empty filter work in
+`21b547bca` reduced entry damage and repair to 0.70 ms. Render through
+submission at p95 / worst took 5.07 / 5.16 ms on entry and 4.62 /
+5.82 ms on exit. Only 5 / 1 had shown timestamps, with 23 intermediate
+images in the separate capture. The ordinary table again showed 250/250,
+without rebuilds, misses or repaints, at 3.18 / 4.65 ms to submission
+and 15.82 / 15.92 ms to shown (median / p99). The five mutation controls
+showed 360/360 each. Scrolling timed 718/720, the first at 40.86 ms.
+The isolated edit again lacked a shown timestamp.
+
+The repeat peaked at 5.33 / 6.86 ms on entry / exit. Only 2 / 1 had
+shown timestamps. The capture again saw 23 intermediate images. Both
+launches used 105.8 M instructions per large step, at 30.2 and 30.4 mJ,
+with reported peaks of 396 and 392 MB. Across the 31 largest edits,
+callback to submission was 4.20 / 4.67 and 4.24 / 4.92 ms at median /
+worst. The repeat showed 250/250 with the same zero counts, 3.28 /
+4.74 ms to submission and 15.86 / 15.97 ms to shown at median / p99.
+The first scroll presentation took 35.23 ms. The standalone idle edit
+again retired untimed.
+
+On Linux at `2695d4724`, run `20270101T103027.193Z-2980056704` in
+`session-seat` on the i9-13900KF, RTX 4090 rendering and scanning out
+over HDMI at 3840 × 2160 and 120 Hz, driver 620.85.02, ordinary desktop
+load and automatic clocks. All 250 table frames reported presentation,
+with no rebuilds, glyph misses or repaints. Median / p99 callback to
+submission was 2.60 / 3.95 ms and to estimated presentation 9.48 /
+9.74 ms. UI and render p99 were 2.39 and 0.84 ms. The five mutation
+controls reported 360/360 each. Scrolling reported 720/720, the first
+after idle at 9.45 ms. Glass and resize with window turnover passed.
+The timestamps are estimates. No one judged the motion.
+
+Repeating on `21b547bca` in `20270101T103809.794Z-1328985169` gave
+the same complete frame counts and zero rebuilds, misses and repaints.
+Median / p99 callback to submission was 2.49 / 3.66 ms and to estimated
+presentation 9.53 / 9.81 ms. UI and render p99 were 2.37 and 0.86 ms.
+The 31 largest edits took 3.36 / 4.21 ms to submit at median / worst.
+Scrolling resumed in 7.62 ms by the same estimate.
+
+**Linux render work.** Repeat the [render profile](#resize-render-cost-profile)
+on the i9 and 4090 in the deployed Vulkan lane. Callgrind 3.27.1,
+instruction counts only, one launch per build, 80 measured steps per
+target. Subtract completion polling from the inclusive render call.
+Values in millions per frame. The last four columns are selected
+stages of the following target.
+
+| Build run | Fixed | Following | Plan | Composition and repair | Resolve | Draw construction |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Positioned text, `20270101T100934.262Z-328148900` | 68.64 | 44.50 | 15.20 | 8.80 | 5.10 | 7.82 |
+| Indices and direct glyph batches, `20270101T102500.152Z-1772973007` | 64.49 | 40.39 | 15.20 | 8.22 | 4.79 | 4.59 |
+| Read the registration in place, `20270101T103118.826Z-2495780332` | 62.54 | 38.44 | 15.20 | 6.26 | 4.79 | 4.59 |
+
+The following target meets the 35–40 M goal. The fixed control moves
+every label while preserving the target and pays for incremental
+planning and damage. Do not generalize these counts to sparse edits.
+All three builds used the same zero new paragraphs, glyph misses and
+repaints checks. Planning and execution suites passed in
+`20270101T103119.345Z-854651812`, including separate indices for the
+retained stack and foreground and a missing painting in a split repair.
+The full Vulkan DRM lane passed in `20270101T103638.192Z-3847902101`.
+The Metal lanes passed in `20270101T102808.533Z-3576930977` before
+the last change, and the Metal viewport suite passed again afterward
+in `20270101T103647.623Z-1391015065`.
+The iOS build and Simulator controls passed in
+`20270101T103203.847Z-1645583773`. No physical mobile run.
+
+**Browser compatibility.** The browser adaptation in Collider expected
+one exact spelling of an optional C++ result. Reflow added a second
+creation site and the WebGPU build failed in
+`20270101T103911.787Z-3686150856`. At `460111ef7` all hosts pass
+caller-owned outputs to the same layout, reflow, position and caret
+queries. Collider no longer rewrites those calls. Both browser suites
+passed in `20270101T104951.556Z-1130305277`, as did Collider's Go tests
+and UI suites on Linux and Studio (`20270101T104951.545Z-2404168423`,
+`20270101T105000.041Z-3291592766`). The physical, mobile, native GPU and
+instruction measurements above precede this interface change.
 
 ##### Display checks after text reflow
 
