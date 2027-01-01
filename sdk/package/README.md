@@ -43,12 +43,11 @@ final class Toggle: Control, ViewPropertyUpdating {
 }
 ```
 
-**Migrating from SDK 0.0.9–0.0.14.** Add the conformance and remove
-`override` from `updateProperties()`. Move model reads from layout
-and drawing into that method. Only conforming views provide
+Implement `updateProperties()` without `override`, and read the model
+there, never in layout or drawing. Only conforming views provide
 `setNeedsUpdateProperties()` and `updatePropertiesIfNeeded()`. For custom
 values, invalidate the affected measurement, layout or paint when the
-value changes. Rebuild clients with this SDK.
+value changes.
 
 ## Web support
 

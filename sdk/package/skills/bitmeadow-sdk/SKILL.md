@@ -138,7 +138,6 @@ root. The desktop host is the default. Use `--product NAME` for a package
 with multiple executable products. For this SDK's desktop hosts,
 `bitmeadow run --check --capture frame.png --json` opens a window, verifies
 presentation, writes its content to a new PNG and closes the application.
-SDK 0.0.4 and earlier lack desktop frame reporting.
 
 On Windows x86_64, use Swift 6.4.4, the Visual Studio C++ build tools and
 Windows SDK 10.0.26100.0. Error STL1000 means a target enables
@@ -146,10 +145,7 @@ Windows SDK 10.0.26100.0. Error STL1000 means a target enables
 unless the target uses C++ of its own, which needs 14.51 or older as the
 newest build tools installed.
 Windows draws with Vulkan and needs a graphics driver with Vulkan 1.3 or
-later. SDK 0.0.14 and earlier could draw with Direct3D 12 instead: remove
-`App.main(windowsGraphics:)`, `WindowsGraphicsRequest`, `WindowsGraphicsPath`
-and `bitmeadow run --graphics` from code and scripts that used them.
-Run with `bitmeadow run --platform windows`. On Linux x86_64, add `--proton`
+later. Run with `bitmeadow run --platform windows`. On Linux x86_64, add `--proton`
 and inspect prerequisites with `bitmeadow doctor --platform windows --proton`.
 With CLI v0.0.4 or later, add `--yes` to provision the Windows toolchain
 and verified GE-Proton runner without Steam. For ambiguous GPU selection,
@@ -181,7 +177,7 @@ use `Sendable` values for `GPUViewRenderer.Content`. The render worker
 owns the device and the renderer. Report startup errors from the page
 and fix the deployment before retrying.
 
-Use SDK 0.0.2 or later and the [Bitmeadow CLI](https://github.com/bitmeadowhq/cli) for Android.
+Use the [Bitmeadow CLI](https://github.com/bitmeadowhq/cli) for Android.
 From a locked Swift package on Linux x86_64, run
 `bitmeadow doctor --platform android --json` to inspect prerequisites.
 With consent, add `--yes` to install verified tools in the user cache.
@@ -239,15 +235,13 @@ final class RootView: View {
   state. Have actions change the model. Conform the view to
   `ViewPropertyUpdating` and implement `func updateProperties()` without
   `override` to copy values into controls before layout. Only reads in that
-  hook establish dependencies. When migrating from SDK 0.0.9–0.0.14,
-  move model reads from `layout()` and `draw(in:)` into `updateProperties()`.
-  Use setters such as `isSelected` that invalidate their own output.
+  hook establish dependencies, so keep model reads out of `layout()` and
+  `draw(in:)`. Use setters such as `isSelected` that invalidate their own output.
   For changed custom state use `invalidateIntrinsicContentSize()`,
   `setNeedsLayout()` or `setNeedsDisplay()` as appropriate. Bitmeadow
   handles re-registration and detach. For other inputs use
   `setNeedsUpdateProperties()`. Use `updatePropertiesIfNeeded()` when
-  this view's content must be current immediately. SDK 0.0.8 and earlier
-  require application-managed observation.
+  this view's content must be current immediately.
 - Views are main-actor classes. For manual placement use `addSubview` or
   `setBody` and override `layout()` to assign frames. Colours come from
   `effectivePalette`, which follows the system appearance.
