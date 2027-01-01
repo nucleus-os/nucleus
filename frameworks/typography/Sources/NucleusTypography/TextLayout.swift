@@ -65,7 +65,7 @@ public struct TextLayout: Sendable, Equatable {
         let normalizedRuns = runs.filter { !$0.text.isEmpty }
         let fallbackFont = normalizedRuns.first?.font ?? .systemFont(ofSize: 14)
         self.textRuns = normalizedRuns
-        self.text = normalizedRuns.map(\.text).joined()
+        self.text = AttributedText(runs: normalizedRuns).string
         self.font = fallbackFont
         self.containerWidth = containerWidth
         self.paragraphStyle = ParagraphStyle(
@@ -122,11 +122,12 @@ public struct TextLayout: Sendable, Equatable {
         textSystem: TextSystem, reusing shape: TextLayoutStorage?
     ) {
         self.textRuns = normalizedRuns
-        self.text = normalizedRuns.map(\.text).joined()
+        let source = AttributedText(runs: normalizedRuns)
+        self.text = source.string
         self.font = normalizedRuns.first?.font ?? .systemFont(ofSize: 14)
         self.paragraphStyle = paragraphStyle
         let result = textSystem.layout(
-            AttributedText(runs: normalizedRuns),
+            source,
             containerWidth: width,
             paragraphStyle: paragraphStyle,
             spansWidths: true, reusing: shape
@@ -210,6 +211,7 @@ public struct TextLayout: Sendable, Equatable {
 
     @MainActor
     package func applyingDefaultColor(_ color: Color) -> TextLayout {
+        guard textRuns.contains(where: { $0.color == nil }) else { return self }
         var copy = self
         let coloredRuns = textRuns.map { run in
             var colored = run

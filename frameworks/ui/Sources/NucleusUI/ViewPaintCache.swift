@@ -13,6 +13,7 @@ extension ViewLayerPublisher {
         let height: Float
         let recording: PaintRecording
         let digest: Int
+        let ink: UInt64
 
         func hash(into hasher: inout Hasher) {
             hasher.combine(width.bitPattern)
@@ -21,9 +22,17 @@ extension ViewLayerPublisher {
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.digest == rhs.digest && lhs.width.bitPattern == rhs.width.bitPattern
-                && lhs.height.bitPattern == rhs.height.bitPattern
-                && lhs.recording == rhs.recording
+            guard lhs.digest == rhs.digest, lhs.ink == rhs.ink,
+                lhs.width.bitPattern == rhs.width.bitPattern,
+                lhs.height.bitPattern == rhs.height.bitPattern
+            else { return false }
+            if lhs.ink == 0 { return lhs.recording == rhs.recording }
+            // Only the label owns the source ranges and the widths at
+            // which it needs to reflow. The registration owns the anchor.
+            return lhs.recording.anchoring?.anchor == rhs.recording.anchoring?.anchor
+                && lhs.recording.commands == rhs.recording.commands
+                && lhs.recording.textLayouts[0].storage?.generation
+                    == rhs.recording.textLayouts[0].storage?.generation
         }
 
         var labelGeneration: TextSystem.LayoutGeneration? {
@@ -158,9 +167,13 @@ extension ViewLayerPublisher {
         editedLabel: Bool, cacheDelta: inout PublicationCacheDelta,
         metrics: inout ViewPublicationMetrics
     ) throws(LayerError) -> PaintCacheEntry {
+        let ink = recording.anchoredLayout?.inkIdentity ?? 0
         let cacheKey = PaintCacheKey(
             width: width, height: height, recording: recording,
-            digest: recording.retainedDigest ?? recording.paintDigest())
+            digest: ink == 0
+                ? recording.retainedDigest ?? recording.paintDigest()
+                : Int(truncatingIfNeeded: ink),
+            ink: ink)
         if recording.retainedDigest == nil {
             metrics.recordingsHashed &+= 1
             metrics.paintPayloadBytesHashed &+= UInt64(recording.payload.count)

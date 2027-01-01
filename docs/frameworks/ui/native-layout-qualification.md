@@ -4974,6 +4974,40 @@ Original, reversed and realigned runs were Studio
 `20270101T092931.212Z-1654325880` and Air `20270101T092536.039Z-3023497270`,
 `20270101T092730.649Z-3686649647`, `20270101T092918.552Z-1714041545`.
 
+##### Positioned text through publication
+
+January 1 UTC. Repeat the 160-step truncation sweep above in optimized
+UI tests with the same labels, counting context and ordinary load.
+These are CPU times in ms through publication, excluding rendering.
+Each row is one launch. The first step is outside the distribution.
+
+| Host and change | First | Median | p99 | Worst | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Linux, share positioned ink | 62.03 | 2.75 | 30.48 | 34.04 | `20270101T100827.308Z-3570217406` |
+| Studio, same | 67.47 | 3.04 | 29.32 | 30.29 | `20270101T100858.947Z-2803015199` |
+| Linux, combine placement and replacement, reject unlike widths early | 64.69 | 2.63 | 19.65 | 20.25 | `20270101T101521.591Z-233020536` |
+| Studio, same | 67.05 | 3.14 | 19.40 | 19.51 | `20270101T101526.402Z-2382314961` |
+| Linux, look up proven widths and construct plain commands directly | 61.14 | 2.61 | 16.81 | 17.90 | `20270101T101651.122Z-218581128` |
+| Studio, same | 65.18 | 3.06 | 17.86 | 18.37 | `20270101T101803.563Z-4090990354` |
+
+Each synchronized step still created 1,920 layouts. The common visible
+prefix required one paint registration. Do not expect that ratio for
+distinct visible strings. On Linux before the combined update,
+`20270101T101314.303Z-2369164353` timed the last three changed cuts.
+In each, native reflow after probing took 0.56–0.66 ms and registering
+ink took 1.08–1.20 ms, both included in 3.8–4.1 ms to construct Swift
+layouts. Choosing paragraphs including construction took 11.0–11.3 ms
+and recording took another 2.9 ms. Publication after frame assignment
+took 24–25 ms overall. The final sweep still misses 120 Hz on all six
+Linux and seven Studio synchronized changes. The diagnostic clocks and
+sweep were removed.
+
+The Studio Metal suites passed in `20270101T101006.461Z-1881593856`
+before the combined update. At 1× the spanned comparison now requires
+atlas use in addition to comparing pixels with isolated drawing. Keep
+the same tolerances. The UI tests compare plain commands with a fresh
+graphics context and keep distinct source strings after sharing ink.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.

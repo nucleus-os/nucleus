@@ -350,22 +350,33 @@ cell and ancestor clips. An isolated texture uses this same mapping. If
 any visible cell needs the recording rasterizer, use it for the shared
 request. A text command that snaps starts on the nearest whole pixel, so
 a line that its view places itself shows the pixels its anchored ink
-shows. Only a line of one run takes glyphs from the atlas. An ellipsis
-and each further line are draws of their own, so truncated and wrapped
-text keeps one image of its ink, anchored the same way and painted once
-for every width that gives those lines.
+shows. A plain label at the origin constructs one command directly.
+When an anchored label moves and its lines change together, publication
+can send both placement and paint replacement in the same transaction.
+Implicit actions and general property changes still need a snapshot.
 
 When the lines change, rebreak the same shaped runs on the UI thread
 if the text, style, backend and font generation still match. Head and
 middle truncation change the runs and must shape again. Each layout
-owns a separate recording and canonical width. Restore that width
-before querying its lines or hit testing. Only the immutable recording
-crosses to the renderer. A new layout can share the paragraph without
-keeping any earlier recording or handle alive.
+has its own canonical width and source ranges. Restore that width before
+querying its lines or hit testing. Measurements outside the UI thread
+take line metrics directly without publishing handles or recording ink.
+
+The [text registry](../../backends/skia/Sources/TextBackendNative/TextRegistry.cpp)
+captures one immutable sequence of positioned glyphs for a common paint.
+An ellipsis, fallback font or new line can add runs. Keep a picture for
+clipping within the paragraph, decorations, multiple paints and other
+canvas operations. Neither path lends mutable paragraph state to rendering.
+For short truncated sequences a thread-local table of 64 weak references
+can find identical ink. Compare every glyph, position, font and paint.
+An anchored label can share a registration across different source strings
+only for equal ink in the same generation, command, extent and anchor.
+Each view still owns its width decisions, semantics and hit testing.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
-borrows the recorded paragraph synchronously and copies one positioned
-run of up to 64 glyphs. Placement follows the original shaped positions.
+borrows the glyph sequence synchronously and copies positions and fonts
+for up to 64 glyphs across all runs. Unsupported runs disqualify the
+whole sequence. Placement follows the original shaped positions.
 Each page keeps placements for up to 4,096 combinations of immutable
 paint, layout, scale and pixel extent. It retains neither text nor fonts.
 The [composition](../../frameworks/rendering/Sources/RenderModel/Planning/FrameComposition.swift)

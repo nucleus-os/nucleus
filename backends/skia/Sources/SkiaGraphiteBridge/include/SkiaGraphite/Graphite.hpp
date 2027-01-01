@@ -553,7 +553,7 @@ Shader makeRuntimeShader(
     std::span<const float> uniforms [[clang::noescape]]) noexcept;
 
 using TextLayoutBorrowBody =
-    void (*)(uintptr_t picture, float width, void *bodyContext);
+    void (*)(uintptr_t picture, uintptr_t glyphs, uintptr_t paint, float width, void *bodyContext);
 using TextLayoutBorrow =
     bool (*)(
         uint64_t handle,
@@ -582,8 +582,8 @@ struct PositionedGlyph {
     int32_t x = 0, y = 0, width = 0, height = 0;
 };
 
-/// A copy of the positions and font of a plain run. No pointer into the
-/// paragraph, its picture or its text blob survives the synchronous borrow.
+/// Positions and fonts of a plain glyph sequence. No pointer into the
+/// paragraph or its text blob survives the synchronous borrow.
 class LabelRun {
 public:
     struct Impl;

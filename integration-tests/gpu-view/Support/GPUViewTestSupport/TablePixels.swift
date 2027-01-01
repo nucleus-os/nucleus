@@ -124,8 +124,9 @@ package enum TablePixels {
         }
         let actual = try rendered(isolated: false)
         let expected = try rendered(isolated: true)
-        // An ellipsis and each further line are draws of their own, so the
-        // cell shows an image of the ink and no glyphs from the atlas.
+        // The plain cells can carry ellipses and several lines in one
+        // sequence. Rounded clipping forces the independent image path.
+        if scale == 1 { try #require(actual.glyphs > 0) }
         try #require(expected.glyphs == 0)
         try #require(actual.bytes.count == expected.bytes.count && actual.width == expected.width)
         var differing = 0

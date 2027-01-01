@@ -119,7 +119,7 @@ public struct AttributedText: Sendable, Equatable {
     public var runs: [TextRun]
 
     public var string: String {
-        runs.map(\.text).joined()
+        runs.count == 1 ? runs[0].text : runs.map(\.text).joined()
     }
 
     public init(_ text: String, style: TextStyle) {
@@ -127,7 +127,7 @@ public struct AttributedText: Sendable, Equatable {
     }
 
     public init(runs: [TextRun]) {
-        self.runs = runs.filter { !$0.text.isEmpty }
+        self.runs = runs.contains { $0.text.isEmpty } ? runs.filter { !$0.text.isEmpty } : runs
     }
 }
 
@@ -216,6 +216,9 @@ package struct TextBackendLayout: Sendable, Equatable {
     /// The far bounds of the recorded ink from the layout's origin, or
     /// zero where the backend cannot tell.
     package var inkExtent: Size = .zero
+    /// Equal nonzero values in one generation identify identical positioned
+    /// ink. Text, line ranges and editing behavior still belong to the layout.
+    package var inkIdentity: UInt64 = 0
     /// The resolved base direction, which places leading and trailing lines.
     package var isRightToLeft = false
     /// Container widths already known to give these lines, for a layout
@@ -370,6 +373,7 @@ public struct TextLayoutResult: Sendable, Equatable {
 @MainActor
 package final class TextLayoutStorage {
     package let inkExtent: Size
+    package nonisolated let inkIdentity: UInt64
     package let isRightToLeft: Bool
     package let handle: TextLayoutHandle
     private let backend: any TextLayoutBackend
@@ -382,9 +386,11 @@ package final class TextLayoutStorage {
         handle: TextLayoutHandle,
         backend: any TextLayoutBackend,
         installationGeneration: UInt64,
-        inkExtent: Size = .zero, isRightToLeft: Bool = false, asksWidths: Bool = false
+        inkExtent: Size = .zero, inkIdentity: UInt64 = 0,
+        isRightToLeft: Bool = false, asksWidths: Bool = false
     ) {
         self.inkExtent = inkExtent
+        self.inkIdentity = inkIdentity
         self.isRightToLeft = isRightToLeft
         self.asksWidths = asksWidths
         self.handle = handle
@@ -586,7 +592,8 @@ public final class TextSystem {
                 handle: measured.handle,
                 backend: backend,
                 installationGeneration: installationGeneration,
-                inkExtent: measured.inkExtent, isRightToLeft: measured.isRightToLeft,
+                inkExtent: measured.inkExtent, inkIdentity: measured.inkIdentity,
+                isRightToLeft: measured.isRightToLeft,
                 asksWidths: measured.asksWidths
             )
         )

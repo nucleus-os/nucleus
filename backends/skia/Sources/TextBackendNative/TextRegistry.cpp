@@ -25,15 +25,18 @@
 #endif
 #include <modules/skparagraph/include/FontCollection.h>
 #include <modules/skparagraph/include/Paragraph.h>
+#include <modules/skparagraph/include/ParagraphPainter.h>
 #include <modules/skunicode/include/SkUnicode_icu.h>
 
 #if !defined(__ANDROID__) && !defined(__APPLE__) && !defined(_WIN32)
 #include <fontconfig/fontconfig.h>
 #endif
 
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -43,19 +46,11 @@ namespace {
 // Record ink on a 1/256 point grid. Adding an integer page origin to a
 // float can otherwise round a glyph across Skia's subpixel mask boundary.
 // Leave shaping, hit testing and the paragraph's advances untouched.
-class ParagraphRecorder final : public SkPaintFilterCanvas {
- public:
-  using SkPaintFilterCanvas::SkPaintFilterCanvas;
-
-  bool onFilter(SkPaint&) const override { return true; }
-
-  void onDrawTextBlob(const SkTextBlob* blob, SkScalar x, SkScalar y,
-                      const SkPaint& paint) override {
+void appendGlyphs(SkTextBlobBuilder& builder, const SkTextBlob* blob, float x, float y) {
     // SkParagraph's Run::copyTo emits fully positioned glyphs. Keep each
     // run's font and fold the line offset into its local positions once.
     SkTextBlob::Iter runs(*blob);
     SkTextBlob::Iter::ExperimentalRun run;
-    SkTextBlobBuilder builder;
     while (runs.experimentalNext(&run)) {
       const auto& out = builder.allocRunPos(run.font, run.count);
       for (int i = 0; i < run.count; ++i) {
@@ -65,15 +60,100 @@ class ParagraphRecorder final : public SkPaintFilterCanvas {
             std::round((run.positions[i].y() + y) * 256) / 256);
       }
     }
+}
+
+class ParagraphRecorder final : public SkPaintFilterCanvas {
+ public:
+  using SkPaintFilterCanvas::SkPaintFilterCanvas;
+  bool onFilter(SkPaint&) const override { return true; }
+  void onDrawTextBlob(const SkTextBlob* blob, SkScalar x, SkScalar y,
+                      const SkPaint& paint) override {
+    SkTextBlobBuilder builder;
+    appendGlyphs(builder, blob, x, y);
     if (auto positioned = builder.make()) {
       SkPaintFilterCanvas::onDrawTextBlob(positioned.get(), 0, 0, paint);
     }
   }
 };
 
+// A single immutable sequence can contain several lines, fallback fonts
+// and ellipses. Preserve the full program if it needs canvas state.
+struct ParagraphInk {
+  uint64_t identity = 0;
+  sk_sp<SkTextBlob> glyphs;
+  SkPaint paint;
+  sk_sp<SkPicture> picture;
+  SkRect bounds() const { return glyphs ? glyphs->bounds() : picture->cullRect(); }
+};
+
+// Truncating different strings often leaves exactly the same glyphs. The
+// table holds no resources alive. A collision only loses an opportunity
+// to share: compare every font, glyph and position before using a hit.
+std::shared_ptr<const ParagraphInk> shareTruncatedInk(
+    std::shared_ptr<ParagraphInk> ink, uint64_t handle) {
+  static thread_local std::array<std::weak_ptr<const ParagraphInk>, 64> recent;
+  SkTextBlob::Iter runs(*ink->glyphs);
+  SkTextBlob::Iter::ExperimentalRun a;
+  uint32_t key = 0;
+  int remaining = 64;
+  while (runs.experimentalNext(&a)) {
+    if (a.count < 1 || a.count > remaining) return ink;
+    remaining -= a.count;
+    for (int i = 0; i < a.count; ++i) key = key * 31 + a.glyphs[i];
+  }
+  auto& slot = recent[key % recent.size()];
+  if (auto prior = slot.lock(); prior && prior->paint == ink->paint) {
+    SkTextBlob::Iter lhs(*ink->glyphs), rhs(*prior->glyphs);
+    SkTextBlob::Iter::ExperimentalRun b;
+    bool equal = true;
+    while (equal && lhs.experimentalNext(&a)) {
+      equal = rhs.experimentalNext(&b) && a.font == b.font && a.count == b.count;
+      for (int i = 0; equal && i < a.count; ++i) {
+        equal = a.glyphs[i] == b.glyphs[i] && a.positions[i] == b.positions[i];
+      }
+    }
+    if (equal && !rhs.experimentalNext(&b)) return prior;
+  }
+  ink->identity = handle;
+  slot = ink;
+  return ink;
+}
+
+class GlyphRecorder final : public skia::textlayout::ParagraphPainter {
+ public:
+  void drawTextBlob(const sk_sp<SkTextBlob>& blob, float x, float y,
+                    const SkPaintOrID& value) override {
+    auto* fill = std::get_if<SkPaint>(&value);
+    if (!fill || (paint && *paint != *fill)) { valid = false; return; }
+    if (!valid) return;
+    paint = *fill;
+    appendGlyphs(builder, blob.get(), x, y);
+  }
+  void drawTextShadow(const sk_sp<SkTextBlob>&, float, float, SkColor, float) override { valid = false; }
+  void drawRect(const SkRect&, const SkPaintOrID&) override { valid = false; }
+  void drawFilledRect(const SkRect&, const DecorationStyle&) override { valid = false; }
+  void drawPath(const SkPath&, const DecorationStyle&) override { valid = false; }
+  void drawLine(float, float, float, float, const DecorationStyle&) override { valid = false; }
+  void clipRect(const SkRect&) override { valid = false; }
+  void translate(float x, float y) override { if (x || y) valid = false; }
+  void save() override {}
+  void restore() override {}
+
+  bool finish(ParagraphInk& ink) {
+    if (!valid || !paint) return false;
+    ink.paint = *paint;
+    ink.glyphs = builder.make();
+    return ink.glyphs != nullptr;
+  }
+ private:
+  bool valid = true;
+  std::optional<SkPaint> paint;
+  SkTextBlobBuilder builder;
+};
+
 struct ParagraphRecord final {
   ParagraphPtr paragraph;
-  sk_sp<SkPicture> picture;
+  std::shared_ptr<const ParagraphInk> ink;
   float layoutWidth{0.0f};
   /// The breaks `layoutWidth` gives, kept from the first question on.
   std::shared_ptr<const LineBreaks> breaks;
@@ -169,24 +249,29 @@ uint64_t registerParagraph(ParagraphPtr paragraph, float layoutWidth) noexcept {
       handle = g_next_handle.fetch_add(1, std::memory_order_relaxed);
     }
 
-    // Record without clipping overhangs or shadows. With a spatial index
-    // Skia tightens the finished picture's cull rect to its recorded ink.
-    SkPictureRecorder recorder;
-    SkRTreeFactory index;
-    constexpr float extent = 2147483647.0f;
-    const auto bounds = SkRect::MakeLTRB(-extent, -extent, extent, extent);
-    {
-      ParagraphRecorder canvas(recorder.beginRecording(bounds, &index));
-      paragraph->paint(&canvas, 0, 0);
+    auto ink = std::make_shared<ParagraphInk>();
+    GlyphRecorder glyphs;
+    paragraph->paint(&glyphs, 0, 0);
+    if (!glyphs.finish(*ink)) {
+      SkPictureRecorder recorder;
+      SkRTreeFactory index;
+      constexpr float extent = 2147483647.0f;
+      const auto bounds = SkRect::MakeLTRB(-extent, -extent, extent, extent);
+      {
+        ParagraphRecorder canvas(recorder.beginRecording(bounds, &index));
+        paragraph->paint(&canvas, 0, 0);
+      }
+      ink->picture = recorder.finishRecordingAsPicture();
+      if (!ink->picture) return 0;
     }
+    const bool truncated = ink->glyphs && paragraph->didExceedMaxLines();
     ParagraphRecord record{
         .paragraph = std::move(paragraph),
-        .picture = recorder.finishRecordingAsPicture(),
+        .ink = truncated ? shareTruncatedInk(std::move(ink), handle) : std::move(ink),
         .layoutWidth = layoutWidth,
         .breaks = nullptr,
         .refCount = 1,
     };
-    if (!record.picture) return 0;
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
     g_paragraphs.emplace(handle, std::move(record));
     return handle;
@@ -239,7 +324,7 @@ void releaseParagraph(uint64_t handle) noexcept {
   }
 }
 
-ParagraphPtr lookupParagraph(uint64_t handle) noexcept {
+ParagraphPtr lookupParagraph(uint64_t handle, bool restore) noexcept {
   try {
     if (handle == 0) {
       return nullptr;
@@ -254,8 +339,9 @@ ParagraphPtr lookupParagraph(uint64_t handle) noexcept {
       registered = it->second.layoutWidth;
     }
     // The shape may back several widths. Restore this handle's lines for
-    // metrics or selection. Renderers read only the immutable picture.
-    if (paragraph->getMaxWidth() != registered) paragraph->layout(registered);
+    // metrics or selection. Reflow continues directly from the width
+    // tried by paragraphBreaksAlike. Rendering reads only immutable ink.
+    if (restore && paragraph->getMaxWidth() != registered) paragraph->layout(registered);
     return paragraph;
   } catch (...) {
     return nullptr;
@@ -308,7 +394,12 @@ bool paragraphBreaksAlike(uint64_t handle, float width) noexcept {
       if (it == g_paragraphs.end()) return false;
       it->second.breaks = registered;
     }
-    paragraph->layout(width);
+    if (paragraph->getMaxWidth() != width) paragraph->layout(width);
+    // Several previous cuts can share this shape. Most are rejected
+    // by the line extent alone, without extracting every line again.
+    if (paragraph->getLongestLine() != registered->longest ||
+        paragraph->didExceedMaxLines() != registered->exceeded ||
+        paragraph->getHeight() != registered->height) return false;
     return lineBreaks(paragraph.get()) == *registered;
   } catch (...) {
     return false;
@@ -323,23 +414,25 @@ bool borrowParagraph(
     if (handle == 0 || body == nullptr) {
       return false;
     }
-    sk_sp<SkPicture> picture;
+    std::shared_ptr<const ParagraphInk> ink;
     float width;
     {
       std::lock_guard<std::mutex> lock(g_paragraph_mutex);
       auto it = g_paragraphs.find(handle);
       if (it == g_paragraphs.end()) return false;
-      picture = it->second.picture;
+      ink = it->second.ink;
       width = it->second.layoutWidth;
     }
-    body(reinterpret_cast<uintptr_t>(picture.get()), width, bodyContext);
+    body(reinterpret_cast<uintptr_t>(ink->picture.get()),
+         reinterpret_cast<uintptr_t>(ink->glyphs.get()),
+         reinterpret_cast<uintptr_t>(&ink->paint), width, bodyContext);
     return true;
   } catch (...) {
     return false;
   }
 }
 
-float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom) noexcept {
+float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom, uint64_t* identity) noexcept {
   try {
     if (handle == 0) {
       return 0.0f;
@@ -347,7 +440,8 @@ float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom) n
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
     auto it = g_paragraphs.find(handle);
     if (it == g_paragraphs.end()) return 0.0f;
-    const auto ink = it->second.picture->cullRect();
+    const auto ink = it->second.ink->bounds();
+    if (identity) *identity = it->second.ink->identity;
     inkRight = ink.right();
     inkBottom = ink.bottom();
     return it->second.layoutWidth;

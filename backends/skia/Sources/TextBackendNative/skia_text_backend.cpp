@@ -482,7 +482,7 @@ constexpr float kWidthBlock = 64.0f;
 /// tried, and each of them finds the same span and its narrowest width.
 /// Leaves the paragraph laid out for some width that was tried.
 static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* paragraph, float width) {
-    paragraph->layout(width);
+    if (paragraph->getMaxWidth() != width) paragraph->layout(width);
     const LineBreaks made = lineBreaks(paragraph);
     const float tight = std::max(1.0f, std::ceil(made.longest));
     const auto same = [&](float candidate) {
@@ -512,7 +512,7 @@ static nucleus::text::WidthSpan spannedWidths(skia::textlayout::Paragraph* parag
             return {.made = open, .from = open, .below = std::numeric_limits<float>::infinity()};
         }
         below = std::min(below, open);
-    } else if (same(tight)) {
+    } else if (tight == width || same(tight)) {
         if (tight <= width) {
             return {.made = tight, .from = width, .below = width + 1.0f, .asks = true};
         }
@@ -531,8 +531,6 @@ static nucleus::text::ParagraphMetrics paragraphMetrics(
     skia::textlayout::Paragraph* paragraph,
     float layout_width)
 {
-    std::vector<skia::textlayout::LineMetrics> lines;
-    paragraph->getLineMetrics(lines);
     return {
         .width = layout_width,
         .height = paragraph->getHeight(),
@@ -540,7 +538,7 @@ static nucleus::text::ParagraphMetrics paragraphMetrics(
         .maxIntrinsicWidth = paragraph->getMaxIntrinsicWidth(),
         .alphabeticBaseline = paragraph->getAlphabeticBaseline(),
         .ideographicBaseline = paragraph->getIdeographicBaseline(),
-        .lineCount = static_cast<uint32_t>(std::min<size_t>(lines.size(), std::numeric_limits<uint32_t>::max())),
+        .lineCount = static_cast<uint32_t>(std::min<size_t>(paragraph->lineNumber(), std::numeric_limits<uint32_t>::max())),
         .didExceedMaximumLines = paragraph->didExceedMaxLines(),
     };
 }
@@ -759,10 +757,10 @@ std::optional<CreatedLayout> TextLayoutService::createRuns(
 std::optional<CreatedLayout> TextLayoutService::reflow(uint64_t handle, float width) const noexcept
 {
     return interopOr(std::optional<CreatedLayout>{}, [&]() -> std::optional<CreatedLayout> {
-        auto paragraph = lookupParagraph(handle);
+        auto paragraph = lookupParagraph(handle, false);
         if (!paragraph || !(width >= 1.0f) || !std::isfinite(width)) return std::nullopt;
         const auto span = spannedWidths(paragraph.get(), std::floor(width));
-        paragraph->layout(span.made);
+        if (paragraph->getMaxWidth() != span.made) paragraph->layout(span.made);
         CreatedLayout created;
         created.metrics = paragraphMetrics(paragraph.get(), span.made);
         created.handle = registerParagraph(std::move(paragraph), span.made);
@@ -787,14 +785,13 @@ bool TextLayoutService::holdsWidth(uint64_t handle, float width) const noexcept
     });
 }
 
-bool TextLayoutService::measureRuns(
-    const TextRunList &runs,
+bool TextRunList::measure(
     const ParagraphStyle &style,
     std::span<TextLineMetrics> outLines [[clang::noescape]],
     ParagraphMetrics &outMetrics) const noexcept
 {
     return interopOr(false, [&] {
-        auto paragraph = makeParagraphRuns(runs.runs_, style);
+        auto paragraph = makeParagraphRuns(runs_, style);
         if (!paragraph) {
             return false;
         }
@@ -825,7 +822,8 @@ bool TextLayoutService::metrics(
         if (!paragraph) {
             return false;
         }
-        const auto width = paragraphLayoutWidth(handle, outMetrics.inkRight, outMetrics.inkBottom);
+        const auto width = paragraphLayoutWidth(
+            handle, outMetrics.inkRight, outMetrics.inkBottom, &outMetrics.inkIdentity);
         fillTextMetrics(
             paragraph.get(), width, outLines.data(), outLines.size(),
             &outMetrics);
@@ -949,11 +947,16 @@ bool TextLayoutService::paint(uint64_t handle, SkCanvas *canvas, float x, float 
     return interopOr(false, [&] {
         if (!canvas) return false;
         struct Destination { SkCanvas *canvas; float x, y; } dst{canvas, x, y};
-        return borrowParagraph(handle, &dst, [](uintptr_t picture, float, void *raw) {
+        return borrowParagraph(handle, &dst, [](uintptr_t picture, uintptr_t glyphs, uintptr_t paint, float, void *raw) {
             auto &target = *static_cast<Destination *>(raw);
             SkAutoCanvasRestore restore(target.canvas, true);
             target.canvas->translate(target.x, target.y);
-            reinterpret_cast<const SkPicture *>(picture)->playback(target.canvas);
+            if (glyphs) {
+                target.canvas->drawTextBlob(reinterpret_cast<const SkTextBlob*>(glyphs), 0, 0,
+                                            *reinterpret_cast<const SkPaint*>(paint));
+            } else {
+                reinterpret_cast<const SkPicture *>(picture)->playback(target.canvas);
+            }
         });
     });
 }

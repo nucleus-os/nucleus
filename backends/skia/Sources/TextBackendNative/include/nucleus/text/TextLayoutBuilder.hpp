@@ -103,6 +103,7 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ParagraphMetrics final {
   float maxIntrinsicWidth{0.0f};
   float inkRight{0.0f};
   float inkBottom{0.0f};
+  uint64_t inkIdentity{0};
   float alphabeticBaseline{0.0f};
   float ideographicBaseline{0.0f};
   uint32_t lineCount{0};
@@ -239,6 +240,11 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextRunList final {
       float decorationBlue,
       float decorationAlpha) noexcept;
 
+  bool measure(
+      const ParagraphStyle &style,
+      std::span<TextLineMetrics> outLines [[clang::noescape]],
+      ParagraphMetrics &outMetrics) const noexcept;
+
  private:
   friend class TextLayoutService;
   std::vector<TextRun> runs_;
@@ -285,12 +291,6 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
   /// leaves the retained paragraph laid out for `width`, and the next
   /// query lays it out again as made.
   bool holdsWidth(uint64_t handle, float width) const noexcept;
-
-  bool measureRuns(
-      const TextRunList &runs,
-      const ParagraphStyle &style,
-      std::span<TextLineMetrics> outLines [[clang::noescape]],
-      ParagraphMetrics &outMetrics) const noexcept;
 
   void retain(uint64_t handle) const noexcept;
   void release(uint64_t handle) const noexcept;

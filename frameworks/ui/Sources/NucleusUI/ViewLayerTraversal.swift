@@ -44,6 +44,8 @@ extension ViewLayerPublisher {
         struct PaintRevision {
             let content: UInt64
             let accessibility: UInt64
+            let geometry: UInt64
+            let placement: LayerPlacement?
         }
 
         enum Change {
@@ -77,12 +79,32 @@ extension ViewLayerPublisher {
             let base = previous.content
             previous.content = view.dirtyGenerations.content
             previous.accessibility = view.dirtyGenerations.accessibility
+            let moved = previous.geometry != view.dirtyGenerations.geometry
+            previous.geometry = view.dirtyGenerations.geometry
             guard previous == view.dirtyGenerations, let old = state.paint,
-                !view.cachedRecording.isEmpty, view.frame.canonicalized == state.frame
+                !view.cachedRecording.isEmpty
             else { return nil }
+            let frame = view.frame.canonicalized
+            var placement: LayerPlacement?
+            if moved {
+                // A different cut can replace ink and move the same cell.
+                // Both writes are independent, accepted by one transaction.
+                guard old.key.recording.anchorsText, view.cachedRecording.anchorsText,
+                    view.layerPresentation.actionPolicy == .none,
+                    (view.storedMutationActionPolicies[.geometry] ?? ActionPolicy.none)
+                        == ActionPolicy.none
+                else { return nil }
+                placement = LayerPlacement(
+                    layer: state.layer.id, frame: frame, clipped: state.clipsToBounds)
+            } else if frame != state.frame {
+                return nil
+            }
             return .paint(
-                state.layer.id, old, view.cachedRecording, paintDamage(view, from: base),
-                .init(content: previous.content, accessibility: previous.accessibility))
+                state.layer.id, old, view.cachedRecording,
+                moved ? nil : paintDamage(view, from: base),
+                .init(
+                    content: previous.content, accessibility: previous.accessibility,
+                    geometry: previous.geometry, placement: placement))
         }
         previous.geometry = view.dirtyGenerations.geometry
         guard previous == view.dirtyGenerations else { return nil }
@@ -178,7 +200,11 @@ extension ViewLayerPublisher {
             if ownChanged, !hierarchyChanged, item.hierarchy == .compare,
                 let index, let change = isolatedChange(of: view, from: visualLayers.values[index])
             {
-                if case .paint = change {
+                if case .paint(_, _, _, _, let revision) = change {
+                    if revision.placement != nil {
+                        metrics.dirtyGeometry &+= 1
+                        metrics.placementsAuthored &+= 1
+                    }
                     metrics.dirtyContent &+= 1
                     if previous?.accessibility != view.dirtyGenerations.accessibility {
                         metrics.dirtyAccessibility &+= 1

@@ -134,7 +134,12 @@ struct LabelLayouts {
         guard let index = indices[key] else { return nil }
         let found: LabelParagraph?
         if let width {
-            found = slots[index].paragraphs.first { $0.holds(width, in: system) }
+            // The active paragraph already tested the proposed width.
+            // History is a lookup of proven answers. Probing every old
+            // cut would rebreak the same shape once per history entry.
+            found = slots[index].paragraphs.first {
+                $0.widths.contains(width) || $0.layout.widths?.contains(width) == true
+            }
         } else {
             found = slots[index].paragraphs.first
         }

@@ -344,6 +344,41 @@ private final class PayloadPaintView: View {
         #expect(publisher.retainedPaintRegistrationCount == 0)
     }
 
+    @Test func truncatedLabelsShareOnlyTheirVisibleInk() throws {
+        let (_, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let first = Label("The same prefix and then apples")
+        let second = Label("The same prefix and then oranges")
+        for label in [first, second] {
+            label.frame = Rect(width: 55, height: 20)
+            label.lineBreakMode = .byTruncatingTail
+            root.addSubview(label)
+        }
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        #expect(first.cachedRecording.textLayouts.first?.text == first.text)
+        #expect(second.cachedRecording.textLayouts.first?.text == second.text)
+        let canvas = GraphicsContext(textSystem: first.uiContext.services.textSystem)
+        let layout = try #require(first.cachedRecording.textLayouts.first)
+        var slot: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+        canvas.drawPlain(
+            layout, in: Rect(origin: .zero, size: layout.usedRect.size),
+            color: first.textColor, retaining: &slot)
+        #expect(canvas.recording.commands == first.cachedRecording.commands)
+        #expect(canvas.recording.textLayouts == first.cachedRecording.textLayouts)
+        second.textColor = Color(1, 0, 0, 1)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        second.textColor = first.textColor
+        for label in [first, second] { label.frame.width = 500 }
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.registrationsCreated == 2)
+        #expect(publisher.lastMetrics.placementsAuthored == 2)
+        #expect(publisher.lastMetrics.paintReplacements == 2)
+        try publisher.invalidate()
+    }
+
     @Test func shortLabelsShareInkAcrossDifferentCellSizes() throws {
         let (registrar, context) = makeCountingContext()
         let publisher = ViewLayerPublisher(context: context)

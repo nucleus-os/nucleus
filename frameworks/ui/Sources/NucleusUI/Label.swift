@@ -165,8 +165,14 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         let drawing = paragraph(containerWidth: width)
         let anchor = anchor(of: drawing.layout)
         func record(at x: Double) -> PaintRecording {
-            if x == 0, let existing = drawing.glyphs?.plainLabel(color: textColor) {
-                return existing
+            if x == 0 {
+                if let existing = drawing.glyphs?.plainLabel(color: textColor) { return existing }
+                if let visual = GraphicsContext.Visual.plainLabel(drawing.layout, color: textColor),
+                    let recording = visual.plainLabel(color: textColor)
+                {
+                    drawing.glyphs = visual
+                    return recording
+                }
             }
             let context = GraphicsContext(textSystem: uiContext.services.textSystem)
             drawing.draw(in: context, color: textColor, at: x)

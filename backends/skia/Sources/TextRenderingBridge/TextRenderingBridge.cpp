@@ -3,7 +3,7 @@
 namespace {
 
 using TextLayoutBorrowBody =
-    void (*)(uintptr_t picture, float width, void *bodyContext);
+    void (*)(uintptr_t picture, uintptr_t glyphs, uintptr_t paint, float width, void *bodyContext);
 using TextLayoutBorrow =
     bool (*)(
         uint64_t handle,

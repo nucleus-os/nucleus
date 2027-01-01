@@ -155,6 +155,11 @@ extension ViewLayerPublisher {
                 state.frame = frame
                 state.dirtyGenerations.geometry = generation
             case .bound(let entry, let revision):
+                if let edit = revision.placement {
+                    state.layer.applyPlacement(edit.frame)
+                    state.frame = edit.frame
+                    state.dirtyGenerations.geometry = revision.geometry
+                }
                 if let entry {
                     state.layer.applyContent(.paint(entry.content))
                     state.paint = entry

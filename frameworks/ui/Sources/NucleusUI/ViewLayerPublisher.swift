@@ -560,6 +560,11 @@ package final class ViewLayerPublisher: ~Sendable {
                 case .descendants, .unchangedFrame: continue
                 case .bound: preconditionFailure("Paint already staged")
                 case .paint(let layer, let previous, let recording, let damage, let revision):
+                    if let edit = revision.placement {
+                        transaction.placements.append(edit)
+                        didMutate = true
+                        metrics.propertyUpdates &+= 1
+                    }
                     if recording == previous.key.recording {
                         traversalUpdates[position].change = .bound(nil, revision)
                         continue

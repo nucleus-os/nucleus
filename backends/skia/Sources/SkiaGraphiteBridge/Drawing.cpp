@@ -13,7 +13,6 @@
 #include "include/core/SkPicture.h"
 #include "include/core/SkTextBlob.h"
 #include "include/core/SkTypeface.h"
-#include "include/utils/SkNoDrawCanvas.h"
 #include "include/utils/SkPaintFilterCanvas.h"
 #include "include/core/SkColorFilter.h"
 #include "include/core/SkData.h"
@@ -1070,7 +1069,8 @@ extern "C" bool nucleus_skia_borrow_text_layout(
 }
 
 struct LabelRun::Impl {
-    SkFont font;
+    std::vector<SkFont> fonts;
+    std::vector<uint8_t> fontIndices;
     SkPaint paint;
     float scale;
     float width;
@@ -1079,32 +1079,26 @@ struct LabelRun::Impl {
 };
 
 namespace {
-// Read exactly one draw from the picture that also drives general painting.
-// Metrics or character advances cannot substitute for the shaped positions.
-class ReadLabel final : public SkNoDrawCanvas {
-public:
-    explicit ReadLabel(LabelRun::Impl& result)
-        : SkNoDrawCanvas(SkIRect::MakeLTRB(-16384, -16384, 16384, 16384)), out(result) {}
-
-    void onDrawTextBlob(const SkTextBlob* blob, float x, float y, const SkPaint& paint) override {
-        if (x != 0 || y != 0 || !getTotalMatrix().isIdentity() ||
-            paint.getStyle() != SkPaint::kFill_Style || !paint.isSrcOver() ||
+bool readGlyphs(LabelRun::Impl& out, const SkTextBlob* blob, const SkPaint& paint) {
+    if (paint.getStyle() != SkPaint::kFill_Style || !paint.isSrcOver() ||
             paint.getShader() || paint.getMaskFilter() || paint.getColorFilter() ||
-            paint.getPathEffect() || paint.getImageFilter()) return;
-        SkTextBlob::Iter iter(*blob);
-        SkTextBlob::Iter::ExperimentalRun run, extra;
-        if (!iter.experimentalNext(&run) || iter.experimentalNext(&extra) ||
-            run.count < 1 || run.count > 64) return;
+            paint.getPathEffect() || paint.getImageFilter()) return false;
+    SkTextBlob::Iter iter(*blob);
+    SkTextBlob::Iter::ExperimentalRun run;
+    int remaining = 64;
+    out.paint = paint;
+    while (iter.experimentalNext(&run)) {
+        if (run.count < 1 || run.count > remaining) return false;
+        remaining -= run.count;
         const auto& font = run.font;
         if (!font.getTypeface() || font.getScaleX() != 1 || font.getSkewX() != 0 ||
-            !(font.getSize() > 0 && font.getSize() * out.scale <= 96)) return;
+            !(font.getSize() > 0 && font.getSize() * out.scale <= 96)) return false;
         const uint32_t flags = uint32_t(font.getEdging()) | (uint32_t(font.getHinting()) << 2)
             | (font.isForceAutoHinting() << 4) | (font.isEmbeddedBitmaps() << 5)
             | (font.isSubpixel() << 6) | (font.isLinearMetrics() << 7)
             | (font.isEmbolden() << 8) | (font.isBaselineSnap() << 9)
             | (paint.isAntiAlias() << 10) | (paint.isDither() << 11);
-        out.font = font;
-        out.paint = paint;
+        out.fonts.push_back(font);
         auto scaled = font;
         scaled.setSize(font.getSize() * out.scale);
         std::array<SkRect, 64> bounds;
@@ -1117,8 +1111,7 @@ public:
             if (!(std::abs(px) <= 16384 && std::abs(py) <= 16384) ||
                 !box.isFinite() || box.width() > 128 || box.height() > 128 ||
                 std::abs(box.left()) > 256 || std::abs(box.top()) > 256) {
-                out.glyphs.clear();
-                return;
+                return false;
             }
             if (box.isEmpty()) continue;
             // Skia's direct masks round horizontal positions before splitting
@@ -1129,6 +1122,7 @@ public:
                                                : std::floor(px + 0.5f);
             const auto area = box.makeOffset(x, py).makeOutset(2, 2).roundOut();
             out.positions.push_back(position);
+            out.fontIndices.push_back(static_cast<uint8_t>(out.fonts.size() - 1));
             out.glyphs.push_back({
                 font.getTypeface()->uniqueID(), flags, run.glyphs[i],
                 font.getSize(), x - std::floor(x), py - std::floor(py),
@@ -1136,19 +1130,15 @@ public:
         }
     }
 
-private:
-    LabelRun::Impl& out;
-};
+    return true;
+}
 
-void readLabel(uintptr_t picture, float width, void* context) noexcept {
+void readLabel(uintptr_t, uintptr_t glyphs, uintptr_t paint, float width, void* context) noexcept {
     auto& result = *static_cast<LabelRun::Impl*>(context);
-    const auto* source = reinterpret_cast<const SkPicture*>(picture);
-    if (!source || !(width > 0) || result.width / width != result.scale ||
-        source->approximateOpCount() != 1) return;
+    if (!glyphs || !(width > 0) || result.width / width != result.scale) return;
     if (!interopOr(false, [&] {
-        ReadLabel reader(result);
-        source->playback(&reader);
-        return true;
+        return readGlyphs(result, reinterpret_cast<const SkTextBlob*>(glyphs),
+                          *reinterpret_cast<const SkPaint*>(paint));
     })) result.glyphs.clear();
 }
 } // namespace
@@ -1212,7 +1202,8 @@ bool Canvas::drawGlyph(const LabelRun &run, int32_t index, int32_t x, int32_t y,
         canvas->clipIRect(SkIRect::MakeXYWH(x, y, slot.width, slot.height));
         canvas->translate(x - slot.x, y - slot.y);
         canvas->scale(data.scale, data.scale);
-        canvas->drawGlyphs({&glyph, 1}, {&data.positions[index], 1}, {0, 0}, data.font, paint);
+        canvas->drawGlyphs({&glyph, 1}, {&data.positions[index], 1}, {0, 0},
+                           data.fonts[data.fontIndices[index]], paint);
         return true;
     });
 }
@@ -1259,13 +1250,15 @@ struct TextLayoutPaintContext final {
 
 void paintBorrowedTextLayout(
     uintptr_t borrowedPicture,
+    uintptr_t borrowedGlyphs, uintptr_t borrowedPaint,
     float layoutWidth,
     void *rawContext) noexcept {
     interopVoid([&] {
     auto *picture = reinterpret_cast<const SkPicture *>(borrowedPicture);
     auto *context =
         static_cast<TextLayoutPaintContext *>(rawContext);
-    if (picture == nullptr || context == nullptr) {
+    auto *glyphs = reinterpret_cast<const SkTextBlob *>(borrowedGlyphs);
+    if ((!picture && !glyphs) || context == nullptr) {
         return;
     }
 
@@ -1279,14 +1272,18 @@ void paintBorrowedTextLayout(
         context->canvas->scale(scale, scale);
     }
     if (context->groupOpacity < 1.0f) {
-        const auto bounds = picture->cullRect();
+        const auto bounds = glyphs ? glyphs->bounds() : picture->cullRect();
         context->canvas->saveLayerAlphaf(&bounds, context->groupOpacity);
     }
+    auto draw = [&](SkCanvas* canvas) {
+        if (glyphs) canvas->drawTextBlob(glyphs, 0, 0, *reinterpret_cast<const SkPaint*>(borrowedPaint));
+        else picture->playback(canvas);
+    };
     if (context->overrideForeground) {
         ForegroundPainter filtered(context->canvas, context->color);
-        picture->playback(&filtered);
+        draw(&filtered);
     } else {
-        picture->playback(context->canvas);
+        draw(context->canvas);
     }
     if (context->groupOpacity < 1.0f) {
         context->canvas->restore();

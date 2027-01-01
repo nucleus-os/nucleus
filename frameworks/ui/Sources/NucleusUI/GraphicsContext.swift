@@ -813,6 +813,32 @@ public final class GraphicsContext {
 }
 
 extension GraphicsContext.Visual where Key == GraphicsContext.GlyphInputs {
+    /// A label at the origin needs one command and no graphics stack.
+    /// Use the same initial state as drawPlain, including identity geometry.
+    @MainActor static func plainLabel(_ layout: TextLayout, color: Color) -> GraphicsContext.Visual<
+        Key
+    >? {
+        let size = layout.usedRect.size
+        let width = Float(size.width)
+        let height = Float(size.height)
+        guard let storage = layout.storage, !layout.isEmpty,
+            width.isFinite, height.isFinite, width > 0, height > 0
+        else { return nil }
+        var command = PaintCommand(
+            kind: .textLayout, flags: [.antialias, .hasTransform],
+            w: width, h: height,
+            color: Color(color.r, color.g, color.b, color.a, in: .extendedSRGB),
+            textLayoutHandle: 1)
+        command.overridesForeground = true
+        var drawing = PaintRecording()
+        drawing.commands = [command]
+        drawing.textLayouts = [layout]
+        let state = GraphicsContext.State(fillColor: color)
+        let inputs = Key(
+            handle: storage.handle.rawValue, rect: Rect(origin: .zero, size: size), color: color)
+        return GraphicsContext.Visual(inputs, state, state, drawing)
+    }
+
     /// Each paragraph owns one layout and always draws at its used size.
     /// A manual draw can have left a different transform or graphics state.
     @MainActor func plainLabel(color: Color) -> PaintRecording? {

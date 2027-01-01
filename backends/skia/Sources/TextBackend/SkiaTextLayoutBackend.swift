@@ -146,27 +146,110 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         nucleus.text.TextLayoutService().holdsWidth(handle.rawValue, Float(width))
     }
 
-    /// Measures through the same layout as `createLayout`, on any thread: the
-    /// text layout service is safe on any thread, and the measurer releases
-    /// each layout before it returns.
+    /// Measurement never creates a registry entry or render resources.
     package nonisolated var measurer: TextMeasurer {
-        TextMeasurer { attributedText, containerWidth, paragraphStyle in
+        TextMeasurer { text, width, style in
             guard
-                let layout = Self.layOut(
-                    attributedText, containerWidth: containerWidth,
-                    paragraphStyle: paragraphStyle, scale: 1)
-            else {
-                return nil
+                let inputs = Self.prepare(
+                    text, containerWidth: width, paragraphStyle: style, scale: 1)
+            else { return nil }
+            var metrics = nucleus.text.ParagraphMetrics()
+            // Most measurements fit in a small buffer. If it fills, retry
+            // with the exact count, independent of any untrusted line limit.
+            var buffer = Array(repeating: nucleus.text.TextLineMetrics(), count: 8)
+            while true {
+                var span = buffer.mutableSpan
+                guard inputs.runs.measure(inputs.style, &span, &metrics) else { return nil }
+                let count = Int(metrics.lineCount)
+                if count <= buffer.count {
+                    buffer.removeLast(buffer.count - count)
+                    return Self.measurement(metrics, buffer, text, style, scale: 1)
+                }
+                buffer = Array(repeating: nucleus.text.TextLineMetrics(), count: count)
             }
-            nucleus.text.TextLayoutService().release(layout.handle.rawValue)
-            return TextMeasurement(
-                usedRect: layout.usedRect, lines: layout.lines,
-                didExceedMaximumLineCount: layout.didExceedMaximumLineCount)
         }
     }
 
-    /// Lays `attributedText` out at `scale` and returns the layout with one
-    /// reference, which its caller releases.
+    private struct Inputs: ~Copyable {
+        let runs: nucleus.text.TextRunList
+        let style: nucleus.text.ParagraphStyle
+    }
+
+    private nonisolated static func prepare(
+        _ attributedText: AttributedText,
+        containerWidth: Double?,
+        paragraphStyle: ParagraphStyle,
+        scale: Float
+    ) -> Inputs? {
+        Trace.plot("swift.nucleus.text.layout.runs", UInt64(attributedText.runs.count))
+        guard !attributedText.runs.isEmpty, scale.isFinite, scale > 0 else {
+            return nil
+        }
+        let scaledRuns = attributedText.runs.map { run in
+            var copy = run
+            copy.font.pointSize *= scale
+            copy.style.baselineOffset *= Double(scale)
+            copy.style.letterSpacing *= Double(scale)
+            copy.style.lineHeight = copy.style.lineHeight.map {
+                $0 * Double(scale)
+            }
+            switch copy.style.emphasis {
+            case .none:
+                break
+            case .emphasized:
+                if copy.font.weight == .regular {
+                    copy.font.weight = .semibold
+                }
+            case .stronglyEmphasized:
+                copy.font.weight = .bold
+            case .code:
+                if copy.font.descriptor.familyName == nil {
+                    copy.font.descriptor.familyName = "monospace"
+                }
+            }
+            return copy
+        }
+        var scaledParagraph = paragraphStyle
+        scaledParagraph.lineSpacing *= Double(scale)
+        scaledParagraph.minimumLineHeight = scaledParagraph.minimumLineHeight.map {
+            $0 * Double(scale)
+        }
+        scaledParagraph.maximumLineHeight = scaledParagraph.maximumLineHeight.map {
+            $0 * Double(scale)
+        }
+        let resolvedRuns = scaledRuns.map { run in
+            var copy = run
+            var lineHeight =
+                copy.style.lineHeight
+                ?? Double(copy.font.pointSize)
+                + scaledParagraph.lineSpacing
+            lineHeight = max(
+                lineHeight,
+                scaledParagraph.minimumLineHeight ?? 0
+            )
+            if let maximum = scaledParagraph.maximumLineHeight,
+                maximum > 0
+            {
+                lineHeight = min(lineHeight, maximum)
+            }
+            copy.style.lineHeight = lineHeight
+            return copy
+        }
+        let cParagraphStyle = scaledParagraph.cValue(
+            containerWidth: containerWidth.map { $0 * Double(scale) }
+        )
+
+        guard
+            let cRuns = makeCTextRuns(
+                resolvedRuns,
+                localeIdentifier: paragraphStyle.localeIdentifier
+            )
+        else {
+            return nil
+        }
+        return Inputs(runs: cRuns, style: cParagraphStyle)
+    }
+
     private nonisolated static func layOut(
         _ attributedText: AttributedText,
         containerWidth: Double?,
@@ -175,87 +258,44 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         spansWidths: Bool = false
     ) -> TextBackendLayout? {
         Trace.zone("nucleus.text.layout", color: Trace.Color.green) {
-            Trace.plot("swift.nucleus.text.layout.runs", UInt64(attributedText.runs.count))
-            guard !attributedText.runs.isEmpty, scale.isFinite, scale > 0 else {
-                return nil
-            }
-            let scaledRuns = attributedText.runs.map { run in
-                var copy = run
-                copy.font.pointSize *= scale
-                copy.style.baselineOffset *= Double(scale)
-                copy.style.letterSpacing *= Double(scale)
-                copy.style.lineHeight = copy.style.lineHeight.map {
-                    $0 * Double(scale)
-                }
-                switch copy.style.emphasis {
-                case .none:
-                    break
-                case .emphasized:
-                    if copy.font.weight == .regular {
-                        copy.font.weight = .semibold
-                    }
-                case .stronglyEmphasized:
-                    copy.font.weight = .bold
-                case .code:
-                    if copy.font.descriptor.familyName == nil {
-                        copy.font.descriptor.familyName = "monospace"
-                    }
-                }
-                return copy
-            }
-            var scaledParagraph = paragraphStyle
-            scaledParagraph.lineSpacing *= Double(scale)
-            scaledParagraph.minimumLineHeight = scaledParagraph.minimumLineHeight.map {
-                $0 * Double(scale)
-            }
-            scaledParagraph.maximumLineHeight = scaledParagraph.maximumLineHeight.map {
-                $0 * Double(scale)
-            }
-            let resolvedRuns = scaledRuns.map { run in
-                var copy = run
-                var lineHeight =
-                    copy.style.lineHeight
-                    ?? Double(copy.font.pointSize)
-                    + scaledParagraph.lineSpacing
-                lineHeight = max(
-                    lineHeight,
-                    scaledParagraph.minimumLineHeight ?? 0
-                )
-                if let maximum = scaledParagraph.maximumLineHeight,
-                    maximum > 0
-                {
-                    lineHeight = min(lineHeight, maximum)
-                }
-                copy.style.lineHeight = lineHeight
-                return copy
-            }
-            let cParagraphStyle = scaledParagraph.cValue(
-                containerWidth: containerWidth.map { $0 * Double(scale) }
-            )
-
             guard
-                let cRuns = makeCTextRuns(
-                    resolvedRuns,
-                    localeIdentifier: paragraphStyle.localeIdentifier
-                )
-            else {
-                return nil
-            }
-            // `createRuns` yields nothing unless it registered a live
-            // paragraph, so a returned handle is always non-zero.
-            guard
+                let inputs = prepare(
+                    attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
+                    scale: scale),
                 let created = nucleus.text.TextLayoutService().createRuns(
-                    cRuns,
-                    cParagraphStyle,
-                    spansWidths
+                    inputs.runs, inputs.style, spansWidths
                 ).value
-            else {
-                return nil
-            }
+            else { return nil }
             return readLayout(
                 created, attributedText, paragraphStyle, scale: scale,
                 rightToLeft: created.metrics.rightToLeft)
         }
+    }
+
+    private nonisolated static func measurement(
+        _ metrics: nucleus.text.ParagraphMetrics, _ lineMetrics: [nucleus.text.TextLineMetrics],
+        _ attributedText: AttributedText, _ paragraphStyle: ParagraphStyle, scale: Float
+    ) -> TextMeasurement {
+        let didExceed = metrics.didExceedMaximumLines
+        let sourceText = attributedText.string
+        let inverseScale = 1 / Double(scale)
+        let lines = lineMetrics.enumerated().map { index, line in
+            TextLayoutLine(
+                line,
+                sourceText: sourceText,
+                didExceedMaximumLineCount: didExceed,
+                lineBreakMode: paragraphStyle.lineBreakMode,
+                lineIndex: index,
+                lineCount: lineMetrics.count,
+                coordinateScale: inverseScale
+            )
+        }
+        Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
+        return TextMeasurement(
+            usedRect: Rect(
+                x: 0, y: 0, width: Double(metrics.width) * inverseScale,
+                height: Double(metrics.height) * inverseScale),
+            lines: lines, didExceedMaximumLineCount: didExceed)
     }
 
     private nonisolated static func readLayout(
@@ -283,41 +323,23 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 return nil
             }
         }
-        let didExceed = metrics.didExceedMaximumLines
-        let sourceText = attributedText.string
-        let inverseScale = 1 / Double(scale)
-        let lines = lineMetrics.enumerated().map { index, line in
-            TextLayoutLine(
-                line,
-                sourceText: sourceText,
-                didExceedMaximumLineCount: didExceed,
-                lineBreakMode: paragraphStyle.lineBreakMode,
-                lineIndex: index,
-                lineCount: lineMetrics.count,
-                coordinateScale: inverseScale
-            )
-        }
-        Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
+        let measured = measurement(
+            metrics, lineMetrics, attributedText, paragraphStyle, scale: scale)
         var result = TextBackendLayout(
             handle: TextLayoutHandle(rawValue: handle),
-            usedRect: Rect(
-                x: 0,
-                y: 0,
-                width: Double(metrics.width) * inverseScale,
-                height: Double(metrics.height) * inverseScale
-            ),
-            lines: lines,
-            didExceedMaximumLineCount: didExceed
-        )
+            usedRect: measured.usedRect, lines: measured.lines,
+            didExceedMaximumLineCount: measured.didExceedMaximumLineCount)
         result.isRightToLeft = rightToLeft
+        result.inkIdentity = metrics.inkIdentity
         if created.widthsBelow > created.widthsFrom {
             result.widths = Double(created.widthsFrom)..<Double(created.widthsBelow)
         }
         result.asksWidths = created.asksWidths
-        // The recorded picture includes overhang beyond the advance.
+        // Ink includes overhang beyond the advance.
         // A view clips negative bearings. Include the far antialias
         // fringe even if the first cell clips it.
-        if !lines.isEmpty {
+        if !measured.lines.isEmpty {
+            let inverseScale = 1 / Double(scale)
             result.inkExtent = Size(
                 width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
                 height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)

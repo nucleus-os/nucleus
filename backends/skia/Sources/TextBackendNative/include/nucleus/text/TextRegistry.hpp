@@ -18,7 +18,7 @@ class sk_sp;
 namespace nucleus::text {
 
 using ParagraphPtr = std::shared_ptr<::skia::textlayout::Paragraph>;
-using ParagraphBorrowBody = void (*)(uintptr_t picture, float width, void *bodyContext);
+using ParagraphBorrowBody = void (*)(uintptr_t picture, uintptr_t glyphs, uintptr_t paint, float width, void *bodyContext);
 
 /// What a width decides about a paragraph: where each line ends, how long
 /// its text and ellipsis are, and whether text is left over.
@@ -55,8 +55,8 @@ void retainParagraph(uint64_t handle) noexcept;
 void releaseParagraph(uint64_t handle) noexcept;
 /// The paragraph, laid out for the width it was registered with. Layouts
 /// sharing a shaped paragraph are queried on the UI thread. Any thread
-/// borrows a layout's picture, which no further layout changes.
-ParagraphPtr lookupParagraph(uint64_t handle) noexcept;
+/// borrows immutable ink. Only reflow can skip restoring the width.
+ParagraphPtr lookupParagraph(uint64_t handle, bool restore = true) noexcept;
 /// Whether `width` breaks the paragraph as the width it was registered
 /// with does. This breaks the shaped text again for `width` and leaves it
 /// so: the next `lookupParagraph` lays it out as registered, and a run of
@@ -66,7 +66,8 @@ bool borrowParagraph(
     uint64_t handle,
     void *bodyContext,
     ParagraphBorrowBody body) noexcept;
-float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom) noexcept;
+float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom,
+                           uint64_t* identity = nullptr) noexcept;
 /// The UI families text without an explicit family resolves through, most
 /// preferred first. Apple targets name the system font; every other target
 /// lists the sans families a desktop or device image is expected to carry.
