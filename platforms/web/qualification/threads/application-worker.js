@@ -1,4 +1,5 @@
-import { drawInto, graphiteSession, requestHardwareAdapter } from "./graphite.js"
+import { graphiteSession, requestHardwareAdapter } from "./graphite.js"
+import { workerFrames } from "./worker-frames.js"
 import { workerSurface } from "./worker-surface.js"
 
 // Read the same interior samples as the native fill and retained painting
@@ -39,6 +40,33 @@ export async function run(app, port) {
     const session = graphiteSession(app, initial, 1)
     const surface = workerSurface()
     let renderer = app._openRenderer()
+    function start() {
+        return workerFrames(app, surface, session, renderer, {
+            fail,
+            begin(message, sample) {
+                if (message?.stale && app._drawRevision(renderer, message.stale, sample) !== -1)
+                    throw Error("Retired worker request took a pending revision")
+            },
+            acquiring(message) {
+                if (!message?.gate) return
+                // Pause inside Swift composition with the revision leased.
+                port.postMessage({ paused: true })
+                if (Atomics.wait(message.gate, 0, 0, 15000) === "timed-out")
+                    throw Error("No document events while recording")
+            },
+            recorded(message, target) {
+                if (!message) return
+                if (Boolean(message.unchanged) === Boolean(target)) throw Error("Unexpected repaint")
+                if (message.selected !== undefined) return inspect(session.device, target, message.selected)
+            },
+            submitted(message) {
+                if (message?.replacement) surface.attach(message.replacement)
+            },
+            acknowledge({ ticket }, accepted) { port.postMessage({ ticket, accepted }) },
+            wake(ticket) { port.postMessage({ wake: ticket }) },
+        })
+    }
+    let offer = start()
     async function process(message) {
         const device = session.device
         if (message.loseDevice) {
@@ -47,6 +75,7 @@ export async function run(app, port) {
             if (!await session.replace(device, async () => open(await requestHardwareAdapter())))
                 throw Error("Device not replaced")
             renderer = app._openRenderer()
+            offer = start()
             return { generation: session.generation }
         }
         if (message.close) {
@@ -57,37 +86,10 @@ export async function run(app, port) {
             if (app.proxyCount() !== 1) throw Error("Unexpected worker proxy " + app.firstProxy)
             return { stats: session.stats(), vendor: adapter.info.vendor, proxies: app.proxyCount() - 1 }
         }
-        if (message.target) surface.attach(message.target)
-        surface.update(message.width, message.height, true)
-        const result = await surface.frame(device, acquire => {
-            let target
-            function texture() {
-                if (message.gate) {
-                    // Pause inside Swift composition with the revision leased.
-                    port.postMessage({ paused: true })
-                    if (Atomics.wait(message.gate, 0, 0, 15000) === "timed-out")
-                        throw Error("No document events while recording")
-                }
-                return target = acquire()
-            }
-            if (message.stale && app._drawRevision(renderer, message.stale) !== -1)
-                throw Error("Retired worker request took a pending revision")
-            const status = drawInto(app, texture, () => app._drawRevision(renderer, message.ticket))
-            if (message.unchanged) {
-                if (status !== 1 || target) throw Error("Repainted an unchanged scene")
-                return true
-            }
-            if (status !== 0 || !target) throw Error("Revision failed " + status)
-            const pixels = message.selected === undefined ? null : inspect(device, target, message.selected)
-            const complete = Promise.all([pixels, session.fence()]).then(([, fence]) => {
-                if (!fence) throw Error("Missing submission")
-                return true
-            })
-            if (message.replacement) surface.attach(message.replacement)
-            return complete
-        })
-        return { ticket: message.ticket, accepted: result }
+        offer(message)
     }
-    port.onmessage = ({ data }) => process(data).then(result => port.postMessage(result), fail)
+    port.onmessage = ({ data }) => process(data).then(result => {
+        if (result) port.postMessage(result)
+    }, fail)
     port.postMessage({ ready: true })
 }

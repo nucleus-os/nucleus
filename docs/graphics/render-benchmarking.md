@@ -64,7 +64,7 @@ Use [native render qualification](native-render-qualification.md) to
 separate changes in graph structure from changes in GPU encoding.
 Include the cost of sharing resources with Skia in both comparisons.
 
-[Web measurements](../platforms/web/web-platform-qualification.md#build-and-reuse)
+[Web measurements](../platforms/web/web-platform-qualification.md#independent-progress)
 use browser frame opportunities and observed GPU completion. Preserve
 the host clock domain. Never combine these samples with KMS display
 timestamps or infer scanout latency from a callback.
