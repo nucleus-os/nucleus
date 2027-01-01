@@ -159,7 +159,8 @@ import Testing
             layer.model.properties.bounds = Bounds(w: 40.4, h: 30.3)
             return try #require(
                 lowerLayerInput(
-                    layerId: 1, layer: layer, parentMatrix: parent?.worldMatrix ?? .identity,
+                    layerId: 1, model: layer.model.properties, presentation: layer.presentation,
+                    content: layer.content, parentMatrix: parent?.worldMatrix ?? .identity,
                     parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1,
                     grid: grid, origin: parent?.origin, atRest: atRest))
         }

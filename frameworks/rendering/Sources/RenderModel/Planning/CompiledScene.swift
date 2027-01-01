@@ -1,51 +1,14 @@
 internal import NucleusGraphics
 
-/// Only values in the layer's own space survive between appearances.
-/// Parent-dependent resizing, grid alignment and inherited clip/opacity
-/// resolve during emission. Child ranges live in the revision's LayerOrder.
-struct CompiledLayer: Sendable {
-    let local: ResolvedLayerGeometry?
-    let translates: Bool
-    let scroll: Point2D
-    let group: UInt64?
-
-    init(_ layer: Layer) {
-        self.init(
-            layer.model.properties, layer.presentation,
-            layer.backdropAttachment.map { $0.groupId == 0 ? layer.id : $0.groupId })
-    }
-
-    init(_ model: ModelProperties, _ presentation: PresentationState, _ group: UInt64?) {
-        let transform = EffectiveLayer.composedTransform(model: model, presentation: presentation)
-        if case .none = model.resizing {
-            let bounds = EffectiveLayer.bounds(model: model, presentation: presentation)
-            local = ResolvedLayerGeometry(
-                bounds: bounds,
-                localMatrix: M44.layerComposition(
-                    position: EffectiveLayer.position(model: model, presentation: presentation),
-                    anchorPoint: EffectiveLayer.anchorPoint(
-                        model: model, presentation: presentation),
-                    transform: transform, width: bounds.w, height: bounds.h))
-        } else {
-            local = nil
-        }
-        translates = transform.isTranslation
-        scroll = EffectiveLayer.scrollOffset(model: model, presentation: presentation)
-        self.group = group
-    }
-}
-
 /// One scene as a frame's walk reads it. It shares the publication's pages
 /// and never changes, so frames of different displays walk it on any thread
-/// while the scene it came from moves on. Edits detach only the pages
-/// leading to changed records. Keep clips sparse.
+/// while the scene it came from moves on. Index paint dependencies here.
+/// Resolve placement and clipping once, when walking a visible branch.
 package struct CompiledView: Sendable {
     // The view borrows the same pages and descriptions as the publication.
     // Its last reader returns their credit.
     fileprivate var lease: SnapshotLease?
     fileprivate(set) var tree = LayerTree()
-    fileprivate(set) var records = LayerIndex<CompiledLayer>()
-    fileprivate(set) var clips = LayerIndex<RenderClip>()
     fileprivate var paintStore: ObjectIdentifier?
     fileprivate var paints: FramePaints = [:]
     fileprivate(set) var paintedLayers: UInt64 = 0
@@ -129,18 +92,6 @@ package final class CompiledScene {
         }
         pending = nil
         func compile(_ id: UInt64, registration: PaintContentStore.Registration? = nil) {
-            var prepared: RenderClip?
-            let record = scene.tree.layers.withGeometry(of: id) { model, presentation, group in
-                let record = CompiledLayer(model, presentation, group)
-                if let clip = model.clip {
-                    prepared = ComposeHelpers.scaledClipForBounds(
-                        clip: clip, modelBounds: model.bounds,
-                        effectiveBounds: record.local?.bounds
-                            ?? EffectiveLayer.bounds(model: model, presentation: presentation))
-                }
-                return record
-            }
-            if prepared != nil || view.clips[id] != nil { view.clips[id] = prepared }
             let old = view.tree.layers.bindings[id]
             let next = scene.tree.layers.bindings[id]
             if old != next {
@@ -149,7 +100,6 @@ package final class CompiledScene {
                     insert(id, into: handle, paints: paints, registration: registration)
                 }
             }
-            view.records[id] = record
         }
         // The lease describes one edge. Samples on either side or a gap
         // require the actual old and new trees, even at equal edit counts.

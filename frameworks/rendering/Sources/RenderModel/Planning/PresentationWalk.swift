@@ -12,8 +12,8 @@ extension CompiledView {
         rootLayerIDs: [UInt64]? = nil,
         lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
     ) -> FramePlan {
-        PresentationWalk.emit(
-            tree: tree, compiled: self, damage: damage, target: target, frame: frame,
+        PresentationWalk.buildFramePlan(
+            tree: tree, damage: damage, target: target, frame: frame,
             rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts,
             sampleTime: sampleTime)
     }
@@ -37,21 +37,8 @@ package enum PresentationWalk {
         rootLayerIDs: [UInt64]? = nil,
         lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
     ) -> FramePlan {
-        emit(
-            tree: tree, compiled: nil, damage: damage, target: target, frame: frame,
-            rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts,
-            sampleTime: sampleTime)
-    }
-
-    fileprivate static func emit(
-        tree: LayerTree, compiled: CompiledView?, damage: [UInt64: DamageState]? = nil,
-        target: RenderTarget, frame: FrameInfo,
-        rootContexts: [ContextID] = [compositorContextId],
-        rootLayerIDs: [UInt64]? = nil,
-        lockContexts: Set<ContextID>? = nil, sampleTime: (() -> UInt64)? = nil
-    ) -> FramePlan {
         var plan = lower(
-            tree: tree, compiled: compiled, damage: damage, target: target, frame: frame,
+            tree: tree, damage: damage, target: target, frame: frame,
             rootContexts: rootContexts, rootLayerIDs: rootLayerIDs, lockContexts: lockContexts)
         plan.cullOccludedOps(sampleTime: sampleTime)
         return plan
@@ -60,7 +47,7 @@ package enum PresentationWalk {
     /// Every operation the layers of `tree` draw on `target`, in order and
     /// before any is left out for lying outside it or under another.
     static func lower(
-        tree: LayerTree, compiled: CompiledView? = nil, damage: [UInt64: DamageState]? = nil,
+        tree: LayerTree, damage: [UInt64: DamageState]? = nil,
         target: RenderTarget, frame: FrameInfo,
         rootContexts: [ContextID] = [compositorContextId],
         rootLayerIDs: [UInt64]? = nil, lockContexts: Set<ContextID>? = nil
@@ -79,7 +66,7 @@ package enum PresentationWalk {
                 } ?? tree.roots(for: rootContext)
             for rootId in entryRoots {
                 walk(
-                    tree, compiled, rootId, .identity, 1.0, .none, nil, [], target, &plan,
+                    tree, rootId, .identity, 1.0, .none, nil, [], target, &plan,
                     &contextStack, lockContexts, damage, atRest: true
                 )
             }
@@ -123,7 +110,7 @@ package enum PresentationWalk {
         var contexts: [ContextID] = []
         for id in roots {
             walk(
-                scene.tree, scene, id, .identity, 1, .none, nil, [], target,
+                scene.tree, id, .identity, 1, .none, nil, [], target,
                 &plan, &contexts, nil, damage, atRest: true, paths: paths)
         }
         guard plan.work.visited == plan.appearances.count + plan.ancestors else { return nil }
@@ -132,7 +119,7 @@ package enum PresentationWalk {
     }
 
     private static func walk(
-        _ tree: LayerTree, _ compiled: CompiledView?,
+        _ tree: LayerTree,
         _ layerId: UInt64,
         _ parentMatrix: M44,
         _ parentOpacity: Float,
@@ -148,93 +135,95 @@ package enum PresentationWalk {
         atRest parentAtRest: Bool, paths: [UInt64: LayerOrder]? = nil
     ) {
         plan.work.visited += 1
-        guard var layer = tree.get(layerId) else { return }
-        let record = compiled?.records[layerId]
-        if let damage { layer.damage = damage[layerId] ?? DamageState() }
-        let layerOpacity = layer.effectiveOpacity()
-        // A layer is at rest while neither it nor anything containing it is
-        // animating; only then does it align to the output's pixels.
-        let atRest = parentAtRest && !layer.isInMotion
-        let grid = PixelGrid(target)
-        guard
-            let input = lowerLayerInput(
-                layerId: layerId, layer: layer, parentMatrix: parentMatrix,
-                parentOpacity: parentOpacity, parentClip: parentClip,
-                parentFrame: parentFrame, layerOpacity: layerOpacity,
-                grid: grid, origin: parentOrigin, atRest: atRest, compiled: record,
-                preparedClip: layer.model.properties.clip == nil ? nil : compiled?.clips[layerId]
-            )
-        else { return }
-        let frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
-        let outerWindow = plan.window
-        if layer.role.isWindow { plan.beginWindow(of: layerId) }
-        defer { plan.endWindow(in: outerWindow) }
+        tree.layers.withPresentation(of: layerId, damage: damage) { layer, model, content, change in
+            let layerOpacity = layer.effectiveOpacity()
+            // A layer is at rest while neither it nor anything containing it is
+            // animating; only then does it align to the output's pixels.
+            let atRest = parentAtRest && !layer.isInMotion
+            let grid = PixelGrid(target)
+            guard
+                let input = lowerLayerInput(
+                    layerId: layerId, model: model, presentation: layer.presentation,
+                    content: content, parentMatrix: parentMatrix,
+                    parentOpacity: parentOpacity, parentClip: parentClip,
+                    parentFrame: parentFrame, layerOpacity: layerOpacity,
+                    grid: grid, origin: parentOrigin, atRest: atRest
+                )
+            else { return }
+            let frame = ParentFrame(model: model.bounds, presented: input.bounds)
+            let outerWindow = plan.window
+            if layer.role.isWindow { plan.beginWindow(of: layerId) }
+            defer { plan.endWindow(in: outerWindow) }
 
-        if case .remoteHost(let targetContextId) = layer.kind {
-            expandRemoteHost(
-                tree, compiled, host: input, frame: frame, targetContextId: targetContextId,
-                vibrancyStack: vibrancyStack, target: target, plan: &plan,
-                contextStack: &contextStack, lockContexts: lockContexts, damage: damage,
-                atRest: atRest)
-            return
-        }
+            if case .remoteHost(let targetContextId) = layer.kind {
+                expandRemoteHost(
+                    tree, host: input, frame: frame, targetContextId: targetContextId,
+                    vibrancyStack: vibrancyStack, target: target, plan: &plan,
+                    contextStack: &contextStack, lockContexts: lockContexts, damage: damage,
+                    atRest: atRest)
+                return
+            }
 
-        // Session-lock content gate: the current context is the top of the stack (the
-        // directly presented root context), so any content
-        // authored directly into the root or a non-lock context is suppressed while
-        // locked. Content inside an allowed lock context (entered through its host in
-        // `expandRemoteHost`) still emits.
-        let selected = paths?[layerId]
-        if selected != nil { plan.ancestors += 1 }
-        let emitting =
-            selected == nil
-            && (lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) } ?? true)
+            // Session-lock content gate: the current context is the top of the stack (the
+            // directly presented root context), so any content
+            // authored directly into the root or a non-lock context is suppressed while
+            // locked. Content inside an allowed lock context (entered through its host in
+            // `expandRemoteHost`) still emits.
+            let selected = paths?[layerId]
+            if selected != nil { plan.ancestors += 1 }
+            let emitting =
+                selected == nil
+                && (lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) }
+                    ?? true)
 
-        if emitting {
-            plan.beginAppearance(of: layerId, content: contentChange(layer, input, target))
-        }
+            if emitting {
+                plan.beginAppearance(
+                    of: layerId, content: contentChange(content, change, input, target))
+            }
 
-        var childStack = vibrancyStack
-        // Client blur protocols describe regions in surface-local logical units.
-        // Lower them through the same world transform and clip as the surface
-        // content so window chrome offsets, fractional scale, and animation cannot
-        // leave the sampled background behind the client pixels.
-        if emitting && layer.presentation.backgroundEffect {
-            emitSurfaceBackgroundEffect(layer, input, target, &plan)
-        }
-        // Backdrop attachment: emit its blur band and become the active vibrancy
-        // group for descendant content.
-        if let attachment = layer.backdropAttachment {
-            let groupId = record?.group ?? (attachment.groupId != 0 ? attachment.groupId : layerId)
-            if emitting { emitBackdrop(layer, input, attachment, groupId, target, &plan) }
-            childStack.append(groupId)
-        }
+            var childStack = vibrancyStack
+            // Client blur protocols describe regions in surface-local logical units.
+            // Lower them through the same world transform and clip as the surface
+            // content so window chrome offsets, fractional scale, and animation cannot
+            // leave the sampled background behind the client pixels.
+            if emitting && layer.presentation.backgroundEffect {
+                emitSurfaceBackgroundEffect(layer, input, target, &plan)
+            }
+            // Backdrop attachment: emit its blur band and become the active vibrancy
+            // group for descendant content.
+            if let attachment = layer.backdropAttachment {
+                let groupId = attachment.groupId != 0 ? attachment.groupId : layerId
+                if emitting { emitBackdrop(layer, input, attachment, groupId, target, &plan) }
+                childStack.append(groupId)
+            }
 
-        if emitting {
-            // The shadow decoration draws beneath the content.
-            emitShadow(layer, input, target, &plan)
-            // Background and borders draw above the shadow and below content.
-            emitVisualStyle(layer, input, target, &plan)
-            // Resolved content.
-            emitContent(layer, input, vibrancyStack, target, &plan)
-        }
+            if emitting {
+                // The shadow decoration draws beneath the content.
+                emitShadow(layer, input, target, &plan)
+                // Background and borders draw above the shadow and below content.
+                emitVisualStyle(layer, input, target, &plan)
+                // Resolved content.
+                emitContent(layer, content, change, input, vibrancyStack, target, &plan)
+            }
 
-        // Children compose against the scrolled matrix; this layer's own
-        // content, drawn above, does not.
-        let childMatrix = layerContentMatrix(input.worldMatrix, layer, compiled: record)
-        let childOrigin = input.origin?.scrolled(
-            by: record?.scroll ?? layer.effectiveScrollOffset(), on: grid)
-        for childId in selected ?? layer.children {
-            walk(
-                tree, compiled, childId, childMatrix, input.combinedOpacity, input.clip, frame,
-                childStack,
-                target, &plan, &contextStack, lockContexts, damage, origin: childOrigin,
-                atRest: atRest, paths: selected == nil ? nil : paths)
+            guard !(selected ?? layer.children).isEmpty else { return }
+            // Children compose against the scrolled matrix; this layer's own
+            // content, drawn above, does not.
+            let childMatrix = layerContentMatrix(input.worldMatrix, layer)
+            let childOrigin = input.origin?.scrolled(
+                by: layer.effectiveScrollOffset(), on: grid)
+            for childId in selected ?? layer.children {
+                walk(
+                    tree, childId, childMatrix, input.combinedOpacity, input.clip, frame,
+                    childStack,
+                    target, &plan, &contextStack, lockContexts, damage, origin: childOrigin,
+                    atRest: atRest, paths: selected == nil ? nil : paths)
+            }
         }
     }
 
     private static func expandRemoteHost(
-        _ tree: LayerTree, _ compiled: CompiledView?,
+        _ tree: LayerTree,
         host input: LayerInput,
         frame: ParentFrame,
         targetContextId: ContextID,
@@ -259,7 +248,7 @@ package enum PresentationWalk {
 
         for rootId in roots {
             walk(
-                tree, compiled, rootId, input.worldMatrix, input.combinedOpacity,
+                tree, rootId, input.worldMatrix, input.combinedOpacity,
                 input.clip, frame, vibrancyStack, target, &plan, &contextStack, lockContexts,
                 damage, origin: input.origin,
                 atRest: atRest)
@@ -316,11 +305,12 @@ package enum PresentationWalk {
     }
 
     private static func emitContent(
-        _ layer: Layer, _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget,
+        _ layer: Layer, _ binding: LayerContent, _ damage: DamageState, _ input: LayerInput,
+        _ vibrancyStack: [UInt64], _ target: RenderTarget,
         _ plan: inout FramePlan
     ) {
-        guard let content = contentTexture(layer.content) else { return }
-        let localDamage = content.role == .paint ? PaintDamage(layer.damage) : nil
+        guard let content = contentTexture(binding) else { return }
+        let localDamage = content.role == .paint ? PaintDamage(damage) : nil
         let sample = layer.presentation.contentSample
         if sample.srcSize.0 > 0, sample.srcSize.1 > 0,
             sample.logicalSize.w > 0, sample.logicalSize.h > 0
@@ -374,11 +364,11 @@ package enum PresentationWalk {
     /// reaches. A painting's has only what was drawn, and its pixels are this
     /// target's.
     private static func contentChange(
-        _ layer: Layer, _ input: LayerInput, _ target: RenderTarget
+        _ content: LayerContent, _ change: DamageState, _ input: LayerInput, _ target: RenderTarget
     ) -> DrawnAppearance.ContentChange {
-        guard layer.damage.flags.content else { return .none }
-        guard let damage = layer.damage.localContentRects else { return .all }
-        let isPaint = contentTexture(layer.content)?.role == .paint
+        guard change.flags.content else { return .none }
+        guard let damage = change.localContentRects else { return .all }
+        let isPaint = contentTexture(content)?.role == .paint
         let scale = Float(target.fractionalScale)
         // Off the pixel grid the painting is filtered, or drawn there without
         // an image. Either blends one pixel more: of the image or the target.

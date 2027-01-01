@@ -245,7 +245,7 @@ extension CompiledView {
             }
         }
         var result = PresentationWalk.lower(
-            tree: tree, compiled: self, damage: damage, target: target, frame: frame,
+            tree: tree, damage: damage, target: target, frame: frame,
             rootContexts: rootContexts, rootLayerIDs: rootLayerIDs,
             lockContexts: lockContexts)
         result.discardHiddenOperations(sampleTime: sampleTime)

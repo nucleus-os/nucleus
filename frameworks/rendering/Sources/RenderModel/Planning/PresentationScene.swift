@@ -31,7 +31,9 @@ struct LayerInput {
 /// `lowerLayerInput`.
 func lowerLayerInput(
     layerId: UInt64,
-    layer: Layer,
+    model: ModelProperties,
+    presentation: PresentationState,
+    content: LayerContent,
     parentMatrix: M44,
     parentOpacity: Float,
     parentClip: ClipState,
@@ -39,32 +41,23 @@ func lowerLayerInput(
     layerOpacity: Float,
     grid: PixelGrid? = nil,
     origin parentOrigin: AlignedOrigin? = nil,
-    atRest: Bool = false,
-    compiled: CompiledLayer? = nil, preparedClip: RenderClip? = nil
+    atRest: Bool = false
 ) -> LayerInput? {
+    let transform = EffectiveLayer.composedTransform(model: model, presentation: presentation)
     // Only a layer at rest, translated without scale or rotation, aligns.
     let alignment =
-        atRest && parentMatrix.isTranslation
-            && (compiled?.translates ?? layer.composedTransform().isTranslation)
+        atRest && parentMatrix.isTranslation && transform.isTranslation
         ? grid : nil
     // A client's buffer has the pixels of its size alone, wherever it lies.
     let isSized =
-        switch layer.content {
+        switch content {
         case .external, .snapshot: true
         case .paint: false
-        case .none: layer.model.properties.framesClient
+        case .none: model.framesClient
         }
     let sizing = isSized ? alignment : nil
-    let geometry: ResolvedLayerGeometry
-    if let local = compiled?.local,
-        sizing == nil
-            || (sizing?.alignedLength(local.bounds.w) == local.bounds.w
-                && sizing?.alignedLength(local.bounds.h) == local.bounds.h)
-    {
-        geometry = local
-    } else {
-        geometry = resolveLayerGeometry(layer, in: parentFrame, grid: sizing)
-    }
+    let geometry = resolveLayerGeometry(
+        model, presentation, transform: transform, in: parentFrame, grid: sizing)
     var bounds = geometry.bounds
     var worldMatrix = parentMatrix.concat(geometry.localMatrix)
     var origin: AlignedOrigin?
@@ -96,9 +89,7 @@ func lowerLayerInput(
         worldMatrix = exact.concat(geometry.localMatrix)
     }
     // Resizing or fractional alignment can change the scale of the authored clip.
-    let usePrepared = preparedClip != nil && bounds == layer.effectiveBounds()
-    let clip = accumulateClip(
-        parentClip, layer, bounds, worldMatrix, prepared: usePrepared ? preparedClip : nil)
+    let clip = accumulateClip(parentClip, model, bounds, worldMatrix)
     if case .empty = clip { return nil }
     let layerRect = mappedLogicalRect(worldMatrix, bounds)
     return LayerInput(

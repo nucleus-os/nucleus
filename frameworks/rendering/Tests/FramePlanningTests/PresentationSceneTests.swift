@@ -31,7 +31,8 @@ import Testing
         layer.model.properties.bounds = Bounds(w: 100, h: 50)
         layer.model.properties.opacity = 0.5
         let input = lowerLayerInput(
-            layerId: 1, layer: layer, parentMatrix: M44.identity,
+            layerId: 1, model: layer.model.properties, presentation: layer.presentation,
+            content: layer.content, parentMatrix: M44.identity,
             parentOpacity: 0.8, parentClip: .none,
             parentFrame: nil, layerOpacity: layer.effectiveOpacity())!
         #expect(
@@ -48,7 +49,8 @@ import Testing
         let layer = Layer(id: 1, kind: .container)
         #expect(
             lowerLayerInput(
-                layerId: 1, layer: layer, parentMatrix: M44.identity,
+                layerId: 1, model: layer.model.properties, presentation: layer.presentation,
+                content: layer.content, parentMatrix: M44.identity,
                 parentOpacity: 1, parentClip: .empty, parentFrame: nil, layerOpacity: 1) == nil,
             "input-clipped-nil")
     }

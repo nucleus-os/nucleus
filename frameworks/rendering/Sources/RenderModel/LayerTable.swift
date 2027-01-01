@@ -298,16 +298,18 @@ package struct LayerTable: Sendable {
         index.read(id) { .known($0.parent) } ?? .missing
     }
 
-    /// Compilation needs the placed model and its presentation overrides,
-    /// without children, animations, binding or pending damage.
-    package func withGeometry<T>(
-        of id: UInt64, _ body: (ModelProperties, PresentationState, UInt64?) -> T
-    ) -> T? {
-        index.read(id) { layer in
-            var properties = layer.model.properties
+    /// Borrow the stable node from its page. The walk reads placement,
+    /// content and damage separately so none of them require copying the
+    /// hierarchy or animation history into a temporary layer.
+    func withPresentation(
+        of id: UInt64, damage: [UInt64: DamageState]?,
+        _ visit: (Layer, ModelProperties, LayerContent, DamageState) -> Void
+    ) {
+        _ = index.read(id) { stable in
+            var properties = stable.model.properties
             placements[id]?.apply(to: &properties)
-            let group = layer.backdropAttachment.map { $0.groupId == 0 ? id : $0.groupId }
-            return body(properties, layer.presentation, group)
+            let change = (damage ?? pending)[id] ?? DamageState()
+            visit(stable, properties, bindings[id] ?? .none, change)
         }
     }
 

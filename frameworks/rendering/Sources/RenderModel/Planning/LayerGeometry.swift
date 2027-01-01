@@ -155,16 +155,17 @@ struct ResolvedLayerGeometry {
 /// parent frame (a root) keeps its own geometry. With a `grid`, the layer's
 /// size is whole pixels of it (see `PixelGrid`).
 func resolveLayerGeometry(
-    _ layer: Layer, in parent: ParentFrame?, grid: PixelGrid? = nil
+    _ model: ModelProperties, _ presentation: PresentationState, transform: M44,
+    in parent: ParentFrame?, grid: PixelGrid? = nil
 ) -> ResolvedLayerGeometry {
-    var bounds = layer.effectiveBounds()
-    var position = layer.effectivePosition()
-    let anchor = layer.effectiveAnchorPoint()
+    var bounds = EffectiveLayer.bounds(model: model, presentation: presentation)
+    var position = EffectiveLayer.position(model: model, presentation: presentation)
+    let anchor = EffectiveLayer.anchorPoint(model: model, presentation: presentation)
     func aligned(_ bounds: Bounds) -> Bounds {
         guard let grid else { return bounds }
         return Bounds(w: grid.alignedLength(bounds.w), h: grid.alignedLength(bounds.h))
     }
-    switch (layer.model.properties.resizing, parent) {
+    switch (model.resizing, parent) {
     case (.scalesToFill, let parent?):
         bounds = aligned(bounds)
         let sx = bounds.w > 0 ? parent.presented.w / bounds.w : 1
@@ -191,7 +192,7 @@ func resolveLayerGeometry(
         localMatrix: M44.layerComposition(
             position: position,
             anchorPoint: anchor,
-            transform: layer.composedTransform(),
+            transform: transform,
             width: bounds.w,
             height: bounds.h))
 }
@@ -220,8 +221,8 @@ private func autoresize(
 /// or shadow — a scrolling view's frame and chrome stay put while what it
 /// contains moves. This is the one place scrolling exists in the renderer: a
 /// scroll is a property update on one layer, and no descendant re-records.
-func layerContentMatrix(_ worldMatrix: M44, _ layer: Layer, compiled: CompiledLayer? = nil) -> M44 {
-    let scroll = compiled?.scroll ?? layer.effectiveScrollOffset()
+func layerContentMatrix(_ worldMatrix: M44, _ layer: Layer) -> M44 {
+    let scroll = layer.effectiveScrollOffset()
     guard scroll.x != 0 || scroll.y != 0 else { return worldMatrix }
     return worldMatrix.concat(M44.translate(-scroll.x, -scroll.y, 0))
 }
@@ -260,14 +261,13 @@ func rectIntersectionArea(_ a: LogicalRect, _ b: LogicalRect) -> Double {
 /// World-space rounded clip of a layer's own clip, if set, fitted to the
 /// layer's presented `bounds`. Mirrors `layerClipRect`.
 func layerClipRect(
-    _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44, prepared: RenderClip? = nil
+    _ model: ModelProperties, _ bounds: Bounds, _ worldMatrix: M44
 ) -> RoundedClip? {
     guard
-        let clip = prepared
-            ?? ComposeHelpers.scaledClipForBounds(
-                clip: layer.model.properties.clip,
-                modelBounds: layer.model.properties.bounds,
-                effectiveBounds: bounds)
+        let clip = ComposeHelpers.scaledClipForBounds(
+            clip: model.clip,
+            modelBounds: model.bounds,
+            effectiveBounds: bounds)
     else { return nil }
     let clipMatrix = worldMatrix.concat(clip.transform)
     let mapped = clipMatrix.mapRect(clip.rect.0, clip.rect.1, clip.rect.2, clip.rect.3)
@@ -282,10 +282,9 @@ func layerClipRect(
 /// propagates. The tighter (innermost) rounded clip's radii win. Mirrors
 /// `accumulateClip`.
 func accumulateClip(
-    _ parentClip: ClipState, _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44,
-    prepared: RenderClip? = nil
+    _ parentClip: ClipState, _ model: ModelProperties, _ bounds: Bounds, _ worldMatrix: M44
 ) -> ClipState {
-    let localClip = layerClipRect(layer, bounds, worldMatrix, prepared: prepared)
+    let localClip = layerClipRect(model, bounds, worldMatrix)
     switch parentClip {
     case .empty:
         return .empty

@@ -108,20 +108,21 @@ package struct FrameDemand {
             return reaches
         }
 
-        // Use the compiler's local geometry and the walk's resizing rules.
+        // Use the walk's geometry and resizing rules.
         // Ignore occlusion and clips. A covered source can still feed glass.
         var frame: ParentFrame?
         var transforms: [M44] = []
         for layer in path.reversed() {
-            let record = CompiledLayer(layer)
-            let geometry = record.local ?? resolveLayerGeometry(layer, in: frame)
+            let geometry = resolveLayerGeometry(
+                layer.model.properties, layer.presentation, transform: layer.composedTransform(),
+                in: frame)
             frame = ParentFrame(model: layer.model.properties.bounds, presented: geometry.bounds)
             var local = geometry.localMatrix
             if layer.id != id {
                 switch layer.kind {
                 case .remoteHost: break
                 default:
-                    local = layerContentMatrix(local, layer, compiled: record)
+                    local = layerContentMatrix(local, layer)
                 }
             }
             guard local.is2DAffine, local.c0.x.isFinite, local.c1.y.isFinite,
@@ -159,7 +160,9 @@ package struct FrameDemand {
         for layer in path.reversed() {
             guard
                 let input = lowerLayerInput(
-                    layerId: layer.id, layer: layer, parentMatrix: matrix, parentOpacity: 1,
+                    layerId: layer.id, model: layer.model.properties,
+                    presentation: layer.presentation,
+                    content: layer.content, parentMatrix: matrix, parentOpacity: 1,
                     parentClip: clip, parentFrame: frame, layerOpacity: 1, grid: grid,
                     origin: origin, atRest: true)
             else { return false }

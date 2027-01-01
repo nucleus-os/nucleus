@@ -26,7 +26,7 @@ Compare CPU cost, latency and idle power only on
 In the [compiler tests](../../frameworks/rendering/Tests/FramePlanningTests/CompiledSceneTests.swift)
 move one layer and a linked follower among 1,024 layers. Grow the static
 part alone, then grow the affected subtree alone. Count sampled values,
-recompiled records, traversed dependencies and copied storage separately
+binding checks, traversed dependencies and copied storage separately
 from [publication](render-benchmarking.md#held-revision-publication)
 and frame planning. Include the return to the model and one further
 unchanged sample. Check that retained storage falls back to its steady
@@ -44,17 +44,16 @@ The December 29 UTC control on the original sampler
 (`20261229T020345.828Z-2031498274`) visited all 1,024 records on each
 change of sample. Require two visits for the mover and follower, two
 to restore the model, zero for its repeat and three when a separate
-model edit follows a sample. These counts cover recompilation alone.
+model edit follows a sample. These counts cover the compiler's visits
+to changed IDs alone.
 
-The updated compiler met those counts with both 128 and 1,024 layers
-(Linux `20261229T023325.691Z-853497385`). While an earlier view was
-held, both the sampled tree and compiled index detached two leaf arrays
-with 31 occupied slots in total per index. Changing a clip
-detached 13 clip slots. Previously an edit detached the entire compiled
-dictionary. These are counts of populated slots, excluding spare capacity
-and allocator overhead. The walk that builds a frame still visits the
-target's hierarchy and allocates its plan. Initial compilation still
-builds the entire index.
+Linux `20270101T093433.073Z-3496737885` met those counts with both
+128 and 1,024 layers. Holding the earlier tree detached two leaf arrays
+with 31 occupied slots in total, excluding spare capacity and allocator
+overhead. Geometry and clips now come from that tree directly. Verify
+the sampled clip and parent again after removing the branch and returning
+to the earlier view. The walk still visits the target's hierarchy when
+building a new plan.
 
 The [scroll check](../../frameworks/rendering/Tests/RuntimeGraphTests/ScrollMotionTests.swift)
 kept a frame's reading stable and picked up new input at the same instant
@@ -179,7 +178,7 @@ once at the larger of its two command counts. It excludes branch
 metadata, allocations and reference counts. Candidates count operations
 tested against the repair, excluding branch bounds and band lookups.
 Exercise one paint replacement per leaf in the sibling control.
-Require zero detached stable layer and compiled records, zero visits,
+Require zero detached stable layer records, zero walk visits,
 zero commands lowered or copied and 120 changed handles among 1,920
 layers. Check that the plan names the paintings from its own publication
 and that the old plan still resolves the old handles. Hold three

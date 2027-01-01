@@ -159,7 +159,7 @@ import Testing
             fresh, output: next.plan.bounds, repair: repair, paints: next.content.paints)
         #expect(next.repair.composition.passes == fullWalk.passes)
         #expect(next.repair.composition.candidates <= 150)
-        #expect(compiler.view.records.detachedStorage(from: held.records)?.records == 0)
+        #expect(compiler.view.tree.layers.detachedStorage(from: held.tree.layers)?.records == 0)
         #expect(next.plan.work.visited == 0 && next.plan.work.lowered == 0)
         #expect(snapshot.tree.layers.detachedStorage(from: initial.tree.layers)?.records == 0)
         #expect(next.plan.ops.bindings.changes(from: snapshot.tree.layers.bindings).isEmpty)

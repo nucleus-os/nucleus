@@ -37,13 +37,13 @@ import Testing
         try store.ingest(edit).get()
         let later = store.publish()!
         #expect(scene.update(later, paints: paints) <= 17)
-        #expect(scene.view.records[high] != nil)
+        #expect(scene.view.tree.get(high)?.parent == 1)
         #expect(scene.update(first, paints: paints) <= 17)
-        #expect(scene.view.records[high] == nil)
+        #expect(scene.view.tree.get(high) == nil)
         let other = RetainedTreeStore(resourceHost: SwiftResourceHost())
         try populate(other, count: 3)
         #expect(scene.update(other.publish()!, paints: other.resourceHost.paintContents) == 3)
-        #expect(scene.view.records.count == 3)
+        #expect(scene.view.tree.layers.count == 3)
     }
 
     @Test(arguments: [128, 1024])
@@ -95,8 +95,9 @@ import Testing
         check(late, visits: 2)
         let held = scene.view
         check(early, visits: 2)
-        #expect(held.records[3]?.local?.localMatrix != scene.view.records[3]?.local?.localMatrix)
-        let copied = try #require(scene.view.records.detachedStorage(from: held.records))
+        #expect(
+            held.tree.get(3)?.effectivePosition() != scene.view.tree.get(3)?.effectivePosition())
+        let copied = try #require(scene.view.tree.layers.detachedStorage(from: held.tree.layers))
         // The first leaf has IDs 1–15, the follower's leaf has IDs 80–95.
         #expect(copied.records == 31)
         #expect(copied.pages <= 32)
@@ -143,8 +144,12 @@ import Testing
         scene.update(base, paints: paints)
         let held = scene.view
         #expect(scene.update(sample, paints: paints) == 1)
-        #expect(held.clips[3] != scene.view.clips[3])
-        #expect(scene.view.clips.detachedStorage(from: held.clips)?.records == 13)
+        func clip(_ view: CompiledView) -> RoundedClip? {
+            guard let layer = view.tree.get(3) else { return nil }
+            return layerClipRect(layer.model.properties, layer.effectiveBounds(), .identity)
+        }
+        #expect(clip(held) != clip(scene.view))
+        #expect(scene.view.tree.layers.detachedStorage(from: held.tree.layers)?.records == 15)
 
         var drop = Transaction(contextId: compositorContextId)
         drop.removed = [LayerRemoved(nodeId: 3)]
@@ -152,10 +157,10 @@ import Testing
         _ = store.publish()
         let after = try #require(store.publish())
         #expect(scene.update(after, paints: paints) <= 15)
-        #expect(scene.view.records[4] == nil && scene.view.clips[3] == nil)
-        #expect(held.records[4] != nil && held.clips[3] != nil)
+        #expect(scene.view.tree.get(4) == nil && clip(scene.view) == nil)
+        #expect(held.tree.get(4)?.parent == 3 && clip(held) != nil)
         #expect(scene.update(sample, paints: paints) <= 15)
-        #expect(scene.view.records[4] != nil && scene.view.clips[3] != held.clips[3])
+        #expect(scene.view.tree.get(4)?.parent == 3 && clip(scene.view) != clip(held))
     }
 
     @Test func repeatedPaintWritesCompileFromTheReadersOwnBase() throws {
@@ -248,7 +253,7 @@ import Testing
             let snapshot = store.publish()!
             #expect(scene.update(snapshot, paints: paints) == 1)
             #expect(scene.view.tree.get(1)?.backdropAttachment?.materialRole == role)
-            #expect(scene.view.clips.count == 1)
+            #expect(scene.view.tree.get(1)?.model.properties.clip == update.clip)
         }
     }
 

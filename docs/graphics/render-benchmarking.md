@@ -2164,11 +2164,11 @@ and inspect `HeadlessBenchmarks/report.json` inside the archive. The
 hold the first publication and alternate a leaf opacity edit with a
 translation of the parent of 1,000 or 10,000 painted children. Use eight
 edits and divide each per-kind phase median by four. Measure cold
-compilation once per sample. Alternate which planner reads the tree first.
-Both planners emit and release complete plans. Time these separately
-from updating the persistent index. Keep timings diagnostic.
+compilation once per sample. Alternate which entry point reads the tree
+first. Both now use the same walk, emitting and releasing complete plans.
+Time these separately from updating the paint index. Keep timings diagnostic.
 
-Require eight compiled records, 15 populated slots on the detached leaf
+Require eight changed IDs visited by the compiler, 15 populated slots on the detached leaf
 page and eight complete sets of draws. Page slots exclude branch storage,
 capacity, allocation overhead and resource payloads. A new branch level
 can change the number of copied branch slots.
