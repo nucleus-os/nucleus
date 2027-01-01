@@ -1125,9 +1125,42 @@ modules removed all of it. The deployed build changed by 1%.
 
 **Limits.** The Linux configuration emulates the SDK's sharing mode. It
 keeps Linux's static runtime and cross-module optimization everywhere
-else. The Mac SDK build is unmeasured on this trace. Its evidence is the
-table above: scroll instructions fell 5–6% on both Macs and the six
-scenes 2.5–3.3% on Studio.
+else. The Studio measurement below uses the SDK build itself.
+
+**Studio, SDK build.** January 1, 2027 UTC, M2 Ultra, macOS 27.4
+(26D5036l), 5120 × 2880 at 120 Hz with 2× backing, Low Power Mode off,
+ordinary desktop load. Compare `913aa4a57` with `e88d0cef3` in the Mac
+display lane's `denseResize`. The stock test submits one or two
+intermediate sizes a launch, so a temporary addition to the fixture grew
+the 1,920-label window from 800 × 600 to 960 × 720 points and back in
+80 steps of 4 × 3 points, 50 ms apart. A temporary
+[frame probe](../../frameworks/presentation/Sources/NucleusPresentation/WindowFrameProbe.swift)
+recorded each submission's work. Every one compiled 1,927 layers, planned
+1,926 operations, reused no plan and repainted nothing. Three launches
+of each build alternated.
+
+| Median ms per submission | Separate modules | Combined | Change |
+| --- | ---: | ---: | ---: |
+| Render thread CPU, render entry to submission | 8.55 | 7.21 | −15.6% |
+| Scene compilation | 1.91 | 0.91 | −52% |
+| Planning | 2.19 | 1.84 | −16% |
+| Damage and repair | 1.02 | 0.97 | −4% |
+| Paint resolution | 2.36 | 2.42 | +3% |
+| Composition | 0.53 | 0.52 | −1% |
+| Submission | 0.35 | 0.35 | +1% |
+| Scene publication, main thread | 1.70 | 1.72 | +1% |
+| Samples | 231 | 235 | |
+
+The three launches' medians were 8.50, 8.54 and 8.60 ms before and 7.21,
+7.21 and 7.23 ms after. The stages are wall times. The second launch
+before failed the stock test's intermediate capture check after its
+samples were recorded. Before:
+`20270101T051709.916Z-797593407`, `20270101T051831.022Z-3752967169`,
+`20270101T051910.507Z-432966929`. After:
+`20270101T051757.851Z-295030292`, `20270101T051850.835Z-2642572644`,
+`20270101T051930.397Z-121187428`. To repeat it, install a probe through
+`WindowFrameProbe.capture` around the stepped resize and print each
+submission's `Work` after the motion ends.
 
 **Cost.** The module compiles 51 files as one unit, so an edit to the
 planner or the model recompiles both, as the build cost above measured.
