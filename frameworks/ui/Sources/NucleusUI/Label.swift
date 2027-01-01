@@ -160,7 +160,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         guard !drawsFocusRing else { return nil }
         let width = Double(frame.size.width)
         let drawing = paragraph(containerWidth: width)
-        let x = lineOrigin(of: drawing.layout, in: width)
+        let (x, fixed) = linePlacement(of: drawing.layout, in: width)
         var recording: PaintRecording
         if x == 0, let existing = drawing.glyphs?.plainLabel(color: textColor) {
             recording = existing
@@ -169,10 +169,11 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             drawing.draw(in: context, color: textColor, at: x)
             recording = context.recording
         }
-        // A natural line at the view's origin keeps its ink while the view
-        // moves and resizes around it. Only a short text may hide ink past
-        // the view, since the registered drawing covers all of it.
-        if x == 0, drawing.layout.containerWidth == nil, let storage = drawing.layout.storage,
+        // A natural line that starts at the view's origin at every width
+        // keeps its ink while the view moves and resizes around it. Only a
+        // short text may hide ink past the view, since the registered
+        // drawing covers all of it.
+        if fixed, x == 0, let storage = drawing.layout.storage,
             storage.inkExtent.width > 1, storage.inkExtent.height > 1,
             storage.inkExtent.width.isFinite, storage.inkExtent.height.isFinite,
             recording.commands.count == 1, recording.textLayouts.count == 1
@@ -187,7 +188,8 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     public override func draw(in context: GraphicsContext) {
         let width = Double(frame.size.width)
         let drawing = paragraph(containerWidth: width)
-        drawing.draw(in: context, color: textColor, at: lineOrigin(of: drawing.layout, in: width))
+        drawing.draw(
+            in: context, color: textColor, at: linePlacement(of: drawing.layout, in: width).x)
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
@@ -199,11 +201,15 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         paragraph(containerWidth: containerWidth).layout
     }
 
-    /// Where a natural line starts in a view of `width`. A layout made for
-    /// a width already holds its alignment.
-    private func lineOrigin(of layout: TextLayout, in width: Double) -> Double {
+    /// Where a natural line starts in a view of `width`, and whether it
+    /// starts there in a view of any width. Alignment and direction decide
+    /// the second: a centered line that fills its view also starts at the
+    /// view's origin, and moves as soon as the view grows. A layout made
+    /// for a width already holds its alignment.
+    private func linePlacement(of layout: TextLayout, in width: Double) -> (x: Double, fixed: Bool)
+    {
         guard layout.containerWidth == nil, numberOfLines == 1, let line = layout.lines.first
-        else { return 0 }
+        else { return (0, false) }
         let rightToLeft = layout.storage?.isRightToLeft == true
         let unit: Double =
             switch alignment {
@@ -213,7 +219,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             }
         // The text backend aligns within the whole points of a width.
         let x = unit * (width.rounded(.down) - line.frame.size.width) - line.frame.origin.x
-        return x == 0 ? 0 : x
+        return (x == 0 ? 0 : x, unit == 0)
     }
 
     /// The text of a single line never depends on a width that holds all

@@ -10,6 +10,7 @@ import Testing
         var generation: UInt64 = 1
         var creationCount = 0
         var inkExtent = Size.zero
+        var rightToLeft = false
         var retainCount = 0
         var releaseCount = 0
         var glyphQueryCount = 0
@@ -71,6 +72,7 @@ import Testing
                 ]
             )
             result.inkExtent = inkExtent
+            result.isRightToLeft = rightToLeft
             return result
         }
 
@@ -188,10 +190,46 @@ import Testing
                     let placed = Double(command.x) + natural.lines[0].frame.origin.x
                     let distance = abs(placed - aligned.lines[0].frame.origin.x)
                     #expect(distance < 0.01, "\(text) \(alignment) in \(width): \(distance)")
-                    // Only a line that starts at the view's origin keeps its ink.
-                    #expect(label.cachedRecording.anchorsText == (command.x == 0))
+                    // Only a line that alignment and direction keep at the
+                    // view's origin holds its ink.
+                    let start: Label.Alignment =
+                        natural.storage?.isRightToLeft == true ? .trailing : .leading
+                    #expect(
+                        label.cachedRecording.anchorsText == (alignment == start && command.x == 0))
                 }
             }
+        }
+    }
+
+    /// A line that fills its view starts at the view's origin under every
+    /// alignment. Only one that alignment and direction keep there holds
+    /// its drawing while the view grows.
+    @Test func aLineThatFillsItsViewMovesWhenTheViewGrows() throws {
+        let cases: [(Label.Alignment, Bool, Double)] = [
+            (.leading, false, 0), (.center, false, 20), (.trailing, false, 40),
+            (.leading, true, 40), (.center, true, 20), (.trailing, true, 0),
+        ]
+        for (alignment, rightToLeft, grown) in cases {
+            let label = Label("Value")
+            let backend = RecordingBackend()
+            backend.inkExtent = Size(width: 42, height: 11)
+            backend.rightToLeft = rightToLeft
+            label.uiContext.services.textSystem.installBackend(backend)
+            label.alignment = alignment
+            func origin(_ width: Double) throws -> Double {
+                label.frame = Rect(width: width, height: 20)
+                label.displayIfNeeded()
+                return Double(try #require(label.cachedRecording.commands.first).x)
+            }
+            // The backend's line is 40 wide.
+            #expect(try origin(40) == 0)
+            #expect(label.cachedRecording.anchorsText == (grown == 0))
+            #expect(try origin(80) == grown, "\(alignment) rtl \(rightToLeft)")
+            // The backend aligns within whole points, so a fraction past
+            // the line also leaves it at the origin.
+            #expect(try origin(40.5) == 0)
+            #expect(try origin(41) == grown / 40)
+            #expect(backend.creationCount == 1)
         }
     }
 
