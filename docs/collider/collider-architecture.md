@@ -416,6 +416,15 @@ binary reuse. Publication and reproduction always use the declared tools.
 
 ### Browser Wasm
 
+The [Web application SDK](../platforms/web/web-platform-qualification.md#threaded-sdk-delivery)
+uses one pthread ABI from `web.swift-sdk` through JavaScriptKit, Skia,
+frameworks, bridges and the final client link. Seal the compiler, objects,
+worker bootstrap and application builder together in `web.distribution`.
+Both packaged browser checks consume that archive. The `web.threads.*`
+controls reuse the matching runtime and libraries. Select the physical
+measurements `web.threads.measure` and `web.threads.startup` explicitly.
+Keep portable WASI comparisons independent of the application build.
+
 The Linux role owns the [portable consumers](../../collider/internal/wasm/command.go)
 `wasm.input`, `wasm.geometry`, `wasm.time`, `wasm.paint`,
 `wasm.synchronization`, `wasm.diagnostics`, `wasm.resources` and

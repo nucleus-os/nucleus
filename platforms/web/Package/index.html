@@ -2,7 +2,7 @@
 <html lang="en">
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-@errorHash@'; connect-src 'self'; style-src 'unsafe-inline'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-@errorHash@'; worker-src blob:; connect-src 'self'; style-src 'unsafe-inline'" />
     <title>@title@</title>
     <style>
         body { margin: 0; background: #101014; color: white; font: 1rem system-ui }
@@ -10,6 +10,7 @@
         #semantics input { font-size: 1.0625rem; box-sizing: border-box }
         canvas { display: block; width: 100%; height: 100dvh; touch-action: none }
         aside { position: absolute; inset: 40% 10% auto; text-align: center }
+        #retry { position: absolute; inset: 55% auto auto 50%; transform: translateX(-50%) }
         #semantics { position: absolute; inset: 0; overflow: clip; pointer-events: none }
         #semantics > * { position: absolute; opacity: 0; pointer-events: none }
     </style>
@@ -17,6 +18,7 @@
     <canvas tabindex="-1" aria-hidden="true"></canvas>
     <main id="semantics" hidden></main>
     <aside role="status">Preparing @title@…</aside>
+    <button id="retry" hidden>Retry</button>
     <script>window.addEventListener("error", e => {
         if (e.target instanceof HTMLScriptElement)
             document.querySelector("aside").textContent = "Could not load the verified application. Reload the page."

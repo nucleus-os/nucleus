@@ -8,13 +8,11 @@ Phase 4 passed after system Phase 6 with the [drawing checks](browser-graphite-q
 and [Wayland acceptance](browser-graphite-qualification.md#normal-browser-acceptance).
 Phase 5 closed with [single-window host integration](web-platform-qualification.md#browser-application-host).
 Native SDK delivery is available.
-Phase 6 is active. The current archive runs on one thread. Its replacement
-requires [threaded rendering](web-render-concurrency-plan.md) for every
-Web application. Runtime, snapshot and [worker graphics](web-platform-qualification.md#worker-graphics)
-probes passed in Chromium. The [worker application](web-platform-qualification.md#worker-application)
-passed with pthread Observation, NucleusUI and GPUView. The worker
-[advanced published motion](web-platform-qualification.md#independent-progress)
-during document stalls. Next [qualify the threaded archive](web-render-concurrency-plan.md#phase-6--qualify-the-threaded-sdk).
+Phase 6 is active. The [staged threaded SDK](web-platform-qualification.md#threaded-sdk-delivery)
+passed external client, isolation, startup recovery, rendering and GPUView
+checks in Chromium. Every application uses [a render worker](../../graphics/rendering-architecture.md#browser-execution).
+The worker [advanced published motion](web-platform-qualification.md#independent-progress)
+during document stalls. Next qualify application equivalence and delivery.
 The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
 builds a version-pinned client. [Preview 2](web-platform-qualification.md#web-090-preview-2)
 passed independent assembly, hardware Chromium delivery and recovery
@@ -26,9 +24,9 @@ Protected CI now selects the browser archive and combined release.
 [SDK 0.0.2](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.2)
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
-browser coverage remain open. The [Swift module comparison](web-platform-qualification.md#application-module-availability)
-passed single-threaded Observation and 32-bit and 64-bit integer atomics
-with a staged client in Chromium.
+browser coverage remain open. The earlier [Swift module comparison](web-platform-qualification.md#application-module-availability)
+covered Observation and 32-bit and 64-bit integer atomics. The staged
+threaded client exercised Observation and 64-bit atomics.
 Swift Foundation remains open. Qualify each
 additional browser and application capability before expanding support.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
@@ -183,7 +181,7 @@ back-forward cache restoration, removal and multiple independent roots.
 Correctness cannot depend on an unload callback.
 
 The returning control exercised one execution thread. In the application,
-keep the document responsive while [a dedicated worker](web-render-concurrency-plan.md#ownership)
+keep the document responsive while [a dedicated worker](../../graphics/rendering-architecture.md#browser-execution)
 renders. A suspended task permits reentry. Never block the document for a
 promise, fence, semaphore, worker or nested event pump. Never hold a borrow,
 lock or partially committed UI transaction across suspension or a call into
@@ -360,11 +358,10 @@ packages both for external applications. Run real applications from the
 
 ## Phase 6 — Deliver the Web SDK
 
-Complete [Web render concurrency](web-render-concurrency-plan.md) through
-its staged external consumer before final application equivalence and
-delivery. Ship only that threaded build. Retire the old host and its
-unshared SDK configuration with the replacement. Neither an unsupported
-browser nor a failed worker may select a different renderer.
+The [threaded archive](web-platform-qualification.md#threaded-sdk-delivery)
+passed its staged external consumer gate. Use that one build for final
+application equivalence and delivery. Neither an unsupported browser nor
+a failed worker may select a different renderer.
 
 Keep the [application module checks](web-platform-qualification.md#application-module-availability)
 on the external consumer. Qualify Foundation independently of Observation

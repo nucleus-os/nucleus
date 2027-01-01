@@ -536,10 +536,10 @@ interrupted. With `--check`, a disposable headless Chromium profile
 checks the first WebGPU frame and exits. Add `--capture FILE` for a
 canvas PNG. All three commands accept `--archive FILE` and `--json`.
 
-With the [threaded Web SDK](../platforms/web/web-render-concurrency-plan.md#phase-6--qualify-the-threaded-sdk),
+With the [threaded Web SDK](../platforms/web/web-platform-qualification.md#threaded-sdk-delivery),
 serve the [isolation headers](../platforms/web/bitmeadow-web-platform-plan.md#web-deployment)
-in preview and check mode. Verify that capture reads the worker's
-presented canvas. Propagate worker startup failures to the terminal and
+in preview and check mode. Capture the worker's submitted canvas before
+its texture expires. Propagate worker startup failures to the terminal and
 JSON result. Keep one Web target without a threading option.
 
 ## Open decisions

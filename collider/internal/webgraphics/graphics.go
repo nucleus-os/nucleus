@@ -27,10 +27,10 @@ const (
 )
 
 func Task(web webframework.Modules) task.Task {
-	needs := []string{webport.Name, webskia.Threaded, websdk.Threaded}
+	needs := []string{webport.Name, webskia.Name, websdk.Name}
 	bridge := webrender.Bridge(web)
 	scripts := []string{fixture + "graphics.js", fixture + "worker.js", runtime + "canvas.js", runtime + "graphite.js", runtime + "worker-surface.js"}
-	paths := append([]string{fixture + "graphics.cpp", fixture + "blend.cpp",
+	paths := append([]string{rendering + "RenderThread.cpp", fixture + "transport.js", fixture + "blend.cpp",
 		rendering + "GraphiteDevice.cpp", rendering + "GraphiteDevice.hpp",
 		bridge + "/DrawingPriv.hpp", bridge + "/include/SkiaGraphite/Graphite.hpp"}, scripts...)
 	return webtools.Reads(task.Task{
@@ -77,14 +77,14 @@ func link(ctx context.Context, env *task.Env, dir, bridge string) error {
 		return err
 	}
 	defer w.Close()
-	if err := w.Mount(webskia.Threaded, "/skia"); err != nil {
+	if err := w.Mount(webskia.Name, "/skia"); err != nil {
 		return err
 	}
 	if err := w.Mount(webport.Name, "/port"); err != nil {
 		return err
 	}
 	// Only the Swift annotations in the public drawing header are needed.
-	if err := w.Mount(websdk.Threaded, "/sdk"); err != nil {
+	if err := w.Mount(websdk.Name, "/sdk"); err != nil {
 		return err
 	}
 	if err := os.Symlink("/sdk/clang/include/swift", filepath.Join(dir, "swift")); err != nil {
@@ -93,6 +93,7 @@ func link(ctx context.Context, env *task.Env, dir, bridge string) error {
 	const render = "/repo/" + rendering
 	flags := append(webrender.GraphiteFlags(render), "-I/work", "-I"+bridge, "-I"+bridge+"/include",
 		"-pthread", "-g2", "-sPTHREAD_POOL_SIZE=1", "-sALLOW_BLOCKING_ON_MAIN_THREAD=0",
-		"-sENVIRONMENT=web,worker", "-sDYNAMIC_EXECUTION=0", "/repo/"+fixture+"graphics.cpp", "/repo/"+fixture+"blend.cpp", "-o", "site/draw.js")
+		"-sENVIRONMENT=web,worker", "-sDYNAMIC_EXECUTION=0", "--pre-js", "/repo/"+fixture+"transport.js",
+		"/repo/"+rendering+"RenderThread.cpp", "/repo/"+fixture+"blend.cpp", "-o", "site/draw.js")
 	return w.Run(task.Link, "/work", webrender.Em, flags...)
 }

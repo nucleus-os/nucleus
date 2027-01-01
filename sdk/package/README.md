@@ -55,14 +55,18 @@ value changes. Rebuild clients with this SDK.
 | Capability | Supported configuration |
 | --- | --- |
 | Build host | Linux x86_64, Swift 6.4.4, Python 3.12+, Node, bubblewrap, GNU tar and xz |
-| Browser | Chromium with hardware WebGPU, one application window |
+| Browser | Chromium with worker WebGPU, OffscreenCanvas and shared Wasm memory, one application window |
 | Application | SwiftPM executable using `Nucleus`, and optionally `NucleusGPUView` |
-| Deployment | Static site served over HTTPS or localhost |
+| Deployment | Cross-origin-isolated static site served over HTTPS or localhost |
 
-The single-threaded browser runtime includes Swift Observation and
-Synchronization. The same property update rules apply. Integer atomics
-work without shared memory or cross-origin isolation. Keep model access
-on that thread.
+Keep Swift Observation models, input and UI updates on the document
+thread. The render pthread owns Graphite and WebGPU. Send immutable
+`Sendable` content to a `GPUView`. Serve every entry page and nested
+navigation with `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. Keep assets on the same
+origin and preserve the generated CSP, including `worker-src blob:`.
+The loader verifies the worker module before starting it. If startup
+fails, the page displays the error and offers a retry with a new canvas.
 Safari, Firefox and mobile browsers remain unqualified.
 With a Web-capable Nucleus CLI,
 run `swift package resolve`, then `nucleus doctor --platform web --yes`

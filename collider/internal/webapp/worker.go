@@ -37,9 +37,9 @@ const (
 func WorkerTasks(m webframework.Modules) []task.Task {
 	a := application{m}
 	mounts := map[string]string{
-		webcompiler.Name: webcompiler.Mount, websdk.Threaded: "/sdk", webskia.Threaded: "/skia",
-		webport.Name: "/port", webframework.Threaded: "/frameworks", webrender.Threaded: "/render",
-		webframework.WorkerHost: "/host", webkitbindings.Threaded: "/kit",
+		webcompiler.Name: webcompiler.Mount, websdk.Name: "/sdk", webskia.Name: "/skia",
+		webport.Name: "/port", webframework.Frameworks: "/frameworks", webrender.Name: "/render",
+		webframework.Host: "/host", webkitbindings.Name: "/kit",
 	}
 	var needs []string
 	for name := range mounts {
@@ -48,7 +48,7 @@ func WorkerTasks(m webframework.Modules) []task.Task {
 	slices.Sort(needs)
 	client := []string{fixture + "Client.swift", scene + "FillRenderer.swift", scene + "GPUViewShaderModules.swift",
 		"integration-tests/gpu-view/Support/GPUViewTestSupport/InteractionPanel.swift"}
-	files := append(a.sources(), assembly+"WorkerRenderer.swift", fixture+"graphics.cpp", fixture+"imports.js", fixture+"allocations.cpp",
+	files := append(a.sources(), rendering+"RenderThread.cpp", fixture+"transport.js", fixture+"imports.js", fixture+"allocations.cpp",
 		webrender.Bridge(m)+"/include", webrender.Bridge(m)+"/DrawingPriv.hpp", webrender.TextBridge(m)+"/include",
 		rendering+"GraphiteDevice.cpp", rendering+"GraphiteDevice.hpp", rendering+"WebGraphite.cpp", rendering+"WebGraphite.hpp")
 	files = append(files, m.Headers()...)
@@ -73,17 +73,17 @@ func WorkerTasks(m webframework.Modules) []task.Task {
 					return nil, err
 				}
 			}
-			sdk, err := env.Tree(ctx, websdk.Threaded)
+			sdk, err := env.Tree(ctx, websdk.Name)
 			if err != nil {
 				return nil, err
 			}
 			if err := webrender.HeaderView(dir, sdk); err != nil {
 				return nil, err
 			}
-			if err := a.compile(ctx, env, w, webrender.Threaded); err != nil {
+			if err := a.compile(ctx, env, w); err != nil {
 				return nil, err
 			}
-			args := append(a.externalFlags(), webframework.PthreadFlags()...)
+			args := a.externalFlags()
 			for _, path := range client {
 				args = append(args, "/repo/"+path)
 			}
@@ -97,22 +97,17 @@ func WorkerTasks(m webframework.Modules) []task.Task {
 			if err := stage(filepath.Join(glyphs, font), dir+"/fallback.ttf"); err != nil {
 				return nil, err
 			}
-			kit, err := env.Tree(ctx, webkitbindings.Threaded)
+			kit, err := env.Tree(ctx, webkitbindings.Name)
 			if err != nil {
 				return nil, err
 			}
 			if err := stage(kit+"/runtime.mjs", dir+"/site/runtime.js"); err != nil {
 				return nil, err
 			}
-			link := append(a.link("web,worker", "/work/fallback.ttf", "site/app.js"), a.gpuObjects()...)
-			// Pthreads import memory. JavaScriptKit needs the same memory
-			// exported from the instance so it can refresh views after growth.
-			link = append(link, "-pthread", "-g2", "-Wl,--export-memory", "-sPTHREAD_POOL_SIZE=1", "-sALLOW_BLOCKING_ON_MAIN_THREAD=0",
-				"-sDYNAMIC_EXECUTION=0", "--pre-js", "/repo/"+fixture+"imports.js", "/repo/"+fixture+"graphics.cpp",
+			link := append(a.link("/work/fallback.ttf", "site/app.js"), a.gpuObjects()...)
+			link = append(link, "--pre-js", "/repo/"+fixture+"imports.js", "--pre-js", "/repo/"+fixture+"transport.js",
 				"/repo/"+fixture+"allocations.cpp", "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc",
-				"-Wl,--export=motionInput", "-Wl,--export=motionCompletions",
-				"-Wl,--export=openRenderer", "-Wl,--export=drawRevision", "-Wl,--export=closeRenderer",
-				"-Wl,--export=submittedUIFrame", "-Wl,--export=completeUIFrame")
+				"-Wl,--export=motionInput", "-Wl,--export=motionCompletions")
 			if err := w.Run(task.Link, "/work", webrender.Em, link...); err != nil {
 				return nil, err
 			}

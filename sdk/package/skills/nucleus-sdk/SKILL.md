@@ -168,13 +168,18 @@ on Linux x86_64. Keep the native SwiftPM lockfile and run
 `nucleus build --platform web --output site` with a new output directory.
 Use `--archive FILE` for a local copy of the selected download. Serve
 the full site over HTTPS or localhost with `application/wasm` for Wasm.
-The Web target supports Chromium with hardware WebGPU. Keep observable
-models on the single browser thread. SDK 0.0.7 and earlier require
-explicit model updates on Web.
+Require Chromium with OffscreenCanvas, worker WebGPU and cross-origin
+isolation. Serve every application entry and deep link with
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`. Keep scripts and Wasm on
+the same origin. Retain the generated CSP including `worker-src blob:`.
+Use the CLI preview to test these headers locally.
 
-Use `import Synchronization` for 32-bit and 64-bit integer atomics on
-the browser thread. Keep state on that thread. The runtime provides
-neither shared memory across workers nor blocking waits.
+The render pthread shares Wasm memory with the document. Keep observable
+models and DOM interactions on the document thread, never block it and
+use `Sendable` values for `GPUViewRenderer.Content`. The render worker
+owns the device and the renderer. Report startup errors from the page
+and fix the deployment before retrying.
 
 Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/nucleus-os/cli) for Android.
 From a locked Swift package on Linux x86_64, run

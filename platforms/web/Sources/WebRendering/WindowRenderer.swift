@@ -57,22 +57,13 @@ final class WindowRenderer {
         admission.contextChanged()
     }
 
-    /// The page's device is gone, with every image made on it.
-    func deviceWasLost() {
-        composer = nil
-        admission.contextChanged()
-        admission.oweEveryOutput()
-    }
-
-    func dropBaseline() { scene = CompiledScene() }
-
     /// Show the scene as it is now on a canvas of `size`. `isOwed` says that the
     /// canvas shows nothing any more, so that it needs a frame of whatever is
     /// there.
     func draw(
         _ size: OutputTargetMetadata, isOwed: Bool, publication: ScenePublication,
         resources: SwiftResourceHost, generations: [UInt64: UInt64], next: UInt64,
-        image: (UInt64) -> WebGPUImage?, adopting: Bool = true, sampled: Bool = false
+        image: (UInt64) -> WebGPUImage?, adopting: Bool, sampled: Bool
     ) -> Outcome {
         prepare()
         guard let composer else { return .retry }
@@ -151,8 +142,6 @@ final class WindowRenderer {
         composer.stores.accept(output)
         return .drawn
     }
-
-    func shows(_ revision: UInt64) -> Bool { admission.everyOutputShows(revision) }
 
     /// Let go of what is kept to draw `layers`, which the scene dropped.
     private func evict(_ layers: Set<UInt64>) {

@@ -16,8 +16,7 @@ final class Context {
     /// The first error the browser reported for this device's own work.
     private(set) var failure: String?
     /// Error scopes the browser has not answered yet.
-    private var unanswered = 0
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private(set) var unanswered = 0
 
     /// Takes a reference of its own to `device`.
     init(_ device: WGPUDevice) throws(GPUError) {
@@ -84,19 +83,8 @@ final class Context {
     private func answered(_ type: WGPUErrorType, _ message: String, _ label: String) {
         if type != WGPUErrorType_NoError, failure == nil {
             failure = "\(label): \(message)"
-            print("WebGPU \(label): \(message)")
         }
         unanswered -= 1
-        guard unanswered == 0 else { return }
-        let ready = waiting
-        waiting = []
-        for continuation in ready { continuation.resume() }
-    }
-
-    /// Return once the browser has checked everything created so far.
-    func settle() async {
-        guard unanswered > 0 else { return }
-        await withCheckedContinuation { waiting.append($0) }
     }
 
     // MARK: - Frames

@@ -67,7 +67,7 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 		names = append(names, product.Name)
 	}
 	slices.Sort(names)
-	want := []string{webcompiler.Name, webport.Name, websdk.Threaded, webskia.Threaded, webgraphics.Name}
+	want := []string{webcompiler.Name, webport.Name, websdk.Name, webskia.Name, webgraphics.Name}
 	slices.Sort(want)
 	if !slices.Equal(names, want) || graphics[len(graphics)-1].Hardware == "" {
 		t.Fatalf("unexpected worker graphics closure: %v", names)
@@ -78,9 +78,9 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 		names = append(names, product.Name)
 	}
 	slices.Sort(names)
-	want = []string{webcompiler.Name, webport.Name, websdk.Threaded, webskia.Threaded,
-		webframework.Threaded, webkitbindings.Threaded, webframework.WorkerHost,
-		webrender.Threaded, webapp.WorkerClient, webapp.WorkerCheck}
+	want = []string{webcompiler.Name, webport.Name, websdk.Name, webskia.Name,
+		webframework.Frameworks, webkitbindings.Name, webframework.Host,
+		webrender.Name, webapp.WorkerClient, webapp.WorkerCheck}
 	slices.Sort(want)
 	if !slices.Equal(names, want) || application[len(application)-1].Hardware == "" {
 		t.Fatalf("unexpected worker application closure: %v", names)
@@ -93,15 +93,20 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 			t.Fatalf("wrong worker probe selection for %s", name)
 		}
 	}
+	startup := selectWeb("web.threads.startup")
+	if len(startup) == 0 || !startup[len(startup)-1].Measures ||
+		!slices.Equal(startup[len(startup)-1].Needs, []string{webapp.Distribution}) {
+		t.Fatal("physical startup measurement must consume the packaged Web SDK")
+	}
 	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "sdk.package.web"} {
-		var baseline, threaded bool
+		runtimes := 0
 		for _, product := range selectWeb(name) {
-			baseline = baseline || product.Name == websdk.Name
-			threaded = threaded || product.Name == websdk.Threaded
+			if product.Name == websdk.Name {
+				runtimes++
+			}
 		}
-		wantBaseline := name == "web.distribution" || name == "sdk.package.web"
-		if baseline != wantBaseline || threaded == wantBaseline {
-			t.Fatalf("%s resolved incorrect runtimes: baseline=%t threaded=%t", name, baseline, threaded)
+		if runtimes != 1 {
+			t.Fatalf("%s resolved %d Swift runtimes", name, runtimes)
 		}
 	}
 	kit := selectWeb(webkitbindings.Name)

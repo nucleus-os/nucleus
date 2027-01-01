@@ -8,7 +8,7 @@ export function workerFrames(app, surface, session, renderer, hooks) {
 
     async function drain() {
         running = true
-        while (pending || moving) {
+        while (!hooks.signal?.aborted && (pending || moving)) {
             let offer, wake = false
             const accepted = await surface.frame(session.device, (acquire, time) => {
                 offer = pending
@@ -29,6 +29,14 @@ export function workerFrames(app, surface, session, renderer, hooks) {
                 const status = drawInto(app, texture,
                     () => app._drawRevision(renderer, offer?.ticket ?? 0n, sample))
                 if (status < 0) throw Error("Worker frame failed " + status)
+                // A new GPUView is waiting for pipeline validation. Keep
+                // its ticket and retry before acquiring the canvas.
+                if (status === 8) {
+                    if (!offer || target) throw Error("Invalid preparation state")
+                    pending = offer
+                    offer = null
+                    return true
+                }
                 moving = Boolean(status & 2)
                 wake = Boolean(status & 4)
                 const drawn = !(status & 1)
@@ -43,7 +51,14 @@ export function workerFrames(app, surface, session, renderer, hooks) {
                     return true
                 })
             })
+            if (hooks.signal?.aborted) return
             if (!accepted) moving = false
+            if (offer) {
+                while (!app._finishRevision(renderer)) {
+                    await new Promise(resolve => setTimeout(resolve, 0))
+                    if (hooks.signal?.aborted) return
+                }
+            }
             if (offer) hooks.acknowledge(offer, accepted)
             // Ask the document to retire completed animations once. It
             // rejects the wake if it has published a newer revision.

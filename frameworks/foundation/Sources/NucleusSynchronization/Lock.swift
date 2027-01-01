@@ -21,7 +21,7 @@ import WasmLibc
 /// `SRWLOCK` on Windows. The lock lives at a stable heap address, which
 /// every one of these primitives requires. Collider declares the pthread
 /// ABI alongside the shared Wasm runtime and atomics. The unshared
-/// browser runtime has one executor and rejects synchronous reentry
+/// WASI control has one executor and rejects synchronous reentry
 /// before projecting the value, even in optimized builds.
 @safe package final class Lock<Value: ~Copyable> {
     #if arch(wasm32) && !NUCLEUS_WASM_PTHREADS

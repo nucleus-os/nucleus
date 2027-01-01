@@ -5,6 +5,7 @@ package webcheck
 
 import (
 	"context"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -39,6 +40,24 @@ const (
 
 const view = "integration-tests/gpu-view/Shaders/view.slang"
 
+const startup = "web.threads.startup"
+
+// Startup exercises the shipped loader on a physical desktop. Select it
+// explicitly so headless CI cannot provide timing evidence.
+func Startup() task.Task {
+	t := Check{Name: startup, Package: "integration-tests/browser/Startup"}.task()
+	t.Measures = true
+	t.Hardware += " and an active physical Wayland display"
+	return t
+}
+
+func (c Check) script() string {
+	if c.Name == startup {
+		return "integration-tests/browser/startup.js"
+	}
+	return probe
+}
+
 // Checks are the browser's.
 var Checks = []Check{
 	// GPU views, drawn by the renderer and shaders of every platform's check.
@@ -63,6 +82,9 @@ func Tasks() []task.Task {
 
 // files are what the package gets, by where it goes in it.
 func (c Check) files() map[string]string {
+	if c.Name == startup {
+		return nil
+	}
 	files := map[string]string{"Web/bindings.js": bindings}
 	maps.Copy(files, c.Shared)
 	return files
@@ -74,7 +96,7 @@ func (c Check) task() task.Task {
 		Recipe: identity.Module + "/internal/webcheck", Needs: []string{webapp.Distribution}, Outputs: []string{"record"},
 		Hardware: "Chrome or Chromium with hardware WebGPU",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			paths, arguments := []string{c.Package, probe}, []string{}
+			paths, arguments := []string{c.Package, c.script()}, []string{}
 			files := c.files()
 			for _, to := range slices.Sorted(maps.Keys(files)) {
 				paths = append(paths, files[to])
@@ -127,15 +149,30 @@ func (c Check) run(ctx context.Context, env *task.Env, dir string) (map[string]s
 	}}); err != nil {
 		return nil, err
 	}
-	script, err := os.ReadFile(filepath.Join(env.Workspace, probe))
+	script, err := os.ReadFile(filepath.Join(env.Workspace, c.script()))
 	if err != nil {
 		return nil, err
 	}
-	if _, err := nucleusrun.Probe(ctx, site, string(script)); err != nil {
+	run := nucleusrun.Probe
+	if c.Name == startup {
+		run = nucleusrun.MeasureWeb
+	}
+	var data []byte
+	if err := env.Execute(ctx, []task.Action{{
+		Name: c.Name + ".browser", Class: task.Test,
+		Func: func(ctx context.Context, log io.Writer) error {
+			var err error
+			data, err = run(ctx, site, string(script))
+			return err
+		},
+	}}); err != nil {
 		return nil, err
 	}
+	if c.Name != startup {
+		data = []byte("passed\n")
+	}
 	record := filepath.Join(dir, "passed")
-	return map[string]string{"record": record}, os.WriteFile(record, []byte("passed\n"), 0644)
+	return map[string]string{"record": record}, os.WriteFile(record, data, 0644)
 }
 
 // place copies the file or directory at from, making the directories above to.

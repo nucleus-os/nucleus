@@ -66,14 +66,14 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 	out := w.Dir + "/out"
 	var cpp, link []string
 	args := []string{"-c"}
-	for _, arg := range a.link("web", fallback, "out/app.mjs") {
+	for _, arg := range a.link(fallback, "out/app.mjs") {
 		switch {
 		case strings.HasSuffix(arg, ".cpp"):
 			cpp = append(cpp, arg)
 			link = append(link, "/objects/"+strings.TrimSuffix(filepath.Base(arg), ".cpp")+".o")
 		case strings.HasPrefix(arg, "-I"), strings.HasPrefix(arg, "-D"), arg == "-std=c++20", arg == "-fno-rtti":
 			args = append(args, arg)
-		case strings.HasPrefix(arg, "--use-port="), arg == "-O2", arg == "-fwasm-exceptions":
+		case strings.HasPrefix(arg, "--use-port="), arg == "-O2", arg == "-fwasm-exceptions", arg == "-pthread":
 			args = append(args, arg)
 			link = append(link, arg)
 		case arg == "Paint.o":
@@ -82,7 +82,7 @@ func (a application) distribute(ctx context.Context, env *task.Env, w *webtools.
 			link = append(link, arg)
 		}
 	}
-	link = append(link, "-sDYNAMIC_EXECUTION=0")
+	link = append(link, "--pre-js", "/runtime/pthread.js")
 	if err := w.Run(task.Compile, "/work", webrender.Em, append(args, cpp...)...); err != nil {
 		return err
 	}

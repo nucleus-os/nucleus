@@ -16,7 +16,8 @@ import (
 const Name = "web.runtime"
 const root = "platforms/web/Runtime"
 
-var Files = []string{"application.js", "document.js", "services.js", "graphite.js", "canvas.js"}
+var Files = []string{"application.js", "document.js", "services.js", "graphite.js", "canvas.js",
+	"pthread.js", "renderer.js", "worker-frames.js", "worker-surface.js"}
 
 func Task() task.Task {
 	return task.Task{Name: Name, Role: role.Linux, Target: "browser", Configuration: "release",

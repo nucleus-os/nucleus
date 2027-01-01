@@ -22,8 +22,15 @@ export function workerSurface() {
         visible = false
     }
 
+    function prepare(owner) {
+        if (device === owner) return
+        invalidate()
+        configure(context, owner)
+        device = owner
+    }
+
     return {
-        detach,
+        detach, prepare,
         attach(next) {
             detach()
             canvas = next
@@ -42,11 +49,7 @@ export function workerSurface() {
         frame(owner, submit) {
             if (!visible || !context || !canvas.width || !canvas.height) return Promise.resolve(false)
             if (pending) throw Error("Worker frame already scheduled")
-            if (device !== owner) {
-                invalidate()
-                configure(context, owner)
-                device = owner
-            }
+            prepare(owner)
             const current = generation
             return new Promise((resolve, reject) => {
                 const id = requestAnimationFrame(time => {

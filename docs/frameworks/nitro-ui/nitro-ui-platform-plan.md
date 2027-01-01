@@ -136,7 +136,7 @@ read or callback can observe a different state.
 
 The browser owns the event loop, microtasks and debugger. Run React,
 generated bindings and Swift UI on the document thread. Use the same
-[render worker](../../platforms/web/web-render-concurrency-plan.md#ownership)
+[render worker](../../graphics/rendering-architecture.md#browser-execution)
 as Swift-only applications. Keep synchronous calls within the UI turn
 and return control without waiting for graphics or nesting an event loop.
 Leave timers, networking, text composition and accessibility with the Web
