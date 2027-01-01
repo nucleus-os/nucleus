@@ -45,6 +45,49 @@ import Testing
         }
     }
 
+    /// Each handle keeps its own ink and line metrics, even while a later
+    /// layout or a width probe changes the shared paragraph's current lines.
+    @Test(arguments: texts.indices)
+    func reflowPreservesEarlierLayouts(text index: Int) throws {
+        let system = TextSystem()
+        try #require(SkiaTextLayoutBackend.install(in: system))
+        let runs = [TextRun(text: Self.texts[index], font: Font(pointSize: 13))]
+        for (mode, lines) in Self.styles {
+            func natural() -> TextLayout {
+                TextLayout(
+                    runs: runs, alignment: .center, lineBreakMode: mode,
+                    numberOfLines: lines, textSystem: system)
+            }
+            var prior = natural()
+            var held = [(prior, natural())]
+            for width in [87.25, 26, 109, 0.5, 47, 87.25] {
+                let fresh = TextLayout(
+                    runs: runs, spanning: width, alignment: .center, lineBreakMode: mode,
+                    numberOfLines: lines, textSystem: system)
+                prior = prior.spanning(width, in: system)
+                #expect(prior == fresh)
+                #expect(prior.widths == fresh.widths)
+                #expect(prior.storage?.inkExtent == fresh.storage?.inkExtent)
+                held.append((prior, fresh))
+            }
+            let range = 0..<Self.texts[index].utf16.count
+            for (layout, fresh) in held.reversed() {
+                for width in [71.0, 125, 32] {
+                    #expect(
+                        layout.holds(containerWidth: width, in: system)
+                            == fresh.holds(containerWidth: width, in: system))
+                }
+                let point = Point(x: 21, y: 17)
+                #expect(
+                    layout.glyphPosition(at: point, in: system)
+                        == fresh.glyphPosition(at: point, in: system))
+                #expect(
+                    layout.selectionRects(forUTF16Range: range, in: system)
+                        == fresh.selectionRects(forUTF16Range: range, in: system))
+            }
+        }
+    }
+
     /// Lay the text out to span every whole width in turn, and ask each
     /// layout about the widths around its own. A width it holds gives its
     /// lines when laid out alone, and is given an equal layout when it

@@ -9,6 +9,7 @@ import Testing
     final class RecordingBackend: TextLayoutBackend {
         var generation: UInt64 = 1
         var creationCount = 0
+        var reusedShapes = 0
         var inkExtent = Size.zero
         var rightToLeft = false
         /// The container widths that break the text alike, span by span.
@@ -90,8 +91,10 @@ import Testing
         func createLayout(
             _ attributedText: AttributedText,
             spanning containerWidth: Double,
-            paragraphStyle: ParagraphStyle
+            paragraphStyle: ParagraphStyle,
+            reusing shape: TextLayoutStorage?
         ) -> TextBackendLayout? {
+            if shape != nil { reusedShapes += 1 }
             var result = createLayout(
                 attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
                 scale: 1)
@@ -152,6 +155,23 @@ import Testing
                     ))
             ]
         }
+    }
+
+    @Test func shapeReuseRequiresTheSameBackendAndFonts() {
+        let system = TextSystem()
+        let first = RecordingBackend()
+        system.installBackend(first)
+        let layout = TextLayout(text: "two words", font: Font(pointSize: 13), textSystem: system)
+        _ = layout.spanning(64, in: system)
+        #expect(first.reusedShapes == 1)
+        first.generation += 1
+        _ = layout.spanning(48, in: system)
+        #expect(first.reusedShapes == 1)
+        let second = RecordingBackend()
+        system.installBackend(second)
+        _ = layout.spanning(42, in: system)
+        #expect(second.reusedShapes == 0)
+        #expect(second.creationCount == 1)
     }
 
     @Test func shortLabelsShareLayoutAndOnlyMatchingInk() throws {

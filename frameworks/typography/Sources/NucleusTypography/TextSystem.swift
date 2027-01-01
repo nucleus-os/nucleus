@@ -275,11 +275,13 @@ package protocol TextLayoutBackend: AnyObject {
     /// gives them asked for it. `widths` reports the widths already known
     /// to give them, and `asksWidths` whether any other can be asked. A
     /// backend that cannot tell lays out for `containerWidth` and reports
-    /// none.
+    /// none. When only the width changed, `shape` can supply the shaped
+    /// text of a live layout from this backend and font generation.
     func createLayout(
         _ attributedText: AttributedText,
         spanning containerWidth: Double,
-        paragraphStyle: ParagraphStyle
+        paragraphStyle: ParagraphStyle,
+        reusing shape: TextLayoutStorage?
     ) -> TextBackendLayout?
     /// Whether a container `width` wide breaks and truncates the text of
     /// a layout that `asksWidths` as the layout does, so that spanning
@@ -303,7 +305,8 @@ extension TextLayoutBackend {
     package func createLayout(
         _ attributedText: AttributedText,
         spanning containerWidth: Double,
-        paragraphStyle: ParagraphStyle
+        paragraphStyle: ParagraphStyle,
+        reusing shape: TextLayoutStorage?
     ) -> TextBackendLayout? {
         createLayout(
             attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
@@ -528,7 +531,8 @@ public final class TextSystem {
         _ attributedText: AttributedText,
         containerWidth: Double?,
         paragraphStyle: ParagraphStyle,
-        spansWidths: Bool
+        spansWidths: Bool,
+        reusing shape: TextLayoutStorage? = nil
     ) -> TextLayoutResult {
         layoutRequestCount &+= 1
         publishTraceMetrics()
@@ -554,7 +558,8 @@ public final class TextSystem {
         let created =
             if spansWidths, let containerWidth {
                 backend.createLayout(
-                    attributedText, spanning: containerWidth, paragraphStyle: paragraphStyle)
+                    attributedText, spanning: containerWidth, paragraphStyle: paragraphStyle,
+                    reusing: shape?.isCurrent(in: self) == true ? shape : nil)
             } else {
                 backend.createLayout(
                     attributedText,

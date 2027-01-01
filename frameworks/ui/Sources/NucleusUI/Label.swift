@@ -296,16 +296,20 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         {
             paragraph = cached
         } else {
-            let runs = [TextRun(text: text, font: key.font, color: Color(1, 1, 1, 1))]
+            func runs() -> [TextRun] {
+                [TextRun(text: text, font: key.font, color: Color(1, 1, 1, 1))]
+            }
             let layout =
-                if let containerWidth {
+                if let containerWidth, let prior = boundedLayout ?? naturalLayout {
+                    prior.layout.spanning(containerWidth, in: system)
+                } else if let containerWidth {
                     TextLayout(
-                        runs: runs, spanning: containerWidth, alignment: placed.textAlignment,
+                        runs: runs(), spanning: containerWidth, alignment: placed.textAlignment,
                         lineBreakMode: lineBreakMode, numberOfLines: numberOfLines,
                         textSystem: system)
                 } else {
                     TextLayout(
-                        runs: runs, alignment: placed.textAlignment, lineBreakMode: lineBreakMode,
+                        runs: runs(), alignment: placed.textAlignment, lineBreakMode: lineBreakMode,
                         numberOfLines: numberOfLines, textSystem: system)
                 }
             paragraph = LabelParagraph(layout)

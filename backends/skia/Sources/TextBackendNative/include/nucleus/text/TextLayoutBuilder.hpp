@@ -274,6 +274,10 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
       const ParagraphStyle &style,
       bool spansWidths) const noexcept;
 
+  /// Rebreak unchanged runs on the UI thread. The caller excludes
+  /// custom ellipses, which change the runs themselves.
+  std::optional<CreatedLayout> reflow(uint64_t handle, float width) const noexcept;
+
   /// Whether a container `width` wide breaks and cuts the text of a layout
   /// that `asksWidths` as the layout does, and would be given an equal
   /// layout. Breaks the shaped text again for that width and shapes

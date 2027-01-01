@@ -121,9 +121,21 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     package func createLayout(
         _ attributedText: AttributedText,
         spanning containerWidth: Double,
-        paragraphStyle: ParagraphStyle
+        paragraphStyle: ParagraphStyle,
+        reusing shape: TextLayoutStorage?
     ) -> TextBackendLayout? {
-        Self.layOut(
+        // Head and middle truncation replace the actual text before
+        // shaping. Every other width can break the original runs again.
+        if let shape, paragraphStyle.lineBreakMode != .byTruncatingHead,
+            paragraphStyle.lineBreakMode != .byTruncatingMiddle,
+            let created = nucleus.text.TextLayoutService().reflow(
+                shape.handle.rawValue, Float(containerWidth)
+            ).value
+        {
+            return Self.readLayout(
+                created, attributedText, paragraphStyle, scale: 1, rightToLeft: shape.isRightToLeft)
+        }
+        return Self.layOut(
             attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
             scale: 1, spansWidths: true)
     }
@@ -240,69 +252,77 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             else {
                 return nil
             }
-            let handle = created.handle
-            var metrics = created.metrics
-            let rightToLeft = metrics.rightToLeft
-            let service = nucleus.text.TextLayoutService()
-            let lineCount = Int(metrics.lineCount)
-            var lineMetrics = Array(
-                repeating: nucleus.text.TextLineMetrics(),
-                count: lineCount
-            )
-            if lineCount > 0 {
-                metrics = nucleus.text.ParagraphMetrics()
-                var lineSpan = lineMetrics.mutableSpan
-                let metricsStatus = service.metrics(
-                    handle,
-                    &lineSpan,
-                    &metrics
-                )
-                guard metricsStatus else {
-                    service.release(handle)
-                    return nil
-                }
-            }
-            let didExceed = metrics.didExceedMaximumLines
-            let sourceText = attributedText.string
-            let inverseScale = 1 / Double(scale)
-            let lines = lineMetrics.enumerated().map { index, line in
-                TextLayoutLine(
-                    line,
-                    sourceText: sourceText,
-                    didExceedMaximumLineCount: didExceed,
-                    lineBreakMode: paragraphStyle.lineBreakMode,
-                    lineIndex: index,
-                    lineCount: lineMetrics.count,
-                    coordinateScale: inverseScale
-                )
-            }
-            Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
-            var result = TextBackendLayout(
-                handle: TextLayoutHandle(rawValue: handle),
-                usedRect: Rect(
-                    x: 0,
-                    y: 0,
-                    width: Double(metrics.width) * inverseScale,
-                    height: Double(metrics.height) * inverseScale
-                ),
-                lines: lines,
-                didExceedMaximumLineCount: didExceed
-            )
-            result.isRightToLeft = rightToLeft
-            if created.widthsBelow > created.widthsFrom {
-                result.widths = Double(created.widthsFrom)..<Double(created.widthsBelow)
-            }
-            result.asksWidths = created.asksWidths
-            // The recorded picture includes overhang beyond the advance.
-            // A view clips negative bearings. Include the far antialias
-            // fringe even if the first cell clips it.
-            if !lines.isEmpty {
-                result.inkExtent = Size(
-                    width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
-                    height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)
-            }
-            return result
+            return readLayout(
+                created, attributedText, paragraphStyle, scale: scale,
+                rightToLeft: created.metrics.rightToLeft)
         }
+    }
+
+    private nonisolated static func readLayout(
+        _ created: nucleus.text.CreatedLayout, _ attributedText: AttributedText,
+        _ paragraphStyle: ParagraphStyle, scale: Float, rightToLeft: Bool
+    ) -> TextBackendLayout? {
+        let handle = created.handle
+        var metrics = created.metrics
+        let service = nucleus.text.TextLayoutService()
+        let lineCount = Int(metrics.lineCount)
+        var lineMetrics = Array(
+            repeating: nucleus.text.TextLineMetrics(),
+            count: lineCount
+        )
+        if lineCount > 0 {
+            metrics = nucleus.text.ParagraphMetrics()
+            var lineSpan = lineMetrics.mutableSpan
+            let metricsStatus = service.metrics(
+                handle,
+                &lineSpan,
+                &metrics
+            )
+            guard metricsStatus else {
+                service.release(handle)
+                return nil
+            }
+        }
+        let didExceed = metrics.didExceedMaximumLines
+        let sourceText = attributedText.string
+        let inverseScale = 1 / Double(scale)
+        let lines = lineMetrics.enumerated().map { index, line in
+            TextLayoutLine(
+                line,
+                sourceText: sourceText,
+                didExceedMaximumLineCount: didExceed,
+                lineBreakMode: paragraphStyle.lineBreakMode,
+                lineIndex: index,
+                lineCount: lineMetrics.count,
+                coordinateScale: inverseScale
+            )
+        }
+        Trace.plot("swift.nucleus.text.layout.lines", UInt64(lines.count))
+        var result = TextBackendLayout(
+            handle: TextLayoutHandle(rawValue: handle),
+            usedRect: Rect(
+                x: 0,
+                y: 0,
+                width: Double(metrics.width) * inverseScale,
+                height: Double(metrics.height) * inverseScale
+            ),
+            lines: lines,
+            didExceedMaximumLineCount: didExceed
+        )
+        result.isRightToLeft = rightToLeft
+        if created.widthsBelow > created.widthsFrom {
+            result.widths = Double(created.widthsFrom)..<Double(created.widthsBelow)
+        }
+        result.asksWidths = created.asksWidths
+        // The recorded picture includes overhang beyond the advance.
+        // A view clips negative bearings. Include the far antialias
+        // fringe even if the first cell clips it.
+        if !lines.isEmpty {
+            result.inkExtent = Size(
+                width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
+                height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)
+        }
+        return result
     }
 
     package func retainLayout(_ handle: TextLayoutHandle) {

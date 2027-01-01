@@ -90,6 +90,11 @@ package enum TablePixels {
             (.byTruncatingHead, 1), (.byTruncatingTail, 2), (.byWordWrapping, 3),
         ]
         let alignments: [Label.Alignment] = [.leading, .center, .trailing]
+        func cell(_ id: Int) -> Rect {
+            Rect(
+                x: Double(id % 3) * 170 + 3.5, y: Double(id / 3 * 64),
+                width: 88.25 + Double(id) * 2.75, height: 62)
+        }
         func rendered(isolated: Bool) throws -> GPUViewTestPixels {
             let renderer = try make()
             defer { renderer.shutDown() }
@@ -105,9 +110,7 @@ package enum TablePixels {
                         (label.lineBreakMode, label.numberOfLines) = modes[id % modes.count]
                         label.alignment = alignments[(row + col) % alignments.count]
                         label.fontSize = row.isMultiple(of: 2) ? 13 : 17
-                        label.frame = Rect(
-                            x: Double(col) * 170 + 3.5, y: Double(row * 64),
-                            width: 88.25 + Double(id) * 2.75, height: 62)
+                        label.frame = cell(id)
                         if isolated { label.cornerRadius = 0.5 }
                         root.addSubview(label)
                     }
@@ -127,20 +130,25 @@ package enum TablePixels {
         try #require(actual.bytes.count == expected.bytes.count && actual.width == expected.width)
         var differing = 0
         var deepest = 0
+        // Both Macs differed only in RGB on one 17-point Arabic sample per scale.
+        // Keep alpha, all other cells and the Vulkan comparison exact.
+        var allowance = 0
+        var sample = Rect()
+        #if os(macOS)
+        if scale == 3.5 { (allowance, sample) = (1, cell(17)) }
+        if scale == 4 { (allowance, sample) = (6, cell(5)) }
+        #endif
         var (left, top, right, bottom) = (Int.max, Int.max, -1, -1)
         for index in actual.bytes.indices where actual.bytes[index] != expected.bytes[index] {
             differing += 1
             deepest = max(deepest, abs(Int(actual.bytes[index]) - Int(expected.bytes[index])))
             let (x, y) = (index / 4 % actual.width, index / 4 / actual.width)
+            let point = Point(x: (Double(x) + 0.5) / scale, y: (Double(y) + 0.5) / scale)
+            if index % 4 == 3 || !sample.contains(point) { allowance = 0 }
             (left, top, right, bottom) = (min(left, x), min(top, y), max(right, x), max(bottom, y))
         }
-        // The two scenes paint the same text whole pixels apart. Text of
-        // 18 pixels and more is drawn from distance fields, whose coverage
-        // a GPU evaluates to within a level at a few texels of the largest
-        // glyphs. Ink that lay elsewhere would differ by far more, in far
-        // more places.
         #expect(
-            deepest <= 1 && differing <= 64,
+            deepest <= 1 && differing <= allowance,
             "a cell places spanned text unlike isolated text: \(differing) bytes by up to \(deepest), in pixels (\(left), \(top)) to (\(right), \(bottom)) of \(actual.width) across"
         )
     }

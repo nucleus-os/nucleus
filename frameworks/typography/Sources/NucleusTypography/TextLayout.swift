@@ -100,20 +100,36 @@ public struct TextLayout: Sendable, Equatable {
         numberOfLines: Int,
         textSystem: TextSystem
     ) {
-        let normalizedRuns = runs.filter { !$0.text.isEmpty }
+        self.init(
+            runs.filter { !$0.text.isEmpty }, spanning: width,
+            paragraphStyle: ParagraphStyle(
+                alignment: alignment, lineBreakMode: lineBreakMode, maximumLineCount: numberOfLines),
+            textSystem: textSystem, reusing: nil)
+    }
+
+    /// Only the width changes. Neither the runs nor the style can be
+    /// replaced while carrying the previous shape into a new layout.
+    @MainActor
+    package func spanning(_ width: Double, in system: TextSystem) -> TextLayout {
+        TextLayout(
+            textRuns, spanning: width, paragraphStyle: paragraphStyle,
+            textSystem: system, reusing: storage)
+    }
+
+    @MainActor
+    private init(
+        _ normalizedRuns: [TextRun], spanning width: Double, paragraphStyle: ParagraphStyle,
+        textSystem: TextSystem, reusing shape: TextLayoutStorage?
+    ) {
         self.textRuns = normalizedRuns
         self.text = normalizedRuns.map(\.text).joined()
         self.font = normalizedRuns.first?.font ?? .systemFont(ofSize: 14)
-        self.paragraphStyle = ParagraphStyle(
-            alignment: alignment,
-            lineBreakMode: lineBreakMode,
-            maximumLineCount: numberOfLines
-        )
+        self.paragraphStyle = paragraphStyle
         let result = textSystem.layout(
             AttributedText(runs: normalizedRuns),
             containerWidth: width,
             paragraphStyle: paragraphStyle,
-            spansWidths: true
+            spansWidths: true, reusing: shape
         )
         self.containerWidth = result.widths == nil ? width : result.usedRect.size.width
         self.widths = result.widths

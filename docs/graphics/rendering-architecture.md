@@ -64,7 +64,11 @@ intact when deriving reusable implementations from experiments.
 
 ## Scene and execution graph
 
-Compile once per revision and update affected local records. At the host
+Keep one immutable view of the published tree and update its paint
+dependencies by revision. The walk borrows each stable node, applies
+placement to its model properties and reads the frame's damage and
+content binding separately. Resolve geometry and clips on the path to
+the target, once the parent bounds and pixel grid are known. At the host
 opportunity sample eligible input, animations and scroll offsets once per
 target. Keep a moving subtree's drawing local. Preserve the last usable
 content of a late client. Sample only motion the scene authorized, using
@@ -350,6 +354,14 @@ shows. Only a line of one run takes glyphs from the atlas. An ellipsis
 and each further line are draws of their own, so truncated and wrapped
 text keeps one image of its ink, anchored the same way and painted once
 for every width that gives those lines.
+
+When the lines change, rebreak the same shaped runs on the UI thread
+if the text, style, backend and font generation still match. Head and
+middle truncation change the runs and must shape again. Each layout
+owns a separate recording and canonical width. Restore that width
+before querying its lines or hit testing. Only the immutable recording
+crosses to the renderer. A new layout can share the paragraph without
+keeping any earlier recording or handle alive.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned

@@ -756,6 +756,24 @@ std::optional<CreatedLayout> TextLayoutService::createRuns(
     });
 }
 
+std::optional<CreatedLayout> TextLayoutService::reflow(uint64_t handle, float width) const noexcept
+{
+    return interopOr(std::optional<CreatedLayout>{}, [&]() -> std::optional<CreatedLayout> {
+        auto paragraph = lookupParagraph(handle);
+        if (!paragraph || !(width >= 1.0f) || !std::isfinite(width)) return std::nullopt;
+        const auto span = spannedWidths(paragraph.get(), std::floor(width));
+        paragraph->layout(span.made);
+        CreatedLayout created;
+        created.metrics = paragraphMetrics(paragraph.get(), span.made);
+        created.handle = registerParagraph(std::move(paragraph), span.made);
+        if (created.handle == 0) return std::nullopt;
+        created.widthsFrom = span.from;
+        created.widthsBelow = span.below;
+        created.asksWidths = span.asks;
+        return created;
+    });
+}
+
 bool TextLayoutService::holdsWidth(uint64_t handle, float width) const noexcept
 {
     return interopOr(false, [&] {

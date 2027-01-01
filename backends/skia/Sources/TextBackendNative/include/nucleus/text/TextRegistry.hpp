@@ -53,9 +53,9 @@ uint64_t registerParagraph(
     float layoutWidth) noexcept;
 void retainParagraph(uint64_t handle) noexcept;
 void releaseParagraph(uint64_t handle) noexcept;
-/// The paragraph, laid out for the width it was registered with. One
-/// thread at a time uses a handle's paragraph. Any thread borrows its
-/// picture, which no layout changes.
+/// The paragraph, laid out for the width it was registered with. Layouts
+/// sharing a shaped paragraph are queried on the UI thread. Any thread
+/// borrows a layout's picture, which no further layout changes.
 ParagraphPtr lookupParagraph(uint64_t handle) noexcept;
 /// Whether `width` breaks the paragraph as the width it was registered
 /// with does. This breaks the shaped text again for `width` and leaves it
