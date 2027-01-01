@@ -291,6 +291,7 @@ public final class WindowScene: ~Sendable {
         cancelInputSequences(in: window)
         window.root?.notifyRetainedHierarchyWillDetach()
         windows.removeAll { $0 === window }
+        accessibilityTree.discardNotifications(in: window)
         if window.windowScene === self {
             window.windowScene = nil
         }

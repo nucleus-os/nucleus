@@ -409,7 +409,7 @@ open class Window: Responder, ~Sendable {
             if client.hasMarkedText { client.unmarkText() }
         }
         view.focusStateDidChange()
-        uiContext.postAccessibilityNotification(AccessibilityNotification(kind: .focus))
+        windowScene?.accessibilityTree.post(.init(kind: .focus), in: self)
     }
 
     /// Move keyboard focus to `responder`, honouring both sides' refusals.
@@ -432,8 +432,7 @@ open class Window: Responder, ~Sendable {
         guard let responder else {
             firstResponder = nil
             previousView?.focusStateDidChange()
-            uiContext.postAccessibilityNotification(
-                AccessibilityNotification(kind: .focus))
+            windowScene?.accessibilityTree.post(.init(kind: .focus), in: self)
             return true
         }
         guard responder.becomeFirstResponder() else {
@@ -442,18 +441,15 @@ open class Window: Responder, ~Sendable {
             // leave a resigned responder still receiving keys.
             firstResponder = nil
             previousView?.focusStateDidChange()
-            uiContext.postAccessibilityNotification(
-                AccessibilityNotification(kind: .focus))
+            windowScene?.accessibilityTree.post(.init(kind: .focus), in: self)
             return false
         }
         firstResponder = responder
         previousView?.focusStateDidChange()
         let nextView = responder as? View
         nextView?.focusStateDidChange()
-        uiContext.postAccessibilityNotification(
-            AccessibilityNotification(
-                kind: .focus,
-                target: nextView?.accessibilityID))
+        windowScene?.accessibilityTree.post(
+            .init(kind: .focus, target: nextView?.accessibilityID), in: self, source: nextView)
         return true
     }
 
@@ -487,6 +483,7 @@ open class Window: Responder, ~Sendable {
     }
 
     package func setOrderedOut() {
+        windowScene?.accessibilityTree.discardNotifications(in: self)
         isVisible = false
         isKeyWindow = false
         uiContext.requestFrame()

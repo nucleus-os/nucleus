@@ -100,11 +100,11 @@ extension View {
         _ announcement: String,
         priority: AccessibilityLiveRegion = .polite
     ) {
-        guard !announcement.isEmpty else { return }
-        uiContext.postAccessibilityNotification(
+        guard !announcement.isEmpty, let window else { return }
+        window.windowScene?.accessibilityTree.post(
             AccessibilityNotification(
                 kind: priority == .assertive ? .announcement : .liveRegion,
                 target: accessibilityID,
-                announcement: announcement))
+                announcement: announcement), in: window, source: self)
     }
 }

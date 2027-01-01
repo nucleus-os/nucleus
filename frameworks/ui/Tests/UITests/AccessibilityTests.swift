@@ -427,6 +427,55 @@ import Testing
             scene.accessibilityTree.lastMetrics.cachedSubtreesReused == 1)
     }
 
+    @Test func cleanWindowsAndStandaloneNotifications() async throws {
+        let label = Label("Status")
+        let (scene, window) = makeScene(root: label)
+        let tree = scene.accessibilityTree
+        let first = tree.publish()
+        #expect(tree.publish().revision == first.revision)
+        #expect(tree.lastMetrics.entriesMerged == 0)
+        #expect(tree.lastMetrics.nodesCompared == 0)
+        #expect(tree.lastMetrics.idsSorted == 0)
+        #expect(tree.lastMetrics.nodesCopied == 0)
+
+        var deliveries: [AccessibilityTreeUpdate] = []
+        tree.onNotificationsPending = { [weak tree] in
+            guard let tree else { return }
+            deliveries.append(tree.publish())
+            if deliveries.count == 1 { label.postAccessibilityAnnouncement("Again") }
+        }
+        label.postAccessibilityAnnouncement("Ready")
+        label.postAccessibilityAnnouncement("Ready")
+        for _ in 0..<100 where deliveries.count < 2 { await Task.yield() }
+        #expect(
+            deliveries.flatMap { $0.notifications.compactMap(\.announcement) } == [
+                "Ready", "Again",
+            ])
+        #expect(deliveries.map(\.revision) == [first.revision + 1, first.revision + 2])
+        #expect(tree.lastMetrics.nodesCopied == 0)
+        #expect(tree.publish().isEmpty)
+        tree.onNotificationsPending = nil
+        for i in 0..<100 { label.postAccessibilityAnnouncement("\(i)") }
+        #expect(tree.publish().notifications.count == 64)
+        label.postAccessibilityAnnouncement("Expired")
+        scene.orderOut(window)
+        scene.orderFront(window)
+        #expect(tree.publish().notifications.isEmpty)
+
+        window.setTitle("Updated")
+        #expect(tree.publish().updated.first?.label == "Updated")
+        let other = Window(title: "Other")
+        scene.orderFront(other)
+        let both = tree.publish()
+        scene.orderFront(window)
+        let reordered = tree.publish()
+        #expect(reordered.rootIDs == [other.accessibilityID, window.accessibilityID])
+        #expect(reordered.revision == both.revision + 1)
+        label.postAccessibilityAnnouncement("Expired")
+        try scene.disconnect()
+        #expect(!tree.publish().notifications.contains { $0.announcement != nil })
+    }
+
     @Test func valueChangesPublishAnIncrementalNodeAndNotification() {
         let slider = Slider()
         slider.frame = Rect(x: 0, y: 0, width: 120, height: 24)

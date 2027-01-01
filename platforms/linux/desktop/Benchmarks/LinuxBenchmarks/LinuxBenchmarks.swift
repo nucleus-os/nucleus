@@ -43,6 +43,11 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
         budgets: [
             .exact("initial_nodes", UInt64(count + 2)),
             .exact("clean_projected", 0),
+            .exact("clean_copied", 0),
+            .exact("clean_compared", 0),
+            .exact("clean_sorted", 0),
+            .exact("clean_merged", 0),
+            .exact("announcement_copied", 0),
             .exact("one_projected", 1),
             .exact("batch_projected", UInt64((count + 15) / 16)),
             .exact("announcement_projected", 0),
@@ -90,6 +95,10 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
                 }
                 metrics[phase + "_visited"] = tree.lastMetrics.nodesVisited
                 metrics[phase + "_reused"] = tree.lastMetrics.cachedSubtreesReused
+                metrics[phase + "_merged"] = tree.lastMetrics.entriesMerged
+                metrics[phase + "_compared"] = tree.lastMetrics.nodesCompared
+                metrics[phase + "_sorted"] = tree.lastMetrics.idsSorted
+                metrics[phase + "_copied"] = tree.lastMetrics.nodesCopied
                 metrics[phase + "_projected"] = projection.objectsProjected
                 metrics[phase + "_events"] = projection.emittedEvents
                 checksum.mix(projection.exportedObjects)

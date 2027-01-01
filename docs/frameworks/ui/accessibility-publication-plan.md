@@ -1,7 +1,7 @@
 # Incremental accessibility publication
 
-Status: active. Phase 1 established the cost and behavior of the shared
-tree and host projections. Phase 2 is next.
+Status: active. Clean publication and separate notification delivery
+passed. Phase 3 is next.
 
 A single label edit should change one semantic record even when the
 window contains thousands of siblings. A client arriving after that edit
@@ -20,6 +20,13 @@ found a separate full projection after either an edit or an announcement.
 No Mac application presently pays for an AppKit projection.
 
 ## Phase 2 — Separate unchanged state from notifications
+
+Complete. Linux run `20270101T031437.726Z-219768361` measured 0.0025 ms
+clean and 0.0030 ms announcement-only for 1,920 labels with zero node
+copies, comparisons, merges or sorted IDs. Run `20270101T031437.288Z-3051902756`
+checked window-only edits, reorder, bounded storage and delivery during a
+wake. Each scene keeps up to 64 pending notifications and drops expired
+attachments. Linux consumes the wake directly. UIKit connects in Phase 6.
 
 Give each scene a publication boundary independent of drawing. Check
 ordered visible windows, identity and attachment of their roots, title,

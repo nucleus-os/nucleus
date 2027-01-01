@@ -9,6 +9,10 @@ package struct AccessibilityPublicationMetrics: Sendable, Equatable {
     package var nodesUpdated: UInt64 = 0
     package var nodesRemoved: UInt64 = 0
     package var eventsEmitted: UInt64 = 0
+    package var entriesMerged: UInt64 = 0
+    package var idsSorted: UInt64 = 0
+    package var nodesCompared: UInt64 = 0
+    package var nodesCopied: UInt64 = 0
 
     package init() {}
 }
@@ -63,7 +67,63 @@ public final class AccessibilityTree: ~Sendable {
         var result: SubtreeResult
     }
 
+    private struct WindowInput: Equatable {
+        var id: WindowID
+        var frame: Rect
+        var title: String
+        var role: AccessibilityRole
+        var state: AccessibilityState
+        var root: ViewID?
+        var signature: Signature?
+    }
+
+    private struct Pending {
+        weak var window: Window?
+        weak var source: View?
+        let attachment: UInt64?
+        let notification: AccessibilityNotification
+    }
+
     private weak var scene: WindowScene?
+    private var inputs: [WindowInput] = []
+    private var pending: [Pending] = []
+    private var wakeScheduled = false
+    /// Hosts can publish a standalone announcement without requesting a frame.
+    package var onNotificationsPending: (@MainActor () -> Void)? {
+        didSet { if onNotificationsPending == nil { pending.removeAll() } }
+    }
+
+    func post(_ notification: AccessibilityNotification, in window: Window, source: View? = nil) {
+        guard window.isVisible, window.windowScene === scene else { return }
+        if pending.count == 64 { pending.removeFirst() }
+        pending.append(
+            Pending(
+                window: window, source: source,
+                attachment: source?.attachmentGeneration, notification: notification))
+        guard !wakeScheduled, onNotificationsPending != nil else { return }
+        wakeScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            wakeScheduled = false
+            if !pending.isEmpty { onNotificationsPending?() }
+        }
+    }
+
+    func discardNotifications(in window: Window) {
+        pending.removeAll { $0.window === window }
+    }
+
+    private func takeNotifications() -> [AccessibilityNotification] {
+        guard !pending.isEmpty else { return [] }
+        defer { pending.removeAll(keepingCapacity: true) }
+        return pending.compactMap {
+            guard let window = $0.window, window.windowScene === scene, window.isVisible,
+                $0.attachment == $0.source?.attachmentGeneration,
+                $0.attachment == nil || $0.source?.window === window
+            else { return nil }
+            return $0.notification
+        }
+    }
     private var exclusions: [Rect] = []
     private var cache: [ViewID: CacheRecord] = [:]
     private var handlers: [AccessibilityID: ActionHandler] = [:]
@@ -78,6 +138,7 @@ public final class AccessibilityTree: ~Sendable {
     }
 
     func disconnect() {
+        onNotificationsPending = nil
         cache.removeAll()
         handlers.removeAll()
         collections.removeAll()
@@ -108,6 +169,27 @@ public final class AccessibilityTree: ~Sendable {
                 notifications: [])
         }
 
+        let windows = scene.windows.filter(\.isVisible)
+        let nextInputs = windows.map { window in
+            WindowInput(
+                id: window.id, frame: window.frame, title: window.title,
+                role: windowAccessibilityRole(window), state: windowState(window),
+                root: window.root?.id, signature: window.root.map(signature(for:)))
+        }
+        var notifications = takeNotifications()
+        if inputs == nextInputs, exclusions == scene.insets.displayExclusions {
+            currentMetrics.nodesVisited = UInt64(windows.count)
+            currentMetrics.cachedSubtreesReused = UInt64(windows.count)
+            notifications = deduplicated(notifications)
+            if !notifications.isEmpty { snapshot.revision += 1 }
+            currentMetrics.eventsEmitted = UInt64(notifications.count)
+            lastMetrics = currentMetrics
+            publishMetrics(lastMetrics)
+            return AccessibilityTreeUpdate(
+                revision: snapshot.revision, rootIDs: snapshot.rootIDs,
+                inserted: [], updated: [], removed: [], notifications: notifications)
+        }
+        inputs = nextInputs
         if exclusions != scene.insets.displayExclusions {
             exclusions = scene.insets.displayExclusions
             cache.removeAll(keepingCapacity: true)
@@ -116,10 +198,7 @@ public final class AccessibilityTree: ~Sendable {
         var nextHandlers: [AccessibilityID: ActionHandler] = [:]
         var nextCollections: [CollectionReference] = []
         var rootIDs: [AccessibilityID] = []
-        var contexts: [ObjectIdentifier: UIContext] = [:]
-
-        for window in scene.windows where window.isVisible {
-            contexts[ObjectIdentifier(window.uiContext)] = window.uiContext
+        for window in windows {
             let windowParentID = window.accessibilityID
             let content =
                 window.root.map {
@@ -149,14 +228,13 @@ public final class AccessibilityTree: ~Sendable {
                 liveRegion: .off)
             nextNodes[windowParentID] = windowNode
             nextNodes.merge(content.nodes) { _, latest in latest }
+            currentMetrics.entriesMerged += UInt64(content.nodes.count + content.handlers.count)
+            currentMetrics.nodesCopied += UInt64(content.nodes.count)
             nextHandlers.merge(content.handlers) { _, latest in latest }
             nextCollections += content.collections
             rootIDs.append(windowParentID)
         }
 
-        var notifications = contexts.values.flatMap {
-            $0.takeAccessibilityNotifications()
-        }
         let oldNodes = snapshot.nodes
         let oldIDs = Set(oldNodes.keys)
         let nextIDs = Set(nextNodes.keys)
@@ -164,6 +242,8 @@ public final class AccessibilityTree: ~Sendable {
             .sorted()
             .compactMap { nextNodes[$0] }
         let removed = oldIDs.subtracting(nextIDs).sorted()
+        currentMetrics.idsSorted = UInt64(nextIDs.count + removed.count)
+        currentMetrics.nodesCompared = UInt64(oldIDs.count - removed.count)
         let updated = nextIDs.intersection(oldIDs)
             .sorted()
             .compactMap { id -> AccessibilityNodeSnapshot? in
@@ -377,6 +457,8 @@ public final class AccessibilityTree: ~Sendable {
         var result = SubtreeResult.empty
         for child in childResults {
             result.nodes.merge(child.nodes) { _, latest in latest }
+            currentMetrics.entriesMerged += UInt64(child.nodes.count + child.handlers.count)
+            currentMetrics.nodesCopied += UInt64(child.nodes.count)
             result.handlers.merge(child.handlers) { _, latest in latest }
             result.collections += child.collections
         }

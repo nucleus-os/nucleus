@@ -226,8 +226,6 @@ public final class UIContext: ~Sendable {
     /// The gesture recognizers waiting for time to pass.
     var timedGestures: [GestureRecognizer] = []
 
-    package var pendingAccessibilityNotifications: [AccessibilityNotification] = []
-
     private struct EnvironmentConsumer {
         var link: ViewLink
         var nextFree = -1
@@ -424,22 +422,6 @@ public final class UIContext: ~Sendable {
             nextAccessibilityOrdinal != 0,
             "UIContext accessibility identity namespace exhausted")
         return AccessibilityID(context: namespace, ordinal: ordinal)
-    }
-
-    package func postAccessibilityNotification(
-        _ notification: AccessibilityNotification
-    ) {
-        pendingAccessibilityNotifications.append(notification)
-    }
-
-    package func takeAccessibilityNotifications()
-        -> [AccessibilityNotification]
-    {
-        defer {
-            pendingAccessibilityNotifications.removeAll(
-                keepingCapacity: true)
-        }
-        return pendingAccessibilityNotifications
     }
 
     package func effectiveAnimationDuration(_ duration: Double) -> Double {

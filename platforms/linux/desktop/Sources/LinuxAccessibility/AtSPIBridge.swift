@@ -18,11 +18,11 @@ package final class AtSPIBridge {
         scene: WindowScene? = nil,
         service: AtSPIService
     ) {
-        if let scene { trees.append(scene.accessibilityTree) }
         applyUpdate = { snapshot, update in
             service.apply(snapshot: snapshot, update: update)
         }
         service.collections = self
+        if let scene { attach(scene) }
     }
 
     init(
@@ -33,20 +33,22 @@ package final class AtSPIBridge {
                 AccessibilityTreeUpdate
             ) -> Void
     ) {
-        trees.append(scene.accessibilityTree)
         self.applyUpdate = applyUpdate
+        attach(scene)
     }
 
     package func attach(_ scene: WindowScene) {
         let tree = scene.accessibilityTree
         guard !trees.contains(where: { $0 === tree }) else { return }
         trees.append(tree)
+        tree.onNotificationsPending = { [weak self] in self?.publish() }
     }
 
     package func detach(_ scene: WindowScene) {
         let tree = scene.accessibilityTree
         guard let index = trees.firstIndex(where: { $0 === tree }) else { return }
         trees.remove(at: index)
+        tree.onNotificationsPending = nil
         published.remove(ObjectIdentifier(tree))
         let removed = owners.compactMap { $0.value === tree ? $0.key : nil }.sorted()
         for id in removed {
