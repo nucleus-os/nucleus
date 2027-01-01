@@ -339,8 +339,10 @@ final class SnapshotStorage {
         }
     }
 
-    private nonisolated static func identity<T>(_ values: [T]) -> Key {
-        values.withUnsafeBufferPointer { Key.buffer(UInt(bitPattern: $0.baseAddress)) }
+    // This closure reads only the array. Inheriting MainActor here would
+    // pull executor checks into the portable frame planner.
+    private nonisolated static func identity<T>(_ values: [T]) -> UInt {
+        values.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
     }
 
     func buffer<T: Sendable>(
@@ -350,7 +352,7 @@ final class SnapshotStorage {
         guard !values.isEmpty else { return }
         // The entry holds this exact immutable native Swift array until the
         // key is removed. Its address is only compared, never dereferenced.
-        let key = Self.identity(values)
+        let key = Key.buffer(Self.identity(values))
         retain(
             key, value: values, bytes: UInt64(values.capacity) * UInt64(MemoryLayout<T>.stride),
             page: page, restoration: restoration, into: &keys, children: children)
@@ -390,8 +392,7 @@ final class SnapshotStorage {
     /// deletion can shift slots and a different revision can retire first.
     func bindings(_ base: UInt64, _ values: [LayerContent], into keys: inout Links) {
         guard !values.isEmpty else { return }
-        let identity = values.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) }
-        let key = Key.bindings(base, identity)
+        let key = Key.bindings(base, Self.identity(values))
         if let existing = entries[key] {
             link(existing, into: &keys)
             return
