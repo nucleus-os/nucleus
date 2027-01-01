@@ -13,20 +13,30 @@ actions return through the owning `UIContext` and main actor. A bridge never
 retains a view as a transport object or grants a shell additional compositor
 authority.
 
-## Current Linux implementation
+## Scene publication
 
 `NucleusUI` publishes `AccessibilityTreeSnapshot` and
 `AccessibilityTreeUpdate` from retained views and virtual elements. It supports
 stable IDs, roles, traits, state, values, text selection, relationships,
-announcements, focus, actions, and incremental subtree reuse.
+announcements, focus, actions, and incremental subtree reuse. Each scene
+publishes ordered window roots. An action belongs to its current attachment
+and becomes invalid immediately on removal.
+
+The current tree produces sparse changes by building a flat snapshot and
+comparing it with its predecessor. Even a cached root contributes all
+its nodes and handlers to that snapshot. The [publication plan](accessibility-publication-plan.md)
+owns the change to local record updates. Keep the tree independent of the
+renderer's dirty list. Semantic changes, root order and announcements can
+each require publication without changing pixels.
 
 A virtualized collection's snapshot describes the items its viewport
 materializes and the focused one, and states how many items there are.
 Scrolling therefore costs what the viewport shows, whatever the collection
 holds. Every item keeps its identity while it stays in the collection. The
 tree describes any other item, and acts on it, when a bridge asks by identity
-or position. Hosts publish the tree after they submit a frame, so accessibility
-never delays one.
+or position.
+
+## Current Linux implementation
 
 `LinuxAccessibility` implements the AT-SPI2 application boundary over
 the accessibility bus. It owns:
@@ -63,6 +73,13 @@ attachment order, dispatches actions by semantic ID and removes a
 scene's objects on detach, including the last root. Export-model, wire-boundary, private-bus live, reconnect, malformed
 request, announcement, action, and teardown tests define the Linux contract.
 
+Linux publishes after processing a frame. The work shares the main thread
+with input and the next frame callback. Measure it as part of the
+[main turn](native-layout-qualification.md#linux-frame-wake-and-main-turn).
+An empty registry event list still permits direct queries and D-Bus
+signal subscriptions. Keep the exported state current and preserve
+[delivery to those clients](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up).
+
 ## NitroUI mapping
 
 NitroUI views' accessibility properties lower into the same NucleusUI semantic
@@ -71,10 +88,17 @@ regions, focus, and text semantics do not create a second accessibility tree.
 Missing properties are added to the shared vocabulary only when they have a
 stable platform-neutral meaning.
 
-## Future platform bridges
+## Other platform bridges
 
-The macOS host implements NSAccessibility from the same snapshots and actions.
-The Android host projects them through Android accessibility nodes and actions.
+UIKit begins publication on the first accessibility element request or
+while VoiceOver is running. After a request, the surface keeps refreshing.
+It reuses element identities and rebuilds the exposed order and properties
+on nonempty updates. The [interaction checks](../../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+cover the projection and action lifetime.
+
+AppKit observes accessibility display settings. The [Mac host plan](../../platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
+owns the pending NSAccessibility projection of Nucleus controls.
+Android accessibility nodes and actions remain future work.
 The Windows host answers UI Automation from the published snapshot on any
 thread. A list there offers the items the snapshot describes, each with its
 position and the size of the set, and reaches the others by moving focus or

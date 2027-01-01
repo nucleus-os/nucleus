@@ -336,6 +336,15 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
         return e
     }
     let open = try element("Open")
+    let title = try element("Title")
+    page.field.accessibilityLabel = "Edited title"
+    surface.refreshAccessibility()
+    guard try element("Edited title") === title, try element("Open") === open else {
+        throw Failure("accessibility label edit changed identity")
+    }
+    page.field.accessibilityLabel = "Title"
+    surface.refreshAccessibility()
+    guard try element("Title") === title else { throw Failure("restored accessibility label") }
     guard open.accessibilityActivate(), count == 3 else { throw Failure("accessibility press") }
     let originalScale = scene.uiContext.environment.textScale
     for style in [UIUserInterfaceStyle.light, .dark] {

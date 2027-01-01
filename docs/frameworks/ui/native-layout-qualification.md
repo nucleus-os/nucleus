@@ -4800,13 +4800,14 @@ thread used an efficiency core in 20 frames. In the 14 it spent wholly
 there it took 2.09 ms at the median. The kernel-only run showed no gap.
 The sampled run showed one, unexamined.
 
-**What the trace justifies.** Make accessibility publication cost follow
-the changed nodes, and skip export and emission while nothing listens.
-That work is about 5 ms of each period on the main thread, and it is
-what runs into the next callback. Let the render thread signal the
-render-wake descriptor itself: the main-actor job and its two wakeups
-cost about 0.2 ms a frame and carry no frame work. Leave core placement
-alone.
+**What the trace justifies.** Make [accessibility publication](accessibility-publication-plan.md)
+cost follow the changed nodes. Its share of main-thread samples suggests
+roughly 5 ms per turn. The [retained and live checks](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+isolate the shared tree cost and show that clients can read and receive
+signals with zero registry subscriptions. Preserve that behavior. Test
+direct signaling of the render-wake descriptor separately. The main-actor
+job and its two wakeups cost about 0.2 ms a frame and carry no frame work.
+Leave core placement alone.
 
 Processor frequency is unmeasured: this driver emits no frequency
 events. The slowdown of the main thread on a performance core during

@@ -644,14 +644,90 @@ projection samples and faster single-node updates. Freezing two integer
 fields primarily benefits synthetic construction. It would permanently
 constrain the identifier layout.
 
-Keep construction cost open. Measure the retained application through
-`AccessibilityTree.publish` with actual views and virtual children.
-Separate snapshot creation, ID sorting, comparison, notification generation
-and host projection for an initial tree, a clean pass and a single edit.
-Check focus, identity, ordering and secure text suppression. Reconsider
-layout only if the production measurement isolates a repeatable cost in
-ID operations and a consumer comparison demonstrates a benefit. Keep
-elapsed time in the benchmark and behavioral assertions in the suites.
+**Retained views.** The shared tree dominates a sparse update. A clean
+root hit still merges every node and handler, sorts the common IDs and
+compares every node. One label invalidates its parent, which visits every
+sibling and combines their dictionaries. Start with [shared publication](../frameworks/ui/accessibility-publication-plan.md).
+The [physical Linux trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)
+locates the work in the main turn. The CPU measurements below isolate
+its parts. They do not measure the effect on frame delivery.
+
+Repeat with a fresh run label and output path on Linux.
+
+```sh
+NUCLEUS_BENCHMARK_RUN=ax-3 collider build benchmark.linux.linux-x86_64 --output benchmark.linux.linux-x86_64:results=.nucleus/ax-3.tar
+```
+
+Read the two `host-projection/retained-accessibility-*` workloads in
+`LinuxBenchmarks/report.json`. Each iteration keeps one visible in-memory
+window, a flat root with 32 columns of real labels and one virtual child.
+Measure `AccessibilityTree.publish` and `AtSPIExportModel.project`
+separately at every step. Exclude layout, rendering, combining scenes,
+bus traffic and clients. Release Swift 6.4.4, i9-13900KF, automatic clocks,
+ordinary desktop load, run `20270101T030423.130Z-1917833486`. Medians
+over 21 iterations in ms.
+
+| Step | 120 labels, tree | Projection | 1,920 labels, tree | Projection |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 0.270 | 0.240 | 4.304 | 3.795 |
+| Unchanged | 0.065 | 0.0006 | 1.100 | 0.0016 |
+| Edit one label | 0.128 | 0.0046 | 2.156 | 0.0098 |
+| Edit every sixteenth | 0.138 | 0.025 | 2.259 | 0.389 |
+| Announcement alone | 0.064 | 0.0016 | 1.079 | 0.0036 |
+| Move root one point | 0.304 | 0.314 | 4.915 | 5.383 |
+
+Construction took 0.100 and 1.474 ms, disconnect 0.059 and 0.958 ms.
+The large scene published 1,922 nodes. A clean pass visited one view
+and projected zero objects. Both edits visited 1,922 entries, with
+1,919 and 1,800 cache hits. Projection touched 1 and 120 objects and
+generated 2 and 240 events respectively. The announcement generated one
+event with zero projected objects. Moving the root changed 1,921 bounds.
+Keep that case as a control for genuinely widespread changes.
+
+**Shared construction on three CPUs.** Temporary probes in
+`AccessibilityTree.publish` used the same large scene in UI tests.
+Discard one warm iteration, then take the median of 21 publications of
+each kind. Time through collection of explicit notifications, then ID sets
+and sorting, comparisons and derived notifications separately. The last
+three columns break down a single edit. Derived notification work took
+under 0.001 ms for that edit. Independent medians omit some cleanup and
+instrumentation. All times in ms.
+
+| Host and run | Clean | One | 120 | Announcement | Build and merge | IDs | Compare |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux i9, `20270101T030056.661Z-3273239673` | 1.102 | 2.169 | 2.306 | 1.095 | 1.541 | 0.309 | 0.260 |
+| Studio M2 Ultra, `20270101T030210.370Z-542611764` | 1.209 | 2.350 | 2.611 | 1.213 | 1.622 | 0.334 | 0.357 |
+| Air M5, `20270101T030101.100Z-1214414546` | 0.773 | 1.495 | 1.645 | 0.778 | 1.040 | 0.230 | 0.207 |
+
+On Linux even the clean case spent 0.497 ms building and merging,
+0.310 ms on IDs and 0.259 ms comparing. Each Mac test called the tree
+explicitly. AppKit has no control projection yet. These numbers give no
+estimate of time recoverable in current Mac frames.
+
+On all three machines, adding one temporary label, publishing, removing
+it and publishing again 64 times grew the view cache from 1,921 to 1,985
+entries. The live snapshot returned to 1,922 nodes. This establishes
+retention of obsolete cache records. View lifetimes need a separate check.
+
+**Live AT-SPI.** Run `20270101T030314.802Z-2709365639` timed a ready
+private bus with 1,920 labels, no virtual child and no subscribed test
+client during sampling. Temporary probes measured 21 warmed calls through
+the synchronous return of `AtSPIBridge.publish`. Exclude client processing.
+
+| Step | Total ms | Tree ms | Scene merge ms | Model ms | Emit ms | Signals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Clean | 1.107 | 1.104 | <0.001 | <0.001 | <0.001 | 0 |
+| One edit | 2.158 | 2.143 | <0.001 | 0.006 | 0.005 | 2 |
+| 120 edits | 3.029 | 2.343 | 0.017 | 0.385 | 0.284 | 240 |
+
+A client read the new accessible name before subscribing. The registry's
+`GetRegisteredEvents` returned zero entries even while a direct D-Bus
+monitor received a property change via a match rule. Preserve discovery,
+queries and signals when the registry is empty. The live fixture now
+checks that first read as well as subsequent events. Linux run
+`20270101T030433.636Z-1696090097` passed the accessibility and AT-SPI
+tests with seed 1713. The [UIKit controls](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+check native identity and projection work separately.
 
 ### Product interfaces
 

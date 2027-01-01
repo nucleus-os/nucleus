@@ -516,6 +516,17 @@ struct AtSPIServiceLiveTests {
         _ = bridge.publish()
         try privateBus.waitUntilReady(adapter)
 
+        // The first client can read a change made before it subscribed.
+        button.title = "Before subscription"
+        bridge.publish()
+        let lateRead = try privateBus.call(
+            adapter: adapter, destination: adapter.applicationBusName,
+            path: AtSPIExportModel.path(for: button.accessibilityID),
+            interface: "org.freedesktop.DBus.Properties", member: "Get",
+            signature: "ss", arguments: [AtSPIInterface.accessible, "Name"])
+        #expect(lateRead.status == 0)
+        #expect(lateRead.standardOutput.contains("Before subscription"))
+
         func observe(
             interface: String,
             member: String,

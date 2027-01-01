@@ -173,6 +173,21 @@ presentation suite passed in the same run. Follow-up
 on the mini. The new responder rejected both old focus ranges, accepted
 new input and left the detached accessibility action inert.
 
+**Retained accessibility.** Studio run `20270101T030019.802Z-1209811087`
+used temporary counters in the mini and compact phone Simulator fixtures.
+After requesting the elements, add 1,920 labels to the interaction page.
+A clean refresh called `SceneElement.update` zero times. Editing one label
+changed one shared node but rewrote every exposed element, including all
+1,920 labels. An announcement changed zero nodes and also rewrote every
+element. Removing the labels restored the original count. These are work
+counts without device timing or spoken feedback.
+
+Run `20270101T030427.184Z-4285800711` passed both Simulator tasks and the
+unsigned device build. The permanent interaction check edits and restores
+Title and verifies that the edited field and untouched Open button retain
+their native identities. Repeat the [publication checks](../../frameworks/ui/accessibility-publication-plan.md#phase-6--patch-native-elements-without-rebuilding-their-order)
+when changing the adapter.
+
 | Area | Automated check | Still required |
 | --- | --- | --- |
 | Contacts | Concurrent finger and stylus, distinct sequences, ordered pressure samples, independent cancellation, stale lift, mouse and button activation | Physical Pencil, pointer hover, wheel direction and trackpad momentum. Only confirmed Pencil samples enter the scene. Predictions are unused. |

@@ -13,6 +13,8 @@ struct NucleusLinuxBenchmarks {
                 try await BenchmarkProgram.run(
                     workloads: [
                         atSPIProjectionWorkload(nodeCount: 10_000),
+                        retainedAccessibility(120),
+                        retainedAccessibility(1_920),
                         reactorWakeCoalescingWorkload(wakeCount: 10_000),
                         reactorReadinessBacklogWorkload(
                             descriptorCount: 256,
@@ -29,6 +31,96 @@ struct NucleusLinuxBenchmarks {
             }
         }
     }
+}
+
+/// Retain the same window throughout. Each phase measures a single publication
+/// or projection. No bus, renderer, layout pass or assistive client runs here.
+@MainActor
+private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
+    BenchmarkWorkload(
+        category: "host-projection", name: "retained-accessibility-\(count)",
+        inputSize: UInt64(count), seed: 0x4158_5452_4545, minimumIterations: 21,
+        budgets: [
+            .exact("initial_nodes", UInt64(count + 2)),
+            .exact("clean_projected", 0),
+            .exact("one_projected", 1),
+            .exact("batch_projected", UInt64((count + 15) / 16)),
+            .exact("announcement_projected", 0),
+            .exact("announcement_events", 1),
+            .exact("moved_projected", UInt64(count + 1)),
+        ],
+        body: {
+            var phases = BenchmarkPhaseRecorder()
+            let scene = WindowScene(inMemoryWindows: [])
+            let (root, labels) = phases.measure("construct") {
+                scene.uiContext.construct {
+                    let root = View()
+                    let window = Window(title: "Table", frame: Rect(width: 1920, height: 1440))
+                    let labels = (0..<count).map { i in
+                        let label = Label("Item \(i)")
+                        label.frame = Rect(
+                            x: Double(i % 32 * 60), y: Double(i / 32 * 24), width: 60, height: 24)
+                        root.addSubview(label)
+                        return label
+                    }
+                    let id = scene.uiContext.allocateAccessibilityID()
+                    root.accessibilityVirtualChildrenProvider = {
+                        [
+                            AccessibilityVirtualElement(
+                                id: id,
+                                properties: .init(
+                                    isElement: true, label: "Total", role: .staticText),
+                                frame: Rect(width: 60, height: 24))
+                        ]
+                    }
+                    window.setContentView(root)
+                    window.orderFront()
+                    scene.addWindow(window)
+                    return (root, labels)
+                }
+            }
+            let tree = scene.accessibilityTree
+            var model = AtSPIExportModel(applicationName: "Table")
+            var metrics: [String: UInt64] = [:]
+            var checksum: UInt64 = 0
+            @MainActor func publish(_ phase: String) -> AccessibilityTreeUpdate {
+                let change = phases.measure(phase + "_tree") { tree.publish() }
+                let projection = phases.measure(phase + "_projection") {
+                    model.project(snapshot: tree.snapshot, update: change)
+                }
+                metrics[phase + "_visited"] = tree.lastMetrics.nodesVisited
+                metrics[phase + "_reused"] = tree.lastMetrics.cachedSubtreesReused
+                metrics[phase + "_projected"] = projection.objectsProjected
+                metrics[phase + "_events"] = projection.emittedEvents
+                checksum.mix(projection.exportedObjects)
+                checksum.mix(projection.emittedEvents)
+                checksum.mix(change.revision)
+                return change
+            }
+            metrics["initial_nodes"] = UInt64(publish("initial").inserted.count)
+            guard publish("clean").isEmpty else {
+                throw BenchmarkFailure.semantic("clean semantic tree changed")
+            }
+            let edited = labels[count / 2]
+            edited.text = "Changed"
+            let edit = publish("one")
+            guard edit.updated.map(\.id) == [edited.accessibilityID],
+                edit.updated.first?.label == "Changed"
+            else { throw BenchmarkFailure.semantic("wrong semantic edit") }
+            for i in stride(from: 0, to: count, by: 16) { labels[i].text = "Batch" }
+            _ = publish("batch")
+            edited.postAccessibilityAnnouncement("Ready")
+            let announcement = publish("announcement")
+            guard announcement.updated.isEmpty,
+                announcement.notifications.first?.announcement == "Ready"
+            else { throw BenchmarkFailure.semantic("lost standalone announcement") }
+            root.frame.x += 1
+            _ = publish("moved")
+            try phases.measure("disconnect") { try scene.disconnect() }
+            return BenchmarkSample(
+                metrics: metrics, semanticChecksum: checksum,
+                phaseNanoseconds: phases.phaseNanoseconds)
+        })
 }
 
 @MainActor
