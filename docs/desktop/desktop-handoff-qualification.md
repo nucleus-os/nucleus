@@ -236,7 +236,7 @@ and check both dispatch delay and the next presented interval. Run
 `aVTSwitchAwayAndBackKeepsTheKeyWindow` to check focus and typing
 after resuming.
 
-The [physical removal runs](../graphics/native-render-qualification.md#input-removal-during-presentation)
+The [physical removal runs](../graphics/native-render-qualification.md#nvidia-display-baseline)
 isolated the blocking step to final descriptor close. Move acquisition
 to a reactor of its own only if a trace shows it missing the [interaction budget](#service-budgets)
 while isolated draining would meet it.
@@ -303,10 +303,10 @@ again on `e9f33a65e` with repeated device loss and stalls.
 
 A renderer stopped between frames holds no driver lock, so the stall
 tests cannot prove independence in the driver. The
-[driver stall](../graphics/render-benchmarking.md#driver-stall) does:
+[driver stall](../graphics/render-benchmarking.md#physical-window-transition-control) does:
 keys arrive within 1 ms where the shared thread took up to 11 ms. The
-[ownership move](../graphics/render-benchmarking.md#across-the-ownership-move)
-and [renderer recovery](../graphics/render-benchmarking.md#across-renderer-recovery)
+[ownership move](../graphics/render-benchmarking.md#rules-learned)
+and [renderer recovery](../graphics/render-benchmarking.md#rules-learned)
 cost nothing measured. Resize, drag and a matched rerun of the key and
 commit workloads were not measured across recovery.
 
@@ -416,7 +416,7 @@ starts at commit. Never add quantiles to estimate a response.
 | Unloaded | 0.121 / 0.258 | 10.348 / 15.505 | 5.983 / 14.766 | 0 |
 | Under pressure | 0.391 / 0.734 | 10.861 / 31.327 | 4.735 / 13.802 | 0 |
 
-The earlier [cutover](../graphics/render-benchmarking.md#integrated-swift-virtual-kms-diagnostic)
+The earlier [cutover](../graphics/render-benchmarking.md#wayland-session-delivery)
 pressure p99 was 0.749 ms for input and 18.50 ms for presentation.
 The long presentation tail needs separate investigation even with zero
 missed output targets. The runs have different scheduling and background
@@ -491,7 +491,7 @@ Run DesktopSchedulingTests for CPU lists, nested quotas and short margins.
 In WaylandServerTests interrupt a round after each source and insert a
 new client. Hold the first copy on a gate with two workers and one request
 per turn. Require an unrelated presentation before release and the
-dependent jobs in order afterward. Replay the [combined load](../graphics/render-benchmarking.md#desktop-scheduling)
+dependent jobs in order afterward. Replay the [combined load](../graphics/render-benchmarking.md#wayland-session-delivery)
 and correlate Wayland source and round with ready delay, duration and
 wait reason. A continuing runnable source must appear once per completed
 round. Include blocked intervals separately.

@@ -44,7 +44,7 @@ contrast and gamma the measurements call for) and enable FreeType's stem
 darkening if the measurements show stems lighter than macOS's, tuning its
 curve parameters only if its defaults do not match. Correct the backend's
 comment to say what sets them. Repeat the
-[direct and isolated pixel comparisons](native-layout-qualification.md#direct-text-on-large-updates)
+[direct and isolated pixel comparisons](native-layout-qualification.md#fresh-scene-and-glyph-comparisons)
 for each change. A change to smoothing can change which glyphs touch.
 
 Gate: the Phase 1 fixtures match macOS within tolerance at every size,

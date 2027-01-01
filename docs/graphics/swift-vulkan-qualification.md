@@ -262,7 +262,7 @@ beyond allowance. Retain build inputs, hardware, raw observations and
 unresolved cases. Use [native render qualification](native-render-qualification.md)
 for the separate decision to adopt a rendering operation.
 
-A [probe on the compositor device](native-render-qualification.md#native-frames-on-the-compositor-device)
+A [probe on the compositor device](native-render-qualification.md#rules-learned)
 set the direct-call baseline before the generated commands exist.
 Hand-written Swift calls through the resolved function types matched a
 C encoder's arguments and cost 1.1 to 1.3 ns per command through a

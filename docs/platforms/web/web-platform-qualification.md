@@ -104,7 +104,7 @@ With Swift 6.4.4 and Chrome Headless Shell 159.0.8154.59,
 `20261230T152305.743Z-330170429` passed the portable frame comparison,
 returning application (cached), WebGPU rendering and GPU view checks.
 These checks cover linking, frame preparation and browser pixels.
-The [multi-page glyph comparisons](../../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency)
+The [multi-page glyph comparisons](../../frameworks/ui/native-layout-qualification.md#fresh-scene-and-glyph-comparisons)
 ran on native devices. After moving the constructors, the glyph pressure
 and isolated text comparisons passed again on Metal
 (`20261230T152314.221Z-2784841543`) and Vulkan

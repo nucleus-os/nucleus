@@ -55,7 +55,7 @@ application delivery separately when qualifying mixed roots.
 The standalone core and owned tree shared one solver. The
 [consumer checks](native-layout-qualification.md#public-module-boundaries)
 verified all three product selections on both native hosts. Geometry
-matched across hosts and Wasm. The [shaping replay](native-layout-qualification.md#measurement-reuse)
+matched across hosts and Wasm. The [shaping replay](native-layout-qualification.md#replay-and-attribution)
 distinguished intrinsic advances from width-sensitive paragraphs.
 Phase 4 retired both standalone products.
 
@@ -69,7 +69,7 @@ Both storage paths passed all 15 geometry traces and matched fresh
 results and changed sets across 480 seeded edits. Coverage includes
 mixed flex and grid, fractional tracks, percentage dependencies,
 positioning, visibility, overflow and multiline baselines. Both
-missed the [unrounded Taffy targets](native-layout-qualification.md#standalone-swift-comparison).
+missed the [unrounded Taffy targets](native-layout-qualification.md#swift-solver-targets).
 
 ### CPU and GPU experiments
 
@@ -121,9 +121,9 @@ hit targets and shared layer edges across resize and scale changes.
 
 ### Retain layout computations across edits
 
-**Complete.** A connected root owns one [solver tree](native-layout-qualification.md#solver-core).
+**Complete.** A connected root owns one [solver tree](native-layout-qualification.md#layout-engine).
 Stacks, flex, grid and custom containers share its caches and ordered
-frame delivery. The [application cases](native-layout-qualification.md#application-interactions)
+frame delivery. The [application cases](native-layout-qualification.md#application-layout-comparison)
 preserved focus, marked text and selection on Linux and macOS. The
 [Linux runs](native-layout-qualification.md#linux-scorecard) met all 38
 original budgets at both percentiles twice.

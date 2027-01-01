@@ -79,20 +79,20 @@ Shared rendering and presentation are complete within the
 Preserve the [display qualifications](desktop/compositor/compositor-hardware-qualification.md#qualified-display-paths)
 and repeat the affected repair, lifetime and recovery checks as owners change.
 
-1. Follow the [native resize plan](graphics/native-resize-plan.md) on
-   Linux and macOS, including [scene representation](graphics/scene-representation-plan.md).
-   [Incremental accessibility](frameworks/ui/accessibility-architecture.md#scene-publication)
-   passed the [Linux controls](frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
-   and [UIKit checks](platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility).
-   The [Swift structural checks](#native-ui) passed.
-   Review motion and frame cost against the native baseline before
-   moving on.
-2. Start [Hermes and Nitro](#nitroui-sdk) and establish the
+Native layout, resize and presentation performance work is closed. Its
+[layout](frameworks/ui/native-layout-qualification.md) and
+[render](graphics/native-render-qualification.md) qualifications keep the
+maintained checks, the latest figures and the
+[unmeasured cases](frameworks/ui/native-layout-qualification.md#open-and-unmeasured).
+Resume it when an independent application built on the published SDK
+supplies real workloads.
+
+1. Start [Hermes and Nitro](#nitroui-sdk) and establish the
    [Swift interaction reference](#native-application-foundations).
    Compare the same editable list in Swift and React on macOS and Linux.
    Prove native ownership, failure handling and release performance, then
    verify an independent application on the core SDK through SDK Phase 3.
-3. Extend the [native application frameworks](#native-application-foundations)
+2. Extend the [native application frameworks](#native-application-foundations)
    and [NitroUI](#nitroui-sdk) as their consumers require. Prove the Swift
    document model in an external editor and full NitroUI embedding in SDK
    Phase 4. After that sample, [Web delivery](#nitroui-on-the-web) and
@@ -146,7 +146,7 @@ verification below.
    the [baseline and boundary checks](desktop/desktop-handoff-qualification.md)
    and the [memory safety rules](architecture/bitmeadow-runtime-architecture.md#memory-safety-at-external-boundaries)
    when introducing owners.
-5. [Compositor client isolation](graphics/render-benchmarking.md#client-isolation-and-frame-timing)
+5. [Compositor client isolation](graphics/render-benchmarking.md#wayland-session-delivery)
    is complete. Preserve [bounded file jobs and Xwayland delivery](desktop/wayland/swift-wayland-architecture.md#limits-and-scheduling).
 6. Competing work is scheduled fairly. Preserve the
    [service budgets](desktop/desktop-handoff-qualification.md#service-budgets)
@@ -446,8 +446,8 @@ comparison.
 NucleusUI owns the [layout model](frameworks/ui/bitmeadow-ui-api-contract.md#layout-model)
 and the [publication contract](frameworks/ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion).
 Keep the [layout comparisons](frameworks/ui/native-layout-qualification.md#layout-performance)
-as regression controls. The [Linux comparison](graphics/render-benchmarking.md#batch-acceptance)
-covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-pixels)
+as regression controls. The [Linux comparison](graphics/render-benchmarking.md#publication-and-scene-benchmarks)
+covers edits through render-model acceptance. The [Vulkan and Metal checks](graphics/render-benchmarking.md#publication-and-scene-benchmarks)
 compare offscreen output with a fresh scene.
 
 The [Swift display checks](frameworks/ui/native-layout-qualification.md#retained-frame-results)
@@ -456,23 +456,15 @@ Linux and macOS. The [quiet output](graphics/native-render-qualification.md#outp
 consumed no repaint deadlines. This completes the structural checks in
 [NitroUI platform Phase 1](frameworks/nitro-ui/nitro-ui-platform-plan.md#phase-1--lay-out-nucleusui-in-swift).
 
-The frame cost investigation retained the [publication changes](frameworks/ui/native-layout-qualification.md#publishing-accepted-changes),
-[offscreen plan retention](frameworks/ui/native-layout-qualification.md#retaining-plans-across-output-edges)
-and [paint selection](frameworks/ui/native-layout-qualification.md#counting-visible-and-omitted-paints).
-The ordinary table showed less compilation work. Its overall latency
-improvement remains unproved. Keep it as a control in the resize review.
-
-**Next on Linux and macOS.** [Intermediate delivery](frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up)
-passed the dense resize check. Resolve remaining Studio frame cost,
-use the [Linux main turn measurements](frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
-and repeat the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
-before starting NitroUI platform Phase 2.
-Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
-to interpret [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).
-Keep the [idle backlog](frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
-independent of [window transitions](graphics/application-render-qualification.md#mac-window-transitions).
-Keep [memory bandwidth](frameworks/ui/native-layout-qualification.md#final-surface-traffic)
-and modest hardware outside claims until measured. Reuse these controls
+The resize, text reflow and frame cost work is closed. A resize moves
+text whose line holds and lays out only text whose breaks change. A
+moving Mac window [presents each size with its transaction](architecture/bitmeadow-runtime-architecture.md#presentation-clocks).
+The [results](frameworks/ui/native-layout-qualification.md#resize-and-fullscreen),
+[rules](frameworks/ui/native-layout-qualification.md#rules-learned)
+and [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
+record where it stands. Keep the [unmeasured cases](frameworks/ui/native-layout-qualification.md#open-and-unmeasured)
+outside claims: attended 120 Hz checks, memory, energy, idle and modest
+hardware. Reuse the [maintained checks](frameworks/ui/native-layout-qualification.md#maintained-checks)
 in [native layout Phase 5](frameworks/ui/native-layout-plan.md#phase-5--bind-nitroui-to-the-same-views).
 
 ### Native application foundations
@@ -519,8 +511,7 @@ ownership cases before comparing renderer behavior and the staged
 consumer before verifying published packages.
 
 1. [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
-   Phase 1 uses the [native UI](#native-ui) results. Review native
-   resize and frame cost before starting Phase 2. In Phase 2, complete
+   Phase 1 uses the [native UI](#native-ui) results. In Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
    `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and

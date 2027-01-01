@@ -605,7 +605,7 @@ and placement callbacks for unchanged subtrees with the same offer.
 For an anchor relative to a parent, measure the child and use the
 remaining space along each axis to choose its origin. For alignment
 across independent rows, resolve a shared value at their common parent.
-See the [shell trials](native-layout-qualification.md#shell-layout-trials).
+See the [shell trials](native-layout-qualification.md#application-layout-comparison).
 
 ## Responder, focus, pointer, and keyboard behavior
 

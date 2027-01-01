@@ -41,7 +41,7 @@ separately.
 
 The [retained host](../../../frameworks/ui/Sources/NucleusUI/ViewLayout.swift)
 passed the [ownership tests](../../../frameworks/ui/Tests/UITests/RetainedLayoutTests.swift)
-with root-owned solver state. Repeat the [lifetime cases](../ui/native-layout-qualification.md#view-construction-and-retirement-on-linux)
+with root-owned solver state. Repeat the [lifetime cases](../ui/native-layout-qualification.md#replay-and-attribution)
 when binding the provider. Exercise mixed slots, reentrant edits and
 destruction during measurement. Bind foreign
 handles to checked view identities. Keep storage slots and indices

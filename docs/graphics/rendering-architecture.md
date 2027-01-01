@@ -435,7 +435,7 @@ subpixel masks and to whole pixels otherwise. Derive the slot bounds
 and cache phase from the same rounded coordinate. Rounding across a
 pixel boundary moves the slot with it. Keep the exact vertical phase
 and draw using the original shaped positions. Recheck the
-[scale comparisons](../frameworks/ui/native-layout-qualification.md#glyph-identity-across-display-scales)
+[scale comparisons](../frameworks/ui/native-layout-qualification.md#fresh-scene-and-glyph-comparisons)
 when changing raster settings or Skia's mask rounding.
 Store premultiplied color so a hit preserves the painter's
 edge coverage. On first use, a CPU raster gives conservative ink spans
@@ -474,7 +474,7 @@ page. Batch by page in paint order. Fall back to ordinary painting when
 no page can take the run. If all three fill, retire the least recently
 used after recording. Discard pages written by an aborted recording.
 Eviction drops only the dependent placements. The image ledger accounts
-for old pages until their last readers finish. See the [residency checks](../frameworks/ui/native-layout-qualification.md#scene-compilation-and-glyph-residency).
+for old pages until their last readers finish. See the [residency checks](../frameworks/ui/native-layout-qualification.md#fresh-scene-and-glyph-comparisons).
 
 ### Pixel contract
 

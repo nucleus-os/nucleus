@@ -631,7 +631,7 @@ were 0.880 and 0.619. With test access held constant, the mixed inbox
 edit fell from 255 to 168 µs on Linux and 303 to 193 µs on the Mac
 between Release and Cross. Narrowing a wrapping view went from 93 to
 97 µs on Linux and 113 to 107 µs on the Mac. Keep this comparison
-separate from the [cross-engine fixtures](../frameworks/ui/native-layout-qualification.md#standalone-swift-comparison).
+separate from the [cross-engine fixtures](../frameworks/ui/native-layout-qualification.md#workloads-and-timing).
 
 Run the [native headless workloads](../architecture/system-architecture-qualification.md#native-release-comparison)
 in a fresh process per build in forward and reverse order. Each launch
@@ -910,7 +910,7 @@ The optimizer's remark for each "No" is that the definition is not visible.
 Swift 6.4.4 writes a `package` body into the module only under package
 optimization. `public` is reserved for the public frameworks, so declare a
 hot generic type's user beside the type when its records allow it. A profile
-[found such a type](../frameworks/ui/native-layout-qualification.md#composer-and-scroll-damage).
+[found such a type](../frameworks/ui/native-layout-qualification.md#mac-core-placement).
 
 #### What qualified it
 
@@ -1712,7 +1712,7 @@ the frame, and the idle-window case both alone and beside other clients.
 Confirm that a failed client releases its seat for the next run. Keep
 the renderer's warm-up per context. Sharing mutable devices across loss
 and teardown tests would change their contract. The effect on physical
-[window motion](../graphics/render-benchmarking.md#window-motion-cadence)
+[window motion](../graphics/render-benchmarking.md#display-work)
 and the cost of repeated device creation on that display remain unmeasured.
 
 ### Local edits and the compiler's own reuse
@@ -1969,7 +1969,7 @@ passed. The drawing and text bridges still share one Skia link image.
 Collider checks them as one backend domain. Text shaping depends on
 typography and its backend without a UI exception.
 
-A walk edit reaches the packaged planner, native renderer, [scene benchmark](../graphics/render-benchmarking.md#incremental-scene-compilation)
+A walk edit reaches the packaged planner, native renderer, [scene benchmark](../graphics/render-benchmarking.md#publication-and-scene-benchmarks)
 and frame comparison. A portable metrics edit reaches text layout and the
 comparison without rebuilding the walk. An edit to frame execution
 reaches the native renderer and its hosts, and leaves the browser and
@@ -1978,7 +1978,7 @@ both the comparison and Android reusable. A DMA-BUF layout edit reaches
 Wayland validation and Linux Vulkan while Android, Metal and the browser
 remain reusable.
 
-While [native Metal composition](../graphics/native-render-qualification.md#painted-frames-on-metal)
+While [native Metal composition](../graphics/native-render-qualification.md#renderer-lanes)
 is under test, a `CompositionMetal` edit reaches `CompositionMetalTests`,
 `RendererMetalTests` and `MacPresentationTests` on the Apple GPU. A
 `PaintingMetal` edit reaches only the last two. Both leave the production
@@ -2305,7 +2305,7 @@ metadata lookup, and the range iterator allocated once per encoded
 command. The Linux motion fixture spent more than 90 ms scanning a
 single capture. Running those suites with `-O` restored the allocation
 contract and frame sampling. Check motion geometry and submission in
-the tests and measure [cadence](../graphics/render-benchmarking.md#window-motion-cadence)
+the tests and measure [cadence](../graphics/render-benchmarking.md#display-work)
 separately.
 
 ## Hosted job selection

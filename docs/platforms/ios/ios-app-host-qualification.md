@@ -810,7 +810,7 @@ render loop startup in `20261231T054823.607Z-382215355` still gave 13
 misses in 7,200 edits and 6.23 ms p99 callback to submit. That build
 did not check the resulting class. Use the comparison's pthread API
 once on the dedicated iOS thread after GPU initialization. Leave
-[Mac priority](../../frameworks/ui/native-layout-qualification.md#mac-launch-context)
+[Mac priority](../../frameworks/ui/native-layout-qualification.md#mac-core-placement)
 unchanged. No frame-by-frame switching or pacing changes.
 
 Build `20261231T054956.941Z-189158310` sampled User Interactive (33)
@@ -995,7 +995,7 @@ Repeat [Mac demand and transition tests](../../graphics/application-render-quali
 on the notched 60 Hz and external 120 Hz configurations. Include ordinary
 fullscreen, immersive reversal, hidden windows, idle resume and scrolling.
 Preserve zero unrelated submissions and one drawable owner. Carry the
-[exit flash observation](../../graphics/application-render-qualification.md#coverage-beside-the-camera)
+[exit flash observation](../../graphics/application-render-qualification.md#open-and-unmeasured)
 as an attended check. Repeat Linux UI, application lifetime and Android
 returning-launch checks for portable changes. Compare existing workloads
 before attributing any timing change to the extraction.

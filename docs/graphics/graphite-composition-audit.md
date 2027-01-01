@@ -158,6 +158,6 @@ physical speedup.
 Repeat the affected source walk on a pin, bridge, backend capability
 or allocation change. Revisit the paint split if changing text forces
 per-view targets or a return to Graphite. Revisit the encoder strategy
-when the [native comparison](native-render-qualification.md#native-composition-before-effects)
+when the [native comparison](native-render-qualification.md#adoption-record)
 locates a cost in binding, memory traffic, compilation or submission.
 Retire this audit once the adoption record owns the decisions.

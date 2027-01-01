@@ -265,7 +265,7 @@ timeline semaphore, by opaque NT handles that only the driver that made them
 can read. The window waits on the GPU for the value that finishes an image, and
 gives the image back once its own work with it is done, as on Linux.
 The window imports the timeline once and not with each image, because
-[Wine can stall while it destroys one](native-render-qualification.md#windows-semaphore-destruction-under-wine).
+[Wine can stall while it destroys one](native-render-qualification.md#windows-runtime-experiments).
 A lost device is replaced alone: the view reports the loss, and a new window
 device makes it prepare again.
 

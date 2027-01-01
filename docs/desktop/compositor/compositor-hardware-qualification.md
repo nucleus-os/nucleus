@@ -96,7 +96,7 @@ Userspace and GSP were 620.85.02. The RTX 4090 at 01:00.0 rendered and
 drove HDMI-A-2 at fixed 3840 × 2160, 120 Hz on automatic clocks with
 desktop applications open. The boot logged two HDMI FRL training
 warnings before the session. They did not recur through the
-[window timing and independent client runs](../../graphics/render-benchmarking.md#window-timing-after-driver-replacement).
+[window timing and independent client runs](../../graphics/render-benchmarking.md#window-frame-timing).
 In `20261229T034634.807Z-1946584300` the stationary output added no
 presentations in ten seconds. Six isolated cursor positions repeated
 three distinct checksums without composition. This earlier pair left
@@ -104,7 +104,7 @@ independent motion during a timed flip and physical rollback unmeasured.
 
 Driver [`56e32e3`](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
 (`620.85.02.nucleus29`) orders a single fixed, observed flip before
-the [vblank registration it queues](../../graphics/native-render-qualification.md#vblank-registration-after-idle).
+the [vblank registration it queues](../../graphics/native-render-qualification.md#nvidia-display-baseline).
 Two isolated builds on 7.3.0-15-generic produced identical source archives
 and modules. All six C checks and the temporary-root rehearsal passed
 with 108 modeset and 300 DRM imports. The loaded IDs matched after
@@ -164,7 +164,7 @@ together using `ktime_get_snapshot_id`. It applies the current offset
 to the NVKMS first-active-line timestamp. Before the first interrupt it
 uses monotonic software completion with sequence zero and leaves the
 retrace timestamp untouched. Confirm these paths separately against the
-[clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay).
+[clock replay](../../graphics/native-render-qualification.md#nvidia-display-baseline).
 Check the inspector for `uncounted estimate` and no target error on
 startup samples. Neither the conversion nor the property fixes a stale
 frame association or proves continuity across idle.
@@ -182,7 +182,7 @@ Three details of 620.85.02 constrain the next physical experiments.
   five seconds at every refresh rate.
 - The [GPU clock calibration](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-evo.c#L8847-L8923)
   takes one sample per update and stops rescheduling when raster
-  callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#rate-aware-raster-conversion)
+  callbacks cease. Qualify the [rate-aware conversion](../../graphics/native-render-qualification.md#nvidia-display-baseline)
   across clock epochs. Check calibration age and uncertainty after idle
   before converting an earliest presentation time to a GPU threshold.
   Verify rate, drift, sample interval and projection limits with the
@@ -229,7 +229,7 @@ from Nucleus. Preserve a bootable stock recovery entry. Verify the booted
 artifacts and exercise rollback before relying on the patched system.
 Repeat affected checks after a kernel, driver or patch change.
 
-1. Verify the [clock and frame association](../../graphics/native-render-qualification.md#vblank-clock-replay)
+1. Verify the [clock and frame association](../../graphics/native-render-qualification.md#nvidia-display-baseline)
    against independent observations. Express display times in
    `CLOCK_MONOTONIC`. Keep the first completion before interrupts usable
    for ownership without fabricating a hardware sample. A retrace belongs
@@ -252,7 +252,7 @@ Repeat affected checks after a kernel, driver or patch change.
 Ordinary completion opens the commit slot. A matched observation
 identifies the image and its first active scan. The last reader and
 applicable fences determine storage reuse. Qualify these requirements
-per capability. The [fixed-primary implementation](../../graphics/native-render-qualification.md#candidate-5-compositor-integration)
+per capability. The [fixed-primary implementation](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 has limited mode coverage. Keep unsupported fields, including a physical
 count across idle, unknown.
 
@@ -392,11 +392,11 @@ Keep timing thresholds and independent cursor motion separate.
 
 Exercise opposite-slot overlap, reuse, rejection, detach and modeset.
 Keep observations independent of buffer release. The instrumented
-[primary comparison](../../graphics/native-render-qualification.md#independent-image-events)
+[primary comparison](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 matched every observed start. Preserve the two incomplete outcomes
 at detach and check delayed raster callbacks separately.
 
-**Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#vblank-clock-replay)
+**Observed on 620.73.04.** In the [clock replay](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 325 of 334 flips matched a kernel retrace. After clock conversion, 24 of
 those retraces preceded recorded acceptance and ten even preceded latch.
 Eight gaps of 0.308–3.241 seconds advanced the count by one each. Replay
@@ -416,9 +416,9 @@ Build, sign, check compatibility and roll back the pair together.
 Verify the loaded pair and recovery path before testing it. Record any
 dependency on firmware behavior outside the open source.
 
-The [slot comparison](../../graphics/native-render-qualification.md#notifier-capture)
+The [slot comparison](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 requires following a slot across an opposite arm. Check the reported
-retrace and its successor against [independent checksum evidence](../../graphics/native-render-qualification.md#live-checksum-bounds)
+retrace and its successor against [independent checksum evidence](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 even when the timestamp passes validation. A single held checksum
 identifies content but the query changes display state. Use continuous
 capture for transitions. Test other plane combinations,
@@ -457,7 +457,7 @@ as two proven retraces.
 
 ### Retrace continuity and idle power
 
-The [idle controls](../../graphics/native-render-qualification.md#retrace-continuity-across-idle)
+The [idle controls](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 show that background clients can keep vblank service active after the
 compositor leaves. NVIDIA's [counter query](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia/src/kernel/gpu/disp/disp_common_kern_ctrl_minimal.c#L352-L457)
 renews a 300-callback budget. The [NVKMS software count](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/src/nvidia-modeset/src/nvkms-modeset.c#L2008-L2026)
@@ -525,7 +525,7 @@ intervals had no misses in 152 scored frames, with nine unscored.
 Six render fences signaled past deadline outside the measured transitions.
 Keep that separate from the display's completion and presentation checks.
 
-On the [physical marker run](../../graphics/native-render-qualification.md#candidate-4-wayland-deadlines-and-cursor-contention),
+On the [physical marker run](../../graphics/native-render-qualification.md#nvidia-display-baseline),
 alternate explicit Wayland deadlines and untimed controls. Replace one
 timed update before submission and require discard of its feedback.
 During pointer motion, compare a position-only nonblocking cursor commit
@@ -542,13 +542,13 @@ change, a second primary and a request for an event remain serialized.
 Use continuous checksums with reference positions to distinguish the
 old primary with the new pointer from the new primary with the new
 pointer. An accepted ioctl alone cannot establish independent movement.
-The [Candidate 5 run](../../graphics/native-render-qualification.md#candidate-5-independent-cursor-motion)
+The [Candidate 5 run](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 confirmed eight independent changes. For the paired negative controls
 change position again and add one disqualifying property per request.
 Require test-only success and real nonblocking refusal before the
 pending flip's acknowledgment.
 
-For the [integrated path](../../graphics/native-render-qualification.md#candidate-5-compositor-integration),
+For the [integrated path](../../graphics/native-render-qualification.md#nvidia-display-baseline),
 record both loaded build IDs and check the scanout PCI device (10de:2684).
 Limit handoff to one active fixed progressive 3840 × 2160 output with
 4400 × 2250 totals and 1188000 kHz pixel clock. Require a drawn
@@ -631,7 +631,7 @@ and a later untimed request has no threshold. Verify the requested
 threshold against hardware start and the image checksum. Keep the
 scheduler's ordinary target independent of this explicit constraint.
 
-For a [production-path check](../../graphics/native-render-qualification.md#candidate-4-atomic-timestamp-requests),
+For a [production-path check](../../graphics/native-render-qualification.md#nvidia-display-baseline),
 use a qualification build of the [held marker fixture](../../../integration-tests/session/Tests/SessionIntegrationTests/SeatTests.swift)
 with the static shell and adaptive sync off. Supply the binding's most
 recent settled raster to the test.
@@ -674,12 +674,12 @@ an inactive head can select a modeset. Reject a timed request that
 selects a modeset before conversion. Start with a
 single active fixed-refresh primary on the flip path. Exercise test-only
 and real requests, then confirm a subsequent untimed flip clears the
-threshold. The [cursor channel](../../graphics/native-render-qualification.md#continuous-cursor-checksums)
+threshold. The [cursor channel](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 needs separate observations even when an atomic request includes both.
-The [bounded primary experiment](../../graphics/native-render-qualification.md#cursor-stores-and-primary-thresholds)
+The [bounded primary experiment](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 matched the first eligible refresh on one fixed-mode flip. All six
 successors cleared the timer. Require untimed references on both sides
-of each [threshold sweep](../../graphics/native-render-qualification.md#primary-threshold-sweep)
+of each [threshold sweep](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 and independent readiness evidence before
 introducing a compositor target API.
 
@@ -742,7 +742,7 @@ The optimized renderer and GPU/DRM run
 `20261229T053900.537Z-3037538764` passed 399 tests, including import
 refusal and cleanup, video readback, plane decoding, device replacement
 and Linux client delivery. A virtual device proves ordering and pixels.
-Use the [physical trials](../../graphics/render-benchmarking.md#window-timing-after-driver-replacement)
+Use the [physical trials](../../graphics/render-benchmarking.md#window-frame-timing)
 for window timing.
 
 Requalify each new production pair. Leave physical unplug and reconnect,
@@ -793,7 +793,7 @@ acceptance was submission 6 in the process terminated by the recovery
 test. Keep it unresolved. Fifteen stock and fourteen enhanced CRC queries
 logged errors. Both runs had successful reads for every comparison.
 No new overlapping mapping errors, driver assertions or Xids appeared.
-See [window timing](../../graphics/render-benchmarking.md#stock-nvidia-completion-and-window-timing)
+See [window timing](../../graphics/render-benchmarking.md#window-frame-timing)
 for the separate application workload and click endpoints.
 
 After restoring .29 on the same kernel, both running IDs again matched
@@ -850,7 +850,7 @@ max bpc as an applied limit. Verify actual wire depth independently.
 The December 17 virtual KMS controls establish composed presentation
 and buffer retirement. Keep the following physical evidence open.
 Use hardware with qualified client scanout for promotion under a volume
-change, subtitle and floating video. The [resident drag](../../graphics/render-benchmarking.md#resident-window-drag)
+change, subtitle and floating video. The [resident drag](../../graphics/render-benchmarking.md#physical-window-transition-control)
 measured the first composed flips after idle on one output. Match the
 first visible movement to input. Measure a same-device and forced split
 pair, active link depth and idle power.
@@ -1277,7 +1277,7 @@ plane off. The seat lane now reads every color property of every plane and
 CRTC after a session ends, after its compositor is killed twice, and during a
 switch with Ctrl+Alt+F-keys. All were neutral.
 
-The [December 25 resize run](../../graphics/native-render-qualification.md#resize-and-turnover-with-vblank-enabled)
+The [December 25 resize run](../../graphics/native-render-qualification.md#nvidia-display-baseline)
 left Niri visibly dark after a logged complete shutdown. On return, all
 12 planes and four CRTCs reported neutral NVIDIA color properties with
 the plane pipeline capability both off and on. The active CRTC had a
@@ -1583,7 +1583,7 @@ the physical output and saw solid gray windows with no flicker.
 These timings predate automatic clocks. The [December 20 run](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks)
 missed 179 and 274 of 500 on the same output. The sweep now takes 1,000
 commits from each of three clients: one repaints the whole image, one
-repaints 64 rows and one [shares images the GPU drew](../../graphics/native-render-qualification.md#changed-rows-and-images-the-gpu-drew).
+repaints 64 rows and one [shares images the GPU drew](../../graphics/native-render-qualification.md#sustained-full-image-commits-on-automatic-clocks).
 
 | Elapsed time in ms | Median | p95 | p99 |
 |---|---:|---:|---:|
@@ -1606,7 +1606,7 @@ host and display waits and do not isolate GPU execution.
 
 ## Display composition scenarios
 
-Apply the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths)
+Apply the [display measurements](../../graphics/render-benchmarking.md#display-work)
 to the following cases. Use numbered, independently changing patterns
 for every contributor. Check the scene before output conversion and
 the displayed result separately. Where available, use DRM writeback
@@ -1947,7 +1947,7 @@ owns the rules. Repeat these checks on each new presentation path.
   [`DmabufImportTests`](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/DmabufImportTests.swift)
   cover disconnect and failed imports. A popup over a fullscreen window
   [changes no feedback](../../../desktop/compositor/Tests/CompositorWaylandRuntimeTests/FrameCallbackVisibilityTests.swift).
-  The [matched run](../../graphics/render-benchmarking.md#client-imports)
+  The [matched run](../../graphics/render-benchmarking.md#current-results)
   recorded the cost.
 - **Failed context and lost device.** [`RendererRecoveryTests`](../../../desktop/compositor/Tests/CompositorRendererLinuxTests/RendererRecoveryTests.swift)
   fail the context three times and lose the device three times, beside an
@@ -2155,7 +2155,7 @@ considering that optimization.
 `CursorMotionTests` in the seat lane moves the pointer a thousand times a
 second and reports compositor feedback. On the NVIDIA observation path
 cursor-only feedback dates receipt. Run `isolatedCursorFeedback` with
-tracing to [check position identity and commits per refresh](../../graphics/native-render-qualification.md#fixed-refresh-cursor-feedback).
+tracing to [check position identity and commits per refresh](../../graphics/native-render-qualification.md#physical-display-lanes).
 Measure the actual transition independently before reporting visibility.
 
 ### Cursor motion on 2026-12-21
@@ -2216,7 +2216,7 @@ the actual revision and hardware before making product claims.
   1.5× scale. The renderer stayed on the 4070 Ti. Its session logged one
   libinput dispatch delay in the preceding 38 hours and nine delays of
   22–62 ms in the first eight minutes after the move. Warnings began five
-  seconds after hotplug and recurred after the [vkms runs](../../graphics/native-render-qualification.md#moving-the-physical-output)
+  seconds after hotplug and recurred after the [vkms runs](../../graphics/native-render-qualification.md#rules-learned)
   ended. Logging was rate limited. These warnings measure how late the
   compositor processed input. End-to-end latency requires a display trace.
 

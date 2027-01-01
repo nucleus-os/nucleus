@@ -956,7 +956,7 @@ cross-module optimization flag. The probe omits optional telemetry.
 Retain the cost check when changing the walk. Array capacity measures
 retained storage and gives no count of transient heap allocations.
 
-Repeat the [frame copy benchmark](../graphics/render-benchmarking.md#frame-copies-and-live-scheduling)
+Repeat the [frame copy benchmark](../graphics/render-benchmarking.md#display-work)
 on the RTX 4090.
 After three warmups the test times five full repaints followed by five
 with a BGRA copy. Measure the host call to `renderWithScanout`. Waiting

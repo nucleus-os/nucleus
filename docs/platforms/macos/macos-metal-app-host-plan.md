@@ -43,7 +43,7 @@ SDK.
   retained layer tree, computes damage, and plans frames. Mapping every Nucleus
   layer to a `CALayer` would duplicate that compositor. `CALayer` children
   appear only for externally produced content such as video `IOSurface`s.
-  [Rotating window surfaces](../../frameworks/ui/native-layout-qualification.md#reusing-window-surfaces)
+  [Rotating window surfaces](../../frameworks/ui/native-layout-qualification.md#where-a-backlogged-scroll-waits)
   saved composition work but lost the drawable's presentation evidence.
   Keep the shared Dual Kawase material on Metal.
 - **Skia shaping with the CoreText font host.** SkParagraph, HarfBuzz, and ICU
@@ -215,8 +215,8 @@ test on the Skia text stack.
     During custom fullscreen animation AppKit drives intermediate
     geometry on the original window. The [handoff](../../architecture/bitmeadow-runtime-architecture.md#presentation-clocks)
     keeps acquisition exclusive and overlaps layout with recording.
-    Check both [ordinary motion](../../graphics/application-render-qualification.md#interruptions-and-live-resize)
-    and [large layouts](../../graphics/application-render-qualification.md#fullscreen-with-a-large-layout).
+    Check both [ordinary motion](../../graphics/application-render-qualification.md#mac-window-transitions)
+    and [large layouts](../../graphics/application-render-qualification.md#mac-window-transitions).
 - **Roles.**
   - `ScenePresentationRequest.role` maps to `NSWindow` for ordinary windows.
   - Roles with no macOS equivalent map to `NSPanel`.
@@ -224,7 +224,7 @@ test on the Skia text stack.
   - Only an automatic application window offers immersive presentation.
     Entry requires a visible, active key window outside a fullscreen
     transition. The host admits one owner at a time. Repeat the
-    [coverage checks](../../graphics/application-render-qualification.md#coverage-beside-the-camera)
+    [coverage checks](../../graphics/application-render-qualification.md#mac-window-transitions)
     when changing system controls, screen geometry or exit handling.
 - **Pointer and scroll input.** `NSEvent` pointer events translate into
   NucleusUI events. Scroll events forward their phase and momentum phase, so

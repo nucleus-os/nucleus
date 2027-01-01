@@ -192,7 +192,7 @@ and [native layout Phase 1](../ui/native-layout-plan.md) established
 the source pin, generated bindings and layout controls. Native layout
 Phase 2 verified the solver and the owned tree as independent products
 of one package. Native layout Phase 3 implemented flex, grid and positioning
-and [measured both storage paths](../ui/native-layout-qualification.md#standalone-swift-comparison).
+and [measured both storage paths](../ui/native-layout-qualification.md#swift-solver-targets).
 Native layout Phase 4 moved NucleusUI, the shell and SDK consumers to
 styled views and retired the standalone layout products.
 [Native integration Phase 1](nitro-ui-native-integration-plan.md)

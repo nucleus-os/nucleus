@@ -1428,8 +1428,8 @@ redraw shares this lowering.
 For a partial repair of a retained output, the planner can split off
 unchanged bottom draws. Keep an image of them only where it spares the
 frame at least a million drawn pixels beyond the copy it is read with,
-which is what [adding to it costs](../graphics/render-benchmarking.md#drag-over-a-retained-stack).
-Each step of a filter [counts as a million more](../graphics/render-benchmarking.md#still-glass-under-a-moving-title-bar),
+which is what [adding to it costs](../graphics/render-benchmarking.md#rules-learned).
+Each step of a filter [counts as a million more](../graphics/render-benchmarking.md#rules-learned),
 but only a filter that every such frame repeats: a clear blur, or a material
 whose samples a later one overwrites.
 Stop at the first changed appearance or unsupported source. Fills, styles,
@@ -2505,7 +2505,7 @@ The compositor's contracts to clients:
   a cursor can complete between refreshes. Send zero in both Wayland
   sequence words when the count is unknown. A virtual output that
   counts only submitted flips has no retrace count either.
-  The [physical resize trace](../graphics/native-render-qualification.md#physical-resize-after-sharing-the-backdrop-prefix)
+  The [physical resize trace](../graphics/native-render-qualification.md#nvidia-display-baseline)
   shows why event delivery alone cannot establish refresh phase.
   Match the binding and pending commit before interpreting the timestamp.
   A missing, unconvertible or too early time, or one further ahead than the
@@ -2547,7 +2547,7 @@ one latch. Retain the previous eligible output while its area reaches
 two thirds of the largest. Break initial ties by faster refresh then
 lower output ID. A shown descendant without measured coverage keeps
 its tree's eligible clock or uses the lowest visible ID. At 60 and
-144 Hz this [comparison](../graphics/render-benchmarking.md#choose-a-pacing-output)
+144 Hz this [comparison](../graphics/render-benchmarking.md#display-work)
 keeps a sliver on the faster display from taking over and avoids
 switching back and forth near equal coverage. Scale preference, color,
 damage and retirement remain independent.
@@ -2603,7 +2603,7 @@ Use `SYNC_IOC_SET_DEADLINE` on the sync_file exported by a DMA-BUF or
 a zero-timeout `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE` wait on its syncobj
 acquire point. The kernel's atomic helpers give a plane's in-fence the
 vblank it aims at. Drivers may ignore these hints. Measure the
-[first response after idle](../graphics/render-benchmarking.md#resident-window-drag)
+[first response after idle](../graphics/render-benchmarking.md#physical-window-transition-control)
 separately from sustained work and return to idle.
 
 ## Session and configuration
