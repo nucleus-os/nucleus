@@ -129,6 +129,7 @@ final class InteractionPage {
             guard let self, let surface else { return }
             opens += 1
             for view in controls { view.isHidden = false }
+            open.postAccessibilityAnnouncement("Controls opened")
             surface.beginBack = { [weak self, weak surface] in
                 { [weak self, weak surface] progress, commit in
                     guard let self, let surface else { return }
@@ -288,6 +289,11 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
         _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: i * 16_666_667))
     }
     try frame(1)
+    surface.refreshAccessibility()
+    guard let initial = surface.accessibilityElements as? [UIAccessibilityElement],
+        initial.map(\.accessibilityLabel) == ["Open"],
+        initial.first?.accessibilityFrameInContainerSpace.contains(CGPoint(x: 60, y: 170)) == true
+    else { throw Failure("window obscures initial accessibility target") }
     let finger = NSObject()
     let pencil = NSObject()
     let stroke = scene.uiContext.construct { StrokeView() }
@@ -327,6 +333,11 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
         surface.contact(mouse, phase: phase, tool: .mouse, at: CGPoint(x: 60, y: 170), time: 3)
     }
     guard count == 2 else { throw Failure("mouse press") }
+    surface.refreshAccessibility()
+    guard let revealed = surface.accessibilityElements as? [UIAccessibilityElement],
+        revealed.prefix(4).map(\.accessibilityLabel) == ["Open", "Title", "Password", "Notes"],
+        revealed.first === initial.first
+    else { throw Failure("revealed reading order") }
     func element(_ name: String) throws -> UIAccessibilityElement {
         guard
             let e = (surface.accessibilityElements as? [UIAccessibilityElement])?.first(where: {
@@ -337,14 +348,55 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     }
     let open = try element("Open")
     let title = try element("Title")
+    guard surface.refreshAccessibility() == 0 else { throw Failure("clean element writes") }
     page.field.accessibilityLabel = "Edited title"
-    surface.refreshAccessibility()
-    guard try element("Edited title") === title, try element("Open") === open else {
+    guard surface.refreshAccessibility() == 1, try element("Edited title") === title,
+        try element("Open") === open
+    else {
         throw Failure("accessibility label edit changed identity")
+    }
+    page.field.postAccessibilityAnnouncement("Ready")
+    guard surface.refreshAccessibility() == 0 else {
+        throw Failure("announcement rewrote elements")
     }
     page.field.accessibilityLabel = "Title"
     surface.refreshAccessibility()
     guard try element("Title") === title else { throw Failure("restored accessibility label") }
+    let (group, a, b) = scene.uiContext.construct {
+        let group = View()
+        group.isAccessibilityElement = true
+        let a = Label("First item")
+        let b = Label("Last item")
+        group.addSubview(a)
+        group.addSubview(b)
+        root.addSubview(group)
+        return (group, a, b)
+    }
+    surface.refreshAccessibility()
+    let firstItem = try element("First item")
+    let lastItem = try element("Last item")
+    group.accessibilityLabel = "Named group"
+    surface.refreshAccessibility()
+    let named = try element("Named group")
+    group.accessibilityChildren = [b, a]
+    surface.refreshAccessibility()
+    guard let ordered = surface.accessibilityElements as? [UIAccessibilityElement],
+        ordered.suffix(3).map(\.accessibilityLabel) == ["Named group", "Last item", "First item"],
+        try element("Named group") === named,
+        try element("First item") === firstItem, try element("Last item") === lastItem
+    else { throw Failure("exposure or reading order") }
+    let priorX = firstItem.accessibilityFrameInContainerSpace.origin.x
+    group.frame.x += 5
+    surface.refreshAccessibility()
+    guard firstItem.accessibilityFrameInContainerSpace.origin.x == priorX + 5 else {
+        throw Failure("inherited accessible bounds")
+    }
+    group.accessibilityLabel = nil
+    surface.refreshAccessibility()
+    guard (try? element("Named group")) == nil else { throw Failure("stale group") }
+    group.removeFromSuperview()
+    surface.refreshAccessibility()
+    guard (try? element("First item")) == nil else { throw Failure("stale descendant") }
     guard open.accessibilityActivate(), count == 3 else { throw Failure("accessibility press") }
     let originalScale = scene.uiContext.environment.textScale
     for style in [UIUserInterfaceStyle.light, .dark] {
@@ -470,11 +522,37 @@ func checkInteraction(_ connection: UIKitConnection) async throws {
     surface.updateBack(.began, progress: 0)
     surface.updateBack(.ended, progress: 1)
     guard field.isHidden, surface.beginBack == nil else { throw Failure("back commit") }
-    guard open.accessibilityActivate(), count == 4, connection.window.makeFirstResponder(field)
-    else { throw Failure("reopen") }
+    surface.refreshAccessibility()
+    guard !title.accessibilityActivate(), open.accessibilityActivate(), count == 4 else {
+        throw Failure("hidden action or reopen")
+    }
+    surface.refreshAccessibility()
+    let reopened = try element("Title")
+    for i in 1...2 {
+        guard try element("Notes").accessibilityActivate(),
+            connection.window.firstResponder === area,
+            open.accessibilityActivate(), count == 4 + i, connection.window.firstResponder == nil
+        else { throw Failure("activate Open while editing") }
+        surface.refreshAccessibility()
+        guard try element("Title") === reopened, reopened.accessibilityActivate(),
+            connection.window.firstResponder === field, (input as? UIView)?.isFirstResponder == true
+        else { throw Failure("activate Title after Open") }
+        surface.refreshAccessibility()
+    }
+    let focusButton = scene.uiContext.construct { Button(title: "Focus notes") }
+    focusButton.onPress { [weak connection, weak area] _ in
+        _ = connection?.window.makeFirstResponder(area)
+    }
+    root.addSubview(focusButton)
+    surface.refreshAccessibility()
+    guard try element("Focus notes").accessibilityActivate(),
+        connection.window.firstResponder === area
+    else { throw Failure("button lost requested focus") }
+    focusButton.removeFromSuperview()
+    guard reopened.accessibilityActivate() else { throw Failure("restore editor focus") }
     let prior = input.selectedTextRange
     connection.replaceSurface()
-    guard !open.accessibilityActivate(), count == 4, let prior,
+    guard !open.accessibilityActivate(), !reopened.accessibilityActivate(), count == 6, let prior,
         connection.surface.textInput.text(in: prior) == nil,
         connection.surface.textInput.text(in: r) == nil
     else { throw Failure("retired action or range") }

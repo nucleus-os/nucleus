@@ -100,6 +100,11 @@ public final class AccessibilityTree: ~Sendable {
 
     func post(_ notification: AccessibilityNotification, in window: Window, source: View? = nil) {
         guard window.isVisible, window.windowScene === scene else { return }
+        // A reader observes one final focus per window. Deduplicating by
+        // target alone would report A → B → A as A → B.
+        if notification.kind == .focus {
+            pending.removeAll { $0.window === window && $0.notification.kind == .focus }
+        }
         if pending.count == 64 { pending.removeFirst() }
         pending.append(
             Pending(
@@ -114,7 +119,7 @@ public final class AccessibilityTree: ~Sendable {
         }
     }
 
-    func discardNotifications(in window: Window) {
+    package func discardNotifications(in window: Window) {
         pending.removeAll { $0.window === window }
     }
 

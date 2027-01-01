@@ -4800,12 +4800,11 @@ thread used an efficiency core in 20 frames. In the 14 it spent wholly
 there it took 2.09 ms at the median. The kernel-only run showed no gap.
 The sampled run showed one, unexamined.
 
-**What the trace justifies.** Make [accessibility publication](accessibility-publication-plan.md)
-cost follow the changed nodes. Its share of main-thread samples suggests
-roughly 5 ms per turn. The [retained and live checks](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+**What the trace justified.** Accessibility publication accounted for
+roughly 5 ms per turn by sample share. The [retained and live checks](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
 isolate the shared tree cost and show that clients can read and receive
-signals with zero registry subscriptions. Preserve that behavior. Test
-direct signaling of the render-wake descriptor separately. The main-actor
+signals with zero registry subscriptions. The [follow-up](#incremental-accessibility-on-the-linux-display)
+tested incremental publication and direct signaling separately. The main-actor
 job and its two wakeups cost about 0.2 ms a frame and carry no frame work.
 Leave core placement alone.
 
@@ -4869,6 +4868,10 @@ Run `20270101T032809.947Z-1546724944` passed `mutationToPresentation` and
 each presented 360 steps. Scroll presented 720 after idle. All six
 reported zero missed deadlines and one unchanged frame. Scroll's first
 edit reached estimated presentation in 9.39 ms.
+
+All three launches showed a [three-second NVIDIA flip timeout](../../desktop/compositor/compositor-hardware-qualification.md#timeout-entering-a-test-session-on-2027-01-01-utc)
+during display handoff before the client started. The frame checks
+exclude that interval. Clean session entry remains open.
 
 **Repeat with Perfetto.** Load `test.session-seat.linux-x86_64.pftrace`
 from each directory. Select the final 250 edits preceding the terminal

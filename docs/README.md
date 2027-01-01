@@ -81,8 +81,9 @@ and repeat the affected repair, lifetime and recovery checks as owners change.
 
 1. Follow the [native resize plan](graphics/native-resize-plan.md) on
    Linux and macOS, including [scene representation](graphics/scene-representation-plan.md).
-   [Accessibility publication](frameworks/ui/accessibility-publication-plan.md)
-   passed the Linux controls. UIKit qualification continues independently.
+   [Incremental accessibility](frameworks/ui/accessibility-architecture.md#scene-publication)
+   passed the [Linux controls](frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
+   and [UIKit checks](platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility).
    The [Swift structural checks](#native-ui) passed.
    Review motion and frame cost against the native baseline before
    moving on.

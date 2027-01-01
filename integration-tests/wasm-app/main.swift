@@ -210,7 +210,19 @@ private final class Session {
         let tree = scene.accessibilityTree
         tree.publish()
         let id = field.accessibilityID
-        precondition(tree.snapshot.nodes[id]?.value == "é")
+        let original = tree.snapshot
+        precondition(original.nodes[id]?.value == "é")
+        field.accessibilityLabel = "Edited title"
+        let edit = tree.publish()
+        precondition(
+            edit.inserted.isEmpty && edit.removed.isEmpty && edit.updated.map(\.id) == [id])
+        precondition(edit.updated.first?.label == "Edited title")
+        precondition(original.nodes[id]?.label != "Edited title")
+        field.postAccessibilityAnnouncement("Ready")
+        let speech = tree.publish()
+        precondition(speech.inserted.isEmpty && speech.updated.isEmpty && speech.removed.isEmpty)
+        precondition(speech.notifications.map(\.announcement) == ["Ready"])
+        precondition(tree.publish().isEmpty)
         precondition(tree.perform(.init(target: id, action: .focus)))
         let pasteboard = scene.uiContext.services.pasteboard
         pasteboard.replaceAdapter(UnavailablePasteboardAdapter())

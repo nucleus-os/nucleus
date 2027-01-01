@@ -661,17 +661,19 @@ transfer currently accepts one item and up to 8 MiB of incoming data.
 ## Accessibility publication
 
 Accessible objects have stable context-scoped identities independent of render
-layer identity. `AccessibilityTree` incrementally snapshots semantic nodes,
-reuses clean cached subtrees, diffs insertion/update/removal, and drains
-explicit notifications. Frames are exported in scene coordinates. Virtualized
+layer identity. `AccessibilityTree` updates affected semantic records,
+publishes ordered roots and a delta, and drains explicit notifications.
+An unchanged publication preserves its revision. An announcement alone
+advances it once. A snapshot stays stable across subsequent publications.
+Frames are exported in scene coordinates. Virtualized
 collections can expose offscreen virtual elements without materializing their
 views.
 
 Published actions belong to one attachment of the owning view, including
 actions on its virtual children. Removal invalidates them immediately.
-Reattachment requires a fresh publication. Disconnect releases handlers
-and cached subtrees while retaining the last snapshot for the final
-removal diff.
+Reattachment requires a fresh publication. Disconnect releases handlers,
+collection routes and local membership while retaining the last snapshot
+for the final removal diff.
 
 Platform bridges translate the neutral snapshot and action vocabulary.
 The Linux application host and shell each install the

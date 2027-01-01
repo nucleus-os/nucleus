@@ -39,7 +39,18 @@ final class SceneElement: UIAccessibilityElement {
         return scene.accessibilityTree.perform(.init(target: id, action: action))
     }
     override func accessibilityActivate() -> Bool {
-        performAction(.press) || performAction(.focus) || performAction(.select)
+        // Exploration leaves the editor alone. A successful press outside
+        // it ends editing just like a tap, unless the action moved focus.
+        let previous = surface?.editor.client
+        if performAction(.press) {
+            if let previous, let window = surface?.connection?.window,
+                window.firstResponder === previous, (previous as? View)?.accessibilityID != id
+            {
+                _ = window.makeFirstResponder(nil)
+            }
+            return true
+        }
+        return performAction(.focus) || performAction(.select)
     }
     override func accessibilityIncrement() { _ = performAction(.increment) }
     override func accessibilityDecrement() { _ = performAction(.decrement) }
@@ -47,38 +58,70 @@ final class SceneElement: UIAccessibilityElement {
 }
 
 extension SceneSurface {
-    package func refreshAccessibility() {
+    /// The number of native elements written by this publication.
+    @discardableResult
+    package func refreshAccessibility() -> Int {
         // UIKit's process accessibility state and notifications are main-actor only.
-        let speaking = unsafe UIAccessibility.isVoiceOverRunning
-        guard accessibilityRequested || speaking,
-            let tree = connection?.scene.accessibilityTree
-        else { return }
-        let changes = tree.publish()
-        guard !changes.isEmpty || orderedElements == nil else { return }
-        let snapshot = tree.snapshot
-        var live: [AccessibilityID: SceneElement] = [:]
-        var order: [SceneElement] = []
-        func visit(_ id: AccessibilityID) {
-            guard let node = snapshot.nodes[id], node.state.contains(.visible) else { return }
-            if ![.window, .application, .group].contains(node.role) || node.label != nil
-                || !node.actions.isEmpty
-            {
-                let element = elements[id] ?? SceneElement(id, surface: self)
-                element.update(node)
-                order.append(element)
-                live[id] = element
-            }
-            for child in node.childIDs { visit(child) }
+        guard let connection else { return 0 }
+        let tree = connection.scene.accessibilityTree
+        let speaking =
+            unsafe UIAccessibility.isVoiceOverRunning && connection.scene.activationState == .active
+        guard accessibilityRequested || speaking else {
+            tree.discardNotifications(in: connection.window)
+            return 0
         }
-        for root in snapshot.rootIDs { visit(root) }
-        elements = live
-        orderedElements = order
-        guard speaking else { return }
+        let changes = tree.publish()
+        var writes = 0
+        var reorder =
+            orderedElements == nil || changes.rootIDs != accessibilityRoots
+            || !changes.removed.isEmpty || !changes.inserted.isEmpty
+            || changes.notifications.contains { $0.kind == .structure }
+        func exposed(_ node: AccessibilityNodeSnapshot) -> Bool {
+            // UIKit owns the window. A second, full-size element for its
+            // title intercepts VoiceOver exploration of every control.
+            guard node.parentID != nil, node.state.contains(.visible) else { return false }
+            return node.role != .group || node.label != nil || !node.actions.isEmpty
+        }
+        for id in changes.removed { elements[id] = nil }
+        for node in changes.updated {
+            let existing = elements[node.id]
+            if exposed(node) != (existing != nil) {
+                elements[node.id] = nil
+                reorder = true
+            } else if let existing {
+                existing.update(node)
+                writes += 1
+            }
+        }
+        var orderChanged = false
+        if reorder {
+            var order: [SceneElement] = []
+            func visit(_ id: AccessibilityID) {
+                guard let node = tree.node(for: id), node.state.contains(.visible) else { return }
+                if let element = elements[id] {
+                    order.append(element)
+                } else if exposed(node) {
+                    let element = SceneElement(id, surface: self)
+                    element.update(node)
+                    writes += 1
+                    elements[id] = element
+                    order.append(element)
+                }
+                for child in node.childIDs { visit(child) }
+            }
+            for root in changes.rootIDs { visit(root) }
+            orderChanged = orderedElements != order
+            orderedElements = order
+            accessibilityRoots = changes.rootIDs
+        }
+        guard speaking else { return writes }
+        let focus = changes.notifications.last { $0.kind == .focus }?.target
+        let target = focus.flatMap { elements[$0] }
+        if orderChanged || target != nil {
+            unsafe UIAccessibility.post(notification: .layoutChanged, argument: target)
+        }
         for change in changes.notifications {
             switch change.kind {
-            case .focus:
-                unsafe UIAccessibility.post(
-                    notification: .layoutChanged, argument: change.target.flatMap { live[$0] })
             case .announcement, .liveRegion:
                 if let message = change.announcement {
                     unsafe UIAccessibility.post(notification: .announcement, argument: message)
@@ -86,5 +129,6 @@ extension SceneSurface {
             default: break
             }
         }
+        return writes
     }
 }

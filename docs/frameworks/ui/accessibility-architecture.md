@@ -42,6 +42,9 @@ Each scene keeps the newest 64 pending notifications. They expire on
 window removal, hiding, a change of attachment or disconnect. A host can
 consume a coalesced main-actor wake without requesting another frame.
 Notifications posted during delivery remain pending for the next turn.
+Keep only the final focus change per window between publications. A
+round trip through a second field must leave the first field focused,
+including when an announcement occurs between focus changes.
 
 A virtualized collection's snapshot describes the items its viewport
 materializes and the focused one, and states how many items there are.
@@ -110,9 +113,22 @@ stable platform-neutral meaning.
 
 UIKit begins publication on the first accessibility element request or
 while VoiceOver is running. After a request, the surface keeps refreshing.
-It reuses element identities and rebuilds the exposed order and properties
-on nonempty updates. The [interaction checks](../../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
-cover the projection and action lifetime.
+Keep the window as a container. A selectable window title covering the
+surface can intercept exploration of every control. Update existing
+elements by identity. Walk the ordered roots only on initial projection
+or a change to roots, structure or exposure. A group gaining a label or
+action can become exposed without a change to its children.
+
+Resolve focus and speech against the resulting elements while the scene
+is active. Tell VoiceOver about reading order changes with a
+[layout notification](https://developer.apple.com/documentation/uikit/uiaccessibility/notification/layoutchanged).
+Consume standalone speech on the scene wake. Discard it on a dormant or
+detached surface. Only an element still in the current surface's index
+can perform an action. VoiceOver exploration leaves keyboard focus alone.
+An activated control outside an editor ends that edit if the action
+leaves the same editor focused. Respect a new responder chosen by the
+action. The [interaction checks](../../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+cover identity, order, property writes and action lifetime.
 
 AppKit observes accessibility display settings. The [Mac host plan](../../platforms/macos/macos-metal-app-host-plan.md#phase-7--text-input-pasteboard-accessibility-and-menus)
 owns the pending NSAccessibility projection of Nucleus controls.
@@ -126,8 +142,9 @@ platform target with conformance fixtures; none changes the NucleusUI tree
 contract to expose native object types.
 
 The [browser host](../../platforms/web/bitmeadow-web-platform-plan.md#phase-5--run-a-complete-application)
-projects the same snapshots to semantic DOM nodes. Route actions through
-the owning UI context. Reconcile the editing element with the focused
+projects the same deltas to semantic DOM nodes. Use point lookups for
+list items and for rebuilding DOM order on root or structure changes.
+Route actions through the owning UI context. Reconcile the editing element with the focused
 semantic node so one control has one accessible identity. Verify focus,
 selection, range conversion, action feedback and removal against the
 browser tree and assistive technology. Keep secure text out of the DOM

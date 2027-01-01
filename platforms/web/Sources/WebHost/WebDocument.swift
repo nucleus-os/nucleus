@@ -50,6 +50,7 @@ final class BrowserPasteboard: PasteboardAdapter {
 final class WebDocument {
     let binding: JSObject
     private var targets: [String: AccessibilityID] = [:]
+    private var roots: [AccessibilityID] = []
 
     init(_ binding: JSObject) { self.binding = binding }
 
@@ -82,8 +83,8 @@ final class WebDocument {
 
     func publish(_ scene: WindowScene) {
         let document = binding
-        let update = scene.accessibilityTree.publish()
-        let snapshot = scene.accessibilityTree.snapshot
+        let tree = scene.accessibilityTree
+        let update = tree.publish()
         var lists: Set<AccessibilityID> = []
         for id in update.removed {
             targets[id.pathComponent] = nil
@@ -113,12 +114,12 @@ final class WebDocument {
         // focused one. Only intersecting options and the active selection
         // need mounted DOM descendants.
         for list in lists {
-            guard let parent = snapshot.nodes[list], parent.role == .list else { continue }
+            guard let parent = tree.node(for: list), parent.role == .list else { continue }
             let bounds = parent.frameInScene
             let key = list.pathComponent
             var visible: [String] = []
             for child in parent.childIDs {
-                guard let item = snapshot.nodes[child], item.role == .listItem,
+                guard let item = tree.node(for: child), item.role == .listItem,
                     let index = item.itemIndex,
                     !item.state.contains(.secure)
                 else { continue }
@@ -135,15 +136,18 @@ final class WebDocument {
             }
             _ = document.options!(key, visible.joined(separator: " "))
         }
-        if !update.inserted.isEmpty || !update.removed.isEmpty {
+        if roots != update.rootIDs || !update.inserted.isEmpty || !update.removed.isEmpty
+            || update.notifications.contains(where: { $0.kind == .structure })
+        {
+            roots = update.rootIDs
             var order: [String] = []
             func visit(_ id: AccessibilityID) {
-                guard let node = snapshot.nodes[id] else { return }
+                guard let node = tree.node(for: id) else { return }
                 order.append(id.pathComponent)
                 if node.role == .list { return }
                 for child in node.childIDs { visit(child) }
             }
-            for root in snapshot.rootIDs { visit(root) }
+            for root in roots { visit(root) }
             _ = document.order!(order.joined(separator: " "))
         }
         syncEditor(scene, focus: false)

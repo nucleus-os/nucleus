@@ -644,10 +644,12 @@ projection samples and faster single-node updates. Freezing two integer
 fields primarily benefits synthetic construction. It would permanently
 constrain the identifier layout.
 
-**Retained views.** The shared tree dominates a sparse update. A clean
-root hit still merges every node and handler, sorts the common IDs and
-compares every node. One label invalidates its parent, which visits every
-sibling and combines their dictionaries. Start with [shared publication](../frameworks/ui/accessibility-publication-plan.md).
+**Retained views before incremental publication.** The shared tree
+dominated a sparse update. A clean root hit merged every node and handler,
+sorted the common IDs and compared every node. One label invalidated its
+parent, which visited every sibling and combined their dictionaries.
+The [current tree](../frameworks/ui/accessibility-architecture.md#scene-publication)
+retains local membership and records changes independently of drawing.
 The [physical Linux trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)
 locates the work in the main turn. The CPU measurements below isolate
 its parts. They do not measure the effect on frame delivery.
@@ -751,6 +753,41 @@ Studio `20270101T032115.439Z-4074495285` and Linux
 with fresh traversal after reparenting, hiding, order changes and action
 replacement. Retain the old snapshot through visual publication in both
 orders. Verify that 64 temporary rows and their branches retire.
+
+**Delivery and readers.** Linux run `20270101T032116.058Z-1654729503`
+passed the UI and Linux accessibility suites. Exercise window-only
+changes and root order. Verify that an announcement advances the revision
+once, keeps every node and can wake an idle host. Post another during
+delivery, detach and check expiry. Bound the dormant queue at 64.
+
+In `20270101T035019.415Z-1329317335`, moving focus from A to B and back
+to A before the next publication left B as the last reported target.
+Keep the final focus per window and preserve intervening speech. Both
+Linux suites passed this revision in `20270101T035056.385Z-3783930711`.
+
+Private-bus run `20270101T032604.387Z-2767556251` passed with zero and one
+registry subscription. Check direct signals and a late client's first
+read, actions, standalone speech, root order, reconnect and removal of the
+last scene. The bridge skips the service on unchanged turns. Retained run
+`20270101T032604.661Z-567602725` measured 0.330 ms median projection for
+120 changed labels. The [physical trace](../frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display)
+separates that work from delivery on the application main thread.
+
+Run `collider test wasm-app.linux-x86_64` and `collider build web.host`.
+In `20270101T034135.950Z-3299850678`, Chromium and native Swift both
+retained the previous snapshot across a single field edit, received
+exactly one updated ID, then received an announcement with no node changes
+and an empty next publication. The production host built in
+`20270101T033540.503Z-3224415554`. Live browser screen reader feedback
+remains a [separate check](../platforms/web/web-platform-qualification.md).
+
+Run `collider test windows-host.proton.linux-x86_64`. In
+`20270101T033512.705Z-4002985201` a UI Automation client on another
+thread read the text field, button and button bounds at 96 and 144 DPI
+under Proton. This exercises the [Windows snapshot reader](../platforms/windows/windows-vulkan-app-host-plan.md).
+Native Windows assistive technology and its control patterns remain
+unmeasured. Keep [UIKit element counts and spoken feedback](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
+separate from those checks.
 
 ### Product interfaces
 

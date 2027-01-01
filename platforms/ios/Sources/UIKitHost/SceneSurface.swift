@@ -18,6 +18,7 @@ package final class SceneSurface: UIView {
     }
     var elements: [AccessibilityID: SceneElement] = [:]
     var orderedElements: [SceneElement]?
+    var accessibilityRoots: [AccessibilityID] = []
     var accessibilityRequested = false
     override package var accessibilityElements: [Any]? {
         get {
@@ -47,6 +48,9 @@ package final class SceneSurface: UIView {
 
     func bind() {
         guard let connection else { return }
+        connection.scene.accessibilityTree.onNotificationsPending = { [weak self] in
+            self?.refreshAccessibility()
+        }
         isMultipleTouchEnabled = true
         transfer.attach(self)
         editor.frame = bounds
@@ -125,8 +129,10 @@ package final class SceneSurface: UIView {
         cancelInput()
         editor.surface = nil
         connection?.window.installTextInputAdapter(nil)
+        connection?.scene.accessibilityTree.onNotificationsPending = nil
         connection = nil
         elements.removeAll()
+        accessibilityRoots.removeAll()
         orderedElements = nil
     }
 

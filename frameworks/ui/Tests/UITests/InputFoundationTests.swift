@@ -259,6 +259,15 @@ import Testing
             secondUpdate.notifications.contains {
                 $0.kind == .focus && $0.target == b.accessibilityID
             })
+
+        // Focus can return to the same field before the host drains its wake.
+        #expect(window.makeFirstResponder(a))
+        a.postAccessibilityAnnouncement("Ready")
+        #expect(window.makeFirstResponder(b))
+        #expect(window.makeFirstResponder(a))
+        let changes = scene.accessibilityTree.publish().notifications
+        #expect(changes.filter { $0.kind == .focus }.map(\.target) == [a.accessibilityID])
+        #expect(changes.compactMap(\.announcement) == ["Ready"])
     }
 }
 

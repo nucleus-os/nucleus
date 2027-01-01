@@ -185,15 +185,52 @@ counts without device timing or spoken feedback.
 Run `20270101T030427.184Z-4285800711` passed both Simulator tasks and the
 unsigned device build. The permanent interaction check edits and restores
 Title and verifies that the edited field and untouched Open button retain
-their native identities. Repeat the [publication checks](../../frameworks/ui/accessibility-publication-plan.md#phase-6--patch-native-elements-without-rebuilding-their-order)
-when changing the adapter.
+their native identities.
+
+**Incremental elements.** The [UIKit projection](../../frameworks/ui/accessibility-architecture.md#other-platform-bridges)
+writes only changed elements. Studio runs `20270101T033449.003Z-3193227631`
+and `20270101T033840.025Z-1004257906` passed all five Simulator layouts
+on January 1 UTC. Count writes during refresh. Require one for a label
+edit, zero for a clean pass and zero for a standalone announcement.
+Check order, identity and inherited bounds through group exposure,
+explicit child order and removal. Keep checking secure values and stale
+actions across focus, bounds changes and surface replacement.
+
+**VoiceOver.** On a 14 Pro Max, touch exploration first selected the
+window title “Mobile” with a full-screen highlight. Looking up Open by
+label in the Simulator missed this. The window now contributes its
+children directly. Require Open to be the sole initial target, with
+a frame covering the button. Check the first four elements after
+activation. All five layouts passed in `20270101T034155.868Z-2569215551`.
+On the signed device build `20270101T034134.881Z-1413819241`,
+the operator selected Open, activated it by double-tap, heard “Controls
+opened” and reached Title, Password and Notes in order.
+
+**Activation while editing.** On the same phone a temporary diagnostic
+in `20270101T034559.224Z-1242877280` sampled the VoiceOver target,
+retained responder, native keyboard state and control frames. With the
+keyboard up, exploration reached Password and Notes. Activating Notes
+moved the responder there. Pressing Open again left Notes editing.
+After activating Title and pressing Open, Open held VoiceOver focus
+while Title kept the keyboard. All six frames stayed distinct.
+
+In `20270101T034933.696Z-1243212890` the operator reported that dismissal
+and reactivation appeared to work. Touch or swipe to explore. A swipe
+right from Open should highlight and read Title while keeping the keyboard
+closed. Double-tap to edit. Activate Open again and check that editing
+ends. Studio run `20270101T034952.688Z-1496103066` passed two cycles
+of Notes, Open and Title on the compact phone and mini. A different
+button intentionally focused Notes, which retained focus. Removed and
+replaced controls rejected stale actions. The earlier report of
+focus moving to the Dynamic Island was outside the trace and its cause
+remains unknown.
 
 | Area | Automated check | Still required |
 | --- | --- | --- |
 | Contacts | Concurrent finger and stylus, distinct sequences, ordered pressure samples, independent cancellation, stale lift, mouse and button activation | Physical Pencil, pointer hover, wheel direction and trackpad momentum. Only confirmed Pencil samples enter the scene. Predictions are unused. |
 | Editing | Tap focus, Japanese marked text across a bounds swap, commit and cancellation, emoji selection, replacement, Command-Z, multiline return, delete, secure context refusal and stale range rejection | Type with a real IME and hardware keyboard. Check candidate geometry, bidirectional selection, correction suggestions and dictation. UIKit supplies committed text and replacements. |
 | Environment | Override the text category and compare motion preference with UIKit. Intersect synthetic docked and floating keyboard rectangles with the scene. | Change Reduce Motion during a transition. Move a real floating keyboard over the caret and rotate. Leave the inset contract unchanged until observed. |
-| Accessibility | Activate a button, focus a password field, check stable element identity, suppress the secure value and reject actions from a replaced surface | Check VoiceOver reading order, spoken feedback, focus after removal and editing rotor behavior. |
+| Accessibility | Activate a button, focus a password field, check reading order and stable element identity, suppress the secure value and reject actions from a replaced surface | Check VoiceOver focus after removal and editing rotor behavior. |
 | Back | Preview, swap bounds, cancel without losing text, ignore a late end and commit once on the next attempt | Exercise a real edge swipe and system interruption. Use the focused stack once [navigation](../../frameworks/application-navigation-plan.md) supplies it. |
 
 On a signed device, wait for the first presentation report and press
