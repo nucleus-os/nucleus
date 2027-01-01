@@ -367,6 +367,10 @@ package class Layer: ~Sendable {
         if let content = properties.content { applyContent(content) }
     }
 
+    package func applyPlacement(_ frame: GeometryRect) {
+        descriptor.frame = frame
+    }
+
     package func applyContent(_ content: LayerContent) {
         descriptor.initialContent = content
     }

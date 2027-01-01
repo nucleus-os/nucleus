@@ -52,6 +52,7 @@ extension ViewLayerPublisher {
             case paint(LayerID, PaintCacheEntry, PaintRecording, Rect?, PaintRevision)
             case bound(PaintCacheEntry?, PaintRevision)
             case unchangedFrame(UInt64)
+            case placement(LayerPlacement, generation: UInt64)
             case translation(
                 layer: LayerID, frame: GeometryRect, clipped: Bool, policy: ActionPolicy,
                 generation: UInt64)
@@ -86,16 +87,23 @@ extension ViewLayerPublisher {
         previous.geometry = view.dirtyGenerations.geometry
         guard previous == view.dirtyGenerations else { return nil }
         // An arrangement override can hold or replace a proposed frame.
-        // Resizes still need the paint and backing-size checks.
         let frame = view.frame.canonicalized
-        guard frame.size == state.frame.size else { return nil }
         guard frame != state.frame else { return .unchangedFrame(previous.geometry) }
         let override = view.layerPresentation.actionPolicy
+        let policy =
+            override == .none
+            ? view.storedMutationActionPolicies[.geometry] ?? .none : override
+        // A clean anchored drawing already proved fit during display.
+        // The accepted paint and the current content generation agree.
+        if policy == .none, state.paint?.key.recording.anchorsText == true {
+            return .placement(
+                LayerPlacement(layer: state.layer.id, frame: frame, clipped: state.clipsToBounds),
+                generation: previous.geometry)
+        }
+        guard frame.size == state.frame.size else { return nil }
         return .translation(
             layer: state.layer.id, frame: frame, clipped: state.clipsToBounds,
-            policy: override == .none
-                ? view.storedMutationActionPolicies[.geometry] ?? .none : override,
-            generation: previous.geometry)
+            policy: policy, generation: previous.geometry)
     }
 
     struct SiblingReorder {
@@ -180,6 +188,7 @@ extension ViewLayerPublisher {
                 }
                 update.change = change
                 if case .translation = change { metrics.translationsAuthored &+= 1 }
+                if case .placement = change { metrics.placementsAuthored &+= 1 }
             } else if hierarchyChanged || ownChanged {
                 recordDirtyDomains(
                     previous: previous,

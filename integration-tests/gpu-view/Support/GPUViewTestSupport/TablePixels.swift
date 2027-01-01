@@ -262,12 +262,59 @@ package enum TablePixels {
                     try #require(created == 0, "new paragraphs at step \(step)")
                     try #require(publisher.lastMetrics.registrationsCreated == 0)
                     try #require(publisher.lastMetrics.paintBytes == 0)
+                    try #require(publisher.lastMetrics.snapshotsAuthored <= 1)
+                    try #require(publisher.lastMetrics.paintReplacements == 0)
                 }
                 previousWidth = frame.size.width
                 print(
                     "publication \(step) \(frame.size.width) \(renderer.store.revision) \(created) \(Int(elapsed))"
                 )
             }
+            table.frame = Rect(width: 2160, height: 1200)
+            _ = try publisher.publish(roots: [table])
+            let cells = table.subviews
+            let store = renderer.store
+            let first = try #require(store.publish())
+            let id = try #require(publisher.visualLayer(for: cells[0])).id.rawValue
+            let original = try #require(first.tree.get(id)?.model.properties)
+            let baseline = store.snapshotUsage.bytes
+            var last = first
+            for step in 0..<16 {
+                let resize = step % 4 >= 2
+                let delta = step.isMultiple(of: 2) ? 1.0 : -1.0
+                let start = ContinuousClock.now
+                for cell in cells {
+                    var frame = cell.frame
+                    frame.x += delta
+                    if resize { frame.width += delta }
+                    cell.frame = frame
+                }
+                _ = try publisher.publish(roots: [table])
+                let accepted = ContinuousClock.now
+                let prior = last.revision
+                last = try #require(store.publish())
+                let published = ContinuousClock.now
+                let peak = store.snapshotUsage.bytes
+                while store.reclaimSnapshots() != 0 {}
+                let end = ContinuousClock.now
+                let metrics = publisher.lastMetrics
+                try #require(metrics.snapshotsAuthored == 0)
+                try #require(metrics.placementsAuthored == cells.count)
+                try #require(first.tree.get(id)?.model.properties == original)
+                try #require(
+                    last.tree.get(id)?.model.properties.bounds.w == Float(cells[0].frame.width))
+                try #require(
+                    last.tree.get(id)?.model.properties.position.x == Float(cells[0].frame.x))
+                try #require(last.baseRevision == prior && last.changed.count == cells.count)
+                try #require(metrics.paintReplacements == 0 && metrics.registrationsCreated == 0)
+                func ns(_ a: ContinuousClock.Instant, _ b: ContinuousClock.Instant) -> Int {
+                    Int(a.duration(to: b) / .nanoseconds(1))
+                }
+                print(
+                    "held \(step) \(resize) \(metrics.snapshotsAuthored) \(metrics.stagedBytes) \(ns(start,accepted)) \(ns(accepted,published)) \(ns(published,end)) \(baseline) \(peak) \(store.snapshotUsage.bytes)"
+                )
+            }
+            withExtendedLifetime((first, last)) {}
             try publisher.invalidate()
         }
     }

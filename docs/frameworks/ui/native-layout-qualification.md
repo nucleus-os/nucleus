@@ -4178,6 +4178,49 @@ byte equality. Runs on Studio `20270101T001200.198Z-4242426057`,
 Air `20270101T001201.971Z-1373291190` and Linux
 `20270101T001154.739Z-790365579`.
 
+#### Publishing label placements
+
+The [resize replay](#resize-replay) now ends with a separate held-reader
+control at 2160 × 1200. Keep the initial snapshot and the latest one.
+Move all 1,920 cells one point and back, then repeat while also
+changing width by one point. Run four cycles. Each publication must
+advance from the previous revision, change exactly 1,920 identities
+and leave the first reader intact. The compact path requires no new
+view snapshots, paint replacements or registrations.
+
+Median ms over eight turns of each kind, before → after. Acceptance
+includes frame assignment, UI traversal, commit, lowering, validation,
+application and cache updates. Total also includes publishing the new
+render snapshot, replacing the previous reader and draining returned
+storage. These CPU timings exclude frame planning and GPU work.
+
+| Host | Move acceptance | Move total | Resize acceptance | Resize total |
+| --- | ---: | ---: | ---: | ---: |
+| Studio | 7.84 → 3.67 | 8.23 → 4.06 | 12.63 → 4.13 | 13.05 → 4.53 |
+| Air | 4.13 → 1.97 | 4.36 → 2.22 | 6.63 → 2.16 | 6.90 → 2.40 |
+| Linux | 5.97 → 3.37 | 6.48 → 3.99 | 10.10 → 3.98 | 10.63 → 4.57 |
+
+Staged value strides fell from 1,628,320 bytes for moves and 4,116,640
+for resizes to 399,520 for either (about 848 and 2,144 to 208 bytes
+per cell). Count the traversal, snapshots, staged cache entries and
+authored journals once. This excludes capacity and lowered storage.
+[Reader storage](../../graphics/render-benchmarking.md#held-revision-publication)
+was unchanged. The Macs started at 2,432,864 bytes, peaked at 6,682,896
+and held 4,557,880 after resize reclamation. Linux recorded 2,304,208,
+6,312,592 and 4,308,400 respectively. Median explicit resize reclamation
+took 0.12, 0.07 and 0.12 ms on Studio, Air and Linux after the change.
+
+On the ordinary 26-step trace, mean acceptance during fitting expansion
+and contraction was 4.22 and 4.11 ms on Studio, 2.17 and 2.11 on Air,
+4.22 and 3.63 on Linux. Narrow expansion still took 36.42, 21.74 and
+36.52 ms respectively. Keep these separate from live fullscreen timing.
+
+| Host | Before | After |
+| --- | --- | --- |
+| Studio | `20270101T001935.887Z-366039647` | `20270101T002226.857Z-4143034075` |
+| Air | `20270101T001937.427Z-1666538909` | `20270101T002228.104Z-3898371606` |
+| Linux | `20270101T002125.216Z-146274250` | `20270101T002221.385Z-530470886` |
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

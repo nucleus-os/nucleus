@@ -322,6 +322,16 @@ captures that frame. A translation with stable identity, attachment,
 order and other property generations can carry just the new frame,
 clip rule and action policy alongside its dirty generations.
 
+When the accepted painting is anchored text and only geometry changes,
+the same rule covers a resize. With no action, capture an absolute
+placement (layer, frame and bounds-clip rule) in the transaction.
+Only one path authors a layer's geometry. Keep mixed and animated
+changes in the ordered property journal. Validate placement targets
+against the final hierarchy alongside property targets before applying
+either. Apply placements in order after general properties and before
+paint replacements. Acknowledge the captured frame and generation in
+the layer descriptor and publisher cache only after acceptance.
+
 Replacing a nonempty recording at the same size on an existing painted
 layer needs only the layer ID, new registered painting and optional local
 damage. The accessibility label can change with the recording. Keep the
@@ -329,7 +339,7 @@ accepted paint claim and descriptor until the sink accepts the entire
 transaction. Use local damage only against the recording it describes.
 An intervening rejected edit can require repainting the whole layer.
 
-Keep full snapshots for first bindings, clears, resizes, external images,
+Keep full snapshots for first bindings, clears, other resizes, external images,
 backdrops, property links, pending animation requests and mixed visual
 edits. Preserve native order and use the same geometry update for
 translations and full snapshots. A rejected

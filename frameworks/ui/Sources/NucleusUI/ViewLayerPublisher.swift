@@ -523,8 +523,10 @@ package final class ViewLayerPublisher: ~Sendable {
         do {
             // Pass 3: sparse property/content changes and semantic animation
             // requests target a now-created, now-inserted visual layer.
-            if newLayerIDs.isEmpty, metrics.dirtyGeometry > 0 {
-                transaction.reservePropertyUpdates(Int(metrics.dirtyGeometry))
+            transaction.placements.reserveCapacity(Int(metrics.placementsAuthored))
+            if newLayerIDs.isEmpty, metrics.dirtyGeometry > metrics.placementsAuthored {
+                transaction.reservePropertyUpdates(
+                    Int(metrics.dirtyGeometry - metrics.placementsAuthored))
             }
             for placement in placements {
                 guard
@@ -581,6 +583,11 @@ package final class ViewLayerPublisher: ~Sendable {
                     #if PUBLICATION_PHASES
                     PublicationPhases.end(.content)
                     #endif
+                    continue
+                case .placement(let edit, _):
+                    transaction.placements.append(edit)
+                    didMutate = true
+                    metrics.propertyUpdates &+= 1
                     continue
                 case .translation(let layer, let frame, let clipped, let policy, _):
                     let update = geometryUpdate(frame: frame, clipped: clipped, policy: policy)
@@ -728,6 +735,7 @@ package final class ViewLayerPublisher: ~Sendable {
                 + traversalUpdates.count * MemoryLayout<TraversalUpdate>.stride
                 + cacheDelta.visualUpserts.count * MemoryLayout<VisualLayerCache>.stride
                 + transaction.mutations.count * MemoryLayout<LayerMutation>.stride
+                + transaction.placements.count * MemoryLayout<LayerPlacement>.stride
                 + transaction.paintReplacements.count * MemoryLayout<LayerPaintReplacement>.stride
 
             try transaction.commit(.publication)

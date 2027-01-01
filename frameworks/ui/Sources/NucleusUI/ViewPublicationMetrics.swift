@@ -13,6 +13,7 @@ package struct ViewPublicationMetrics: Sendable, Equatable {
     package var cleanSubtreesSkipped: UInt64 = 0
     package var snapshotsAuthored: UInt64 = 0
     package var translationsAuthored: UInt64 = 0
+    package var placementsAuthored: UInt64 = 0
     package var paintReplacements: UInt64 = 0
     #if PUBLICATION_PHASES
     package var stagedLookups = 0
@@ -67,6 +68,9 @@ extension ViewLayerPublisher {
         Trace.plot(
             "swift.nucleus.view_layer.translations_authored",
             metrics.translationsAuthored)
+        Trace.plot(
+            "swift.nucleus.view_layer.placements_authored",
+            metrics.placementsAuthored)
         Trace.plot(
             "swift.nucleus.view_layer.dirty_structure",
             metrics.dirtyStructure)

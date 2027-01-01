@@ -168,6 +168,19 @@ package struct PaintReplacement: Sendable {
     }
 }
 
+/// Absolute position and bounds, independent of the previous revision.
+package struct LayerPlacement: Sendable {
+    package let nodeId: UInt64
+    package let frame: RenderRect
+    package let clipped: Bool
+
+    package init(nodeId: UInt64, frame: RenderRect, clipped: Bool) {
+        self.nodeId = nodeId
+        self.frame = frame
+        self.clipped = clipped
+    }
+}
+
 /// One producer commit: structural, property, and animation deltas for one
 /// context.
 package struct Transaction: Sendable {
@@ -180,6 +193,7 @@ package struct Transaction: Sendable {
     package var removed: [LayerRemoved] = []
     package var detached: [LayerDetached] = []
     package var propertyUpdates: [LayerPropertyUpdate] = []
+    package var placements: [LayerPlacement] = []
     package var paintReplacements: [PaintReplacement] = []
     package var animationsAdded: [AnimationRecord] = []
     package var animationsRemoved: [AnimationRemoval] = []
@@ -193,7 +207,8 @@ package struct Transaction: Sendable {
     /// True when the transaction carries no deltas.
     package var isEmpty: Bool {
         created.isEmpty && inserted.isEmpty && removed.isEmpty && detached.isEmpty
-            && propertyUpdates.isEmpty && animationsAdded.isEmpty && animationsRemoved.isEmpty
+            && propertyUpdates.isEmpty && placements.isEmpty && animationsAdded.isEmpty
+            && animationsRemoved.isEmpty
             && paintReplacements.isEmpty && linkChanges.isEmpty && completionToken == 0
     }
 }
@@ -444,15 +459,20 @@ package enum TransactionApplier: Sendable {
         // path reaches a root without crossing a removal. Only revisiting a
         // node in the current walk denotes a cycle.
         let properties = txn.propertyUpdates.count
-        let count = properties + (removalRoots.isEmpty ? 0 : txn.paintReplacements.count)
+        let geometry = properties + txn.placements.count
+        let count = geometry + (removalRoots.isEmpty ? 0 : txn.paintReplacements.count)
         guard count != 0 else { return }
         // Include the parent and root so a single leaf does not grow the table.
         var visitedBy = [UInt64: Int](minimumCapacity: count + 2)
         for walk in 0..<count {
-            let target =
-                walk < properties
-                ? txn.propertyUpdates[walk].nodeId
-                : txn.paintReplacements[walk - properties].nodeId
+            let target: UInt64
+            if walk < properties {
+                target = txn.propertyUpdates[walk].nodeId
+            } else if walk < geometry {
+                target = txn.placements[walk - properties].nodeId
+            } else {
+                target = txn.paintReplacements[walk - geometry].nodeId
+            }
             var current: UInt64? = target
             while let nodeID = current {
                 if let previous = visitedBy.updateValue(walk, forKey: nodeID) {
@@ -534,6 +554,23 @@ package enum TransactionApplier: Sendable {
                 continue
             }
             tree.layers.update(index) { applyPropertyUpdate(pu, to: &$0) }
+        }
+        for edit in txn.placements {
+            diagnostics.applyDictionaryProbes &+= 1
+            guard let index = tree.layers.index(forKey: edit.nodeId) else { continue }
+            tree.layers.update(index) { node in
+                let prior = node.model.properties
+                let f = edit.frame
+                if edit.clipped {
+                    let empty = f.w <= 0 || f.h <= 0
+                    node.model.properties.clip = RenderClip(
+                        rect: (0, 0, empty ? 0 : f.w, empty ? 0 : f.h),
+                        radii: (0, 0, 0, 0), antiAlias: true, transform: .identity)
+                }
+                node.model.properties.position = Point2D(x: f.x, y: f.y)
+                applyBounds(Bounds(w: f.w, h: f.h), to: &node)
+                if node.model.properties != prior { node.damage.flags.property = true }
+            }
         }
         diagnostics.applyDictionaryProbes &+= UInt64(txn.paintReplacements.count)
         tree.layers.replacePaint(txn.paintReplacements)
@@ -641,19 +678,7 @@ package enum TransactionApplier: Sendable {
         }
         if let clipOpt = pu.clip { node.model.properties.clip = clipOpt }
 
-        if let b = pu.bounds {
-            if b.w != node.model.properties.bounds.w || b.h != node.model.properties.bounds.h {
-                node.model.properties.bounds = b
-                if node.model.properties.clip != nil {
-                    node.model.properties.clip!.rect.2 = b.w
-                    node.model.properties.clip!.rect.3 = b.h
-                }
-                if case .paint = node.content {
-                    node.damage.flags.backingReallocate = true
-                    node.damage.markContent(nil)
-                }
-            }
-        }
+        if let b = pu.bounds { applyBounds(b, to: &node) }
         if let so = pu.scrollOffset { node.model.properties.scrollOffset = so }
         if let resizing = pu.resizing { node.model.properties.resizing = resizing }
         if let framesClient = pu.framesClient {
@@ -829,13 +854,16 @@ package enum TransactionApplier: Sendable {
     /// block.
     private static func applyFrame(_ f: Frame, to node: inout Layer) {
         let newPosition = Point2D(x: f.left, y: f.top)
-        let newBounds = Bounds(w: f.right - f.left, h: f.bottom - f.top)
+        node.model.properties.position = newPosition
+        applyBounds(Bounds(w: f.right - f.left, h: f.bottom - f.top), to: &node)
+    }
+
+    private static func applyBounds(_ newBounds: Bounds, to node: inout Layer) {
         let boundsChanged =
             node.model.properties.bounds.w != newBounds.w
             || node.model.properties.bounds.h != newBounds.h
-        node.model.properties.position = newPosition
-        node.model.properties.bounds = newBounds
         if boundsChanged {
+            node.model.properties.bounds = newBounds
             if node.model.properties.clip != nil {
                 node.model.properties.clip!.rect.2 = newBounds.w
                 node.model.properties.clip!.rect.3 = newBounds.h

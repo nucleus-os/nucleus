@@ -1,6 +1,6 @@
 # Native resize plan
 
-Status: active. Phase 3 is next. Review the [native UI baseline](../README.md#native-ui)
+Status: active. Phase 4 is next. Review the [native UI baseline](../README.md#native-ui)
 after Phase 5 and before NitroUI platform Phase 2.
 
 ## Invariant
@@ -122,6 +122,12 @@ Keep general mutations for mixed changes until equivalence is proven.
 Require a reduction in staged bytes and in publication time including
 acceptance. Compare with the existing translation case at equal impact.
 Update the [publication contract](../frameworks/ui/bitmeadow-ui-api-contract.md#transactions-and-presentation-completion).
+
+**Result.** Isolated moves and resizes of anchored text without actions
+now stage about 208 bytes per cell. The [held reader comparison](../frameworks/ui/native-layout-qualification.md#publishing-label-placements)
+found zero full snapshots or paint replacements for these changes.
+Retained reader storage stayed the same. Keep the full property path
+for mixed edits and the existing animation handling.
 
 ## Phase 4 — Preserve reusable work through submission
 

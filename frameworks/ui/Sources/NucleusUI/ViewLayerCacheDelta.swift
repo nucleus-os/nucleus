@@ -147,6 +147,10 @@ extension ViewLayerPublisher {
             case .paint: preconditionFailure("Missing paint binding")
             case .unchangedFrame(let generation):
                 state.dirtyGenerations.geometry = generation
+            case .placement(let edit, let generation):
+                state.layer.applyPlacement(edit.frame)
+                state.frame = edit.frame
+                state.dirtyGenerations.geometry = generation
             case .translation(_, let frame, _, _, let generation):
                 state.frame = frame
                 state.dirtyGenerations.geometry = generation

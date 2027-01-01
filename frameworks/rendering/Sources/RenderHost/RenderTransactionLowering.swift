@@ -5,7 +5,7 @@
 //
 // Scope mirrors the retained-model `Transaction` boundary (see
 // `RenderTransactionApply.swift`): only created/inserted/removed/detached/
-// property updates, paint replacements and compositor-side animation records are lowered.
+// property updates, placements, paint replacements and compositor-side animation records are lowered.
 //
 // The field mappings, the default-action compound-frame decomposition, the
 // backdrop-attachment derivation, and the content/shadow/visual-style deltas
@@ -44,10 +44,14 @@ package enum RenderTransactionLowering {
         txn.propertyUpdates = batch.propertyUpdates.map { layer, properties in
             lowerPropertyUpdate(layer, properties, contextId: contextId)
         }
+        txn.placements = batch.placements.map { edit in
+            RenderModel.LayerPlacement(
+                nodeId: edit.layer.rawValue, frame: lowerRect(edit.frame), clipped: edit.clipped)
+        }
         txn.paintReplacements = batch.paintReplacements.map { edit in
             PaintReplacement(
                 nodeId: edit.layer.rawValue, paint: .init(raw: edit.paint.handle),
-                damage: edit.damage.map { [lowerDamage($0)] })
+                damage: edit.damage.map { [lowerRect($0)] })
         }
         for (layer, animation) in batch.animationsAdded {
             guard
@@ -78,7 +82,7 @@ package enum RenderTransactionLowering {
         return txn
     }
 
-    private static func lowerDamage(_ rect: GeometryRect) -> RenderModel.RenderRect {
+    private static func lowerRect(_ rect: GeometryRect) -> RenderModel.RenderRect {
         .init(
             x: renderFloat(rect.x), y: renderFloat(rect.y),
             w: renderFloat(rect.width), h: renderFloat(rect.height))
@@ -372,7 +376,7 @@ package enum RenderTransactionLowering {
         }
         if let content = p.content {
             update.content = lowerContentDelta(content)
-            update.contentDamage = p.contentDamage?.map(lowerDamage)
+            update.contentDamage = p.contentDamage?.map(lowerRect)
         }
         if let sample = p.contentSample {
             update.contentSample = lowerContentSample(sample)

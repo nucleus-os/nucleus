@@ -583,6 +583,83 @@ private final class DamagePaintView: View {
         #expect(sink.transactions.last?.propertyUpdates.first?.properties.clip != nil)
     }
 
+    @Test func anchoredPlacementAcknowledgesOnlyAcceptedGeometry() throws {
+        installTestTextBackend()
+        let sink = ApplyingCommitSink()
+        let publisher = ViewLayerPublisher(context: try makeContext(id: 8_130, sink: sink))
+        let (root, label) = makePaintedTree()
+        label.frame.width = 160
+        label.clipsToBounds = true
+        _ = try publisher.publish(roots: [root])
+        let layer = try #require(publisher.visualLayer(for: label))
+        let id = layer.id.rawValue
+        let before = sink.tree
+        label.frame.width = 172
+        label.frame = Rect(x: 7.25, y: 9, width: 180, height: 32)
+        sink.invalidatesLastUpdate = true
+        #expect(throws: UIError.self) { _ = try publisher.publish(roots: [root]) }
+        #expect(layer.frame.width == 160)
+        #expect(sink.tree.get(id)?.model.properties == before.get(id)?.model.properties)
+        sink.invalidatesLastUpdate = false
+        sink.onAccept = { label.frame.width = 190 }
+        _ = try publisher.publish(roots: [root])
+        sink.onAccept = nil
+        let batch = try #require(sink.transactions.last)
+        #expect(batch.placements.count == 1 && batch.propertyUpdates.isEmpty)
+        #expect(layer.frame.width == 180)
+        #expect(sink.tree.get(id)?.model.properties.clip?.rect.2 == 180)
+        #expect(sink.tree.get(id)?.model.properties.clip?.antiAlias == true)
+        var expected = before
+        var general = batch
+        general.placements = []
+        general.propertyUpdates = [
+            (
+                layer.id,
+                publisher.geometryUpdate(
+                    frame: layer.frame, clipped: true, policy: .none)
+            )
+        ]
+        try TransactionApplier.apply(RenderTransactionLowering.lower(general), to: &expected).get()
+        #expect(expected.get(id)?.model.properties == sink.tree.get(id)?.model.properties)
+        var repeated = batch
+        repeated.placements.insert(
+            .init(layer: layer.id, frame: .zero, clipped: true), at: 0)
+        var replay = before
+        try TransactionApplier.apply(RenderTransactionLowering.lower(repeated), to: &replay).get()
+        #expect(replay.get(id)?.model.properties == expected.get(id)?.model.properties)
+
+        _ = try publisher.publish(roots: [root])
+        #expect(layer.frame.width == 190)
+        #expect(before.get(id)?.model.properties.bounds.w == 160)
+        var invalid = RenderTransactionLowering.lower(batch)
+        invalid.removed = [.init(nodeId: id)]
+        var copy = before
+        #expect(throws: TransactionApplier.ApplyError.self) {
+            try TransactionApplier.apply(invalid, to: &copy).get()
+        }
+        #expect(copy.get(id)?.model.properties == before.get(id)?.model.properties)
+
+        label.text = "changed"
+        label.frame.width = 200
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.snapshotsAuthored == 1)
+        #expect(publisher.lastMetrics.placementsAuthored == 0)
+        try Transaction.run(in: label, configuration: .animated) { label.frame.width = 205 }
+        _ = try publisher.publish(roots: [root])
+        #expect(sink.transactions.last?.propertyUpdates.first?.properties.actionPolicy == .default)
+        #expect(publisher.lastMetrics.placementsAuthored == 0)
+        let parent = View()
+        root.addSubview(parent)
+        label.removeFromSuperview()
+        parent.addSubview(label)
+        label.frame.width = 210
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.placementsAuthored == 0)
+        #expect(publisher.visualLayer(for: label) === layer)
+        #expect(layer.parent === publisher.visualLayer(for: parent))
+        #expect(layer.frame.width == 210)
+    }
+
     @Test func paintAcceptanceAcknowledgesOnlyTheCapturedRevision() throws {
         let sink = ApplyingCommitSink()
         let publisher = ViewLayerPublisher(context: try makeContext(id: 8_126, sink: sink))

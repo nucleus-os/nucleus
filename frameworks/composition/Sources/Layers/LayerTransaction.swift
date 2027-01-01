@@ -16,6 +16,20 @@ package struct LayerPaintReplacement: Sendable {
     }
 }
 
+/// Isolated frame writes with no implicit action. Mixed properties and
+/// animated writes keep their order in the general property journal.
+package struct LayerPlacement: Sendable {
+    package let layer: LayerID
+    package let frame: GeometryRect
+    package let clipped: Bool
+
+    package init(layer: LayerID, frame: GeometryRect, clipped: Bool) {
+        self.layer = layer
+        self.frame = frame
+        self.clipped = clipped
+    }
+}
+
 package struct LayerTransactionBatch: Sendable {
     package var contextID: ContextID
     package var transactionID: UInt64
@@ -29,6 +43,7 @@ package struct LayerTransactionBatch: Sendable {
     package var detached: [LayerID]
     package var propertyUpdates: [(layer: LayerID, properties: LayerPropertyUpdate)]
     package var paintReplacements: [LayerPaintReplacement]
+    package var placements: [LayerPlacement]
     package var animationsAdded: [(layer: LayerID, animation: Animation)]
     package var animationsRemoved: [(layer: LayerID, keyPath: LayerAnimationKeyPath)]
     /// What properties follow from now on, in order; nil means nothing.
@@ -78,6 +93,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
     package var completionToken: UInt64
     package var mutations: [LayerMutation]
     package var paintReplacements: [LayerPaintReplacement] = []
+    package var placements: [LayerPlacement] = []
     private var propertyCapacity = 0
     private var completed: Bool
 
@@ -230,6 +246,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
     package mutating func abort() {
         mutations.removeAll()
         paintReplacements.removeAll()
+        placements.removeAll()
         completed = true
     }
 
@@ -313,6 +330,7 @@ package struct LayerTransaction: ~Copyable, ~Sendable {
             detached: detached,
             propertyUpdates: properties,
             paintReplacements: paintReplacements,
+            placements: placements,
             animationsAdded: animationsAdded,
             animationsRemoved: animationsRemoved,
             linkChanges: linkChanges
