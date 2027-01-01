@@ -209,7 +209,15 @@ before application mutation. Neither result proves refresh compliance.
 
 1. Isolate the remaining Studio cost on an identical size trace, including
    acquisition, GPU scheduling and submission. Measure visible delivery
-   separately from admitted sizes.
+   separately from admitted sizes. The [cost profile](../frameworks/ui/native-layout-qualification.md#resize-render-cost-profile)
+   counted the shared stages on one replay. Stage logic takes a third of
+   render instructions. Copying, reference counting, hashing and
+   run-time metadata lookups of per-layer values take the rest. Scene
+   compilation already ignores the target. Moving placement out of the
+   `Layer` value and sharing one record between the stages are justified.
+   Specialize the painted-image and glyph caches regardless. Studio
+   instruction counts, its shipping configuration on this replay and
+   Metal submission on a changed target remain unmeasured.
 2. Trace Linux callback dispatch through UI wake and the next presentation
    on a long frame. Capture Studio thread states if the off-CPU wait recurs.
 3. Repeat this gate, including attended Studio and live accessibility

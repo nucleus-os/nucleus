@@ -94,6 +94,21 @@ private final class LinuxRenderer: GPUViewTestRenderer {
             glyphMisses: misses, repainted: repainted, rebound: rebound, candidates: candidates)
     }
 
+    /// Compose the store's scene without reading it back.
+    func render() throws -> (glyphMisses: UInt64, repainted: UInt64) {
+        var work: (glyphMisses: UInt64, repainted: UInt64)?
+        let rendered = node.scene.renderWithScanout(
+            backend: DmaBufTestPresenter(target: output.frameTarget(on: node.core.gpu))
+        ) {
+            guard let frame = $0.telemetry else { return }
+            work = (frame.glyphMissCount, frame.paintRepaintCount)
+        }
+        try #require(rendered)
+        node.core.waitForGpuIdle()
+        node.core.releaseRetiredGpuResources()
+        return try #require(work)
+    }
+
     func shutDown() {
         node.core.waitForGpuIdle()
         node.core.shutdownRenderResources()
@@ -125,6 +140,12 @@ private final class LinuxRenderer: GPUViewTestRenderer {
                 following: following, make: { try LinuxRenderer(scale: scale) },
                 attach: { try $0.resize($1, $2) }, detach: { $0.detachOutput() })
         }
+    }
+
+    @Test(arguments: [false, true]) func gpuDRM_resizeRender(following: Bool) throws {
+        try TablePixels.resizeRender(
+            following: following, make: { try LinuxRenderer(scale: 2) },
+            attach: { try $0.resize($1, $2) }, render: { try $0.render() })
     }
 
     @Test(arguments: [1.0, 1.5, 2]) func gpuDRM_tableMatchesFreshScene(scale: Double) throws {

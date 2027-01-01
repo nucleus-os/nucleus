@@ -4516,6 +4516,135 @@ in `20270101T012613.502Z-1618916040`, and the planning and execution
 suites passed in `20270101T012618.269Z-2396598223`. The simulator lanes reused cached results. Physical mobile timing,
 live accessibility during motion and an attended Studio drag remain open.
 
+##### Resize render cost profile
+
+On December 31, 2026, we counted the work of one identical resize trace
+before changing the renderer. `resizeRender` cycles the warmed 1,920-label
+table through five fitting widths from 1,900 to 2,560 points at 2×. Each
+step publishes the table and composes it with no readback. Ten steps warm
+each variant and 80 are measured. One variant attaches a target at each
+size (following). The other keeps 2,560 × 1,440 (fixed). Every measured
+step publishes 1,922 layers, plans 1,920 operations and creates no
+paragraph, misses no glyph and repaints nothing.
+
+Linux used the i9-13900KF and the RTX 4090 on Vulkan with a dma-buf
+target, under ordinary desktop load, with the programs of
+`test.deployed-gpu-drm.linux-x86_64`. Callgrind 3.27.1 counted
+instructions, data references and simulated cache misses (32 KB first
+level, 36 MB last level) between entry to `TablePixels.measured` and its
+return, one launch per table. DHAT recorded allocations below the same
+frame. Temporary stage timers gave the native medians in run
+`20270101T021131.375Z-413993318`. Under Callgrind the driver's completion
+poll spins for 8 to 12 million instructions per frame. Native samples
+show none of it, so every figure below excludes it.
+
+| Stage | Following, M instructions | Median ms | Fixed, M instructions | Median ms |
+| --- | ---: | ---: | ---: | ---: |
+| UI publication | 36.2 | 2.48 | 36.2 | 2.35 |
+| Scene publication | 4.4 | | 6.0 | |
+| Scene compilation | 10.6 | 0.61 | 10.6 | 0.59 |
+| Planning | 30.8 | 1.86 | 40.7 | 2.46 |
+| Damage and repair | 11.3 | 0.73 | 24.6 | 1.41 |
+| Paint resolution | 9.7 | 0.50 | 9.7 | 0.50 |
+| Graph, draws and submission | 14.3 | 0.73 | 14.3 | 0.73 |
+| Render call | 82.9 | 5.20 | 107.6 | 6.41 |
+
+Time follows instruction count. Every stage retires 15 to 20 billion
+instructions per second. A following frame makes 33.9 million data reads
+and 26.0 million writes, misses the first-level cache 605,000 times and
+the last level about 176 times. The working set stays in cache.
+
+A second launch collected only inside the render call and split its
+instructions by the kind of work each function does.
+
+| Kind of work | Following, M instructions | Share | Fixed, M instructions | Share |
+| --- | ---: | ---: | ---: | ---: |
+| Stage logic, geometry and draw encoding | 26.7 | 31.5% | 36.5 | 35.0% |
+| Copying and destroying values | 13.7 | 16.2% | 17.4 | 16.7% |
+| Block copies | 13.0 | 15.3% | 14.5 | 13.9% |
+| Reference counting | 10.1 | 12.0% | 11.5 | 11.1% |
+| Generic metadata lookups at run time | 9.6 | 11.4% | 10.1 | 9.7% |
+| Hashing and hash tables | 6.9 | 8.1% | 9.3 | 8.9% |
+| Exclusivity checks | 2.1 | 2.5% | 2.1 | 2.0% |
+| Layer index traversal | 1.7 | 2.0% | 1.7 | 1.7% |
+| Allocation and uniqueness checks | 0.9 | 1.0% | 1.1 | 1.1% |
+
+Two thirds of render instructions move, count, hash or look up values.
+A native cycle profile of 796 render samples puts the same third in
+stage logic. One label costs 43,200 render instructions and 18,900 of UI
+publication per frame, though its drawing is unchanged. Per label a
+following frame, UI publication included, copies a whole `Layer` 15 times
+and a plan operation 19 times, retains 203 references, hashes 32 keys,
+and looks up generic metadata 10 times. A `Layer` is about 1 KB with
+seven references. Some 96,000 block copies per frame move a value of
+that size, roughly 90 MB.
+
+Allocation is rare but large. A frame allocates 1,529 blocks and
+7.57 MiB across both variants: 2.73 MiB in UI publication, 2.67 MiB in
+planning and 1.72 MiB in damage and repair. The largest site copies all
+121 leaf pages of the layer table on their first write after a
+publication, 1.76 MiB. Growing the plan operations, the composition
+pieces and the appearance dictionary takes 0.75, 0.63 and 0.44 MiB.
+The allocator itself runs under 1% of render instructions.
+
+The Studio ran the same replay on `test.apple-gpu.GPUViewportTests.macos-arm64`
+in run `20270101T021551.147Z-3982328803`, Metal offscreen, with temporary
+timers. That lane builds without cross-module optimization, so compare it
+with the matching Linux lane in run `20270101T014607.764Z-47104318`,
+never with the table above.
+
+| Host and target | Render call | Compile | Plan | Damage | Resolve | Draws | Submission |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio, following | 17.76 | 2.48 | 6.07 | 2.35 | 1.07 | 2.31 | 2.53 |
+| Studio, fixed | 18.78 | 2.47 | 7.95 | 3.62 | 1.07 | 2.31 | 0.36 |
+| Linux, following | 11.52 | 1.83 | 4.57 | 1.64 | 0.66 | 1.66 | 0.06 |
+| Linux, fixed | 13.89 | 1.81 | 6.02 | 2.65 | 0.66 | 1.65 | 0.05 |
+
+The Studio takes 1.33 to 1.61 times as long in each shared stage. Metal
+submission adds 2.2 ms when the target changes. Studio instruction
+counts, the Studio's shipping configuration on this trace and the Air
+are unmeasured. The display fixture's Studio compile of 1.72 ms is 2.8
+times the 0.61 ms here. The traces differ, so that excess is unexplained.
+
+**What the counts justify.**
+
+- **Scene compilation already ignores the target.** It costs 10.6 million
+  instructions in both variants. A changed target invalidates the plan,
+  and rebuilding it is the cheaper path when every layer moves: the
+  fixed target spends 9.9 million more instructions planning and 13.3
+  million more comparing damage. Retaining more across target changes
+  saves nothing here.
+- **Placement must leave the `Layer` value.** Moving a label rewrites and
+  rereads its identity, topology, model, presentation, content, damage
+  and animations together. Value copies, block copies and half the
+  retains follow from that one record, in every stage that reads a layer.
+- **The stages must share records.** A following frame passes over the
+  1,920 operations about ten times: scene capture, compilation, the
+  walk, culling, appearance hashing, the repair index, the retained plan,
+  composition, paint resolution and the draws. Each pass builds its own
+  value for every label. The appearance, repair-index and retained-plan
+  passes take 10.2 million instructions, and no following frame reused
+  a plan.
+- **Generic metadata lookups need no redesign.** The painted-image and
+  glyph caches run unspecialized over the painter type and look up
+  metadata 19,500 times per frame. Specializing them removes 11% of
+  render instructions.
+- **Metal submission on a changed target is backend work.** No scene
+  representation changes it. Measure it with the Studio in its shipping
+  configuration.
+
+Stage logic bounds the gain from representation alone near three times.
+Halving Studio render time takes most of the copying, counting and
+hashing out. The specialization alone gives 1.13 times.
+
+**Repeat.** Run `gpuDRM_resizeRender` from the deployed lane's program
+under Callgrind with `--zero-before` and `--dump-after` on
+`TablePixels.measured`. Add `--toggle-collect` on the renderer's `render`
+for the render-only split. Callgrind counts calls outside the collected
+region, so take call counts from the run without it. The replay passed
+without timers on Linux in `20270101T022314.230Z-107272946` and on the
+Studio in `20270101T022344.923Z-1675010867`.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

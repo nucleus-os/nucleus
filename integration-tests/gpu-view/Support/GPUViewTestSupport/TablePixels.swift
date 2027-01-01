@@ -373,6 +373,58 @@ package enum TablePixels {
         }
     }
 
+    /// Render the warmed table at five fitting sizes in a fixed cycle, with
+    /// no readback or comparison. Every visit to a size repeats the same
+    /// work, so a profile of `measured` attributes one identical trace.
+    /// `render` submits the frame and returns the glyphs it missed and the
+    /// paintings it repainted. A fitting size moves the labels and keeps
+    /// their text, so a warmed step creates no paragraph, misses no glyph
+    /// and repaints nothing.
+    package static func resizeRender<R: GPUViewTestRenderer>(
+        following: Bool, make: () throws -> R,
+        attach: (R, Double, Double) throws -> Void,
+        render: (R) throws -> (glyphMisses: UInt64, repainted: UInt64)
+    ) throws {
+        let live = try make()
+        defer { live.shutDown() }
+        let widths = [1900.0, 2160, 2560, 2340, 2090]
+        try withUI(live) { context in
+            let table = LabelTable(at: 0)
+            let publisher = ViewLayerPublisher(context: context)
+            let text = table.uiContext.services.textSystem
+            if !following { try attach(live, 2560, 1440) }
+            @MainActor func replay(_ steps: Range<Int>) throws -> (UInt64, UInt64) {
+                var glyphMisses: UInt64 = 0
+                var repainted: UInt64 = 0
+                for step in steps {
+                    let width = widths[step % widths.count]
+                    let height = 600 + (width - 800) * 840 / 1760
+                    if following { try attach(live, width, height) }
+                    table.frame = Rect(width: width, height: height)
+                    _ = try publisher.publish(roots: [table])
+                    let work = try render(live)
+                    glyphMisses += work.glyphMisses
+                    repainted += work.repainted
+                }
+                return (glyphMisses, repainted)
+            }
+            _ = try replay(0..<(widths.count * 2))
+            let before = text.layoutCreationCount
+            let (glyphMisses, repainted) = try measured {
+                try replay((widths.count * 2)..<(widths.count * 18))
+            }
+            #expect(text.layoutCreationCount == before, "new paragraphs between fitting sizes")
+            #expect(glyphMisses == 0, "glyphs missed between fitting sizes")
+            #expect(repainted == 0, "paintings repainted between fitting sizes")
+            try publisher.invalidate()
+        }
+    }
+
+    /// Profilers select the replay's warmed steps by this frame.
+    @inline(never) private static func measured<T>(_ body: () throws -> T) rethrows -> T {
+        try body()
+    }
+
     /// Start with identical short cells. Expose the descenders, move the
     /// ancestor clip, edit one cell, then grow it and cross the fit boundary.
     private static func compareClippedLabels<R: GPUViewTestRenderer>(

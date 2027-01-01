@@ -107,6 +107,21 @@ private final class MacRenderer: GPUViewTestRenderer {
             repainted: repainted, rebound: rebound, candidates: candidates)
     }
 
+    /// Compose the store's scene without reading it back.
+    func render() throws -> (glyphMisses: UInt64, repainted: UInt64) {
+        session.drain()
+        var work: (glyphMisses: UInt64, repainted: UInt64)?
+        let rendered = scene.renderReady(backend: presenter) {
+            guard let frame = $0.telemetry else { return }
+            work = (frame.glyphMissCount, frame.paintRepaintCount)
+        }
+        try #require(rendered)
+        presenter.waitForPresentation()
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        return try #require(work)
+    }
+
     func shutDown() {
         session.drain()
         core.waitForGpuIdle()
@@ -139,6 +154,12 @@ private final class MacRenderer: GPUViewTestRenderer {
                 following: following, make: { try MacRenderer(scale: scale) },
                 attach: { try $0.resize($1, $2) }, detach: { $0.detachOutput() })
         }
+    }
+
+    @Test(arguments: [false, true]) func resizeRender(following: Bool) throws {
+        try TablePixels.resizeRender(
+            following: following, make: { try MacRenderer(scale: 2) },
+            attach: { try $0.resize($1, $2) }, render: { try $0.render() })
     }
 
     @Test(arguments: [1.0, 1.5, 2]) func tableMatchesFreshScene(scale: Double) throws {
