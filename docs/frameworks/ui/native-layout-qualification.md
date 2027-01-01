@@ -4665,6 +4665,74 @@ and ordinary desktop load, SDK display run
 Median render through submission was 7.70 ms and eight exceeded 8.33 ms.
 One transition cannot establish a latency gain.
 
+##### Distinct sizes during a resize
+
+A resize through sizes the window has not had lays out every label's
+text again on the main thread and places every glyph run again on the
+render thread. The `resizeRender` replay hides both, because its five
+widths stay cached: it creates no paragraph, and its steps call
+`GlyphAtlas.cached` 900 times and `GlyphAtlas.place` never.
+
+**Method.** January 1, 2027 UTC at `53957ef16`, Studio M2 Ultra,
+macOS 27.4 (26D5036l), 5120 × 2880 at 120 Hz with 2× backing, Low Power
+Mode off, ordinary desktop load, SDK build in the Mac display lane. A
+temporary addition to `denseResize` grew the 1,920-label window from
+800 × 600 to 960 × 720 points and back in steps of 4 × 3 points, so 41
+sizes recur. `sample` recorded the fixture every millisecond over 480
+steps 30 ms apart (`20270101T052414.329Z-775562268`). Sampling slowed the
+fixture past the test's deadline, so read shares from it and no times.
+A second run without the sampler timed the main thread's CPU over 160
+steps 50 ms apart (`20270101T052746.890Z-650196827`).
+
+**Main thread.** The 160 steps took 4.53 s of main thread CPU, 28.3 ms
+a step, across 324 layouts. The
+[earlier measurement](../../collider/collider-build-qualification.md#model-and-planning-in-one-module)
+of the same steps put the render thread at 7.21 ms.
+
+| Share of the main thread's frame work | |
+| --- | ---: |
+| Label recording, almost all of it creating paragraphs | 53% |
+| Text layout within that, with shaping and line layout | 37% |
+| Layer publication and commit | 31% |
+| Retained tree publication | 7% |
+
+[`Label.paragraph`](../../../frameworks/ui/Sources/NucleusUI/Label.swift)
+holds one bounded layout, for one exact container width. Its shared
+cache also keys on that width. Every label whose width changes builds a
+new `TextLayout`, including a single line that fits both widths.
+
+**Render thread.** Of the samples inside the render call:
+
+| Stage | Share |
+| --- | ---: |
+| Paint resolution | 39% |
+| Planning walk and retained plan | 19% |
+| Scene compilation | 17% |
+| Submission | 11% |
+| Composition and repair | 11% |
+
+`GlyphAtlas.place` takes 77% of paint resolution. A
+[run's key](../../../frameworks/rendering/Sources/FrameExecution/GlyphAtlas.swift)
+holds the painting, its layout and its pixel extent, and a page keeps
+4,096 runs, about two sizes of this table. Each size therefore misses,
+new or revisited, and the run is built again: a quarter of paint
+resolution reads
+the glyphs back from the paragraph, and generic metadata, ink lookups and
+array growth take most of the rest. No glyph is drawn again. Unspecialized
+code is not the main cost here: run-time generic metadata is about 9% of
+paint resolution.
+
+**What it justifies.** Keep a label's text layout when a new width
+cannot change its lines, and identify its glyph run by that layout. The
+main thread then skips the layout and the render thread finds the run.
+Measure again with these steps before changing planning records:
+text costs the main thread more than the whole render call.
+
+**Repeat.** Step the fixture's window through sizes it has not had, run
+`sample MacHostFixtureApp 24 1 -wait -mayDie` beside the lane, and read
+the `Nucleus Metal` and main threads. Time the main thread with
+`CLOCK_THREAD_CPUTIME_ID` around the steps in a run without the sampler.
+
 ##### Placement and Metal residency
 
 Placement now detaches position, bounds and clip pages independently.
