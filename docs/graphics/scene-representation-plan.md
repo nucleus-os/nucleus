@@ -1,8 +1,9 @@
 # Scene representation during resize
 
-Status: active. Steps 1–4 landed. See [placement and Metal residency](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
-and [ordered commands](../frameworks/ui/native-layout-qualification.md#ordered-commands-during-resize).
-The next comparison concerns Metal resource lifetimes in step 5.
+Status: active. Steps 1–5 landed. See [placement and Metal residency](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency),
+[ordered commands](../frameworks/ui/native-layout-qualification.md#ordered-commands-during-resize)
+and [Metal memory reuse](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize).
+Step 6 is open.
 
 The [resize plan](native-resize-plan.md) owns the motion and delivery
 decision. This work reduces CPU work per delivered size. Linux scheduling
@@ -62,9 +63,11 @@ alone cannot close the gap to 35–40 million. For a further CPU comparison,
 measure the cost of reading only the presentation fields needed by
 the walk instead of reconstructing a layer per visit.
 
-On Metal, compare exact-sized allocations with bounded reuse of backing
-storage across a resize. Keep logical texture extent, clipping, sampling,
-damage, color and readback exact. Account for capacity in the image ledger,
-including old sizes still in flight. Require safe retirement, trim and
-recovery, stable memory after settling and an improvement on the physical
-display. Test the cost of committing residency separately from the queue.
+On Metal, committing a fresh allocation dominated submission during
+resize. Reusing a retired heap with an exact-size texture removed most
+of the median cost without changing slot residency or pacing. Growth
+still needs new allocations. Keep the large-window and fullscreen tails
+in the comparison. Compare planning, damage and composition at matched
+cadences after the [single-line change](../frameworks/ui/native-layout-qualification.md#a-single-line-at-every-width).
+Report CPU instructions alongside time and count the actual sizes
+submitted. A coalesced trace can cost less by skipping steps.

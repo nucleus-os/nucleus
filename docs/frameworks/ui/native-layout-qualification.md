@@ -4847,6 +4847,127 @@ both table updates and scrolling. Air stayed at one period. These are
 single launches. The Linux physical comparison, energy, modest hardware
 and attended motion checks remain open.
 
+##### Reusing Metal memory during resize
+
+Keep the exact texture dimensions. Reuse the backing allocation after
+retirement. A [private heap](../../../backends/metal/Sources/PaintingMetal/CompositionMemory.swift)
+can hold one composition texture at a time. The slot still lists that
+texture in its residency set. Synchronization stays explicit on the
+[Metal 4 queue](https://developer.apple.com/documentation/metal/resource-fundamentals).
+
+**Isolation.** A temporary control on the Studio display
+(`20270101T063823.530Z-1956042156`) cleared and stored one private BGRA8
+texture per submission. It waited for completion between submissions,
+kept a 256 KiB buffer in the set, warmed four times and measured 25
+commits per case. At 5120 × 2880, median residency commit took under
+1 µs for an unchanged set or removing and adding the same texture,
+2 µs alternating two warm textures, and 1,471 µs for a fresh texture.
+Replacing just the changed entry took 1,469 µs. Committing the removal
+separately still left 1,470 µs to add the new texture. A new texture
+from a reusable heap took 2 µs with the same per-texture registration
+at 5K and at 1920 × 1080 (631 µs fresh at 1080p). The expensive case
+follows new backing. There is no reason here to change set ownership,
+add an eager residency request or wait for the GPU in the renderer.
+
+**Display procedure.** Run `ApplicationSceneTests/resizeCost` in
+`mac-display.macos-arm64` with `--interrupt-desktop`. The SDK fixture
+shows the 1,920-label table, grows and shrinks it in 80 steps of 4 × 3
+points, then enters and exits fullscreen. From 800 × 600 it sleeps
+50, 25 and 16 ms between requests in separate series. Where the screen
+fits the whole window, it also starts at 2160 × 1120 with 50 ms sleeps.
+AppKit can coalesce sizes, so count submissions separately from requests.
+No capture competes with rendering. Run `denseResize` separately to
+check the intermediate and settled images.
+
+Each `resize` row gives the series, serial, target pixels, render start
+through submission, render thread CPU, compilation, planning, damage,
+accumulation, resolution, composition, submission, GPU composition,
+shown time, glyph misses and painted count. Times are ns. Zero stands
+for missing optional timing. The parent samples process usage around
+each series, including 120 ms for feedback and excluding row formatting.
+Use only intact rows. Earlier trials that interleaved buffered rows
+with the next usage marker are excluded.
+
+**January 1 UTC.** Same machines and display modes as the
+[slot timers](#placement-and-metal-residency), AC, automatic clocks,
+ordinary desktop load, SDK builds with the alignment fix. One launch
+per configuration, reuse first. The control omits the reuse provider.
+The first small series in every launch had 40 glyph misses across 18
+submissions. All subsequent series had zero. None repainted content.
+
+| Host | Reuse | Ordinary allocation |
+| --- | --- | --- |
+| Studio | `20270101T065822.567Z-3547281195` | `20270101T065909.156Z-2683969346` |
+| Air | `20270101T065820.120Z-3377903494` | `20270101T065906.755Z-2902809436` |
+
+Each pair below reads ordinary → reuse. Small and large use 50 ms
+delays. Times are ms per submitted size. p95 uses nearest rank.
+
+| Series | Submissions | Median submission | Median render through submission | p95 render through submission |
+| --- | ---: | ---: | ---: | ---: |
+| Studio small | 80 → 80 | 0.443 → 0.119 | 7.93 → 7.63 | 8.39 → 8.43 |
+| Studio large | 80 → 80 | 1.218 → 0.095 | 6.24 → 5.17 | 8.61 → 8.08 |
+| Studio entry | 50 → 52 | 1.127 → 0.110 | 6.10 → 5.26 | 6.69 → 6.79 |
+| Studio exit | 59 → 60 | 0.411 → 0.067 | 5.43 → 4.81 | 7.07 → 6.37 |
+| Air small | 80 → 80 | 0.614 → 0.112 | 6.99 → 6.57 | 8.06 → 7.39 |
+| Air entry | 29 → 29 | 0.515 → 0.137 | 4.02 → 3.88 | 4.61 → 5.44 |
+| Air exit | 31 → 31 | 0.265 → 0.069 | 3.79 → 3.61 | 5.17 → 4.90 |
+
+Heap growth still costs a fresh allocation. Studio entry submission p95
+was 1.50 → 1.51 ms. Only one to four submissions per fullscreen direction
+had a shown timestamp in these runs. These times cannot establish
+visible cadence, input latency or the 4 ms Studio goal.
+
+**Cost of keeping capacity.** The initial image remains an ordinary
+texture. Replacement heaps use four capacity steps per doubling and
+at most an eighth of the image budget each. Reuse tolerates up to 50%
+slack on shrink. The full capacity stays charged through the last
+reader. A spare can persist if the window stops submitting immediately
+after a resize. The next stable submission releases it. A discarded
+frame, shortage, pressure or output removal also releases it.
+
+The process footprint after the Studio large series was 254 → 274 MiB.
+The lifetime peaks through exit were 617 → 623 MiB on Studio and
+356 → 383 MiB on Air. Footprints after exit were 290 → 234 and
+207 → 208 MiB. These include the host, drawable pool and other caches.
+The process energy counters for the 80 large steps gave 40.5 → 36.2
+mJ per step and for small steps 20.0 → 19.0 on Studio and 12.7 → 12.5
+on Air. These single launches do not establish sustained energy savings.
+
+**Cadence and shared stages.** Match the same pixel count and direction
+across the three small series with reuse. Exclude glyph misses. The
+medians below cover 45 matching Studio steps and 60 matching Air steps.
+
+| Host and requested pause | Render through submission, ms | Planning | Damage | Composition |
+| --- | ---: | ---: | ---: | ---: |
+| Studio 50 ms | 7.59 | 3.08 | 1.48 | 0.88 |
+| Studio 25 ms | 6.10 | 2.28 | 1.17 | 0.70 |
+| Studio 16 ms | 4.93 | 1.89 | 0.98 | 0.60 |
+| Air 50 ms | 6.54 | 2.78 | 1.28 | 0.70 |
+| Air 25 ms | 4.87 | 2.11 | 0.96 | 0.52 |
+| Air 16 ms | 3.90 | 1.64 | 0.74 | 0.42 |
+
+The Air submitted 80, 79 and 77 frames. Whole-process instructions
+per submission were 97.7, 97.9 and 98.8 million, while cycles per CPU
+nanosecond rose from 2.05 to 2.46 to 3.13. Studio submitted 80, 65
+and 65 frames and the ratio rose from 1.97 to 2.67 to 3.10. Its
+instruction counts per submission at the two faster cadences include
+more skipped sizes. These counters cover all threads. The stage timing
+change persists for matched sizes, but it cannot by itself establish
+more planning work after the single-line change. Compare instructions
+on a fixed trace before redesigning those stages.
+
+**Display controls with reuse.** Studio `20270101T065948.969Z-1590583960`
+and Air `20270101T065950.199Z-4071714810` passed `denseResize` with 22
+and 24 intermediate images. Both passed `glassMoves` and showed all
+250 `aTableChanges` frames with zero rebuilds, glyph misses or discards.
+Median callback to presentation was 15.82 and 32.84 ms. All five
+`mutationToPresentation` cases showed 360 of 360 submissions per Mac.
+Studio motion had a two-period maximum gap. `scrollAfterIdle` retired
+720 on each, with 717 and 718 timed. `editAfterIdle` retired one
+submission on each without a shown timestamp. No attended assessment
+or new physical Linux comparison was made here.
+
 ##### Ordered commands during resize
 
 On January 1 UTC, repeated the [resize cost replay](#resize-render-cost-profile)

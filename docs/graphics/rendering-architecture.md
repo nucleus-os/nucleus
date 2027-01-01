@@ -105,6 +105,16 @@ storage cannot be secured, refuse the frame safely and keep demand.
 Never expose another security domain's pixels through caches, copies,
 filter halos or recycled storage.
 
+During [Metal resize](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize),
+reuse the allocation independently of the image. Each replacement has
+the exact requested extent and format and starts without valid contents.
+Charge the full private heap, including spare capacity. The previous
+submission must finish and Metal must release the old texture before
+the heap can back another. Keep one evictable spare per composer and
+release it on a stable frame, discard, pressure or output removal.
+Use the ordinary texture path if the extra capacity does not fit.
+The submission slot still registers and retains the actual textures.
+
 ### Animation samples and output demand
 
 The publisher owns the model and animation lifecycle. Each target samples

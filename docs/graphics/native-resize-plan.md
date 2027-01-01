@@ -217,8 +217,10 @@ before application mutation. Neither result proves refresh compliance.
    compilation already ignores the target. Moving placement out of the
    `Layer` value and sharing one record between the stages are justified.
    Follow the [scene representation plan](scene-representation-plan.md).
-   The [placement and residency measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
-   isolate a size-dependent cost in the deployed Mac display path.
+   The [residency measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
+   isolated a size-dependent cost in the deployed Mac display path.
+   [Reusing Metal memory](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize)
+   reduced median submission time. The 4 ms render goal remains open.
    Studio instruction counts and the shipping build on the identical
    five-width replay remain outstanding.
 2. The [Linux wake trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)

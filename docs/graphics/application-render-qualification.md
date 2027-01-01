@@ -539,7 +539,8 @@ This measures tracked images in a 256-pixel square fixture. Repeat
 layer replacement under pressure with outstanding submissions in
 `NativeWindowTests`. Keep explicit lifetimes and shared glass. There
 is no measured allocation stall here to justify heap aliasing or an
-external surface handoff.
+external surface handoff. The separate [resize measurement](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize)
+concerns backing a changing composition after its previous reader retires.
 
 ## Mac window transitions
 
@@ -880,6 +881,8 @@ captured across a size change can prove the intermediate color only.
 It cannot verify settled alignment. Capture counts depend on how often
 ScreenCaptureKit returns usable images and do not measure refresh rate.
 See the [repeated runs](../frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up).
+Run the [resize cost fixture](../frameworks/ui/native-layout-qualification.md#reusing-metal-memory-during-resize)
+separately for per-stage timing, process counters and footprint.
 
 ### Interruptions and live resize
 
