@@ -5710,6 +5710,103 @@ presentation evidence. The attended Studio drag, live accessibility
 during motion, sustained power and memory and matched repetitions of
 the full gate remain open.
 
+##### Mac display deadline and resize delivery
+
+January 1 UTC at `d9ebd194e`. The M2 Ultra Studio, now on macOS 27.4,
+rendered and displayed at 5120 × 2880 backing and 120 Hz with automatic
+clocks and ordinary desktop load. Use `mac-display.macos-arm64` with
+`--interrupt-desktop`. Temporary fixture changes were removed.
+
+**The link fixes two periods.** Extend the [AppKit control](../../../integration-tests/mac-host/Fixtures/MacHostFixtureApp/DisplayControl.swift)
+to set the link's preferred latency per series, log the update's
+deadline and delay its clear. Each series has 90 clears after two
+seconds at rest. Medians are ms from the callback, in
+`20270101T180832.828Z-408487356`.
+
+| Clear starts after | Latency asked / read back | Submitted | Deadline | Target | Shown | A refresh late / timed | Callbacks skipped |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.5 | 1 / 1 | 2.65 | 7.17 | 15.50 | 23.85 | 87 / 87 | 0 |
+| 5 | 1 / 1 | 7.19 | 7.25 | 15.59 | 15.65 | 8 / 67 | 5 |
+| 6 | 1 / 1 | 8.61 | 7.24 | 15.57 | 23.92 | 88 / 88 | 45 |
+| 7 | 1 / 1 | 9.63 | 7.25 | 15.59 | 23.98 | 84 / 85 | 44 |
+| 1.5 | 1 / 1 | 2.85 | 7.43 | 15.77 | 15.79 | 0 / 88 | 1 |
+| 1.5 | 2 / 2 | 2.85 | 7.44 | 15.77 | 15.79 | 0 / 88 | 1 |
+| 1.5 | 0.5 / 1 | 2.79 | 7.52 | 15.86 | 15.87 | 0 / 88 | 1 |
+| 1.5 | 0 / 1 | 2.86 | 7.44 | 15.78 | 15.79 | 0 / 88 | 1 |
+
+The callback comes about 0.9 ms after a refresh. Its deadline is the
+next refresh and its target the one after. The link reads back 1 for
+any smaller latency, and a running link set to 2 kept the same deadline
+and target. A clear submitted at the deadline doubled 24 of 66 display
+intervals. One submitted after it showed a refresh late every time and
+lost every second callback. A frame that meets the deadline shows
+8.4 ms after it, whenever it started. The table's submission takes
+3.34 ms at the median and 4.60 ms at p99 from the callback, so the turn
+idles for 2.5 to 4 ms before the deadline. Starting it later could
+return at most that, against a missed refresh for every overrun. Keep
+the link's own callback.
+
+**An extra refresh after a rest.** The control's opening series again
+stayed a refresh late for all 87 timed clears, as in the [backlog](#where-a-backlogged-scroll-waits).
+Eight launches of `ApplicationSceneTests/scrollAfterIdle`
+(`20270101T181126.751Z-2563006781`) had six with no late frame, one with
+two and one whose first 134 timed frames of 716 were all late. In that
+launch GPU start followed submission by 7.46 ms at p95 against 1.05 to
+1.08 ms in the others. It recovered without a skipped turn. Nothing in
+the host detects the state. [Leaving one turn unused](#mac-scroll-presentation-latency)
+ends it.
+
+**Clocks follow cadence.** Three launches of
+`ApplicationSceneTests/resizeCost` (`20270101T181336.908Z-1329120451`)
+ran the same 80 sizes of the 800 × 600 table at three spacings, then
+fullscreen entry and exit. Ranges span the launches. Render time is the
+median from entry to submission. The clock is process cycles over
+process CPU time.
+
+| Series | Instructions, billions | Clock, GHz | Performance-core cycles | Render, ms |
+| --- | ---: | ---: | ---: | ---: |
+| 50 ms apart | 6.96–6.97 | 1.74–1.76 | 99–100% | 5.72–5.79 |
+| 25 ms apart | 7.00–7.08 | 2.51–2.55 | 98–99% | 4.30–4.37 |
+| 16 ms apart | 6.76–6.81 | 2.94–2.98 | 98–99% | 3.42–3.52 |
+| Fullscreen entry | 4.67–5.19 | 3.21–3.24 | 99% | 3.44–3.50 |
+| Fullscreen exit | 5.09–5.19 | 3.02–3.08 | 99–100% | 3.56–3.58 |
+
+The same instructions take 1.7 times as long when sizes arrive 50 ms
+apart. The larger table at that spacing ran 67–69% of its cycles on
+performance cores, where [repeats land on either side](#mac-core-placement).
+Its 6.66 and 4.07 ms launches above used equal instructions and fit
+that regime. Their core shares were not recorded. Judge the 4 ms goal
+on the fullscreen series, which run at the display's rate. None of
+2,474 resize submissions in these and the traced launches spent more
+than 0.19 ms off the CPU. The [23 ms wait](#resize-delivery-follow-up)
+did not recur.
+
+**Resize frames on the display.** A drawable reports a time for 73–78
+of 80 sizes spaced 50 ms apart, for 10–28 of 64–76 at the shorter
+spacings and for one to three of each fullscreen transition. Record a
+Metal System Trace over the same test instead
+(`20270101T181527.745Z-1081482540`, `20270101T182440.286Z-180523878`).
+These windows are composited. Match each `ca-client-present-request`
+to the first `display-surface-swap` generated at least 4.1 ms later.
+In the first trace that rule gave the drawable's own time within 10 µs
+for 150 of the 151 timed sizes spaced 50 ms apart. At the transitions'
+rate only one timed size tests it, and that one showed a refresh later.
+
+| Transition, three launches | Sizes submitted | Refreshes spanned | Shown as their own image | New images one refresh apart | Two | Three or more | Request to display, ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Entry | 52 / 47 / 49 | 60 / 61 / 62 | 51 / 45 / 47 | 43 / 37 / 38 | 5 / 4 / 4 | 2 / 3 / 4 | 26.4 / 24.9 / 26.5 |
+| Exit | 60 / 60 / 59 | 64 / 66 / 65 | 59 / 52 / 50 | 54 / 39 / 37 | 3 / 11 / 10 | 1 / 1 / 2 | 24.3 / 24.4 / 24.9 |
+
+The dense table shows a new size on 74–92% of a transition's refreshes.
+The longest interval between new images was 25 to 83 ms, the ends of
+each transition included. The application's own requests were more than
+one and a half refreshes apart nine and six times in the first launch.
+Layout, publication, drawable acquisition and rendering run in series
+for each size there, so the remaining misses start in the application.
+A composited window shows a size three refreshes after its request. At
+the slower spacings the median was 13.9 to 17.2 ms. The trace cannot
+tell a stretched image from a sharp one, and no drag was attended.
+
 ##### Ordered commands during resize
 
 On January 1 UTC, repeated the [resize cost replay](#resize-render-cost-profile)

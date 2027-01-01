@@ -238,13 +238,27 @@ before application mutation. Neither result proves refresh compliance.
    no clear gain. Retain the existing path and check the remaining
    two-period gaps under load. The original missed frame coincided
    with a browser burst that
-   moved the render thread to an efficiency core. Capture Studio thread
-   states if the off-CPU wait recurs.
+   moved the render thread to an efficiency core. The Studio's off-CPU
+   wait did not recur in [2,474 resize submissions](../frameworks/ui/native-layout-qualification.md#mac-display-deadline-and-resize-delivery).
+   Capture its thread states if it does. The same record puts the
+   Mac's two periods from callback to display in the display link
+   itself: the deadline is the next refresh, the target the one after,
+   and no latency setting moves either. Keep its callback. One scroll
+   launch in eight stayed a third period behind for 134 frames after a
+   rest. Decide whether the host detects that state and leaves one
+   turn unused.
 3. The first repeat after Phase 8 covered the ordinary table, small
    edits, scrolling, glass, Wayland resize and an attended Air drag.
    Follow up the synchronized cuts below. Repeat matched launches,
-   including attended Studio and live accessibility checks. Require
-   presentation evidence before claiming smoothness on the dense table.
+   including attended Studio and live accessibility checks. Display
+   swaps in a Metal System Trace now supply the presentation evidence
+   that drawable times withhold during a resize. The dense table
+   showed a new size on 74–92% of the refreshes of a fullscreen
+   transition on the Studio, and the missing ones trace to gaps
+   between the application's own requests. Measure that serial path
+   from layout to presentation next. Judge render time on the
+   fullscreen series: the Studio's clock falls from 3.2 to 1.75 GHz
+   when sizes arrive 50 ms apart.
 
 ## Phase 6 — Keep a single line independent of its width
 
