@@ -105,20 +105,20 @@ enum DrmColorReset {
 /// device already has set its own, and keeps it.
 package func clearDisplayColor(seat: String, displays: [String]) {
     guard
-        case .success(let topology) = discoverDisplayTopology(
+        case .success(let selection) = selectDisplayDevices(
             seat: seat, displays: displays, render: nil)
     else { return }
-    for device in topology.devices {
-        guard let fd = openAsMaster(device.primaryPath) else {
-            rendererDrmLog.info("\(device.primaryPath): another program shows on it")
+    for path in selection.primaryPaths {
+        guard let fd = openAsMaster(path) else {
+            rendererDrmLog.info("\(path): another program shows on it")
             continue
         }
         defer { _ = close(fd) }
         if let count = DrmColorReset.clear(fd: fd) {
-            rendererDrmLog.info("\(device.primaryPath): cleared \(count) color properties")
+            rendererDrmLog.info("\(path): cleared \(count) color properties")
         } else {
             rendererDrmLog.error(
-                "\(device.primaryPath): clearing its color failed errno=\(rendererErrno())")
+                "\(path): clearing its color failed errno=\(rendererErrno())")
         }
     }
 }

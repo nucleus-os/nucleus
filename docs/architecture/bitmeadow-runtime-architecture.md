@@ -2846,17 +2846,19 @@ shows no display holds no compositor state, so it can suspend.
 | A DisplayLink dock beside the panel | The dock copies frames from the boot GPU, or from the GPU named with `--render-device`. |
 | A GPU named to render for another GPU's display | Refused at startup. |
 
-Before it takes the seat, a session resolves the
-[display topology](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
-of its seat, `--seat` or `seat0`: every display device whose primary node
-udev assigns to that seat, each GPU's own with its connected displays, and
-each display device without a GPU with the GPU that copies for it. It
-reads the connectors of the seat's own devices alone and never opens
-another seat's. `--display-device`, which may repeat, limits the session
-to the named display devices. `--render-device` names the GPU that copies
-for display devices without a GPU of their own, and a session with none
-of those refuses it. Otherwise the boot GPU among those driving a display
-copies. The session's primary GPU is that of the first named display
+Before taking the seat, a session [selects devices](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+from the DRM inventory and udev assignments without opening primary
+nodes. It selects every display device on `--seat` (default `seat0`)
+unless one or more `--display-device` arguments limit the selection.
+`--render-device` names the GPU that copies for devices without a GPU of
+their own. A session with none of those refuses it.
+
+Only after libseat enables the session does the compositor
+[probe the selected connectors](../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopologyDiscovery.swift).
+An earlier probe can [block the console flip during VT activation](../desktop/compositor/compositor-hardware-qualification.md#timeout-entering-a-test-session-on-2027-01-01-utc).
+When a copying GPU is needed and none was named, prefer GPUs with a
+connected display, then the boot GPU, then PCI order.
+The session's primary GPU is that of the first named display
 device, or else of the first GPU's own with a connected display, the boot
 GPU's first. The session renders on it and on every GPU that renders for
 a connected display. Each such GPU has a render owner of its own, a thread

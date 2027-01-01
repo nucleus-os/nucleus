@@ -1,9 +1,6 @@
 //
-// The display topology of a session's seat, from the devices libdrm lists,
-// the seat udev assigns each, and the connectors of the seat's own devices.
-// Nothing is opened but the seat's primary nodes, briefly, to read their
-// connectors: a GPU that drives no display is listed without being used,
-// and another seat's devices are never touched.
+// Device selection uses libdrm's inventory and udev's seat assignments.
+// Only an active session probes the connectors of the selected devices.
 
 import Glibc
 import CompositorDrmC
@@ -11,9 +8,8 @@ import NucleusDiagnostics
 import Drm
 
 enum DrmDeviceEnumerator {
-    /// Every DRM device libdrm lists with a primary or a render node. The
-    /// connectors of `seat`'s devices are read.
-    static func enumerate(seat: String) -> Result<[DrmDeviceCandidate], DisplayTopologyError> {
+    /// Every DRM device libdrm lists with a primary or a render node.
+    static func enumerate() -> Result<[DrmDeviceCandidate], DisplayTopologyError> {
         guard let udev = unsafe udev_new() else { return .failure(.enumerationFailed) }
         defer { unsafe udev_unref(udev) }
         var devices = unsafe [drmDevicePtr?](repeating: nil, count: 32)
@@ -47,9 +43,6 @@ enum DrmDeviceEnumerator {
             }
             if let primary {
                 candidate.seat = unsafe Self.seat(ofNode: primary, udev: udev)
-                if candidate.seat == seat {
-                    candidate.connectedDisplays = connectedDisplays(primaryPath: primary)
-                }
             }
             candidates.append(candidate)
         }
@@ -114,7 +107,7 @@ enum DrmDeviceEnumerator {
 
     /// The names of the connectors with a display that offers a mode, or nil
     /// when the primary node cannot be read.
-    private static func connectedDisplays(primaryPath: String) -> [String]? {
+    fileprivate static func connectedDisplays(primaryPath: String) -> [String]? {
         guard let device = DrmDeviceLifetime(openingNode: primaryPath) else { return nil }
         let fd = device.fileDescriptor
         guard let resources = unsafe drmModeGetResources(fd) else { return nil }
@@ -149,25 +142,36 @@ enum DrmDeviceEnumerator {
 
 private let discoveryLog = NucleusLogger(subsystem: "drm-discover")
 
-/// Discover the display topology of `seat` for compositor bring-up:
-/// enumerate the DRM devices and resolve the named display devices and
-/// render node against them (see `resolveDisplayTopology`). Paths compare
-/// canonically, so a `/dev/dri/by-path` link names its node. Logs every
-/// device of the session, the devices each GPU it renders on drives, and the
-/// devices it leaves idle.
-package func discoverDisplayTopology(
+/// Resolve canonical device paths and reject invalid choices before
+/// opening the seat. This step makes no connector queries.
+package func selectDisplayDevices(
     seat: String, displays: [String], render: String?
-) -> Result<DisplayTopology, DisplayTopologyError> {
+) -> Result<DisplaySelection, DisplayTopologyError> {
     let candidates: [DrmDeviceCandidate]
-    switch DrmDeviceEnumerator.enumerate(seat: seat) {
+    switch DrmDeviceEnumerator.enumerate() {
     case .success(let found): candidates = found
     case .failure(let error): return .failure(error)
     }
-    let result = resolveDisplayTopology(
+    let result = selectDisplayDevices(
         from: candidates, seat: seat, displays: displays.map(canonicalNodePath),
         render: render.map(canonicalNodePath))
-    switch result {
-    case .success(let topology):
+    if case .failure(let error) = result {
+        discoveryLog.info("display selection failed: \(error)")
+        for candidate in candidates {
+            discoveryLog.info(
+                "candidate primary=\(candidate.primaryPath ?? "none") "
+                    + "render=\(candidate.renderPath ?? "none") "
+                    + "pci=\(candidate.pciAddress ?? "none") seat=\(candidate.seat ?? "none") "
+                    + "boot_vga=\(candidate.isBootVGA)")
+        }
+    }
+    return result
+}
+
+extension DisplaySelection {
+    /// Probe the selected connectors after the seat's initial enable.
+    package func probe() -> DisplayTopology {
+        let topology = resolve(readDisplays: DrmDeviceEnumerator.connectedDisplays)
         for device in topology.devices {
             let displays = device.displays.map { "[\($0.joined(separator: ", "))]" } ?? "unreadable"
             let gpu =
@@ -188,19 +192,8 @@ package func discoverDisplayTopology(
                 "\(device.primaryPath) stays idle: the GPU of \(device.renderPath) renders for "
                     + "no connected display")
         }
-    case .failure(let error):
-        discoveryLog.info("display topology failed: \(error)")
-        for candidate in candidates {
-            let displays =
-                candidate.connectedDisplays.map { "[\($0.joined(separator: ", "))]" } ?? "unread"
-            discoveryLog.info(
-                "candidate primary=\(candidate.primaryPath ?? "none") "
-                    + "render=\(candidate.renderPath ?? "none") "
-                    + "pci=\(candidate.pciAddress ?? "none") seat=\(candidate.seat ?? "none") "
-                    + "displays=\(displays) boot_vga=\(candidate.isBootVGA)")
-        }
+        return topology
     }
-    return result
 }
 
 private func canonicalNodePath(_ path: String) -> String {

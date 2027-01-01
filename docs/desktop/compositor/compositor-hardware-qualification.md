@@ -2011,7 +2011,8 @@ input afterwards. No capture or checksum was taken.
 
 ### Timeout entering a test session on 2027-01-01 UTC
 
-Open. The RTX 4090 display showed a black console with a flip timeout
+Fixed and retested on the [verified .29 pair](#clock-and-boot-verification).
+The RTX 4090 display showed a black console with a flip timeout
 on entry to the [accessibility controls](../../frameworks/ui/native-layout-qualification.md#incremental-accessibility-on-the-linux-display).
 All three invocations passed their application checks but failed clean
 handoff. Ubuntu kernel 7.3.0-15-generic, paired NVIDIA 620.85.02 modules,
@@ -2050,20 +2051,92 @@ flip list and drains it on expiry. In all three runs the subsequent
 warning came from `nv_drm_event_callback` through
 `nv_drm_handle_flip_occurred` to the empty dequeue at
 `nvidia-drm-crtc.h` line 395. This is consistent with a late callback.
-The traces do not establish which commit it belongs to or why the
-worker stalled. No Xid appeared during the runs.
+The original traces lacked blocked kernel stacks. No Xid appeared.
 
-Compare `journalctl -k -b -o short-monotonic` with the seat trace.
-Before changing the driver or compositor, capture the blocked kernel
-stacks and correlate display ownership, the blocking commit and the
-modeset worker's callback across the VT switch. Compare stock and
-enhanced modules on the same mode when available. Require entry and
-return without a timeout or empty dequeue.
+**Which commit stalled?** A fourth reproduction on `840c6dfaf` caught the
+kernel console restoring its framebuffer during VT activation. Nucleus
+had yet to submit a frame. The switch and wake stacks show a cycle.
+
+1. At 249698.819036 s the compositor entered uninterruptible sleep in
+   `drm_mode_getconnector`. It held the mode configuration mutex while
+   waiting 3,089 ms for a modeset lock in the connector probe.
+2. At 249698.879332 s logind blocked in `vt_ioctl` → `fbcon_blank` →
+   `drm_client_modeset_commit_atomic` → `nv_drm_atomic_commit`. The
+   console held modeset locks while waiting for the flip list to drain.
+3. At 249698.879449 s the NVIDIA event worker blocked for 3,135 ms
+   taking the mode configuration mutex in `nv_drm_handle_display_cp_change`.
+   The same worker handles flip completions. The content protection
+   handler takes that mutex before queuing its deferred work.
+
+The timer woke logind at 249701.908005 s. Its `drm_modeset_drop_locks`
+woke the compositor 40 µs later. The compositor's `mutex_unlock` in
+`drm_mode_getconnector` woke the NVIDIA worker at 249702.014595 s.
+The journal recorded the timeout at 249701.909141 s and empty dequeue
+at 249702.015071 s. The trace identifies the blocking commit and the
+unlock sequence. It cannot identify the individual late flip by cookie.
+
+**Change and result.** [Select devices](../../../desktop/compositor/Sources/CompositorRendererLinux/drm/DisplayTopology.swift)
+from metadata before taking the seat. [Wait for initial libseat activation](../../../desktop/compositor/Sources/RenderServerRuntime/CompositorBringup.swift)
+before probing the selected connectors. Color cleanup needs just the
+selected paths. No delay, module change or timeout adjustment. The table
+below gives the longest single logind sleep in the console commit on
+entry and across the whole fixture. Render and scanout used the same
+4090, mode and boot throughout. The original desktop remained running,
+with normal background load and unchanged clocks (CPU powersave governor).
+
+| Run | Local trace | Entry | Including return | Timeout and empty dequeue |
+| --- | --- | ---: | ---: | --- |
+| Table before, `20270101T035843.546Z-3659512779` | `first.pftrace` | 3,028.673 ms | 3,028.673 ms | Both |
+| All discovery after activation, `20270101T040037.545Z-2321120150` | `active.pftrace` | 15.783 ms | 15.974 ms | Neither |
+| Table with early validation, `20270101T040629.361Z-517424852` | `final.pftrace` | 14.513 ms | 15.982 ms | Neither |
+| VT away and back with early validation, `20270101T040656.636Z-1250301264` | `reacquire.pftrace` | 15.045 ms | 15.472 ms | Neither |
+
+In both final fixtures the flip handler woke logind on every matched
+console wait. The VT test also verified presentation stopped while away,
+color was cleared, and focus, input and presentation survived return.
+The stock 620.85.02 source has the same mutex acquisition and three-second
+wait. Reproduction on stock and the risk from unrelated connector probes
+remain unmeasured. Check the journal on future seat runs even if the
+fixture passes. Treat either message on entry or return as a handoff failure.
+
+**Repeat.** With exclusive use of the display, run
+`collider test session-seat.linux-x86_64 --filter aTableChanges --interrupt-desktop`
+and repeat with `aVTSwitchAwayAndBackKeepsTheKeyWindow`. Start Perfetto
+just before each invocation after building. The local captures and
+`switch.pbtxt` are in `.nucleus/traces/handoff-20270101/`. Refresh thread
+IDs each boot. Record ftrace scheduler switches and wakes, plus two
+`linux.perf` tracepoints in order, period 1, monotonic timestamps, kernel
+frames only. On `sched:sched_switch` filter the outgoing task to logind,
+the compositor, the desktop and the NVIDIA modeset worker. On
+`sched:sched_waking` filter the target to logind, compositor and worker.
+Check for lost events. Match stacks within 20 µs and inspect ambiguous
+matches before attributing a wait. Confirm the perf session IDs on replay.
 
 ```sql
-SELECT t.name, s.ts/1e9 AS start_s, (s.ts+s.dur)/1e9 AS end_s, s.dur/1e6 AS ms
-FROM thread_state s JOIN thread t USING(utid)
-WHERE s.state='D' AND s.dur>2000e6;
+WITH RECURSIVE frames AS (
+  SELECT id AS leaf, parent_id, frame_id, depth FROM stack_profile_callsite
+  UNION ALL
+  SELECT f.leaf, c.parent_id, c.frame_id, c.depth
+  FROM frames f JOIN stack_profile_callsite c ON c.id=f.parent_id
+), stacks AS (
+  SELECT leaf, group_concat(name,' ' ORDER BY depth DESC) AS path
+  FROM frames JOIN stack_profile_frame ON id=frame_id GROUP BY leaf
+)
+SELECT t.name, d.ts/1e9 AS start_s, round(d.dur/1e6,3) AS ms,
+       w.name AS waker, k.path AS blocked, u.path AS wake
+FROM thread_state d JOIN thread t USING(utid)
+JOIN perf_sample s ON s.utid=d.utid AND s.perf_session_id=0
+  AND s.ts BETWEEN d.ts-20000 AND d.ts+20000
+JOIN stacks k ON k.leaf=s.callsite_id
+LEFT JOIN thread_state r ON r.utid=d.utid AND r.ts=d.ts+d.dur
+LEFT JOIN thread w ON w.utid=r.waker_utid
+LEFT JOIN perf_sample a ON a.utid=w.utid AND a.perf_session_id=1
+  AND a.ts BETWEEN r.ts-20000 AND r.ts+20000
+LEFT JOIN stacks u ON u.leaf=a.callsite_id
+WHERE d.state='D' AND (k.path GLOB '*drm_mode_getconnector*'
+  OR k.path GLOB '*nv_drm_handle_display_cp_change*'
+  OR k.path GLOB '*nv_drm_atomic_commit*drm_client_modeset_commit_atomic*')
+ORDER BY ms DESC;
 ```
 
 ## Cursor and presentation independence

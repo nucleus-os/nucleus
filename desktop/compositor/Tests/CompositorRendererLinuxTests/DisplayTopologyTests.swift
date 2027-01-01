@@ -6,29 +6,43 @@ import Testing
 /// for each kind of machine the multi-GPU session plan names, with no DRM
 /// hardware.
 @Suite struct DisplayTopologyTests {
+    struct Device: Sendable {
+        let candidate: DrmDeviceCandidate
+        var connectedDisplays: [String]?
+    }
+
     static func gpu(
         card: Int, render: Int, pci: String, displays: [String]? = [], boot: Bool = false,
         seat: String? = "seat0"
-    ) -> DrmDeviceCandidate {
-        DrmDeviceCandidate(
-            primaryPath: "/dev/dri/card\(card)", renderPath: "/dev/dri/renderD\(render)",
-            pciAddress: pci, seat: seat, connectedDisplays: displays, isBootVGA: boot)
+    ) -> Device {
+        Device(
+            candidate: DrmDeviceCandidate(
+                primaryPath: "/dev/dri/card\(card)", renderPath: "/dev/dri/renderD\(render)",
+                pciAddress: pci, seat: seat, isBootVGA: boot),
+            connectedDisplays: displays)
     }
 
     static func withoutGPU(
         card: Int, displays: [String]? = [], seat: String? = "seat0"
-    ) -> DrmDeviceCandidate {
-        DrmDeviceCandidate(
-            primaryPath: "/dev/dri/card\(card)", seat: seat, connectedDisplays: displays)
+    ) -> Device {
+        Device(
+            candidate: DrmDeviceCandidate(primaryPath: "/dev/dri/card\(card)", seat: seat),
+            connectedDisplays: displays)
     }
 
     static func resolve(
-        _ candidates: [DrmDeviceCandidate], seat: String = "seat0", displays: [Int] = [],
+        _ candidates: [Device], seat: String = "seat0", displays: [Int] = [],
         render: Int? = nil
     ) -> Result<DisplayTopology, DisplayTopologyError> {
-        resolveDisplayTopology(
-            from: candidates, seat: seat, displays: displays.map { "/dev/dri/card\($0)" },
-            render: render.map { "/dev/dri/renderD\($0)" })
+        selectDisplayDevices(
+            from: candidates.map(\.candidate), seat: seat,
+            displays: displays.map { "/dev/dri/card\($0)" },
+            render: render.map { "/dev/dri/renderD\($0)" }
+        ).map { selection in
+            selection.resolve { path in
+                candidates.first { $0.candidate.primaryPath == path }?.connectedDisplays
+            }
+        }
     }
 
     /// A GPU the session renders on and the devices it drives.
@@ -57,6 +71,21 @@ import Testing
     static let integrated = gpu(
         card: 1, render: 128, pci: "0000:00:02.0", displays: ["eDP-1"], boot: true)
     static let discrete = gpu(card: 0, render: 129, pci: "0000:01:00.0")
+
+    @Test func onlySelectedDevicesAreProbedAfterValidation() throws {
+        let selection = try selectDisplayDevices(
+            from: [Self.integrated.candidate, Self.discrete.candidate],
+            seat: "seat0", displays: ["/dev/dri/card0"], render: nil
+        ).get()
+        #expect(selection.primaryPaths == ["/dev/dri/card0"])
+        var probes: [String] = []
+        let topology = selection.resolve { path in
+            probes.append(path)
+            return ["DP-1"]
+        }
+        #expect(probes == ["/dev/dri/card0"])
+        #expect(topology.devices.first?.displays == ["DP-1"])
+    }
 
     @Test func theIntegratedGPUDrivingEveryDisplayRendersEverything() throws {
         var integrated = Self.integrated
@@ -117,8 +146,9 @@ import Testing
         #expect(
             try Self.rendered(.success(named))
                 == [Rendered(128, driving: [1]), Rendered(129, driving: [0, 3])])
-        let renderOnly = DrmDeviceCandidate(
-            renderPath: "/dev/dri/renderD131", pciAddress: "0000:05:00.0")
+        let renderOnly = Device(
+            candidate: DrmDeviceCandidate(
+                renderPath: "/dev/dri/renderD131", pciAddress: "0000:05:00.0"))
         #expect(
             try Self.resolve(devices + [renderOnly], render: 131).get().copyingGPU
                 == "/dev/dri/renderD131")
@@ -220,8 +250,9 @@ import Testing
         #expect(
             Self.resolve(devices, displays: [7]) == .failure(.notADisplayDevice("/dev/dri/card7")))
         #expect(
-            resolveDisplayTopology(
-                from: devices, seat: "seat0", displays: ["/dev/dri/renderD128"], render: nil)
+            selectDisplayDevices(
+                from: devices.map(\.candidate), seat: "seat0", displays: ["/dev/dri/renderD128"],
+                render: nil)
                 == .failure(.notADisplayDevice("/dev/dri/renderD128")))
     }
 
@@ -247,8 +278,9 @@ import Testing
                 == .failure(.displayHasNoRenderNode("/dev/dri/card2")))
         // vkms's primary node is no GPU's render node.
         #expect(
-            resolveDisplayTopology(
-                from: devices, seat: "seat-nucleus-test", displays: ["/dev/dri/card2"],
+            selectDisplayDevices(
+                from: devices.map(\.candidate), seat: "seat-nucleus-test",
+                displays: ["/dev/dri/card2"],
                 render: "/dev/dri/card2")
                 == .failure(.notAGPURenderNode("/dev/dri/card2")))
     }

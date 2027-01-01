@@ -23,10 +23,8 @@ internal import NucleusSessionProtocol
 // the runtime-owned desktop.server and frame-demand coordinator directly.
 
 extension CompositorRuntime {
-    /// Bring the compositor up. Discovers the display topology (Swift, over libdrm), opens
-    /// the seat + the DRM primary nodes, brings up the render runtime, and starts the
-    /// router/shell/input. Returns false on a fatal bring-up failure (the caller
-    /// tears down + exits non-zero).
+    /// Validate device choices, activate the seat and discover its displays.
+    /// Start rendering, routing and input. The caller tears down on failure.
     func bringUp() async -> Bool {
         // ── Session configuration ─────────────────────────────────────────
         // The supervisor does not launch the render desktop.server until the
@@ -35,21 +33,20 @@ extension CompositorRuntime {
         // policy rather than a temporary default.
         let sessionConfiguration = liveConfiguration
 
-        // ── Display topology (Swift-owned, over libdrm and udev) ──────────
-        // The session renders on every GPU that drives a connected display,
-        // and each drives the display devices it renders for.
-        let topology: DisplayTopology
-        switch discoverDisplayTopology(
+        let selection: DisplaySelection
+        switch selectDisplayDevices(
             seat: configuration.seat, displays: configuration.displayDevicePaths,
             render: configuration.renderDevicePath)
         {
-        case .success(let resolved): topology = resolved
+        case .success(let devices): selection = devices
         case .failure(let error):
             NucleusLogger(subsystem: "compositor-runtime").error("cannot start: \(error)")
             return false
         }
 
-        // ── libseat session + DRM primary node (Swift-owned) ──────────────
+        // Even discovery can probe a connector. Wait for libseat to enable
+        // the session first. During VT activation a probe can hold the DRM
+        // mode configuration mutex needed to complete the console's flip.
         guard
             desktop.wayland.openSeat(
                 configuration.seat, configuration: sessionConfiguration.input,
@@ -58,6 +55,8 @@ extension CompositorRuntime {
             logRuntime("session: failed to open Swift-owned seat")
             return false
         }
+
+        let topology = selection.probe()
 
         // Install the inverted session seams. The render service installs itself
         // only after successful GPU bring-up below. The DRM node opens and

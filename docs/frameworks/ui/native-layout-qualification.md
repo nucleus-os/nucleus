@@ -4871,7 +4871,8 @@ edit reached estimated presentation in 9.39 ms.
 
 All three launches showed a [three-second NVIDIA flip timeout](../../desktop/compositor/compositor-hardware-qualification.md#timeout-entering-a-test-session-on-2027-01-01-utc)
 during display handoff before the client started. The frame checks
-exclude that interval. Clean session entry remains open.
+exclude that interval. The linked handoff investigation covers the
+subsequent fix and retest.
 
 **Repeat with Perfetto.** Load `test.session-seat.linux-x86_64.pftrace`
 from each directory. Select the final 250 edits preceding the terminal

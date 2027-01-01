@@ -17,10 +17,6 @@ struct DrmDeviceCandidate: Sendable, Equatable {
     /// The udev seat the primary node belongs to, or nil without a primary
     /// node or before udev has assigned one.
     var seat: String?
-    /// The connectors with a display that offers a mode, by connector name,
-    /// or nil when the primary node was not read: it could not be opened, or
-    /// it belongs to another seat.
-    var connectedDisplays: [String]?
     /// Whether the firmware displayed its boot screen on this GPU, PCI's
     /// `boot_vga`.
     var isBootVGA: Bool = false
@@ -136,8 +132,8 @@ package enum DisplayTopologyError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// Resolve a session's display topology on `seat` from enumerated
-/// `candidates`, as canonical node paths.
+/// Validate a session's device choices without opening any primary node.
+/// Every selected device has a canonical primary path on this seat.
 ///
 /// - `displays` limits the session to the named display devices, each of
 ///   the seat and named once. Without any, the session takes every display
@@ -147,13 +143,10 @@ package enum DisplayTopologyError: Error, Equatable, CustomStringConvertible {
 ///   the boot GPU among the session's GPUs that drive a display takes that
 ///   role, else the first by PCI address, else the same among every GPU of
 ///   the session.
-/// - The primary GPU renders for the first named display device, or else
-///   for the first GPU's own device with a connected display, then for the
-///   first device without a GPU that has one, then for the first device.
-func resolveDisplayTopology(
+func selectDisplayDevices(
     from candidates: [DrmDeviceCandidate], seat: String,
     displays named: [String], render: String?
-) -> Result<DisplayTopology, DisplayTopologyError> {
+) -> Result<DisplaySelection, DisplayTopologyError> {
     var session: [DrmDeviceCandidate] = []
     for path in named {
         guard !session.contains(where: { $0.primaryPath == path }) else {
@@ -183,7 +176,6 @@ func resolveDisplayTopology(
 
     let gpus = session.filter { $0.renderPath != nil }
     let withoutGPU = session.filter { $0.renderPath == nil }
-    let copyingGPU: String?
     if let render {
         guard !withoutGPU.isEmpty else {
             if let other = gpus.first(where: { $0.renderPath != render }), !named.isEmpty {
@@ -194,34 +186,54 @@ func resolveDisplayTopology(
             return .failure(
                 .nothingToRenderFor(render: render, displayGPUs: gpus.compactMap(\.renderPath)))
         }
-        copyingGPU = render
-    } else if let first = withoutGPU.first {
-        let displaying = gpus.filter { !($0.connectedDisplays ?? []).isEmpty }
-        let pool = (displaying.isEmpty ? gpus : displaying).sorted(by: precedes)
-        guard let gpu = pool.first else {
-            return .failure(.displayHasNoRenderNode(first.primaryPath!))
-        }
-        copyingGPU = gpu.renderPath
-    } else {
-        copyingGPU = nil
+    } else if gpus.isEmpty, let first = withoutGPU.first {
+        return .failure(.displayHasNoRenderNode(first.primaryPath!))
     }
+    return .success(DisplaySelection(devices: session, named: !named.isEmpty, render: render))
+}
 
-    let devices = session.map { candidate in
-        DisplayTopology.DisplayDevice(
-            primaryPath: candidate.primaryPath!,
-            renderPath: candidate.renderPath ?? copyingGPU!,
-            hasOwnGPU: candidate.renderPath != nil,
-            pciAddress: candidate.pciAddress,
-            isBootVGA: candidate.isBootVGA,
-            displays: candidate.connectedDisplays)
+/// A validated inventory. Connected displays are only known after activation.
+package struct DisplaySelection: Sendable, Equatable {
+    fileprivate let devices: [DrmDeviceCandidate]
+    fileprivate let named: Bool
+    fileprivate let render: String?
+
+    var primaryPaths: [String] { devices.map { $0.primaryPath! } }
+
+    /// Read each selected node once. Prefer a GPU with a connected display
+    /// for copying, even when the primary GPU was selected by name.
+    func resolve(readDisplays: (String) -> [String]?) -> DisplayTopology {
+        let observed = devices.map { (device: $0, displays: readDisplays($0.primaryPath!)) }
+        let copyingGPU: String?
+        if let render {
+            copyingGPU = render
+        } else if devices.contains(where: { $0.renderPath == nil }) {
+            let gpus = observed.filter { $0.device.renderPath != nil }
+                .sorted { precedes($0.device, $1.device) }
+            let best = gpus.first { !($0.displays ?? []).isEmpty } ?? gpus[0]
+            copyingGPU = best.device.renderPath
+        } else {
+            copyingGPU = nil
+        }
+
+        let resolved = observed.map { candidate, displays in
+            DisplayTopology.DisplayDevice(
+                primaryPath: candidate.primaryPath!,
+                renderPath: candidate.renderPath ?? copyingGPU!,
+                hasOwnGPU: candidate.renderPath != nil,
+                pciAddress: candidate.pciAddress,
+                isBootVGA: candidate.isBootVGA,
+                displays: displays)
+        }
+        let lit = { (device: DisplayTopology.DisplayDevice) in !(device.displays ?? []).isEmpty }
+        let lead =
+            named
+            ? resolved[0]
+            : resolved.first { $0.hasOwnGPU && lit($0) } ?? resolved.first { lit($0) }
+                ?? resolved[0]
+        return DisplayTopology(
+            devices: resolved, copyingGPU: copyingGPU, primaryGPU: lead.renderPath)
     }
-    let lit = { (device: DisplayTopology.DisplayDevice) in !(device.displays ?? []).isEmpty }
-    let lead =
-        named.isEmpty
-        ? devices.first { $0.hasOwnGPU && lit($0) } ?? devices.first { lit($0) } ?? devices[0]
-        : devices[0]
-    return .success(
-        DisplayTopology(devices: devices, copyingGPU: copyingGPU, primaryGPU: lead.renderPath))
 }
 
 /// The boot GPU first, then by PCI address, devices on the PCI bus before
