@@ -240,11 +240,15 @@ ring can use that recording whole when it matches the initial state of a
 fresh context. A manual draw with a transform cannot supply that result.
 Custom drawing still receives a fresh context on every requested display
 pass. Live labels retain their own layouts across eviction.
-For unstyled drawing only, the backend may certify a lower width
-bound for the last constrained paragraph. Above or at that bound
-reuse its original drawing extent and origin. Keep the new frame
-for placement and interaction. Measurement and baselines still
-query the exact proposed width. Never insert an old paragraph
+A single line depends on a width only where that width truncates or
+wraps it. A width that holds the whole line, and any width for a
+clipped line, keeps the natural layout. The label places that line by
+its alignment and the paragraph's direction within the whole points of
+its width, and its bounds cut what lies past them. Labels of every
+alignment share the one layout. A clipped line narrower than its text
+shows cut ink, never a shorter line. Measurement still reports the
+proposed width. Only a truncated, wrapped or multi-line label asks
+the backend for a layout of that exact width, and never inserts it
 under a different width in the shared history.
 A font collection change or backend installation
 invalidates the history on next use. Both per-label lookup and recording
@@ -252,11 +256,17 @@ comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
 interns registered paint by full recording and drawing size. For an
-unstyled, width-certified label with a known ink extent, anchor the
-complete drawing at the local origin. Use the far bounds of its
-recorded ink plus the antialias fringe for registration. A cell
-resize inside the proof changes placement and clipping without
-requesting display. It cannot clear pending display work. A partial
+unstyled label whose natural line starts at the local origin, anchor
+the complete drawing there. Use the far bounds of its recorded ink
+plus the antialias fringe for registration. The recording carries the
+narrowest view it holds for: none for a clipped line of at most 64
+UTF-8 bytes, the line's advance where a narrower view truncates or
+wraps, and the ink's width for longer text, so that a registration
+never covers much ink that no view shows. A resize at or above that
+width changes placement and clipping without requesting display. A
+line placed away from the origin records at the view size and
+displays again when the width changes, without a new layout. A
+resize cannot clear pending display work. A partial
 edit must resolve the new drawing's extent even if geometry is clean.
 Other views and styled drawings register at the view size. Equal hashes still
 require equal recordings. An immutable built-in drawing can supply its

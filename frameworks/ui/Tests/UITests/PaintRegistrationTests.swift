@@ -341,7 +341,7 @@ private final class PayloadPaintView: View {
         #expect(publisher.retainedPaintRegistrationCount == 0)
     }
 
-    @Test func fittingLabelsShareInkAcrossDifferentCellSizes() throws {
+    @Test func shortLabelsShareInkAcrossDifferentCellSizes() throws {
         let (registrar, context) = makeCountingContext()
         let publisher = ViewLayerPublisher(context: context)
         let root = View()
@@ -361,9 +361,15 @@ private final class PayloadPaintView: View {
             #expect(publisher.lastMetrics.paintBytes == 0)
             #expect(publisher.retainedPaintRegistrationCount == 1)
         }
-        #expect(registrar.registrationCount == baseline)
+        // A cell narrower than the line only cuts the same ink.
         second.frame.width = 5
-        #expect(second.needsDisplay)
+        #expect(!second.needsDisplay)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.lastMetrics.paintBytes == 0)
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        #expect(registrar.registrationCount == baseline)
+        // A line truncated to that cell is another drawing.
+        second.lineBreakMode = .byTruncatingTail
         _ = try publisher.publish(roots: [root])
         #expect(publisher.retainedPaintRegistrationCount == 2)
         try publisher.invalidate()

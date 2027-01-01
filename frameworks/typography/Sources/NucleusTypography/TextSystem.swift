@@ -213,10 +213,11 @@ package struct TextMeasurer: Sendable {
 }
 
 package struct TextBackendLayout: Sendable, Equatable {
-    /// Lower bound for drawing this same paragraph at its original origin
-    /// and scale. Measurement and hit testing still use the requested width.
-    package var minimumDrawingWidth: Double? = nil
+    /// The far bounds of the recorded ink from the layout's origin, or
+    /// zero where the backend cannot tell.
     package var inkExtent: Size = .zero
+    /// The resolved base direction, which places leading and trailing lines.
+    package var isRightToLeft = false
     package var handle: TextLayoutHandle
     package var usedRect: Rect
     package var lines: [TextLayoutLine]
@@ -322,8 +323,8 @@ public struct TextLayoutResult: Sendable, Equatable {
 
 @MainActor
 package final class TextLayoutStorage {
-    package let minimumDrawingWidth: Double?
     package let inkExtent: Size
+    package let isRightToLeft: Bool
     package let handle: TextLayoutHandle
     private let backend: any TextLayoutBackend
     package nonisolated let generation: TextSystem.LayoutGeneration
@@ -332,10 +333,10 @@ package final class TextLayoutStorage {
         handle: TextLayoutHandle,
         backend: any TextLayoutBackend,
         installationGeneration: UInt64,
-        minimumDrawingWidth: Double? = nil, inkExtent: Size = .zero
+        inkExtent: Size = .zero, isRightToLeft: Bool = false
     ) {
         self.inkExtent = inkExtent
-        self.minimumDrawingWidth = minimumDrawingWidth
+        self.isRightToLeft = isRightToLeft
         self.handle = handle
         self.backend = backend
         generation = .init(
@@ -509,7 +510,7 @@ public final class TextSystem {
                 handle: measured.handle,
                 backend: backend,
                 installationGeneration: installationGeneration,
-                minimumDrawingWidth: measured.minimumDrawingWidth, inkExtent: measured.inkExtent
+                inkExtent: measured.inkExtent, isRightToLeft: measured.isRightToLeft
             )
         )
     }

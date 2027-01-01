@@ -70,6 +70,49 @@ package enum TablePixels {
         try compareText(scale: scale, repeated: false, make: make)
         try compareText(scale: scale, repeated: true, make: make)
         try compareText(scale: scale, repeated: false, resized: true, make: make)
+        try compareCutLines(make: make)
+    }
+
+    /// A cell narrower than its line cuts the ink where an ancestor of
+    /// that width cuts a label wide enough for the whole line.
+    private static func compareCutLines<R: GPUViewTestRenderer>(make: () throws -> R) throws {
+        let samples = ["office desk", "e\u{301} fj and more", "0123456789", "A👩‍🔬B and more"]
+        func rendered(cut: Bool) throws -> GPUViewTestPixels {
+            let renderer = try make()
+            defer { renderer.shutDown() }
+            renderer.attachOutput()
+            return try withUI(renderer) { context in
+                let root = View()
+                root.frame = Rect(width: 512, height: 512)
+                root.backgroundColor = Color(0.24, 0.18, 0.51, 1)
+                for (row, text) in samples.enumerated() {
+                    let label = Label(text)
+                    label.fontSize = row.isMultiple(of: 2) ? 17 : 27
+                    let cell = Rect(
+                        x: Double(row * 20), y: Double(row * 42), width: 30 + Double(row) * 7.5,
+                        height: 42)
+                    if cut {
+                        label.frame = cell
+                        root.addSubview(label)
+                    } else {
+                        let ancestor = View()
+                        ancestor.clipsToBounds = true
+                        ancestor.frame = cell
+                        label.frame = Rect(width: 400, height: 42)
+                        ancestor.addSubview(label)
+                        root.addSubview(ancestor)
+                    }
+                }
+                let publisher = ViewLayerPublisher(context: context)
+                _ = try publisher.publish(roots: [root])
+                let pixels = try renderer.capture()
+                try publisher.invalidate()
+                return pixels
+            }
+        }
+        let actual = try rendered(cut: true)
+        let expected = try rendered(cut: false)
+        #expect(actual.bytes == expected.bytes, "a cell cuts its line unlike an ancestor")
     }
 
     private static func compareText<R: GPUViewTestRenderer>(
@@ -250,7 +293,6 @@ package enum TablePixels {
             let table = LabelTable(at: 0)
             let publisher = ViewLayerPublisher(context: context)
             let text = table.uiContext.services.textSystem
-            var previousWidth = 0.0
             for (step, frame) in sizes().enumerated() {
                 let before = text.layoutCreationCount
                 let start = ContinuousClock.now
@@ -258,14 +300,14 @@ package enum TablePixels {
                 _ = try publisher.publish(roots: [table])
                 let elapsed = start.duration(to: .now) / .nanoseconds(1)
                 let created = text.layoutCreationCount - before
-                if previousWidth >= 1900 && frame.size.width >= 1900 {
+                // A cell only places and cuts its line, narrower or wider.
+                if step > 0 {
                     try #require(created == 0, "new paragraphs at step \(step)")
                     try #require(publisher.lastMetrics.registrationsCreated == 0)
                     try #require(publisher.lastMetrics.paintBytes == 0)
                     try #require(publisher.lastMetrics.snapshotsAuthored <= 1)
                     try #require(publisher.lastMetrics.paintReplacements == 0)
                 }
-                previousWidth = frame.size.width
                 print(
                     "publication \(step) \(frame.size.width) \(renderer.store.revision) \(created) \(Int(elapsed))"
                 )
@@ -342,7 +384,7 @@ package enum TablePixels {
                 let h = following ? frame.size.height : 1440
                 if step == 0 || (following && frame != last) { try attach(live, w, h) }
                 table.frame = frame
-                if last.size.width >= 1900 && frame.size.width >= 1900 {
+                if step > 0 {
                     table.layoutIfNeeded()
                     let dirty = table.subviews.filter { $0.needsDisplay }.count
                     try #require(dirty == 0, "\(dirty) recordings requested at step \(step)")

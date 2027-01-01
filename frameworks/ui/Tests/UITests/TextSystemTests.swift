@@ -1,3 +1,4 @@
+import TextBackend
 import UITestSupport
 import Testing
 
@@ -8,7 +9,7 @@ import Testing
     final class RecordingBackend: TextLayoutBackend {
         var generation: UInt64 = 1
         var creationCount = 0
-        var minimumDrawingWidth: Double?
+        var inkExtent = Size.zero
         var retainCount = 0
         var releaseCount = 0
         var glyphQueryCount = 0
@@ -69,7 +70,7 @@ import Testing
                     )
                 ]
             )
-            result.minimumDrawingWidth = minimumDrawingWidth
+            result.inkExtent = inkExtent
             return result
         }
 
@@ -140,16 +141,17 @@ import Testing
         #expect(other.text == first.text)
         _ = draw(other)
         #expect(backend.creationCount == 2)
+        // Neither a width nor an alignment changes a single clipped line.
         other.text = first.text
         _ = draw(other, width: 50)
         other.fontSize = 17
-        _ = draw(other)
+        let leading = draw(other)
         other.alignment = .center
-        _ = draw(other)
-        #expect(backend.creationCount == 5)
+        #expect(draw(other) != leading)
+        #expect(backend.creationCount == 3)
         backend.generation += 1
         let refreshed = draw(first)
-        #expect(backend.creationCount == 6)
+        #expect(backend.creationCount == 4)
         #expect(refreshed != original)
         let replacement = RecordingBackend()
         system.installBackend(replacement)
@@ -158,24 +160,66 @@ import Testing
         #expect(backend.releaseCount < backend.creationCount)
     }
 
-    @Test func widthReuseIsForDrawingOnlyAndExpiresWithTheBackend() {
+    /// The text backend aligns a line it lays out for a width, which the
+    /// allowance of a second line forces. A label places its natural line
+    /// at the same origin, in either direction and at a fractional width.
+    @Test func aLabelPlacesItsNaturalLineWhereTheBackendAlignsIt() throws {
+        // The suite's other tests leave their own backend in its text system.
+        let system = testTextSystem()
+        try #require(SkiaTextLayoutBackend.install(in: system))
+        let alignments: [(Label.Alignment, TextAlignment)] = [
+            (.leading, .leading), (.center, .center), (.trailing, .trailing),
+        ]
+        for text in ["office", "  abc ", "e\u{301} fj", "سَلَام abc", "שָׁלוֹם", "A👩‍🔬B"] {
+            for (alignment, expected) in alignments {
+                for width in [163.5, 240, 300.75] {
+                    let label = Label(text)
+                    label.fontSize = 17
+                    label.alignment = alignment
+                    label.frame = Rect(width: width, height: 30)
+                    label.displayIfNeeded()
+                    let command = try #require(label.cachedRecording.commands.first)
+                    let runs = [TextRun(text: text, font: label.font)]
+                    let natural = TextLayout(runs: runs, textSystem: system)
+                    let aligned = TextLayout(
+                        runs: runs, containerWidth: width, alignment: expected,
+                        lineBreakMode: .byWordWrapping, numberOfLines: 2, textSystem: system)
+                    try #require(natural.lines.count == 1 && aligned.lines.count == 1)
+                    let placed = Double(command.x) + natural.lines[0].frame.origin.x
+                    let distance = abs(placed - aligned.lines[0].frame.origin.x)
+                    #expect(distance < 0.01, "\(text) \(alignment) in \(width): \(distance)")
+                    // Only a line that starts at the view's origin keeps its ink.
+                    #expect(label.cachedRecording.anchorsText == (command.x == 0))
+                }
+            }
+        }
+    }
+
+    @Test func aSingleLineKeepsItsLayoutUntilAWidthTruncatesIt() {
         let label = Label("Value")
         let system = label.uiContext.services.textSystem
         let backend = RecordingBackend()
-        backend.minimumDrawingWidth = 41
+        backend.inkExtent = Size(width: 42, height: 11)
         system.installBackend(backend)
         func draw(_ width: Double) -> PaintRecording {
             label.frame = Rect(width: width, height: 20)
             label.displayIfNeeded()
             return label.cachedRecording
         }
+        // The backend's line is 40 wide. A clipped line holds at any width.
         let first = draw(70)
+        #expect(first.anchoredAbove == 0)
         #expect(draw(90) == first)
-        #expect(draw(41) == first)
-        #expect(backend.creationCount == 1)
+        #expect(draw(12) == first)
         _ = label.layoutBaselines(for: label.frame.size)
+        #expect(label.measure(LayoutConstraints(maxWidth: 25)).height == 10)
+        #expect(backend.creationCount == 1)
+        label.lineBreakMode = .byTruncatingTail
+        let whole = draw(70)
+        #expect(whole.anchoredAbove == 40)
+        #expect(draw(40) == whole)
         #expect(backend.creationCount == 2)
-        #expect(draw(40.99) != first)
+        #expect(draw(39.99) != whole)
         #expect(backend.creationCount == 3)
         backend.generation += 1
         _ = draw(100)

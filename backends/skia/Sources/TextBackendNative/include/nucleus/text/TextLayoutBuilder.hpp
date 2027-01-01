@@ -107,6 +107,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ParagraphMetrics final {
   float ideographicBaseline{0.0f};
   uint32_t lineCount{0};
   bool didExceedMaximumLines{false};
+  /// The paragraph's resolved base direction. Only creation reports it.
+  bool rightToLeft{false};
 };
 
 struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLineMetrics final {

@@ -7,11 +7,20 @@ final class LabelParagraph {
 
     init(_ layout: TextLayout) { self.layout = layout }
 
-    func draw(in context: GraphicsContext, color: Color) {
+    /// The advance of the first line, without trailing whitespace.
+    var lineWidth: Double { layout.lines.first?.frame.size.width ?? 0 }
+
+    /// Draw at the layout's own size, so that nothing stretches the glyphs.
+    /// Only the drawing at the origin is retained for other labels.
+    func draw(in context: GraphicsContext, color: Color, at x: Double = 0) {
         guard !layout.isEmpty else { return }
-        context.drawPlain(
-            layout, in: Rect(origin: .zero, size: layout.usedRect.size),
-            color: color, retaining: &glyphs)
+        let rect = Rect(origin: Point(x: x, y: 0), size: layout.usedRect.size)
+        if x == 0 {
+            context.drawPlain(layout, in: rect, color: color, retaining: &glyphs)
+        } else {
+            var moved: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
+            context.drawPlain(layout, in: rect, color: color, retaining: &moved)
+        }
     }
 }
 

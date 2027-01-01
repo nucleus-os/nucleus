@@ -22,6 +22,9 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             setNeedsDisplay()
         }
     }
+    /// Where each line lies across the label's width. Leading and trailing
+    /// follow the text's own direction. A single line wider than the label
+    /// keeps this alignment and runs past both edges when centered.
     public var alignment: Alignment {
         didSet {
             invalidateLayoutCache()
@@ -39,6 +42,11 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             setNeedsDisplay()
         }
     }
+    /// What happens to text that the label's width cannot hold. Clipping,
+    /// the default, keeps a single line whole and lets the label's bounds
+    /// cut it, through a glyph where the edge falls. The truncating modes
+    /// replace what does not fit with an ellipsis, and the wrapping modes
+    /// continue on the next line, up to `numberOfLines`.
     public var lineBreakMode: LineBreakMode {
         didSet {
             invalidateLayoutCache()
@@ -103,6 +111,13 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
     /// rather than reporting the single-line intrinsic size and overflowing.
     public override func measure(_ constraints: LayoutConstraints) -> Size {
         let layout = textLayout(containerWidth: constraints.proposedWidth)
+        // A layout made for the proposed width reports that width, as the
+        // text backend stores it. A natural line standing in for one reports
+        // the same.
+        if let proposed = constraints.proposedWidth, proposed > 0, layout.containerWidth == nil {
+            return constraints.constrain(
+                Size(width: Double(Float(proposed)), height: layout.usedRect.size.height))
+        }
         return constraints.constrain(layout.intrinsicSize)
     }
 
@@ -143,38 +158,36 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
 
     override func unstyledRecording() -> PaintRecording? {
         guard !drawsFocusRing else { return nil }
-        // Keep the recorded destination paired with the original paragraph.
-        // Substituting the wider frame there would stretch the glyphs.
-        let width = frame.size.width
-        let drawing: LabelParagraph
-        if let held = boundedLayout, let storage = held.layout.storage,
-            let minimum = storage.minimumDrawingWidth, width >= minimum,
-            storage.isCurrent(in: uiContext.services.textSystem)
-        {
-            drawing = held
-        } else {
-            drawing = paragraph(containerWidth: width)
-        }
+        let width = Double(frame.size.width)
+        let drawing = paragraph(containerWidth: width)
+        let x = lineOrigin(of: drawing.layout, in: width)
         var recording: PaintRecording
-        if let existing = drawing.glyphs?.plainLabel(color: textColor) {
+        if x == 0, let existing = drawing.glyphs?.plainLabel(color: textColor) {
             recording = existing
         } else {
             let context = GraphicsContext(textSystem: uiContext.services.textSystem)
-            drawing.draw(in: context, color: textColor)
+            drawing.draw(in: context, color: textColor, at: x)
             recording = context.recording
         }
-        if let storage = drawing.layout.storage, storage.minimumDrawingWidth != nil,
+        // A natural line at the view's origin keeps its ink while the view
+        // moves and resizes around it. Only a short text may hide ink past
+        // the view, since the registered drawing covers all of it.
+        if x == 0, drawing.layout.containerWidth == nil, let storage = drawing.layout.storage,
             storage.inkExtent.width > 1, storage.inkExtent.height > 1,
             storage.inkExtent.width.isFinite, storage.inkExtent.height.isFinite,
             recording.commands.count == 1, recording.textLayouts.count == 1
         {
-            recording.anchorsText = true
+            let whole = lineBreakMode == .byClipping ? 0 : drawing.lineWidth
+            let minimum = max(whole, text.utf8.count <= 64 ? 0 : storage.inkExtent.width)
+            if width >= minimum { recording.anchoredAbove = minimum }
         }
         return recording
     }
 
     public override func draw(in context: GraphicsContext) {
-        paragraph(containerWidth: Double(frame.size.width)).draw(in: context, color: textColor)
+        let width = Double(frame.size.width)
+        let drawing = paragraph(containerWidth: width)
+        drawing.draw(in: context, color: textColor, at: lineOrigin(of: drawing.layout, in: width))
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
@@ -186,16 +199,51 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         paragraph(containerWidth: containerWidth).layout
     }
 
+    /// Where a natural line starts in a view of `width`. A layout made for
+    /// a width already holds its alignment.
+    private func lineOrigin(of layout: TextLayout, in width: Double) -> Double {
+        guard layout.containerWidth == nil, numberOfLines == 1, let line = layout.lines.first
+        else { return 0 }
+        let rightToLeft = layout.storage?.isRightToLeft == true
+        let unit: Double =
+            switch alignment {
+            case .leading: rightToLeft ? 1 : 0
+            case .center: 0.5
+            case .trailing: rightToLeft ? 0 : 1
+            }
+        // The text backend aligns within the whole points of a width.
+        let x = unit * (width.rounded(.down) - line.frame.size.width) - line.frame.origin.x
+        return x == 0 ? 0 : x
+    }
+
+    /// The text of a single line never depends on a width that holds all
+    /// of it, and a clipped line on no width at all. Keep its natural
+    /// layout there, and let the view place and cut it. Only a width that
+    /// truncates or wraps needs a layout of its own.
     private func paragraph(containerWidth: Double?) -> LabelParagraph {
+        guard let containerWidth else { return laidOut(in: nil) }
+        if numberOfLines == 1 {
+            let natural = laidOut(in: nil)
+            if lineBreakMode == .byClipping || natural.lineWidth <= containerWidth {
+                return natural
+            }
+        }
+        return laidOut(in: containerWidth)
+    }
+
+    private func laidOut(in containerWidth: Double?) -> LabelParagraph {
         let system = uiContext.services.textSystem
         if let held = containerWidth == nil ? naturalLayout : boundedLayout,
             held.layout.containerWidth == containerWidth, held.layout.hasBackendResource(in: system)
         {
             return held
         }
+        // The label places a natural line itself. Lay it out from the
+        // leading edge, so that labels of any alignment share it.
+        let placed = containerWidth == nil && numberOfLines == 1 ? .leading : alignment
         let key = LabelLayouts.Key(
             text: text, font: font.scaled(by: uiContext.environment.textScale),
-            width: containerWidth, alignment: alignment, mode: lineBreakMode)
+            width: containerWidth, alignment: placed, mode: lineBreakMode)
         let paragraph: LabelParagraph
         if numberOfLines == 1, key.isSmall,
             let cached = uiContext.labelLayouts.find(key, in: system)
@@ -204,7 +252,7 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         } else {
             let layout = TextLayout(
                 runs: [TextRun(text: text, font: key.font, color: Color(1, 1, 1, 1))],
-                containerWidth: containerWidth, alignment: alignment.textAlignment,
+                containerWidth: containerWidth, alignment: placed.textAlignment,
                 lineBreakMode: lineBreakMode, numberOfLines: numberOfLines, textSystem: system)
             paragraph = LabelParagraph(layout)
             if numberOfLines == 1, key.isSmall, layout.hasBackendResource(in: system) {

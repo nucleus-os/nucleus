@@ -220,6 +220,7 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
             }
             let handle = created.handle
             var metrics = created.metrics
+            let rightToLeft = metrics.rightToLeft
             let service = nucleus.text.TextLayoutService()
             let lineCount = Int(metrics.lineCount)
             var lineMetrics = Array(
@@ -265,26 +266,14 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 lines: lines,
                 didExceedMaximumLineCount: didExceed
             )
-            // A complete, left-anchored line keeps its positions above
-            // the intrinsic advance. SkParagraph can round the offered
-            // width down. Keep a whole device unit of clearance. The
-            // recorded picture includes overhang beyond the advance.
-            if let containerWidth, paragraphStyle.maximumLineCount == 1,
-                paragraphStyle.lineBreakMode == .byClipping,
-                paragraphStyle.alignment == .leading, lines.count == 1,
-                !didExceed, lines[0].frame.origin.x == 0,
-                lines[0].sourceUTF16Range == 0..<sourceText.utf16.count,
-                sourceText.utf8.allSatisfy({ (33...126).contains($0) })
-            {
-                let minimum = (Double(metrics.maxIntrinsicWidth).rounded(.up) + 1) * inverseScale
-                if minimum > 0, containerWidth >= minimum {
-                    result.minimumDrawingWidth = minimum
-                    // The view clips negative bearings. Include the far
-                    // antialias fringe even if the first cell clips it.
-                    result.inkExtent = Size(
-                        width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
-                        height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)
-                }
+            result.isRightToLeft = rightToLeft
+            // The recorded picture includes overhang beyond the advance.
+            // A view clips negative bearings. Include the far antialias
+            // fringe even if the first cell clips it.
+            if !lines.isEmpty {
+                result.inkExtent = Size(
+                    width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
+                    height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)
             }
             return result
         }

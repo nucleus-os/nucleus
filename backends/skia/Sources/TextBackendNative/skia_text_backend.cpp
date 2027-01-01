@@ -856,6 +856,8 @@ uint64_t registerParagraph(
         paragraph->layout(layout_width);
         if (outMetrics) {
             *outMetrics = paragraphMetrics(paragraph.get(), layout_width);
+            outMetrics->rightToLeft = style.direction == ParagraphDirection::Rtl
+                || (style.direction == ParagraphDirection::Automatic && firstStrongIsRtl(runs));
         }
         return registerParagraph(std::move(paragraph), layout_width);
     });
