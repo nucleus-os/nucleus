@@ -62,9 +62,8 @@ Web archive. Reject a mismatched descriptor or binary. Never rewrite an
 existing package version.
 
 **State.** One change renamed every module, product, symbol prefix, path,
-environment variable and reverse-DNS name. The Linux and macOS roles
-accepted the break in their [interface baselines](../architecture/system-architecture-qualification.md#baseline-review),
-and the Windows role accepts it from its first hosted interface reports.
+environment variable and reverse-DNS name, and each native role accepted
+the break in its [interface baselines](../architecture/system-architecture-qualification.md#baseline-review).
 Collider's Go tests and the Linux and macOS suites pass on the renamed
 tree. The external-client gate waits for the first SDK version under the
 new identity, in phase 4.
