@@ -11,7 +11,7 @@ internal import struct NucleusGeometry.Rect
 /// state the cutover sources from `NucleusCompositorServer.Display`. Mirrors the fields
 /// `renderTargetForOutput` reads off a `Display` (`id`, `logical_rect`,
 /// `pixel_size`, `fractional_scale`).
-package struct OutputTargetMetadata {
+package struct OutputTargetMetadata: Sendable {
     package var outputId: DisplayID
     package var logicalRect: LogicalRect
     package var pixelSize: PixelSize

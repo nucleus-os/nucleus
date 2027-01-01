@@ -588,6 +588,15 @@ pending completions. The [Graphite session](../../platforms/web/Runtime/graphite
 tracks device replacement separately. Route Skia diagnostics directly to
 the local console so reporting a lost device cannot wait on the document.
 
+The [worker application](../platforms/web/web-platform-qualification.md#worker-application)
+uses one outstanding publication. The document lends a scene, its resource
+leases, target metadata and the latest immutable content for each GPUView.
+The worker creates the renderer and textures locally and uses the same
+frame admission, incremental compiler and composer as the window renderer.
+The document returns capacity after a matching completion. A presentation
+acknowledges only the current revision. This leaves edits made during
+recording dirty. A quiet frame never acquires a canvas texture.
+
 Preserve the same frame and repair rules through the move. A canvas gives
 each frame a fresh texture. Draw changes into a retained image owned by
 the renderer, then copy the complete image to the canvas. Acquire the

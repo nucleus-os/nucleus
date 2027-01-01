@@ -22,6 +22,8 @@ import (
 const (
 	Frameworks = "web.frameworks"
 	Host       = "web.host"
+	Threaded   = "web.threads.frameworks"
+	WorkerHost = "web.threads.host"
 	Compiler   = "/work/" + webcompiler.Compiler + "/usr/bin/swiftc"
 	Sysroot    = "/work/install/emscripten/cache/sysroot"
 )
@@ -58,14 +60,25 @@ func Inputs(ctx context.Context, env *task.Env, needs, paths []string) (identity
 	return in, err
 }
 
+// PthreadFlags selects the lock implementation and the matching Clang ABI.
+func PthreadFlags() []string {
+	return []string{"-D", "NUCLEUS_WASM_PTHREADS", "-Xcc", "-pthread", "-Xcc", "-matomics", "-Xcc", "-mbulk-memory"}
+}
+
 func (m Modules) Task(name string) task.Task {
-	needs := []string{webcompiler.Name, websdk.Name}
+	sdk, frameworks, kit := websdk.Name, Frameworks, webkitbindings.Name
+	threaded := name == Threaded || name == WorkerHost
+	if threaded {
+		sdk, frameworks, kit = websdk.Threaded, Threaded, webkitbindings.Threaded
+	}
+	needs := []string{webcompiler.Name, sdk}
 	names := slices.Concat(m.Frame, m.UI, []string{"NucleusUI"}, m.App, []string{"Nucleus"}, m.GPU)
 	needs = append(needs, webport.Name)
 	secure, trace := m.Path("SecureMemoryC"), m.Trace()
 	paths := append(m.Headers(), secure, trace)
-	if name == Host {
-		needs = append(needs, Frameworks, webkitbindings.Name)
+	host := name == Host || name == WorkerHost
+	if host {
+		needs = append(needs, frameworks, kit)
 		names = []string{"WebHost"}
 		paths = m.Headers()
 	}
@@ -106,7 +119,7 @@ func (m Modules) Task(name string) task.Task {
 			if err = w.Mount(webcompiler.Name, webcompiler.Mount); err != nil {
 				return nil, err
 			}
-			if err = w.Mount(websdk.Name, "/sdk"); err != nil {
+			if err = w.Mount(sdk, "/sdk"); err != nil {
 				return nil, err
 			}
 			if err = w.Mount(webport.Name, "/port"); err != nil {
@@ -117,18 +130,21 @@ func (m Modules) Task(name string) task.Task {
 				return nil, err
 			}
 			flags := Flags("/sdk")
-			if name == Host {
-				if err = w.Mount(Frameworks, "/frameworks"); err != nil {
+			if threaded {
+				flags = append(flags, PthreadFlags()...)
+			}
+			if host {
+				if err = w.Mount(frameworks, "/frameworks"); err != nil {
 					return nil, err
 				}
-				if err = w.Mount(webkitbindings.Name, "/kit"); err != nil {
+				if err = w.Mount(kit, "/kit"); err != nil {
 					return nil, err
 				}
 				flags = append(flags, KitImports()...)
 				flags = append(flags, "-I", "/frameworks")
 				flags = append(flags, m.UIImports("/repo", "/frameworks")...)
 			} else {
-				if err = m.compileBridges(w); err != nil {
+				if err = m.compileBridges(w, threaded); err != nil {
 					return nil, err
 				}
 				flags = append(flags, "-I", "/work/modules")
@@ -153,7 +169,7 @@ func (m Modules) Task(name string) task.Task {
 		}})
 }
 
-func (m Modules) compileBridges(w *webtools.Workspace) error {
+func (m Modules) compileBridges(w *webtools.Workspace, threaded bool) error {
 	secure, trace := "/repo/"+m.Path("SecureMemoryC"), "/repo/"+m.Trace()
 	var moduleMap strings.Builder
 	for _, name := range cModules {
@@ -164,8 +180,12 @@ func (m Modules) compileBridges(w *webtools.Workspace) error {
 		return err
 	}
 	const em = "/work/install/emscripten/"
-	if err := w.Run(task.Compile, "/work/modules", em+"emcc", "-O2", "-I"+secure+"/include", "-c", secure+"/SecureMemoryC.c", "-o", "Secure.o"); err != nil {
+	flags := []string{"-O2", "-c"}
+	if threaded {
+		flags = append(flags, "-pthread")
+	}
+	if err := w.Run(task.Compile, "/work/modules", em+"emcc", append(flags, "-I"+secure+"/include", secure+"/SecureMemoryC.c", "-o", "Secure.o")...); err != nil {
 		return err
 	}
-	return w.Run(task.Compile, "/work/modules", em+"em++", "-std=c++20", "-O2", "-I"+trace+"/include", "-c", trace+"/TraceBridge.cpp", trace+"/SystemTraceMarkers.cpp")
+	return w.Run(task.Compile, "/work/modules", em+"em++", append(flags, "-std=c++20", "-I"+trace+"/include", trace+"/TraceBridge.cpp", trace+"/SystemTraceMarkers.cpp")...)
 }

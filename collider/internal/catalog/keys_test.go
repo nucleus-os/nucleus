@@ -17,10 +17,13 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/webapp"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
+	"github.com/nucleus-os/nucleus/collider/internal/webframework"
 	"github.com/nucleus-os/nucleus/collider/internal/webgraphics"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
+	"github.com/nucleus-os/nucleus/collider/internal/webrender"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
 	"github.com/nucleus-os/nucleus/collider/internal/webskia"
@@ -68,6 +71,19 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(names, want) || graphics[len(graphics)-1].Hardware == "" {
 		t.Fatalf("unexpected worker graphics closure: %v", names)
+	}
+	application := selectWeb(webapp.WorkerCheck)
+	names = nil
+	for _, product := range application {
+		names = append(names, product.Name)
+	}
+	slices.Sort(names)
+	want = []string{webcompiler.Name, webport.Name, websdk.Threaded, webskia.Threaded,
+		webframework.Threaded, webkitbindings.Threaded, webframework.WorkerHost,
+		webrender.Threaded, webapp.WorkerClient, webapp.WorkerCheck}
+	slices.Sort(want)
+	if !slices.Equal(names, want) || application[len(application)-1].Hardware == "" {
+		t.Fatalf("unexpected worker application closure: %v", names)
 	}
 	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "sdk.package.web"} {
 		var baseline, threaded bool

@@ -1,0 +1,35 @@
+--- a/stdlib/public/Observation/Sources/Observation/CMakeLists.txt
++++ b/stdlib/public/Observation/Sources/Observation/CMakeLists.txt
+@@ -36,1 +36,1 @@
+-  SWIFT_MODULE_DEPENDS _Concurrency
++  SWIFT_MODULE_DEPENDS _Concurrency EmscriptenLibc
+--- a/stdlib/public/Observation/Sources/Observation/Locking.swift
++++ b/stdlib/public/Observation/Sources/Observation/Locking.swift
+@@ -49,2 +49,3 @@
+ #elseif arch(wasm32)
++import EmscriptenLibc
+ #else
+@@ -73,3 +74,3 @@
+   #elseif arch(wasm32)
+-  typealias Primitive = Int
++  typealias Primitive = pthread_mutex_t
+   #else
+@@ -97,3 +98,4 @@
+     #elseif arch(wasm32)
+-    platformLock.initialize(to: 0)
++    let result = pthread_mutex_init(platformLock, nil)
++    precondition(result == 0, "pthread_mutex_init failed")
+     #else
+@@ -107,1 +109,1 @@
+-    #elseif canImport(Glibc) || canImport(Musl) || canImport(Bionic)
++    #elseif canImport(Glibc) || canImport(Musl) || canImport(Bionic) || arch(wasm32)
+@@ -123,2 +125,4 @@
+     #elseif arch(wasm32)
++    let result = pthread_mutex_lock(platformLock)
++    precondition(result == 0, "pthread_mutex_lock failed")
+     #else
+@@ -139,2 +143,4 @@
+     #elseif arch(wasm32)
++    let result = pthread_mutex_unlock(platformLock)
++    precondition(result == 0, "pthread_mutex_unlock failed")
+     #else

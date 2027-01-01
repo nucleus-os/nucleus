@@ -1,8 +1,80 @@
+import Observation
 import Synchronization
+
+@Observable
+private final class Model {
+    var value = 0
+    var unrelated = 0
+}
+
+private func checkMacro() {
+    let count = Counter()
+    weak var released: Model?
+    do {
+        let model = Model()
+        released = model
+        for update in 1...2 {
+            _ = withObservationTracking {
+                model.value
+            } onChange: {
+                count.increment()
+            }
+            model.unrelated += 1
+            precondition(count.value == update - 1)
+            model.value += 1
+            precondition(count.value == update)
+        }
+    }
+    precondition(released == nil)
+}
+
+private final class Counter: Sendable {
+    private let storage = Atomic<Int>(0)
+    var value: Int { storage.load(ordering: .relaxed) }
+    func increment() { storage.wrappingAdd(1, ordering: .relaxed) }
+}
+
+// Both pthreads use one registrar, each with its own key. No mutable UI
+// model is shared. Cancelling willSet must prevent didSet, and installing
+// a new observation inside the callback must not deadlock.
+@c(checkRegistrar)
+func checkRegistrar(_ pointer: UnsafeMutableRawPointer, _ first: Bool) {
+    let payload = Unmanaged<Payload>.fromOpaque(pointer).takeUnretainedValue()
+    let count = Counter()
+    for i in 0..<1000 {
+        withObservationTracking(options: [.willSet, .didSet]) {
+            payload.read(first)
+        } onChange: { event in
+            precondition(event.kind == .willSet)
+            event.cancel()
+            count.increment()
+            withObservationTracking {
+                payload.read(first)
+            } onChange: {
+                count.increment()
+            }
+        }
+        payload.change(first)
+        payload.change(first)
+        precondition(count.value == 2 * (i + 1))
+    }
+}
 
 // The coordinator owns the initial +1 until both workers have joined.
 // Each visitor independently balances a second +1 across a C boundary.
-private final class Payload: Sendable {
+private final class Payload: Observable, Sendable {
+    let registrar = ObservationRegistrar()
+    let left = 1
+    let right = 2
+
+    func read(_ first: Bool) {
+        registrar.access(self, keyPath: first ? \.left : \.right)
+    }
+
+    func change(_ first: Bool) {
+        registrar.withMutation(of: self, keyPath: first ? \.left : \.right) {}
+    }
+
     let visits = Atomic<Int32>(0)
     let values = Array(0...42)
     let finalized: @Sendable @convention(c) () -> Void
@@ -18,7 +90,8 @@ private final class Payload: Sendable {
 func makeObject(_ finalized: @escaping @Sendable @convention(c) () -> Void)
     -> UnsafeMutableRawPointer
 {
-    Unmanaged.passRetained(Payload(finalized)).toOpaque()
+    checkMacro()
+    return Unmanaged.passRetained(Payload(finalized)).toOpaque()
 }
 
 @c(retainObject)

@@ -11,8 +11,9 @@ Native SDK delivery is available.
 Phase 6 is active. The current archive runs on one thread. Its replacement
 requires [threaded rendering](web-render-concurrency-plan.md) for every
 Web application. Runtime, snapshot and [worker graphics](web-platform-qualification.md#worker-graphics)
-probes passed in Chromium. NucleusUI integration requires thread-safe
-Observation on the pthread runtime.
+probes passed in Chromium. The [worker application](web-platform-qualification.md#worker-application)
+passed with pthread Observation, NucleusUI and GPUView. Measure independent
+animation progress next.
 The [external browser SDK](web-platform-qualification.md#external-browser-sdk)
 builds a version-pinned client. [Preview 2](web-platform-qualification.md#web-090-preview-2)
 passed independent assembly, hardware Chromium delivery and recovery

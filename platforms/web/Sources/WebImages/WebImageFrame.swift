@@ -4,6 +4,39 @@
 package import NucleusUI
 internal import WebGPUC
 
+#if NUCLEUS_WASM_PTHREADS
+/// A document-side identity. A device handle only exists on the render worker.
+package final class WebWindowDevice: Equatable, Sendable {
+    package init() {}
+    package static func == (a: WebWindowDevice, b: WebWindowDevice) -> Bool { a === b }
+}
+
+/// A factory crosses with immutable content. Its result lives exclusively
+/// on the worker for the lifetime of a GPU view on one device.
+package final class WebImageFactory: Sendable {
+    package let create: @Sendable (sending OpaquePointer) throws -> AnyObject
+    package init(_ create: @escaping @Sendable (sending OpaquePointer) throws -> AnyObject) {
+        self.create = create
+    }
+}
+
+package struct WebImageFrame: Sendable {
+    package let width: Int
+    package let height: Int
+    package let factory: WebImageFactory
+    package let draw: @Sendable (AnyObject) throws -> OpaquePointer
+
+    package init(
+        width: Int, height: Int, factory: WebImageFactory,
+        draw: @escaping @Sendable (AnyObject) throws -> OpaquePointer
+    ) {
+        self.width = width
+        self.height = height
+        self.factory = factory
+        self.draw = draw
+    }
+}
+#else
 /// One generation of the page's GPU device. A lost device ends it, and the
 /// page opens another.
 package final class WebWindowDevice: Equatable, @unchecked Sendable {
@@ -43,6 +76,8 @@ package struct WebImageFrame {
         self.onRelease = onRelease
     }
 }
+
+#endif
 
 /// An external-image service whose window draws on the page's GPU device.
 @MainActor

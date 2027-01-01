@@ -104,6 +104,12 @@ private final class LinuxRenderer: GPUViewTestRenderer {
 /// `GPUView` on Vulkan. `GPUViewChecks` holds what every platform shares.
 @MainActor
 @Suite(.serialized) struct GPUViewTests {
+    @Test func gpuDRM_interactiveWindow() async throws {
+        try await InteractionPixels.compare(LinuxRenderer(scale: 1)) {
+            try $0.resize($1, $2)
+        }
+    }
+
     @Test func gpuDRM_glyphResidency() throws {
         try TablePixels.compareResidency { try LinuxRenderer(side: 1024, scale: 2) }
     }

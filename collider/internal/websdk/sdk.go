@@ -19,6 +19,7 @@ import (
 const (
 	Name        = "web.swift-sdk"
 	Threaded    = "web.threads.runtime"
+	observation = "platforms/web/patches/observation-pthreads.patch"
 	Development = "85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f"
 	processing  = "86d0b57972ffe10fae19f82005181c90d3ff580d"
 )
@@ -35,7 +36,11 @@ func Task(name string) task.Task {
 		Needs: []string{webcompiler.Name}, Recipe: identity.Module + "/internal/websdk", Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			digest, err := env.Digest(webcompiler.Name, "tree")
-			return identity.Inputs{Consumed: map[string]string{webcompiler.Name + ":tree": digest}, Arguments: []string{name, Sources.SHA256, stringsSource.SHA256, webcompiler.Emscripten.SHA256}}, err
+			in := identity.Inputs{Consumed: map[string]string{webcompiler.Name + ":tree": digest}, Arguments: []string{name, Sources.SHA256, stringsSource.SHA256, webcompiler.Emscripten.SHA256}}
+			if err == nil && name == Threaded {
+				in.Sources, err = identity.GitSources(ctx, env.Workspace, []string{observation})
+			}
+			return in, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			return build(ctx, env, dir, name)
@@ -91,6 +96,10 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 	threading, single := "none", "ON"
 	swiftFlags, cFlags := "-Xfrontend;-internalize-at-link", "-isystem;"+sys+"/include/compat"
 	if name == Threaded {
+		// The pinned wasm32 Observation uses empty lock operations. Build
+		// its registrar on the same libc and pthread ABI as the application.
+		root = root.With(process.Bind{Source: filepath.Join(env.Workspace, observation), Target: "/observation.patch"})
+		step("observation", task.Generate, "/usr/bin/patch", "--batch", "--fuzz=0", "-d", "swift-"+Development, "-p1", "-i", "/observation.patch")
 		threading, single = "pthreads", "OFF"
 		swiftFlags += ";-Xcc;-pthread;-Xcc;-matomics;-Xcc;-mbulk-memory"
 		cFlags += ";-pthread"
@@ -115,8 +124,7 @@ func build(ctx context.Context, env *task.Env, dir, name string) (map[string]str
 		"-DSWIFT_STDLIB_SUPPORTS_BACKTRACE_REPORTING=OFF", "-DSWIFT_STDLIB_HAS_DLADDR=OFF",
 		"-DSWIFT_STDLIB_COMPACT_ABSOLUTE_FUNCTION_POINTER=ON",
 		"-DSWIFT_ENABLE_EXPERIMENTAL_CONCURRENCY=ON", "-DSWIFT_ENABLE_EXPERIMENTAL_STRING_PROCESSING=ON",
-		// Observation's wasm32 locks are no-ops in this Swift revision.
-		"-DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION="+single,
+		"-DSWIFT_ENABLE_EXPERIMENTAL_OBSERVATION=ON",
 		"-DSWIFT_PATH_TO_STRING_PROCESSING_SOURCE="+d+"/swift-experimental-string-processing-"+processing,
 		"-DSWIFT_ENABLE_EXPERIMENTAL_CXX_INTEROP=ON", "-DSWIFT_SHOULD_BUILD_EMBEDDED_STDLIB=OFF", "-DSWIFT_INCLUDE_TESTS=OFF")
 	step("compile", task.Compile, "/usr/bin/ninja", "-C", "stdlib", "-j6", "swift-stdlib-emscripten-wasm32")

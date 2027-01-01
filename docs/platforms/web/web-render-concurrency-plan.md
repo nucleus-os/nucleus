@@ -1,6 +1,6 @@
 # Web render concurrency
 
-Status: active. Phases 1–3 passed in isolated Chromium probes. Phase 4
+Status: active. Phases 1–4 passed in isolated Chromium checks. Phase 5
 is next. The current SDK still draws on the document thread. Completing
 this plan is required for [Web Phase 6](bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk).
 
@@ -83,17 +83,20 @@ lifecycle events and interaction belong to Phase 4.
 
 ## Phase 4 — Integrate a NucleusUI application
 
-Require [Observation and synchronization](web-platform-qualification.md#application-module-availability)
-on the pthread runtime before integrating the worker with NucleusUI.
-Run a Swift application through the shared executor contracts.
-Exercise retained painting and
-GPUView on the worker's device. Keep focus, text input, clipboard,
-accessibility and lifecycle with the document. Publish immutable data
-without moving live views or JavaScript handles across threads.
+Complete for the [worker application](web-platform-qualification.md#worker-application).
+The pthread runtime passed [Observation and synchronization](web-platform-qualification.md#application-module-availability)
+with a patch for the pinned wasm32 registrar. A shared Swift panel ran
+on Linux Vulkan and in isolated Chromium. The worker composed retained
+painting and GPUView on its device. The document retained clipboard,
+accessibility and lifecycle ownership. Focus and text events reached
+Swift while recording was paused.
+The panel matched the native controls through resize and root replacement.
+Retired work could neither consume a new publication nor return its credit.
 
-**Gate.** Compare interaction, semantics and pixels with native references
-through resize, detach and restoration. Verify a stalled recorder leaves
-document events serviceable and a late callback cannot affect a new root.
+Keep this check independent of the SDK package until Phase 6. It exercises
+one frame at a time with a document-driven clock and controlled browser
+events. Qualify actual user activation, failure delivery, independent
+sampling and performance separately.
 
 ## Phase 5 — Measure independent progress
 

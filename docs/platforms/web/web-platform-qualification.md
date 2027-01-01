@@ -7,6 +7,8 @@ frame preparation and the GPU-disabled recording host passed in Chromium.
 The published WebGPU checks cover first-frame correctness on Chromium.
 The separate [worker graphics check](#worker-graphics) covers threaded
 submission and recovery with the production Graphite device bridge.
+The [worker application](#worker-application) adds a real Swift window,
+retained painting, GPUView, document events and a native pixel reference.
 Broader browser services and display timing remain unqualified.
 
 The [threaded SDK](web-render-concurrency-plan.md) is the sole application
@@ -66,9 +68,8 @@ of WebGPU drawing.
 ## Shared rendering changes
 
 For changes to the [shared renderer](../../graphics/rendering-architecture.md),
-verify the threaded application in isolated Chromium as each stage
-becomes available. Until the application runs, record the missing
-coverage and run the applicable [threaded checks](#threaded-rendering-investigation).
+verify the [threaded application](#worker-application) in isolated
+Chromium and run the applicable [threaded checks](#threaded-rendering-investigation).
 Select additional checks by the changed contract.
 
 1. Run the [portable frame comparison](#portable-frame-preparation) and
@@ -206,7 +207,15 @@ performs 20,000 retain, read and release cycles on the same array owner.
 The initial reference survives both joins. Releasing it on the coordinator
 must run the finalizer exactly once.
 
-The Linux x86_64 run used Swift snapshot 2026-12-11-a, runtime source
+The Swift probe also links Observation. Both consumers share a registrar
+and track distinct keys. On each of 1,000 iterations per consumer, cancel
+the will-set and did-set registration from the first callback and install
+a one-shot observer there. Two mutations must produce exactly two
+callbacks. Run the macro and unrelated-write control before sharing the
+owner. Replacing a pthread mutex with an empty wasm32 lock invalidates
+this check even if an uncontended run passes.
+
+The original Linux x86_64 run used Swift snapshot 2026-12-11-a, runtime source
 `85458febdc1f`, Emscripten `0c579737e35d` and Chrome Headless Shell
 159.0.8154.59. With a 2 GiB maximum, both loads of each probe grew
 from 16,777,216 to 20,185,088 bytes and completed 40,000
@@ -219,8 +228,9 @@ exclude JavaScript and measure the probes alone.
 Build the threaded standard library with pthreads, single-threaded
 concurrency disabled and Synchronization enabled. The pinned configuration
 otherwise fails to import Synchronization. Pass pthread, atomics and
-bulk-memory options through the Clang importer. This required no upstream
-patch. The cancellation result covers an explicit executor with one job.
+bulk-memory options through the Clang importer. The original runtime
+control needed no patch. Observation now requires the change described
+[below](#application-module-availability). The cancellation result covers an explicit executor with one job.
 General Swift task scheduling, actor hops, suspension and browser callbacks
 remain unverified. Emscripten warns about the cost of
 growing shared memory for JavaScript access. This check measures no timing.
@@ -323,6 +333,73 @@ This check forces Vulkan and uses synthetic visibility and size messages.
 It establishes worker correctness in that configuration. Check the real
 document lifecycle, browser defaults, application integration, independent
 progress and display timing separately.
+
+### Worker application
+
+On Linux x86_64, run the [application check](../../../collider/internal/webapp/worker.go)
+and its native reference. Check the resolved keys and distinguish local
+execution from reuse. Both tests require a hardware GPU.
+
+```sh
+collider plan web.threads.application
+collider build web.threads.application --output web.threads.application:record=.nucleus/application.json
+collider test gpu-drm.linux-x86_64 --filter gpuDRM_interactiveWindow
+```
+
+Compile the [shared panel](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/InteractionPanel.swift)
+as an external Swift client with the same package boundary as a consumer.
+Use the pthread runtime, Swift modules, C and C++ bridges, Skia and linker
+throughout. Pthreads import memory. Export that same memory for
+JavaScriptKit and enable its shared-memory string handling. Install the
+JavaScript event loop on the document only. Trap attempts to invoke its
+bindings from the render pthread. Run the [registrar checks](#threaded-runtime-controls)
+on each runtime change.
+
+1. Check [view observation](#application-module-availability) before
+   painting. Compare the accessible button and editor with the
+   [native scene](../../../integration-tests/gpu-view/Support/GPUViewTestSupport/InteractionPixels.swift).
+   Sample retained paint at (32, 32) and GPUView at (width − 32, 32).
+   Expect opaque red and green, reversed after the press. Compare native
+   BGRA with browser RGBA within one code value. An unchanged turn must
+   acquire no canvas texture and submit nothing.
+2. Pause the [worker](../../../platforms/web/qualification/threads/application-worker.js)
+   inside composition at texture acquisition. The [document](../../../platforms/web/qualification/threads/client.js)
+   must deliver a press, focus, selection and Unicode edit before it
+   releases the worker. Deny a second publication until the first fence
+   completes. Check the original pixels, then the edit and new pixels.
+   Replace a selection through composition and paste. Repeat after a
+   backing scale change, resize and resume.
+3. Hold another paste and replace the Swift root during recording. Attach
+   a fresh OffscreenCanvas with the old submission pending. Reject the old
+   canvas result, replay its draw request and completion against the new
+   frame and resolve the paste. Require a fresh empty editor, the initial colors and the
+   new frame's credit intact. Destroy and replace the device. Check the
+   recovered pixels, zero outstanding work and zero proxies after bootstrap.
+
+Run `20270101T004354.765Z-1827171341` executed the Swift, snapshot,
+graphics and application checks. The patched Swift probe measured
+2,984,051 Wasm bytes. Both loads passed with 40,000 visits and 2,000
+Observation callbacks per consumer per load.
+
+Run `20270101T004628.430Z-2852193089` passed the native reference on
+Linux Vulkan with an RTX 4090 and driver 620.85.02. The matching
+application check in `20270101T004628.018Z-1446809046` used headless
+Chromium 159 and NVIDIA Lovelace on Linux. Its Wasm imports
+comprised 99 env, 23 JavaScriptKit, 26 BridgeJS and 10 WASI entries.
+The document delivered the events before the recorder resumed. The
+pointer at (232, 32) hit the moved button in the latest 416×160 geometry
+after the 360×160 and 540×240 turns. That point missed the old bounds.
+Eighteen submissions across two devices drained. The
+superseded canvas result was rejected.
+
+The browser exercises production event handlers with synthetic DOM
+events, a controlled clipboard provider and explicit size and lifecycle
+changes. A headless document without OS focus needs a focus event after
+changing the active element. Real activation and permission prompts,
+IME integration, browser zoom, navigation and display timing need
+separate acceptance. This check uses a single outstanding revision.
+Worker preparation failures currently fail the check. Before SDK cutover,
+deliver them to the owning GPUView's failure and retry callbacks.
 
 ## Portable frame preparation
 
@@ -977,14 +1054,15 @@ The [headless Foundation client](#headless-foundation) exercises
 
 The [SDK recipe](../../../collider/internal/websdk/sdk.go) builds Swift
 revision `85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f`. In those sources
-`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. The current
-build enables it only for the single-threaded runtime. Observation's
-wasm32 lock and unlock functions in this revision have empty bodies.
+`SWIFT_ENABLE_EXPERIMENTAL_OBSERVATION` defaults to false. The recipe
+enables it explicitly. The pinned wasm32 lock and unlock functions have
+empty bodies. The [threaded patch](../../../platforms/web/patches/observation-pthreads.patch)
+adds an EmscriptenLibc dependency and uses pthread mutexes for the
+registrar's lifetime. Review the patch on every Swift update. Remove it
+when upstream supplies working locks and the [two-consumer check](#threaded-runtime-controls)
+passes without it.
 
-**Required for concurrency Phase 4.** Qualify a thread-safe Observation
-implementation on the pinned or updated toolchain. Test concurrent
-registration, invalidation and cancellation, including reentry and
-destruction. Keep live observed UI models on the document owner. Stage
+Keep live observed UI models on the document owner. Stage
 the module and archive in the [distribution](../../../collider/internal/webapp/distribution.go),
 link `swiftObservation` in the [application](../../../collider/internal/webapp/link.go)
 and verify the compiler's `ObservationMacros` plugin with a real consumer.

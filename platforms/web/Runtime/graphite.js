@@ -47,7 +47,7 @@ export async function complete(device, app, stopped, hasLaterWork = () => false)
 
 // A fence belongs to one submission on one device. Never poll a replacement
 // context from a previous generation or let an older completion publish.
-export function graphiteSession(app, initial, limit) {
+export function graphiteSession(app, initial, limit, releaseImages) {
     if (!Number.isSafeInteger(limit) || limit < 1) throw RangeError("Invalid submission limit")
     let device = initial
     let generation = 1, submittedFrames = 0, publishedFrame = 0, inFlight = 0
@@ -79,7 +79,7 @@ export function graphiteSession(app, initial, limit) {
             if (device !== old || closed) return false
             device = null
             inFlight = 0
-            app._releaseWebImages?.()
+            releaseImages?.()
             const deadline = performance.now() + 5000
             while (!closed && !app._pollDrawing(1)) {
                 if (performance.now() > deadline) throw Error("Lost context did not retire")
@@ -103,7 +103,7 @@ export function graphiteSession(app, initial, limit) {
             const old = device
             device = null
             if (!old) return
-            try { app._releaseWebImages?.() } finally { old.destroy() }
+            try { releaseImages?.() } finally { old.destroy() }
         },
     }
 }
