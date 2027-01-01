@@ -734,41 +734,44 @@ bool TextLayoutService::queryFontMetrics(
     });
 }
 
-std::optional<CreatedLayout> TextLayoutService::createRuns(
+bool TextLayoutService::createRuns(
     const TextRunList &runs,
     const ParagraphStyle &style,
-    bool spansWidths) const noexcept
+    bool spansWidths,
+    CreatedLayout &out) const noexcept
 {
-    return interopOr(std::optional<CreatedLayout>{}, [&]() -> std::optional<CreatedLayout> {
+    return interopOr(false, [&] {
         CreatedLayout created;
         WidthSpan span{};
         created.handle = registerParagraph(
             runs.runs_, style, &created.metrics, spansWidths ? &span : nullptr);
         if (created.handle == 0) {
-            return std::nullopt;
+            return false;
         }
         created.widthsFrom = span.from;
         created.widthsBelow = span.below;
         created.asksWidths = span.asks;
-        return created;
+        out = created;
+        return true;
     });
 }
 
-std::optional<CreatedLayout> TextLayoutService::reflow(uint64_t handle, float width) const noexcept
+bool TextLayoutService::reflow(uint64_t handle, float width, CreatedLayout &out) const noexcept
 {
-    return interopOr(std::optional<CreatedLayout>{}, [&]() -> std::optional<CreatedLayout> {
+    return interopOr(false, [&] {
         auto paragraph = lookupParagraph(handle, false);
-        if (!paragraph || !(width >= 1.0f) || !std::isfinite(width)) return std::nullopt;
+        if (!paragraph || !(width >= 1.0f) || !std::isfinite(width)) return false;
         const auto span = spannedWidths(paragraph.get(), std::floor(width));
         if (paragraph->getMaxWidth() != span.made) paragraph->layout(span.made);
         CreatedLayout created;
         created.metrics = paragraphMetrics(paragraph.get(), span.made);
         created.handle = registerParagraph(std::move(paragraph), span.made);
-        if (created.handle == 0) return std::nullopt;
+        if (created.handle == 0) return false;
         created.widthsFrom = span.from;
         created.widthsBelow = span.below;
         created.asksWidths = span.asks;
-        return created;
+        out = created;
+        return true;
     });
 }
 
@@ -831,15 +834,16 @@ bool TextLayoutService::metrics(
     });
 }
 
-std::optional<TextPosition> TextLayoutService::glyphPositionAt(
+bool TextLayoutService::glyphPositionAt(
     uint64_t handle,
     float x,
-    float y) const noexcept
+    float y,
+    TextPosition &out) const noexcept
 {
-    return interopOr(std::optional<TextPosition>{}, [&]() -> std::optional<TextPosition> {
+    return interopOr(false, [&] {
         auto paragraph = lookupParagraph(handle);
         if (!paragraph) {
-            return std::nullopt;
+            return false;
         }
         const auto position = paragraph->getGlyphPositionAtCoordinate(x, y);
         TextPosition result;
@@ -847,26 +851,28 @@ std::optional<TextPosition> TextLayoutService::glyphPositionAt(
         result.affinity = position.affinity == skia::textlayout::Affinity::kUpstream
             ? TextAffinityUpstream
             : TextAffinityDownstream;
-        return result;
+        out = result;
+        return true;
     });
 }
 
-std::optional<TextCaret> TextLayoutService::caretForOffset(
+bool TextLayoutService::caretForOffset(
     uint64_t handle,
     uint32_t utf16Offset,
-    uint32_t affinity) const noexcept
+    uint32_t affinity,
+    TextCaret &out) const noexcept
 {
-    return interopOr(std::optional<TextCaret>{}, [&]() -> std::optional<TextCaret> {
+    return interopOr(false, [&] {
         auto paragraph = lookupParagraph(handle);
-        if (!paragraph) return std::nullopt;
+        if (!paragraph) return false;
         const bool upstream = affinity == TextAffinityUpstream;
-        if (upstream && utf16Offset == 0) return std::nullopt;
+        if (upstream && utf16Offset == 0) return false;
         const size_t queryOffset = upstream && utf16Offset > 0 ? utf16Offset - 1 : utf16Offset;
         skia::textlayout::Paragraph::GlyphInfo glyph{};
-        if (!paragraph->getGlyphInfoAtUTF16Offset(queryOffset, &glyph)) return std::nullopt;
+        if (!paragraph->getGlyphInfoAtUTF16Offset(queryOffset, &glyph)) return false;
         const bool rtl = glyph.fDirection == skia::textlayout::TextDirection::kRtl;
         const SkRect bounds = glyph.fGraphemeLayoutBounds;
-        return TextCaret{
+        out = TextCaret{
             .x = upstream ? (rtl ? bounds.left() : bounds.right())
                           : (rtl ? bounds.right() : bounds.left()),
             .y = bounds.top(),
@@ -874,6 +880,7 @@ std::optional<TextCaret> TextLayoutService::caretForOffset(
             .direction = rtl ? TextDirectionRtl : TextDirectionLtr,
             .affinity = upstream ? TextAffinityUpstream : TextAffinityDownstream,
         };
+        return true;
     });
 }
 

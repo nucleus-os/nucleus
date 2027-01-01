@@ -126,11 +126,11 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
     ) -> TextBackendLayout? {
         // Head and middle truncation replace the actual text before
         // shaping. Every other width can break the original runs again.
+        var created = nucleus.text.CreatedLayout()
         if let shape, paragraphStyle.lineBreakMode != .byTruncatingHead,
             paragraphStyle.lineBreakMode != .byTruncatingMiddle,
-            let created = nucleus.text.TextLayoutService().reflow(
-                shape.handle.rawValue, Float(containerWidth)
-            ).value
+            nucleus.text.TextLayoutService().reflow(
+                shape.handle.rawValue, Float(containerWidth), &created)
         {
             return Self.readLayout(
                 created, attributedText, paragraphStyle, scale: 1, rightToLeft: shape.isRightToLeft)
@@ -257,14 +257,14 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         scale: Float,
         spansWidths: Bool = false
     ) -> TextBackendLayout? {
-        Trace.zone("nucleus.text.layout", color: Trace.Color.green) {
+        Trace.zone("nucleus.text.layout", color: Trace.Color.green) { () -> TextBackendLayout? in
+            var created = nucleus.text.CreatedLayout()
             guard
                 let inputs = prepare(
                     attributedText, containerWidth: containerWidth, paragraphStyle: paragraphStyle,
                     scale: scale),
-                let created = nucleus.text.TextLayoutService().createRuns(
-                    inputs.runs, inputs.style, spansWidths
-                ).value
+                nucleus.text.TextLayoutService().createRuns(
+                    inputs.runs, inputs.style, spansWidths, &created)
             else { return nil }
             return readLayout(
                 created, attributedText, paragraphStyle, scale: scale,
@@ -361,12 +361,10 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         at point: Point,
         in handle: TextLayoutHandle
     ) -> TextGlyphPosition? {
+        var position = nucleus.text.TextPosition()
         guard
-            let position = nucleus.text.TextLayoutService().glyphPositionAt(
-                handle.rawValue,
-                Float(point.x),
-                Float(point.y)
-            ).value
+            nucleus.text.TextLayoutService().glyphPositionAt(
+                handle.rawValue, Float(point.x), Float(point.y), &position)
         else {
             return nil
         }
@@ -381,12 +379,10 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         affinity: TextAffinity,
         in handle: TextLayoutHandle
     ) -> TextCaretGeometry? {
+        var caret = nucleus.text.TextCaret()
         guard
-            let caret = nucleus.text.TextLayoutService().caretForOffset(
-                handle.rawValue,
-                offset.clampedUInt32,
-                affinity.cValue
-            ).value
+            nucleus.text.TextLayoutService().caretForOffset(
+                handle.rawValue, offset.clampedUInt32, affinity.cValue, &caret)
         else {
             return nil
         }

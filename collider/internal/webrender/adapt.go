@@ -49,29 +49,11 @@ func textBackend(root, out string, m webframework.Modules) error {
 	if e != nil {
 		return e
 	}
-	// This Swift snapshot imports libc++'s optional.value as a borrowed
-	// pointer. Copy each scalar result while the C++ optional lives.
 	native, e := os.ReadFile(root + "/" + backend(m))
 	if e != nil {
 		return e
 	}
 	source := edits.replace(string(native), "internal import TextBackendNative", "package import SkiaGraphiteBridge")
-	source = edits.replace(source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in")
-	for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
-		header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
-		indent := "        "
-		if field.name == "created" {
-			indent += "    "
-		}
-		call := "guard nucleus.text.unpack" + field.kind + "("
-		source = edits.replace(source, "guard\n"+indent+"    let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n"+indent+call)
-		before, tail, _ := strings.Cut(source, call)
-		expr, after, ok := strings.Cut(tail, ").value\n")
-		if !ok {
-			return fmt.Errorf("missing optional result %s", field.name)
-		}
-		source = before + call + expr + "), &" + field.name + ")\n" + after
-	}
 	if e := os.WriteFile(out+"/SkiaTextLayoutBackend.swift", []byte(source), 0644); e != nil {
 		return e
 	}

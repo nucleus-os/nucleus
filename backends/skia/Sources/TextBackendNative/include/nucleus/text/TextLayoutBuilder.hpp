@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <cstddef>
-#include <optional>
 #include <span>
 #include <string>
 #include <swift/bridging>
@@ -275,14 +274,15 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
   /// alike then gets an equal layout. A paragraph lays out within the
   /// whole points of its width, so a width and its whole part always give
   /// the same lines.
-  std::optional<CreatedLayout> createRuns(
+  bool createRuns(
       const TextRunList &runs,
       const ParagraphStyle &style,
-      bool spansWidths) const noexcept;
+      bool spansWidths,
+      CreatedLayout &out) const noexcept;
 
   /// Rebreak unchanged runs on the UI thread. The caller excludes
   /// custom ellipses, which change the runs themselves.
-  std::optional<CreatedLayout> reflow(uint64_t handle, float width) const noexcept;
+  bool reflow(uint64_t handle, float width, CreatedLayout &out) const noexcept;
 
   /// Whether a container `width` wide breaks and cuts the text of a layout
   /// that `asksWidths` as the layout does, and would be given an equal
@@ -300,13 +300,14 @@ class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED TextLayoutService final {
       std::span<TextLineMetrics> outLines [[clang::noescape]],
       ParagraphMetrics &outMetrics) const noexcept;
 
-  std::optional<TextPosition> glyphPositionAt(uint64_t handle, float x, float y)
+  bool glyphPositionAt(uint64_t handle, float x, float y, TextPosition &out)
       const noexcept;
 
-  std::optional<TextCaret> caretForOffset(
+  bool caretForOffset(
       uint64_t handle,
       uint32_t utf16Offset,
-      uint32_t affinity) const noexcept;
+      uint32_t affinity,
+      TextCaret &out) const noexcept;
 
   bool rectsForRange(
       uint64_t handle,
