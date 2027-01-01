@@ -21,6 +21,9 @@ struct LayerInput {
     var aligned: Bool { origin != nil }
     /// Where the layer's sublayers measure from, when it is aligned.
     var origin: AlignedOrigin?
+    /// The width the layer was given, before alignment moved its edges to
+    /// whole pixels.
+    var givenWidth: Float = 0
 }
 
 /// Resolve a layer's world matrix, accumulated clip, mapped rect, visible rect,
@@ -102,7 +105,8 @@ func lowerLayerInput(
         layerId: layerId, bounds: bounds,
         parentMatrix: parentMatrix, worldMatrix: worldMatrix, clip: clip,
         layerRect: layerRect, visibleRect: clipLayerRect(clip, layerRect),
-        combinedOpacity: parentOpacity * layerOpacity, origin: origin)
+        combinedOpacity: parentOpacity * layerOpacity, origin: origin,
+        givenWidth: geometry.bounds.w)
 }
 
 /// Wayland-surface backdrop source kinds with distinct synthetic ids. Mirrors

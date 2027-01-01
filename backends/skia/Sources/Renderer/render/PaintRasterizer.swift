@@ -153,8 +153,9 @@ internal import RenderModel
             unsafe canvas.drawImage(
                 image, scaledRect(command, deviceScaleX, deviceScaleY), paint)
         case .textLayout:
-            unsafe drawText(
-                command, in: scaledRect(command, deviceScaleX, deviceScaleY), on: canvas)
+            var rect = scaledRect(command, deviceScaleX, deviceScaleY)
+            snapOrigin(of: &rect, for: command, scale: sx, at: (0, 0))
+            unsafe drawText(command, in: rect, on: canvas)
         case .clipPath, .save, .restore:
             break
         }
@@ -171,13 +172,39 @@ internal import RenderModel
             matrix[2] += place.x
             matrix[5] += place.y
             unsafe canvas.concat(matrix.span)
-            unsafe drawText(command, in: scaledRect(command, 1, 1), on: canvas)
+            var rect = scaledRect(command, 1, 1)
+            snapOrigin(of: &rect, for: command, scale: scale, at: (place.x, place.y))
+            unsafe drawText(command, in: rect, on: canvas)
         } else {
             var rect = scaledRect(command, scale, scale)
+            snapOrigin(of: &rect, for: command, scale: scale, at: (0, 0))
             rect.x += place.x
             rect.y += place.y
             unsafe drawText(command, in: rect, on: canvas)
         }
+    }
+
+    /// Start a text command that snaps on the whole pixel nearest its origin.
+    /// `rect` is in the canvas's space: already scaled without a transform,
+    /// and as authored under one, which with `scale` and `place` carries it
+    /// to pixels. A transform that turns or skews has no such pixel.
+    private static func snapOrigin(
+        of rect: inout nucleus.skia.RectF, for command: PaintCommand, scale: Float,
+        at place: (x: Float, y: Float)
+    ) {
+        guard command.flags.contains(.snapsToPixels) else { return }
+        guard let transform = command.transform else {
+            rect.x = rect.x.rounded()
+            rect.y = rect.y.rounded()
+            return
+        }
+        guard transform.b == 0, transform.c == 0, transform.a > 0, transform.d > 0, scale > 0
+        else { return }
+        func snapped(_ value: Float, _ factor: Float, _ shift: Float) -> Float {
+            ((factor * value + shift).rounded() - shift) / factor
+        }
+        rect.x = snapped(rect.x, transform.a * scale, transform.tx * scale + place.x)
+        rect.y = snapped(rect.y, transform.d * scale, transform.ty * scale + place.y)
     }
 
     private static func drawText(

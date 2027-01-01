@@ -4787,11 +4787,43 @@ label adds its shift to the line and the backend to each glyph, and the
 last bit of that sum moves a glyph to the next quarter pixel at some
 scales.
 
-**Limits.** A line placed away from the view's origin, which is centered,
-trailing or right-to-left text, still records at the view's size and
-displays again when the width changes, without a new layout. A width
-that truncates or wraps still takes a layout of its own. Linux, the Air
-and memory were not measured.
+**Limits.** A width that truncates or wraps still takes a layout of its
+own. Linux, the Air and memory were not measured. Centered, trailing and
+right-to-left lines displayed again at each width until
+[their anchor placed them](#a-line-placed-by-its-anchor).
+
+##### A line placed by its anchor
+
+A label's natural line records its ink from the recording's origin under
+every alignment and direction. The registered drawing carries an anchor:
+the share of the cell's width before the line, and an offset of that
+share of the line's advance. The planner resolves the ink's origin from
+the width the layer was given, in whole points as the text backend
+aligns, and moves the ink by whole output pixels. A paint quad carries
+the given width, because its whole-pixel destination rounds it away: 256
+points at 1.2 pixels a point cover 307 pixels, which are 255.8 points.
+A label that draws its line itself marks the text command to start on a
+whole pixel, so a styled or isolated label shows the same pixels as
+anchored ink.
+
+**Checks.** January 1, 2027 UTC, Linux on the RTX 4090 and the Studio on
+Metal. A table of 192 labels in both directions under leading, centered
+and trailing alignment runs the [resize replay](#resize-replay): after
+the first step no label requests display, and no step creates a
+paragraph, a registration, paint bytes or a paint replacement, while each
+step matches a fresh scene. Twenty-four cells narrower and wider than
+their lines, at whole and fractional widths, match isolated text byte for
+byte at eleven scales. The earlier resized rows for centered, trailing
+and right-to-left text compare anchored glyphs with isolated text the
+same way. A label resized through an exact fit moves with its alignment
+in both directions and draws nothing again. The planner's origins are
+checked against values worked out by hand, a narrower cell included.
+
+**Limits.** The ink moves by whole pixels, so a centered line lies up to
+half a pixel from where fractional placement put it before. Timing with
+aligned labels is unmeasured: the measured table is leading-aligned and
+takes the same path as before. A width that truncates or wraps still
+takes a layout of its own.
 
 ##### Placement and Metal residency
 

@@ -113,4 +113,38 @@ import Testing
             clip: LogicalRect(x: 1, y: 1999, width: 1, height: 2))
         #expect(Self.isNear(part.src, PlanRect(x: 4.005, y: 26.993, w: 0.01, h: 0.02)))
     }
+
+    /// Ink that a cell places keeps its own size. It starts whole pixels
+    /// from the cell's origin, where its anchor puts it across the whole
+    /// points of the width the cell was given, which the cell's pixels
+    /// round away. Each expected origin is worked out by hand.
+    @Test func anchoredInkLiesWhereItsAnchorPutsItAcrossTheGivenWidth() {
+        // 100.9 points at 1.2 pixels a point cover 121 whole pixels.
+        let cell = TextureQuad(
+            role: .paint, dst: PlanRect(x: 10, y: 20, w: 121, h: 30), paintWidth: 100.9,
+            src: nil, alpha: 1)
+        func origin(_ anchor: PaintAnchor, of quad: TextureQuad = cell) -> PlanRect {
+            let placed = quad.placing(
+                width: 42, height: 17, anchor: PlacedAnchor(anchor, scale: 1.2))
+            #expect(placed.isCut)
+            return placed.mapping.destination
+        }
+        // A line 34.5 points long: at the left edge, centered in 100
+        // points at 32.75, which is pixel 39.3, and ending at 100 points,
+        // from 65.5, which is pixel 78.6.
+        #expect(origin(PaintAnchor()) == PlanRect(x: 10, y: 20, w: 42, h: 17))
+        #expect(
+            origin(PaintAnchor(unit: 0.5, offset: -17.25)) == PlanRect(x: 49, y: 20, w: 42, h: 17))
+        #expect(origin(PaintAnchor(unit: 1, offset: -34.5)) == PlanRect(x: 89, y: 20, w: 42, h: 17))
+        // A cell narrower than the line starts it before its own edge:
+        // 20 points center it at -7.25, which is pixel -8.7.
+        var narrow = cell
+        narrow.dst = PlanRect(x: 10, y: 20, w: 24, h: 30)
+        narrow.paintWidth = 20
+        #expect(
+            origin(PaintAnchor(unit: 0.5, offset: -17.25), of: narrow)
+                == PlanRect(x: 1, y: 20, w: 42, h: 17))
+        // A drawing that fills its cell takes the cell's own mapping.
+        #expect(cell.placing(width: 121, height: 30).mapping.destination == cell.dst)
+    }
 }

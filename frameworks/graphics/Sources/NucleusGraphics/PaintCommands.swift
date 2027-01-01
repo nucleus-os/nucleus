@@ -93,18 +93,16 @@ public struct PaintCommandFlags: Swift.OptionSet, Swift.Sendable {
 
     /// Moves each point of a path to the nearest whole pixel of the display.
     /// It is for paths with only straight sides along the axes and the lines
-    /// that join their corners, as a border whose sides differ.
+    /// that join their corners, as a border whose sides differ. It moves the
+    /// origin of a text layout the same way, so that a line placed by its
+    /// alignment shows the pixels it shows at the layout's own origin.
     public static let snapsToPixels = PaintCommandFlags(rawValue: 1 << 9)
-
-    /// A single text drawing anchored at the layer origin, clipped to the cell.
-    package static let nativeTextSize = PaintCommandFlags(rawValue: 1 << 10)
 
     public static let `default`: PaintCommandFlags = [.antialias]
 
     public static let known: PaintCommandFlags = [
         .stroke, .antialias, .evenOddFill, .tintImage,
         .capRound, .capSquare, .joinRound, .joinBevel, .hasTransform, .snapsToPixels,
-        .nativeTextSize,
     ]
 }
 

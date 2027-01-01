@@ -20,6 +20,7 @@ import Testing
     private func register(
         _ commands: [PaintCommand],
         payload: [UInt8],
+        anchor: PaintAnchor? = nil,
         resources: [any AnyObject & Sendable] = [],
         at boundary: (
             host: SwiftResourceHost,
@@ -32,7 +33,31 @@ import Testing
             height: 32,
             commands: commands,
             payload: payload,
+            anchor: anchor,
             resources: resources)
+    }
+
+    /// Only one text command has ink that each layer can place by an anchor.
+    @Test func anAnchorIsKeptForASingleTextCommandOnly() throws {
+        let boundary = makeBoundary()
+        let text = PaintCommand(kind: .textLayout, w: 40, h: 10, textLayoutHandle: 7)
+        let centered = PaintAnchor(unit: 0.5, offset: -20)
+        let handle = try register([text], payload: [], anchor: centered, at: boundary)
+        let contents = boundary.host.paintContents
+        #expect(contents.content(PaintContentHandle(raw: handle))?.anchor == centered)
+        let plain = try register([text], payload: [], at: boundary)
+        #expect(try #require(contents.content(PaintContentHandle(raw: plain))).anchor == nil)
+        #expect(throws: PaintContentRegistrationError.invalidArgument) {
+            _ = try register([text, text], payload: [], anchor: centered, at: boundary)
+        }
+        #expect(throws: PaintContentRegistrationError.invalidArgument) {
+            _ = try register(
+                [PaintCommand(kind: .rect)], payload: [], anchor: centered, at: boundary)
+        }
+        #expect(throws: PaintContentRegistrationError.invalidArgument) {
+            _ = try register(
+                [text], payload: [], anchor: PaintAnchor(unit: 1.5, offset: 0), at: boundary)
+        }
     }
 
     @Test func emptyAndPopulatedPayloadsRoundTripExactly() throws {

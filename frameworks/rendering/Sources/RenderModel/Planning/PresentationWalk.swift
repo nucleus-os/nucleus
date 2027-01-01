@@ -358,7 +358,8 @@ package enum PresentationWalk {
         plan.appendTextureQuad(
             TextureQuad(
                 layerId: input.layerId, role: content.role, texture: content.handle,
-                dst: dst, unclippedPaintDestination: full == dst ? nil : full, src: nil,
+                dst: dst, unclippedPaintDestination: full == dst ? nil : full,
+                paintWidth: content.role == .paint ? input.givenWidth : 0, src: nil,
                 alpha: input.combinedOpacity,
                 maskRRect: maskRRect(layer, input, full, target),
                 foregroundVibrancy: vibrancy(layer, vibrancyStack)),

@@ -18,6 +18,10 @@ final class LabelParagraph {
         if x == 0 {
             context.drawPlain(layout, in: rect, color: color, retaining: &glyphs)
         } else {
+            // A placed line starts on a whole pixel, as its anchored ink does.
+            let snaps = context.snapsToPixels
+            context.snapsToPixels = true
+            defer { context.snapsToPixels = snaps }
             var moved: GraphicsContext.Visual<GraphicsContext.GlyphInputs>?
             context.drawPlain(layout, in: rect, color: color, retaining: &moved)
         }

@@ -89,9 +89,9 @@ package final class PaintContentStore: Sendable {
         /// A single text command has no image dependencies. Its layout
         /// and paint handle identify the same ink across frames.
         package let glyphLayout: UInt64?
-        package var anchorsText: Bool {
-            glyphLayout != nil && commands[0].flags.contains(.nativeTextSize)
-        }
+        /// Where each layer places this ink; nil for a drawing that fills
+        /// its layer. Only a single text command has one.
+        package let anchor: PaintAnchor?
         package let effectHandles: [UInt64]
         /// Whether a color covers all of it, so that nothing beneath it shows.
         package let isOpaque: Bool
@@ -101,7 +101,8 @@ package final class PaintContentStore: Sendable {
 
         package init(
             commands: [PaintCommand], payload: [UInt8] = [],
-            width: Float, height: Float, resources: [any AnyObject & Sendable] = []
+            width: Float, height: Float, anchor: PaintAnchor? = nil,
+            resources: [any AnyObject & Sendable] = []
         ) {
             self.resources = resources
             direct = DirectPainting(commands, width: width, height: height)
@@ -122,6 +123,7 @@ package final class PaintContentStore: Sendable {
             glyphLayout =
                 isPlain && commands.count == 1 && commands[0].kind == .textLayout
                 ? commands[0].textLayoutHandle : nil
+            self.anchor = glyphLayout == nil ? nil : anchor
             effectHandles = commands.compactMap { $0.effectHandle == 0 ? nil : $0.effectHandle }
             replay = PaintReplayIndex(commands, payload: payload)
             self.imageDependencies = Array(
@@ -204,7 +206,8 @@ package final class PaintContentStore: Sendable {
     @discardableResult
     package func register(
         _ commands: [PaintCommand], payload: [UInt8] = [],
-        width: Float, height: Float, resources: [any AnyObject & Sendable] = []
+        width: Float, height: Float, anchor: PaintAnchor? = nil,
+        resources: [any AnyObject & Sendable] = []
     ) -> PaintContentHandle {
         for command in commands where command.shading == .effect {
             effects.retain(command.effectHandle)
@@ -212,7 +215,7 @@ package final class PaintContentStore: Sendable {
         let registration = Registration(
             Content(
                 commands: commands, payload: payload, width: width,
-                height: height, resources: resources))
+                height: height, anchor: anchor, resources: resources))
         return state.withLock {
             let handle = PaintContentHandle(raw: $0.nextHandle)
             $0.nextHandle &+= 1

@@ -689,9 +689,12 @@ package struct FrameComposition: Sendable {
                 if quad.role == .content { clientOperations.insert(use.operation) }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 if quad.role == .paint {
-                    // Each cell clips the same origin-aligned ink. Cell
+                    // Each cell places and clips the same ink. Cell
                     // fractions do not describe a subset of that image.
-                    let anchored = painting?.anchorsText == true
+                    let anchor = painting?.anchor.map {
+                        PlacedAnchor($0, scale: Float(plan.frame.scale))
+                    }
+                    let anchored = anchor != nil
                     let shown = anchored ? nil : quad.shownPainting(on: output)
                     let extent: PixelSize?
                     if anchored, let painting {
@@ -744,7 +747,7 @@ package struct FrameComposition: Sendable {
                             extent: extent,
                             images: needImages(of: painting),
                             glyphLayout: allowsGlyphs ? painting?.glyphLayout : nil,
-                            anchorsText: anchored, requiresRecording: standalone))
+                            anchor: anchor, requiresRecording: standalone))
                 } else if known.insert(.texture(reference)).inserted {
                     imports.append(reference)
                 }

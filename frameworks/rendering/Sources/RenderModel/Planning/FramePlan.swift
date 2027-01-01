@@ -112,6 +112,10 @@ package struct TextureQuad: Equatable, Sendable {
     /// When a clip reveals only part of an unsampled paint backing, dst
     /// remains the visible footprint for occlusion and damage.
     package var unclippedPaintDestination: PlanRect?
+    /// The painted layer's own width in points. Ink that the layer places
+    /// by an anchor aligns within it, and the whole pixels of the
+    /// destination no longer hold it.
+    package var paintWidth: Float = 0
     /// In the texture's own pixels, whichever way up they are. Nil for all of
     /// the texture, whose size the plan does not know.
     package var src: PlanRect?
@@ -126,7 +130,7 @@ package struct TextureQuad: Equatable, Sendable {
     package init(
         layerId: UInt64 = 0, zBand: Int32 = 0, role: TextureQuadRole = .unknown,
         texture: PlanTextureHandle? = nil, dst: PlanRect,
-        unclippedPaintDestination: PlanRect? = nil, src: PlanRect?,
+        unclippedPaintDestination: PlanRect? = nil, paintWidth: Float = 0, src: PlanRect?,
         transform: BufferTransform = .none, alpha: Float,
         blendMode: BlendMode = .srcOver, maskRRect: RRectMask? = nil, opaqueRect: PlanRect? = nil,
         foregroundVibrancy: ForegroundVibrancy? = nil
@@ -137,6 +141,7 @@ package struct TextureQuad: Equatable, Sendable {
         self.texture = texture
         self.dst = dst
         self.unclippedPaintDestination = unclippedPaintDestination
+        self.paintWidth = paintWidth
         self.src = src
         self.transform = transform
         self.alpha = alpha
@@ -440,7 +445,8 @@ package struct FramePaintRequest: Sendable {
     /// The immutable layout of a single text command, only when every
     /// appearance admits the same pixel-for-pixel sampling.
     package var glyphLayout: UInt64?
-    package var anchorsText = false
+    /// Where each cell places the painting's ink; nil where it fills them.
+    package var anchor: PlacedAnchor?
     package var requiresRecording = false
 
     /// What operations sample of it.

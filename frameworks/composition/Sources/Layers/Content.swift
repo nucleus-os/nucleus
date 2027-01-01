@@ -1,4 +1,4 @@
-internal import NucleusGraphics
+package import NucleusGraphics
 
 /// Each reference type below owns one host claim. The descriptor, cache
 /// and queued mutations share it until their last Swift reference drops.
@@ -54,11 +54,12 @@ package final class PaintContent: Sendable {
     @MainActor
     package static func register(
         _ commands: [PaintCommand], payload: [UInt8] = [],
-        width: Float, height: Float,
+        width: Float, height: Float, anchor: PaintAnchor? = nil,
         resources: [any AnyObject & Sendable] = [], in context: Context
     ) throws(LayerError) -> PaintContent {
         try register(
-            commands, payload: payload, width: width, height: height, resources: resources,
+            commands, payload: payload, width: width, height: height, anchor: anchor,
+            resources: resources,
             resourceHostHandle: context.commitSink.resourceHostHandle,
             runtimeHost: context.runtimeHost)
     }
@@ -66,7 +67,7 @@ package final class PaintContent: Sendable {
     @MainActor
     private static func register(
         _ commands: [PaintCommand], payload: [UInt8],
-        width: Float, height: Float,
+        width: Float, height: Float, anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable],
         resourceHostHandle: UInt64,
         runtimeHost: LayerRuntimeHost
@@ -81,6 +82,7 @@ package final class PaintContent: Sendable {
                 height: height,
                 commands: commands,
                 payload: payload,
+                anchor: anchor,
                 resources: resources)
         } catch {
             throw paintContentLayerError(from: error)

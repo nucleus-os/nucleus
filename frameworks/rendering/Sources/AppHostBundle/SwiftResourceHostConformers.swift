@@ -134,10 +134,17 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
         payload: [UInt8],
+        anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         guard resourceHost.accepts(rawIdentity: resourceHostHandle) else {
             throw PaintContentRegistrationError.invalidHandle
+        }
+        if let anchor {
+            // Only one text line has ink that every layer can place.
+            guard commands.count == 1, commands[0].kind == .textLayout,
+                0...1 ~= anchor.unit, anchor.offset.isFinite
+            else { throw PaintContentRegistrationError.invalidArgument }
         }
         for command in commands {
             guard command.hasValidFlags,
@@ -148,7 +155,7 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         }
         return resourceHost.paintContents.register(
             commands, payload: payload,
-            width: width, height: height, resources: resources
+            width: width, height: height, anchor: anchor, resources: resources
         ).raw
     }
 }

@@ -71,6 +71,50 @@ package enum TablePixels {
         try compareText(scale: scale, repeated: true, make: make)
         try compareText(scale: scale, repeated: false, resized: true, make: make)
         try compareCutLines(make: make)
+        try comparePlacedLines(scale: scale, make: make)
+    }
+
+    /// A cell places the ink of a line by its alignment and direction where
+    /// a texture of the cell's own size shows that line, whether the cell
+    /// is narrower than the line or wider, at whole and fractional widths.
+    private static func comparePlacedLines<R: GPUViewTestRenderer>(
+        scale: Double, make: () throws -> R
+    ) throws {
+        let samples = ["office desk", "سَلَام abc", "A👩‍🔬B and more", "שָׁלוֹם"]
+        let alignments: [Label.Alignment] = [.leading, .center, .trailing]
+        func rendered(isolated: Bool) throws -> GPUViewTestPixels {
+            let renderer = try make()
+            defer { renderer.shutDown() }
+            renderer.attachOutput()
+            return try withUI(renderer) { context in
+                let root = View()
+                root.frame = Rect(width: 512, height: 512)
+                root.backgroundColor = Color(0.24, 0.18, 0.51, 1)
+                for row in 0..<12 {
+                    for wide in [false, true] {
+                        let label = Label(samples[row % samples.count])
+                        label.alignment = alignments[row / samples.count]
+                        label.fontSize = row.isMultiple(of: 2) ? 17 : 27
+                        label.frame = Rect(
+                            x: wide ? 200 : 8 + Double(row * 3), y: Double(row * 42),
+                            width: wide ? 230.25 + Double(row) : 30 + Double(row) * 7.5,
+                            height: 42)
+                        if isolated { label.cornerRadius = 0.5 }
+                        root.addSubview(label)
+                    }
+                }
+                let publisher = ViewLayerPublisher(context: context)
+                _ = try publisher.publish(roots: [root])
+                let pixels = try renderer.capture()
+                try publisher.invalidate()
+                return pixels
+            }
+        }
+        let actual = try rendered(isolated: false)
+        let expected = try rendered(isolated: true)
+        // At 4× a cell this tall takes a texture of its own, placed the same.
+        try #require((actual.glyphs > 0 || scale >= 4) && expected.glyphs == 0)
+        #expect(actual.bytes == expected.bytes, "a cell places its line unlike isolated text")
     }
 
     /// A cell narrower than its line cuts the ink where an ancestor of
@@ -363,6 +407,40 @@ package enum TablePixels {
         }
     }
 
+    /// Lines of either direction under each alignment, in cells that a
+    /// resize makes narrower and wider than their text.
+    private final class AlignedTable: View {
+        private let cells: [Label]
+
+        override init() {
+            let texts = ["12.5", "office", "שלום", "سلام 7", "abc שלום", "A👩‍🔬B"]
+            let alignments: [Label.Alignment] = [.leading, .center, .trailing]
+            cells = (0..<192).map { id in
+                let label = Label(texts[id % texts.count])
+                label.alignment = alignments[id / texts.count % alignments.count]
+                label.fontSize = id.isMultiple(of: 4) ? 17 : 13
+                label.textColor = Color(0.42, 0.43, 0.46, 1)
+                return label
+            }
+            super.init()
+            for label in cells {
+                addSubview(label)
+                setIntrinsicSizeDependency(on: label, enabled: false)
+            }
+        }
+
+        override func layout() {
+            super.layout()
+            let size = bounds.size
+            for (id, label) in cells.enumerated() {
+                label.frame = Rect(
+                    x: Double(id % 32) * size.width / 32 + 8,
+                    y: Double(id / 32) * size.height / 6 + 2,
+                    width: size.width / 32 - 12, height: 24)
+            }
+        }
+    }
+
     package static func resize<R: GPUViewTestRenderer>(
         following: Bool, make: () throws -> R,
         attach: (R, Double, Double) throws -> Void, detach: (R) -> Void
@@ -374,8 +452,23 @@ package enum TablePixels {
         if !following {
             try compareClippedLabels(live, reference, attach: attach, detach: detach)
         }
+        try resize(
+            following: following, live, reference, attach: attach, detach: detach,
+            table: { LabelTable(at: 0) })
+        // An aligned line moves within its cell and keeps its drawing too.
+        try resize(
+            following: following, live, reference, attach: attach, detach: detach,
+            table: { AlignedTable() })
+    }
+
+    private static func resize<R: GPUViewTestRenderer>(
+        following: Bool, _ live: R, _ reference: R,
+        attach: (R, Double, Double) throws -> Void, detach: (R) -> Void,
+        table make: @MainActor () -> View
+    ) throws {
         try withUI(live) { context in
-            let table = LabelTable(at: 0)
+            let table = make()
+            let text = table.uiContext.services.textSystem
             let publisher = ViewLayerPublisher(context: context)
             var previous = [UInt8]()
             var last = Rect.zero
@@ -384,12 +477,19 @@ package enum TablePixels {
                 let h = following ? frame.size.height : 1440
                 if step == 0 || (following && frame != last) { try attach(live, w, h) }
                 table.frame = frame
+                let before = text.layoutCreationCount
                 if step > 0 {
                     table.layoutIfNeeded()
                     let dirty = table.subviews.filter { $0.needsDisplay }.count
                     try #require(dirty == 0, "\(dirty) recordings requested at step \(step)")
                 }
                 _ = try publisher.publish(roots: [table])
+                if step > 0 {
+                    try #require(text.layoutCreationCount == before, "paragraphs at step \(step)")
+                    try #require(publisher.lastMetrics.registrationsCreated == 0)
+                    try #require(publisher.lastMetrics.paintBytes == 0)
+                    try #require(publisher.lastMetrics.paintReplacements == 0)
+                }
                 if frame == last {
                     try #require(publisher.lastMetrics.commits == 0)
                 } else {
@@ -397,7 +497,7 @@ package enum TablePixels {
                 }
                 try attach(reference, w, h)
                 let expected = try withUI(reference) { fresh in
-                    let other = LabelTable(at: 0)
+                    let other = make()
                     other.frame = frame
                     let oracle = ViewLayerPublisher(context: fresh)
                     _ = try oracle.publish(roots: [other])

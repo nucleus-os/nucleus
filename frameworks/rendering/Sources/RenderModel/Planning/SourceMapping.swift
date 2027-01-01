@@ -18,6 +18,17 @@ package struct SourceMapping: Equatable, Sendable {
     }
 }
 
+/// A painting's anchor on an output of `scale` pixels a point.
+package struct PlacedAnchor: Sendable, Equatable {
+    package var anchor: PaintAnchor
+    package var scale: Float
+
+    package init(_ anchor: PaintAnchor, scale: Float) {
+        self.anchor = anchor
+        self.scale = scale
+    }
+}
+
 extension TextureQuad {
     package var mapping: SourceMapping {
         SourceMapping(
@@ -31,14 +42,20 @@ extension TextureQuad {
     /// Two places can show one painting over a pixel more or less, and share
     /// the larger image. It keeps its size, and the smaller place cuts its last
     /// pixel off.
-    package func placing(width: Int32, height: Int32, anchorsText: Bool = false) -> (
+    ///
+    /// Anchored ink keeps its own size. It lies where its anchor puts it
+    /// across the cell, whole pixels from the cell's origin, and the cell
+    /// cuts it.
+    package func placing(width: Int32, height: Int32, anchor: PlacedAnchor? = nil) -> (
         mapping: SourceMapping, isCut: Bool
     ) {
         let mapping = mapping
         let shown = mapping.destination
-        if anchorsText, mapping.source == nil {
-            let origin = shown.wholePixels.map { PlanRect($0) } ?? shown
-            let ink = PlanRect(x: origin.x, y: origin.y, w: Float(width), h: Float(height))
+        if let anchor, mapping.source == nil {
+            let cell = shown.wholePixels.map { PlanRect($0) } ?? shown
+            let ink = PlanRect(
+                x: cell.x + anchor.anchor.pixelOrigin(in: paintWidth, scale: anchor.scale),
+                y: cell.y, w: Float(width), h: Float(height))
             return (SourceMapping(source: nil, destination: ink, transform: transform), true)
         }
         guard role == .paint, mapping.source == nil, let pixels = shown.wholePixels,

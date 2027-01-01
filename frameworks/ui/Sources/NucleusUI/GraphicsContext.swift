@@ -41,10 +41,16 @@ public enum BlendMode: Sendable, Equatable {
 /// thing, which is how a bug that rendered nothing once passed a green suite.
 public struct PaintRecording: Sendable, Equatable {
     /// Only an unstyled label can opt out of stretching. Its ink keeps its
-    /// own size at the view's origin, and the view only places and clips it.
-    /// This is the narrowest view the drawing still holds for.
-    var anchoredAbove: Double?
-    var anchorsText: Bool { anchoredAbove != nil }
+    /// own size, drawn from the recording's origin. Each view places it by
+    /// the anchor and clips it.
+    struct Anchoring: Sendable, Equatable {
+        var anchor: PaintAnchor
+        /// The narrowest view the drawing still holds for.
+        var above: Double
+    }
+    var anchoring: Anchoring?
+    var anchoredAbove: Double? { anchoring?.above }
+    var anchorsText: Bool { anchoring != nil }
 
     @MainActor var anchoredLayout: TextLayoutStorage? {
         anchorsText ? textLayouts.first?.storage : nil
@@ -89,7 +95,7 @@ public struct PaintRecording: Sendable, Equatable {
     /// any metrics. Identical immutable layouts need no deep comparison.
     public static func == (lhs: Self, rhs: Self) -> Bool {
         if let a = lhs.retainedDigest, let b = rhs.retainedDigest, a != b { return false }
-        guard lhs.anchoredAbove == rhs.anchoredAbove, lhs.commands == rhs.commands,
+        guard lhs.anchoring == rhs.anchoring, lhs.commands == rhs.commands,
             lhs.payload == rhs.payload,
             lhs.shaderSources == rhs.shaderSources, lhs.textLayouts.count == rhs.textLayouts.count
         else { return false }
@@ -508,6 +514,7 @@ public final class GraphicsContext {
         storedRecording.textLayouts.append(layout.applyingDefaultColor(state.fillColor))
         var command = PaintCommand(kind: .textLayout)
         command.overridesForeground = overridingForeground
+        if state.snapsToPixels { command.flags.insert(.snapsToPixels) }
         applyStyle(&command, color: state.fillColor)
         guard setGeometry(&command, rect) else {
             storedRecording.textLayouts.removeLast()

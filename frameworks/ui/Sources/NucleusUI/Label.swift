@@ -160,36 +160,40 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         guard !drawsFocusRing else { return nil }
         let width = Double(frame.size.width)
         let drawing = paragraph(containerWidth: width)
-        let (x, fixed) = linePlacement(of: drawing.layout, in: width)
-        var recording: PaintRecording
-        if x == 0, let existing = drawing.glyphs?.plainLabel(color: textColor) {
-            recording = existing
-        } else {
+        let anchor = lineAnchor(of: drawing.layout)
+        func record(at x: Double) -> PaintRecording {
+            if x == 0, let existing = drawing.glyphs?.plainLabel(color: textColor) {
+                return existing
+            }
             let context = GraphicsContext(textSystem: uiContext.services.textSystem)
             drawing.draw(in: context, color: textColor, at: x)
-            recording = context.recording
+            return context.recording
         }
-        // A natural line that starts at the view's origin at every width
-        // keeps its ink while the view moves and resizes around it. Only a
-        // short text may hide ink past the view, since the registered
-        // drawing covers all of it.
-        if fixed, x == 0, let storage = drawing.layout.storage,
+        // A natural line keeps its ink while the view moves and resizes
+        // around it: the drawing starts at its own origin and states where
+        // a view places it. Only a short text may hide ink past the view,
+        // since the registered drawing covers all of it.
+        if let anchor, let storage = drawing.layout.storage,
             storage.inkExtent.width > 1, storage.inkExtent.height > 1,
-            storage.inkExtent.width.isFinite, storage.inkExtent.height.isFinite,
-            recording.commands.count == 1, recording.textLayouts.count == 1
+            storage.inkExtent.width.isFinite, storage.inkExtent.height.isFinite
         {
             let whole = lineBreakMode == .byClipping ? 0 : drawing.lineWidth
             let minimum = max(whole, text.utf8.count <= 64 ? 0 : storage.inkExtent.width)
-            if width >= minimum { recording.anchoredAbove = minimum }
+            var recording = record(at: 0)
+            if width >= minimum, recording.commands.count == 1, recording.textLayouts.count == 1 {
+                recording.anchoring = .init(anchor: anchor, above: minimum)
+                return recording
+            }
         }
-        return recording
+        return record(at: anchor?.origin(in: width) ?? 0)
     }
 
     public override func draw(in context: GraphicsContext) {
         let width = Double(frame.size.width)
         let drawing = paragraph(containerWidth: width)
         drawing.draw(
-            in: context, color: textColor, at: linePlacement(of: drawing.layout, in: width).x)
+            in: context, color: textColor,
+            at: lineAnchor(of: drawing.layout)?.origin(in: width) ?? 0)
     }
 
     /// Foreground belongs to the draw command. Metrics and drawing share the paragraph.
@@ -201,15 +205,13 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         paragraph(containerWidth: containerWidth).layout
     }
 
-    /// Where a natural line starts in a view of `width`, and whether it
-    /// starts there in a view of any width. Alignment and direction decide
-    /// the second: a centered line that fills its view also starts at the
-    /// view's origin, and moves as soon as the view grows. A layout made
-    /// for a width already holds its alignment.
-    private func linePlacement(of layout: TextLayout, in width: Double) -> (x: Double, fixed: Bool)
-    {
+    /// Where a view of any width places a natural line: alignment and the
+    /// paragraph's direction give the share of the width before the line,
+    /// less that share of the line's own advance. Nil for a layout made for
+    /// a width, which already holds its alignment.
+    private func lineAnchor(of layout: TextLayout) -> PaintAnchor? {
         guard layout.containerWidth == nil, numberOfLines == 1, let line = layout.lines.first
-        else { return (0, false) }
+        else { return nil }
         let rightToLeft = layout.storage?.isRightToLeft == true
         let unit: Double =
             switch alignment {
@@ -217,9 +219,8 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
             case .center: 0.5
             case .trailing: rightToLeft ? 0 : 1
             }
-        // The text backend aligns within the whole points of a width.
-        let x = unit * (width.rounded(.down) - line.frame.size.width) - line.frame.origin.x
-        return (x == 0 ? 0 : x, unit == 0)
+        let offset = -unit * line.frame.size.width - line.frame.origin.x
+        return PaintAnchor(unit: Float(unit), offset: Float(offset == 0 ? 0 : offset))
     }
 
     /// The text of a single line never depends on a width that holds all

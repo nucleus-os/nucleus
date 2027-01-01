@@ -179,31 +179,36 @@ import Testing
                     label.fontSize = 17
                     label.alignment = alignment
                     label.frame = Rect(width: width, height: 30)
-                    label.displayIfNeeded()
-                    let command = try #require(label.cachedRecording.commands.first)
                     let runs = [TextRun(text: text, font: label.font)]
                     let natural = TextLayout(runs: runs, textSystem: system)
                     let aligned = TextLayout(
                         runs: runs, containerWidth: width, alignment: expected,
                         lineBreakMode: .byWordWrapping, numberOfLines: 2, textSystem: system)
                     try #require(natural.lines.count == 1 && aligned.lines.count == 1)
-                    let placed = Double(command.x) + natural.lines[0].frame.origin.x
-                    let distance = abs(placed - aligned.lines[0].frame.origin.x)
-                    #expect(distance < 0.01, "\(text) \(alignment) in \(width): \(distance)")
-                    // Only a line that alignment and direction keep at the
-                    // view's origin holds its ink.
-                    let start: Label.Alignment =
-                        natural.storage?.isRightToLeft == true ? .trailing : .leading
-                    #expect(
-                        label.cachedRecording.anchorsText == (alignment == start && command.x == 0))
+                    // The ink starts at the recording's origin in every
+                    // alignment, and the anchor says where a view puts it.
+                    #expect(label.recordedOrigin == 0)
+                    let anchored = try #require(label.anchoredLineOrigin)
+                    // A drawing into another context places the line itself.
+                    let context = GraphicsContext(textSystem: system)
+                    label.draw(in: context)
+                    let drawn = Double(try #require(context.recording.commands.first).x)
+                    for (origin, path) in [(anchored, "anchored"), (drawn, "drawn")] {
+                        let placed = origin + natural.lines[0].frame.origin.x
+                        let distance = abs(placed - aligned.lines[0].frame.origin.x)
+                        #expect(
+                            distance < 0.01, "\(text) \(alignment) in \(width) \(path): \(distance)"
+                        )
+                    }
                 }
             }
         }
     }
 
     /// A line that fills its view starts at the view's origin under every
-    /// alignment. Only one that alignment and direction keep there holds
-    /// its drawing while the view grows.
+    /// alignment. Where it lies follows from alignment and direction at
+    /// each width, never from where the first width happened to put it. No
+    /// width that holds the line draws it again.
     @Test func aLineThatFillsItsViewMovesWhenTheViewGrows() throws {
         let cases: [(Label.Alignment, Bool, Double)] = [
             (.leading, false, 0), (.center, false, 20), (.trailing, false, 40),
@@ -211,24 +216,32 @@ import Testing
         ]
         for (alignment, rightToLeft, grown) in cases {
             let label = Label("Value")
+            let system = label.uiContext.services.textSystem
             let backend = RecordingBackend()
             backend.inkExtent = Size(width: 42, height: 11)
             backend.rightToLeft = rightToLeft
-            label.uiContext.services.textSystem.installBackend(backend)
+            system.installBackend(backend)
             label.alignment = alignment
-            func origin(_ width: Double) throws -> Double {
+            func origins(_ width: Double) throws -> (anchored: Double, drawn: Double) {
                 label.frame = Rect(width: width, height: 20)
-                label.displayIfNeeded()
-                return Double(try #require(label.cachedRecording.commands.first).x)
+                let context = GraphicsContext(textSystem: system)
+                label.draw(in: context)
+                return (
+                    try #require(label.anchoredLineOrigin),
+                    Double(try #require(context.recording.commands.first).x)
+                )
             }
             // The backend's line is 40 wide.
-            #expect(try origin(40) == 0)
-            #expect(label.cachedRecording.anchorsText == (grown == 0))
-            #expect(try origin(80) == grown, "\(alignment) rtl \(rightToLeft)")
+            #expect(try origins(40) == (0, 0))
+            let first = label.cachedRecording
+            label.frame = Rect(width: 80, height: 20)
+            #expect(!label.needsDisplay)
+            #expect(try origins(80) == (grown, grown), "\(alignment) rtl \(rightToLeft)")
             // The backend aligns within whole points, so a fraction past
             // the line also leaves it at the origin.
-            #expect(try origin(40.5) == 0)
-            #expect(try origin(41) == grown / 40)
+            #expect(try origins(40.5) == (0, 0))
+            #expect(try origins(41) == (grown / 40, grown / 40))
+            #expect(label.cachedRecording == first)
             #expect(backend.creationCount == 1)
         }
     }
@@ -483,5 +496,21 @@ import Testing
         }
 
         #expect(creatingBackend.releaseCount == 1)
+    }
+}
+
+extension Label {
+    /// Where the label's recording starts its first command, after any
+    /// pending display.
+    fileprivate var recordedOrigin: Float? {
+        displayIfNeeded()
+        return cachedRecording.commands.first?.x
+    }
+
+    /// Where a view of the label's width places its anchored line; nil when
+    /// the drawing is not anchored.
+    fileprivate var anchoredLineOrigin: Double? {
+        displayIfNeeded()
+        return cachedRecording.anchoring?.anchor.origin(in: Double(frame.size.width))
     }
 }

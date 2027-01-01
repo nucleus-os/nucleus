@@ -50,6 +50,7 @@ struct DrawingHasher {
             }
             combine(quad.dst)
             combine(quad.unclippedPaintDestination ?? quad.dst)
+            combine(quad.paintWidth)
             combine(quad.src)
             combine(UInt64(quad.transform.rawValue))
             combine(quad.alpha)

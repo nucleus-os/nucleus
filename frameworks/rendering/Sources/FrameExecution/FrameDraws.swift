@@ -146,7 +146,8 @@ package struct FrameDraws: Sendable {
     /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
         var glyphRun: GlyphRun?
-        var anchorsText = false
+        /// Where a cell places ink that keeps its own size.
+        var anchor: PlacedAnchor?
         /// The pixels of all of it.
         package let size: ImageSize
         /// Empty where one image holds everything.
@@ -732,9 +733,9 @@ package struct FrameDraws: Sendable {
             guard let shown = shown(content) else { return }
             let size = shown.size
             let (mapping, isCut) = texture.placing(
-                width: size.width, height: size.height, anchorsText: shown.anchorsText)
+                width: size.width, height: size.height, anchor: shown.anchor)
             var clip = isCut ? texture.dst.centeredRect : nil
-            if shown.anchorsText, let ink = mapping.destination.centeredRect {
+            if shown.anchor != nil, let ink = mapping.destination.centeredRect {
                 clip = clip?.intersection(ink)
             }
             if isCut, clip == nil { return }

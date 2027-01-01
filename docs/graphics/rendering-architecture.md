@@ -335,12 +335,18 @@ key so that a size change across the boundary cannot reuse pixels
 from the other rasterizer.
 
 An [eligible label](../frameworks/ui/bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
-marks its single command as anchored text. Its registered dimensions
-cover the ink independently of the cell. Produce the same pixel extent
-at output scale for every use. Start at the unclipped cell origin and
-intersect the ink with the visible cell and ancestor clips. An isolated
-texture uses this same mapping. If any visible cell needs the recording
-rasterizer, use it for the shared request.
+registers its single text command with an anchor. Its registered
+dimensions cover the ink independently of the cell. Produce the same
+pixel extent at output scale for every use. The anchor gives the ink's
+origin across the cell: a share of the width the layer was given, in
+whole points, plus an offset. A paint quad carries that width, since the
+whole pixels of its destination round it away. Move the ink by whole
+pixels from the unclipped cell origin and intersect it with the visible
+cell and ancestor clips. An isolated texture uses this same mapping. If
+any visible cell needs the recording rasterizer, use it for the shared
+request. A text command that snaps starts on the nearest whole pixel, so
+a line that its view places itself shows the pixels its anchored ink
+shows.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned

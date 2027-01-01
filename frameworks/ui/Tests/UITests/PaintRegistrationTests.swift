@@ -14,6 +14,7 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
     var registrationCount = 0
     var rejectRegistration: Int?
     var lastPayloadByteCount = 0
+    var lastAnchor: PaintAnchor?
     private var next: UInt64 = 1
 
     func register(
@@ -22,11 +23,13 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
         payload: [UInt8],
+        anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         registrationCount += 1
         if registrationCount == rejectRegistration { throw .outOfMemory }
         lastPayloadByteCount = payload.count
+        lastAnchor = anchor
         defer { next += 1 }
         return next
     }
@@ -374,6 +377,36 @@ private final class PayloadPaintView: View {
         #expect(publisher.retainedPaintRegistrationCount == 2)
         try publisher.invalidate()
         #expect(publisher.retainedPaintRegistrationCount == 0)
+    }
+
+    /// A centered line registers its ink once, with the anchor that places
+    /// it. A cell of any width that holds it only moves it.
+    @Test func anAlignedLabelRegistersItsAnchorAndOnlyMovesWithItsCell() throws {
+        let (registrar, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let label = Label("office")
+        label.alignment = .center
+        label.frame = Rect(width: 100, height: 20)
+        root.addSubview(label)
+        _ = try publisher.publish(roots: [root])
+        let anchor = try #require(registrar.lastAnchor)
+        #expect(anchor.unit == 0.5 && anchor.offset < 0)
+        let baseline = registrar.registrationCount
+        for width in [240.5, 12, 100, 61.25] {
+            label.frame = Rect(x: 3, y: 4, width: width, height: 20)
+            #expect(!label.needsDisplay)
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.paintBytes == 0)
+            #expect(publisher.lastMetrics.placementsAuthored == 1)
+        }
+        #expect(registrar.registrationCount == baseline)
+        // Another alignment is another anchor for the same ink.
+        label.alignment = .trailing
+        _ = try publisher.publish(roots: [root])
+        #expect(registrar.registrationCount == baseline + 1)
+        #expect(registrar.lastAnchor?.unit == 1)
+        try publisher.invalidate()
     }
 
     @Test func onlyAcceptedLabelEditsEnterTheCurrentFontHistory() throws {

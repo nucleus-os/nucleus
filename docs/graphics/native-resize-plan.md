@@ -1,6 +1,6 @@
 # Native resize plan
 
-Status: active. Phase 6 landed and Phase 7 is next. Close the remaining
+Status: active. Phase 7 landed and Phase 8 is next. Close the remaining
 throughput and motion gaps, then repeat the Phase 5 gate, before NitroUI
 platform Phase 2.
 
@@ -258,13 +258,20 @@ owns. A clipped line narrower than its text now shows cut ink.
 
 ## Phase 7 — Place a line by its anchor
 
-Centered, trailing and right-to-left lines keep their layout but record
-at the view's size, so each width displays them again. Carry the line's
-anchor in layer placement, as the unit point that alignment and direction
-give. Resolve the origin from the cell's width where the planner already
-resolves the anchored extent, snapped to whole output pixels. The drawing
-then holds for every alignment and only placement changes. Compare each
-alignment and direction with a fresh scene across the replay's widths.
+A line's drawing holds for every alignment and direction, and a resize
+only places it. Register the ink with its anchor: the share of the
+cell's width before the line and an offset of that share of the line's
+advance. Resolve the origin where the planner resolves the anchored
+extent, from the width the layer was given, snapped to whole output
+pixels. A line that its label draws itself starts on a whole pixel too.
+
+**Result.** [Landed](../frameworks/ui/native-layout-qualification.md#a-line-placed-by-its-anchor).
+Centered, trailing and right-to-left lines request no display, create no
+paragraph and stage no paint bytes at any step of the resize replay, and
+each step matches a fresh scene on Vulkan and Metal. Anchored ink matches
+isolated text byte for byte at eleven scales, in cells narrower and wider
+than the line. The anchor travels with the registered drawing, so
+placements stay as they were. Timing with aligned labels is unmeasured.
 
 ## Phase 8 — Keep truncated and wrapped text across a range of widths
 

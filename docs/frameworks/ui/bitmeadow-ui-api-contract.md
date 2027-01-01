@@ -255,20 +255,23 @@ invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
-interns registered paint by full recording and drawing size. For an
-unstyled label whose alignment and direction start its natural line
-at the local origin, anchor the complete drawing there. A centered or
-trailing line that fills its view starts there too, and is not
-anchored, because it moves when the view grows. Use the far bounds
-of its recorded ink plus the antialias fringe for registration. The
-recording carries the
-narrowest view it holds for: none for a clipped line of at most 64
-UTF-8 bytes, the line's advance where a narrower view truncates or
-wraps, and the ink's width for longer text, so that a registration
-never covers much ink that no view shows. A resize at or above that
-width changes placement and clipping without requesting display. A
-line that is not anchored records at the view size and displays
-again when the width changes, without a new layout. A
+interns registered paint by full recording and drawing size. An
+unstyled label with a natural line records its ink from the
+recording's own origin and states an anchor: the share of the view's
+width before the line, which alignment and direction give, and an
+offset of that share of the line's advance. The anchor never follows
+from where one width happened to put the line. Use the far bounds of
+the recorded ink plus the antialias fringe for registration. The
+recording carries the narrowest view it holds for: none for a clipped
+line of at most 64 UTF-8 bytes, the line's advance where a narrower
+view truncates or wraps, and the ink's width for longer text, so
+that a registration never covers much ink that no view shows. A
+resize at or above that width changes placement and clipping without
+requesting display, under every alignment. The renderer places the
+ink whole pixels from the cell's origin. A label that draws its line
+itself, below that width or with a style, places it by the same
+anchor and marks the command to start on a whole pixel, so both show
+the same pixels. A
 resize cannot clear pending display work. A partial
 edit must resolve the new drawing's extent even if geometry is clean.
 Other views and styled drawings register at the view size. Equal hashes still

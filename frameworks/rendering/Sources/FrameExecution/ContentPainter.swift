@@ -45,7 +45,7 @@ extension PaintedImages {
         package let height: Int32
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
-        var anchorsText = false
+        var anchor: PlacedAnchor?
         /// How to read a client's colors; nil where they are the working space's.
         private let decoding: ColorDecoding?
 
@@ -70,7 +70,7 @@ extension PaintedImages {
                 width: width, height: height,
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place, decoding: decoding)
-            shown.anchorsText = anchorsText
+            shown.anchor = anchor
             return shown
         }
     }
@@ -136,13 +136,13 @@ extension PaintedImages {
                 drawsInPlace(layerID: request.layerID, outputID: output)
                 var result = FrameDraws.Shown(width: run.width, height: run.height)
                 result.glyphRun = glyphs
-                result.anchorsText = request.anchorsText
+                result.anchor = request.anchor
                 images.layouts[request.content] = result
             }
             let status: Resolution = time.measure { drew in
                 if let same = unchanged(request, scale: target.fractionalScale, outputID: output) {
                     var image = same
-                    image.anchorsText = request.anchorsText
+                    image.anchor = request.anchor
                     images.set(image, for: request.content)
                     return .complete
                 }
@@ -182,7 +182,7 @@ extension PaintedImages {
                 case .drawn(let parts) where !parts.isEmpty:
                     var image = Shown(
                         width: production.width, height: production.height, parts: parts)
-                    image.anchorsText = request.anchorsText
+                    image.anchor = request.anchor
                     images.set(image, for: request.content)
                     return .complete
                 case .drawn, .failed: return .partial

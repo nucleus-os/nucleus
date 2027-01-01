@@ -165,6 +165,7 @@ private final class InMemoryPaintContentRegistrar: PaintContentRegistrar {
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
         payload: [UInt8],
+        anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         return identities.nextHandleValue()

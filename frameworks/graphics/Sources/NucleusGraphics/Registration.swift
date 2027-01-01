@@ -62,6 +62,37 @@ package protocol ImageRegistrar: AnyObject {
     ) throws(ImageRegistrationError) -> UInt64
 }
 
+/// Where a layer places a drawing of one text line, which keeps its own size
+/// while the layer resizes around it.
+///
+/// The drawing's origin lies `unit` of the layer's width from the layer's
+/// left edge, moved by `offset` points. A line that starts at the left edge
+/// has neither. A centered line has a unit of one half and an offset of
+/// minus half its advance.
+package struct PaintAnchor: Swift.Sendable, Swift.Equatable {
+    package var unit: Swift.Float
+    package var offset: Swift.Float
+
+    package init(unit: Swift.Float = 0, offset: Swift.Float = 0) {
+        self.unit = unit
+        self.offset = offset
+    }
+
+    /// The points from the left edge of a layer `width` points wide to the
+    /// drawing's origin. Text aligns within the whole points of a width.
+    package func origin(in width: Swift.Double) -> Swift.Double {
+        Swift.Double(unit) * width.rounded(.down) + Swift.Double(offset)
+    }
+
+    /// The same distance in whole output pixels at `scale` pixels a point.
+    /// Every width shows the same pixels of the drawing, so it only ever
+    /// moves by whole pixels. A text command that snaps, drawn at
+    /// `origin(in:)`, starts on the same pixel.
+    package func pixelOrigin(in width: Swift.Float, scale: Swift.Float) -> Swift.Float {
+        (Swift.Float(origin(in: Swift.Double(width))) * scale).rounded()
+    }
+}
+
 /// Registers a recorded drawing with a resource host and returns the handle
 /// layer content names it by.
 ///
@@ -79,12 +110,17 @@ package protocol PaintContentRegistrar: AnyObject {
     ///
     /// `resources` own what the commands name by handle, such as text layouts.
     /// The drawing keeps them for as long as anything may draw it.
+    ///
+    /// With an `anchor` the drawing is a single text command `width` by
+    /// `height` points of ink, which each layer places and cuts to its own
+    /// bounds. Without one the drawing fills the layer.
     func register(
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
         commands: [NucleusGraphics.PaintCommand],
         payload: [UInt8],
+        anchor: PaintAnchor?,
         resources: [any AnyObject & Sendable]
     ) throws(PaintContentRegistrationError) -> UInt64
 }
