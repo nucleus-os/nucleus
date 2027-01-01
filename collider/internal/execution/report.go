@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // Report shows a run on the console. Every action's output goes to its log

@@ -9,10 +9,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Android's package is its descriptor and the ZIP it describes, with the

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 const reportedLane = "test.Fixture.linux-x86_64"

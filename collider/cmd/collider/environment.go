@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/environment"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environment"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 func environmentCommand() *cobra.Command {

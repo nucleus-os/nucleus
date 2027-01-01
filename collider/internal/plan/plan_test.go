@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)

@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/execution"
-	"github.com/nucleus-os/nucleus/collider/internal/hold"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/execution"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/hold"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // Compiling another program and measuring a ready one may become runnable

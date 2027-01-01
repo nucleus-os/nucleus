@@ -15,14 +15,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/sessionprefix"
-	"github.com/nucleus-os/nucleus/collider/internal/systrace"
-	"github.com/nucleus-os/nucleus/collider/internal/tracy"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/devruntime"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sessionprefix"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/systrace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/tracy"
 )
 
 func runCommand() *cobra.Command {
@@ -190,7 +190,7 @@ func runCommand() *cobra.Command {
 	command.MarkFlagsMutuallyExclusive("profile", "trace")
 	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .nucleus/profiles (default: the start time)")
 	flags.IntVar(&profilePort, "profile-port", 8086, "First TCP port to try for the Tracy client")
-	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
+	flags.StringVar(&repositoryName, "repository", "ghcr.io/bitmeadowhq/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
 }

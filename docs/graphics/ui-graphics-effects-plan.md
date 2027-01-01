@@ -49,7 +49,7 @@ paused frame.
 
 ## Phase 6 — Run the external effects client
 
-The [external package](https://github.com/nucleus-os/samples)
+The [external package](https://github.com/bitmeadowhq/samples)
 uses window fullscreen requests and frame callbacks.
 The [preview 2 replay](../platforms/web/web-platform-qualification.md#web-090-preview-2)
 passed input, fullscreen and recovery. The published download reproduced

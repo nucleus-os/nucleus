@@ -1,8 +1,8 @@
 package linuxsdk
 
 import (
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
 )
 
 // processorSource is the processor check in C. The linker script asks for

@@ -4,13 +4,13 @@ import (
 	"context"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/javapackage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 const (

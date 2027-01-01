@@ -185,7 +185,7 @@ window moves or closes. Keep these guarantees across
 ## Phase 4 — Implement the AppKit window, input, and frame host
 
 Status: complete. The user qualified `NucleusMacSample` on the Mac. It now
-lives on as the cross-platform UI sample in `nucleus-os/samples`.
+lives on as the cross-platform UI sample in `bitmeadowhq/samples`.
 `MacHost` is the first production `PlatformAppHost` and presents
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed

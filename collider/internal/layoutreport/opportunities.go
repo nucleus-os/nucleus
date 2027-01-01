@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Opportunities joins independent runs by operation. Only a second export

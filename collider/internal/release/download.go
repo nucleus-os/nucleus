@@ -6,11 +6,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // A Download is a platform whose SDK the Nucleus CLI installs, and not

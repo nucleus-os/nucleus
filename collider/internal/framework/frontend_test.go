@@ -21,21 +21,21 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/environment"
-	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/supervise"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environment"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environmenttest"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/supervise"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winroot"
 )
 
 var (
@@ -112,7 +112,7 @@ func newComparison(t *testing.T) *comparison {
 	}
 	// A hosted Windows job's name has its compiles admitted as a build's are.
 	c.options = plan.Options{Workspace: workspace, Reproduce: !*frontendUntrusted, Job: os.Getenv("COLLIDER_JOB")}
-	if c.options.Repository, err = product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil); err != nil {
+	if c.options.Repository, err = product.OpenRepository("ghcr.io/bitmeadowhq/products", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if c.options.Verifier, err = product.NewVerifier(""); err != nil {

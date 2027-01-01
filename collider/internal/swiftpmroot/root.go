@@ -3,7 +3,7 @@
 // nothing the SDK is built from reads this.
 package swiftpmroot
 
-import "github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+import "github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
 
 // Unzip is the tree of the program SwiftPM starts to unpack a binary target.
 const Unzip = "environment.unzip"

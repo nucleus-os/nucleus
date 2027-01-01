@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/supervise"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/supervise"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winroot"
 )
 
 // windows reads what the Windows role asks of a host. A tree is read through

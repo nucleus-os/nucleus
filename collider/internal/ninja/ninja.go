@@ -9,15 +9,15 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
 )
 
 // Gitlink pins the fork's commit.
 const Gitlink = "third-party/ninja"
 
 // Remote holds the fork.
-const Remote = "https://github.com/nucleus-os/ninja.git"
+const Remote = "https://github.com/bitmeadowhq/ninja.git"
 
 // Executable is the program Build writes.
 const Executable = "ninja.exe"

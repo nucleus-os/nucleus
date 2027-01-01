@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 var contracts = []string{"api", "abi"}

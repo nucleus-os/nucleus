@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
 )
 
 // Materialize extracts an exported snapshot tar into a bare Git

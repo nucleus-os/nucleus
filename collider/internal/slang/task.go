@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 const (

@@ -4,9 +4,9 @@ import (
 	"context"
 	"os"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Install leases one immutable Emscripten tree per verified archive.

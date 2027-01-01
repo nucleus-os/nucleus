@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/androidjni"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidjni"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 const versions = project + "/gradle/libs.versions.toml"

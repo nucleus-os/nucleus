@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // A check loads the public interfaces alone, as a client outside the checkout

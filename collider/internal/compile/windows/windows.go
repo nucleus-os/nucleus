@@ -6,10 +6,10 @@ package windows
 import (
 	"context"
 
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winroot"
 )
 
 // Installation is the role's trees as a plan names them, each by a place of

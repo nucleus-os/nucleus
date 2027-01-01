@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var windowModules = []Module{
 	{Name: "NucleusWindowClientContracts", Domain: "model", Kind: Library, Public: true, Path: "platforms/linux/window-client/Sources/NucleusWindowClientContracts"},

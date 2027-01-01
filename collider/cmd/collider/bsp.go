@@ -6,13 +6,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/bsp"
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/bsp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // bspCommand serves the frameworks to an editor over the Build Server
@@ -37,7 +37,7 @@ func bspCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			repository, err := productRepository("ghcr.io/nucleus-os/products")
+			repository, err := productRepository("ghcr.io/bitmeadowhq/products")
 			if err != nil {
 				return err
 			}

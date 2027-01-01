@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 func TestMain(m *testing.M) {

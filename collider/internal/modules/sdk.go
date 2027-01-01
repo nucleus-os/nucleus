@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var sdkModules = []Module{
 	{Name: "NucleusFoundation", Domain: "foundation", Kind: Library, Public: true, Path: "sdk/Sources/NucleusFoundation", Imports: Imports("NucleusGeometry", "NucleusDiagnostics")},

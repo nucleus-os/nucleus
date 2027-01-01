@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // modules is where a root mounts the module cache.

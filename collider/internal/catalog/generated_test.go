@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
 )
 
 // Each generator's committed roots hold files, so its check compares the

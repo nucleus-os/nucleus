@@ -46,7 +46,7 @@ The [resolver tests](../../../collider/internal/androidapp/runtime_test.go)
 exercise a missing transitive library and conflicting providers.
 
 Applications that use the SDK belong to the
-[samples](https://github.com/nucleus-os/samples), whose CI builds them with
+[samples](https://github.com/bitmeadowhq/samples), whose CI builds them with
 the CLI. In a signed APK of one that imports only Nucleus, expect no full
 Foundation, FoundationInternationalization or `lib_FoundationICU.so`:
 SwiftJava loads FoundationEssentials. One that imports Foundation carries

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkrepo"
 )
 
 // TestCandidateSwitch uses two offline repositories and two unpublished

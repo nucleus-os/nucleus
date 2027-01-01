@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/compile/linux"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile/linux"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // EditorModules are the modules an editor works in on this build's

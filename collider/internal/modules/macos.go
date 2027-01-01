@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var macosModules = []Module{
 	{Name: "MacHost", Domain: "host", Kind: Library, Path: "platforms/macos/Sources/MacHost", Imports: []Import{{Name: "NucleusPresentation"}, {Name: "NucleusApp"}, {Name: "Layers"}, {Name: "NucleusUI"}, Only("ApplePresentation", MacOS), {Name: "NucleusDiagnostics"}}, Upcoming: []string{"InternalImportsByDefault"}, Cxx: true, Link: []Setting{When([]Platform{MacOS}, "-framework", "AppKit"), When([]Platform{MacOS}, "-framework", "QuartzCore")}, Targets: []Platform{MacOS}},

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
 )
 
 // Check even hardware-only consumers on every host without loading SwiftPM

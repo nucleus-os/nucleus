@@ -6,15 +6,15 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winroot"
 )
 
 // The same librarian runs on both builders. Keep member paths relative

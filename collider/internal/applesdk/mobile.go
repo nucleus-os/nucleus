@@ -9,15 +9,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
-	"github.com/nucleus-os/nucleus/collider/internal/notices"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/macroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/notices"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkarchive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // This local test package includes the non-rendering Simulator host. It

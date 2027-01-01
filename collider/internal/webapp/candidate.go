@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 const assetName = "NucleusWeb-wasm32.tar.gz"

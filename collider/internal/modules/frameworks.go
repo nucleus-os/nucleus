@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var frameworkModules = []Module{
 	{Name: "NucleusTextMetrics", Domain: "model", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextMetrics", Imports: Imports("NucleusGeometry")},

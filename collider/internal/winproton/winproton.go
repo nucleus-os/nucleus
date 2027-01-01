@@ -17,7 +17,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 const (

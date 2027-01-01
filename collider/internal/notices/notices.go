@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	selection "github.com/nucleus-os/nucleus/collider/internal/notices/protocols"
+	selection "github.com/bitmeadowhq/bitmeadow/collider/internal/notices/protocols"
 )
 
 const (

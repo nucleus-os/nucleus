@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
-	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/devruntime"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // selection selects graph. A graph a test writes says where a task runs and

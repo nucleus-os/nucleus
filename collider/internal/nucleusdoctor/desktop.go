@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
-	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winprovision"
 )
 
 func (report *Report) desktopProject(ctx context.Context, project string) {

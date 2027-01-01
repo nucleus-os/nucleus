@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winlayout"
 )
 
 const (

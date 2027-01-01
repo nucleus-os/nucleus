@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
 )
 
 // Evidence is what the protected store holds for one task a release

@@ -3,9 +3,9 @@ package catalog
 import (
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/wasm"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/wasm"
 )
 
 // The targets the catalog verifies and delivers for: an operating system and

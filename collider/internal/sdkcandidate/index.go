@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 const (
-	Repository = "nucleus-os/nucleus"
+	Repository = "bitmeadowhq/bitmeadow"
 	Workflow   = ".github/workflows/ci.yml"
-	Registry   = "ghcr.io/nucleus-os/products"
+	Registry   = "ghcr.io/bitmeadowhq/products"
 	// Format identifies the contract read by independently installed CLIs.
 	Format = 1
 	Swift  = "6.4.4"

@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var linuxModules = []Module{
 	{Name: "LinuxPrimitivesC", Domain: "platform", Kind: CLibrary, Path: "platforms/linux/system/Sources/LinuxPrimitivesC", Targets: []Platform{Linux}},

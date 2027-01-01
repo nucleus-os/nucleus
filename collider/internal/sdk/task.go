@@ -5,10 +5,10 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/slang"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/slang"
 )
 
 // A Platform is one slice of the SDK: what one role's SwiftPM evaluates, and

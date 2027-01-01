@@ -9,11 +9,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/explain"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/modules"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/explain"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/modules"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 var architectureReport = flag.String("architecture-report", "", "write the catalog and modeled build inputs to a new JSON file")

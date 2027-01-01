@@ -221,7 +221,7 @@ once the host has returned it too.
 The [tests](../../desktop/compositor/Tests/CompositorRendererLinuxTests/GPUViewTests.swift)
 draw through the public interface and read pixels back from the window
 renderer's composition. `collider generate gpu-view-shaders` embeds their
-shaders. The [samples](https://github.com/nucleus-os/samples) build views
+shaders. The [samples](https://github.com/bitmeadowhq/samples) build views
 against the packaged SDK, with their shaders compiled by the plugin.
 
 **Gate.** The GPU lane reads back a first frame, a resize, an animation that

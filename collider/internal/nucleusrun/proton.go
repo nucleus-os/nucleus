@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/winproton"
-	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winprovision"
 )
 
 // ProtonSandbox checks the host programs required by the isolated runner.

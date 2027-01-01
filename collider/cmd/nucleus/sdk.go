@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkcandidate"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkcandidate"
 )
 
 func sdkCommand(ctx context.Context, args []string) error {

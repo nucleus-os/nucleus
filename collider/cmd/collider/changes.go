@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 // A comparison is what a release changes of the public version it follows.
@@ -35,7 +35,7 @@ type commit struct {
 }
 
 // madeFrom reads the revision a version's commit says it was made from.
-var madeFrom = regexp.MustCompile(`(?m)^Generated from nucleus-os/nucleus@([0-9a-f]{40})\.$`)
+var madeFrom = regexp.MustCompile(`(?m)^Generated from bitmeadowhq/bitmeadow@([0-9a-f]{40})\.$`)
 
 // changesCommand compares a release with the newest public version.
 func changesCommand() *cobra.Command {

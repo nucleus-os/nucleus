@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkcandidate"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkcandidate"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 // discovery writes to path the index of exactly the packages a verdict

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 // fetched names the one file a planted origin is assembled from.

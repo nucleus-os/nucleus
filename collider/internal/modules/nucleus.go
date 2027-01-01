@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 // Owners groups the first-party declarations by the directory that owns
 // each module. An owner nested in another holds what lies under its own

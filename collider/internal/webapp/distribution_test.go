@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdkfixture"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkfixture"
 )
 
 // manifest is a project's that selects the candidate SDK.

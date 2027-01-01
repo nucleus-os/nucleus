@@ -9,9 +9,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkrepo"
 )
 
 // The CLI reads only the package identities from the protected verdict.

@@ -7,14 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/toolarchive"
 )
 
 // Distribution creates version-independent Android release bytes. The

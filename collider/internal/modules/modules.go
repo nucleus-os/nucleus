@@ -10,7 +10,7 @@ package modules
 import (
 	"slices"
 
-	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	. "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // Products are the libraries Nucleus ships, the roots every platform builds

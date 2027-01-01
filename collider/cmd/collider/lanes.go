@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/actionstrace"
-	"github.com/nucleus-os/nucleus/collider/internal/execution"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/actionstrace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/execution"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // localDomain is the trust domain of records read from disk: whoever names a

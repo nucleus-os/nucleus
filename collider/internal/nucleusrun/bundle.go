@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
 )
 
 // prepareDesktop keeps Windows and Linux beside their SwiftPM resources.

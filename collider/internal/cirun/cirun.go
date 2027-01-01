@@ -11,12 +11,12 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 // Repository and Workflow name the protected run that publishes products.
 const (
-	Repository = "nucleus-os/nucleus"
+	Repository = "bitmeadowhq/bitmeadow"
 	Workflow   = "ci.yml"
 )
 

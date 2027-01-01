@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winlayout"
 )
 
 func isolated(t *testing.T) string {

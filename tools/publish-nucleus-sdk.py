@@ -163,7 +163,7 @@ def load_changes(path, latest):
     if follows != (latest or ""):
         raise SystemExit(f"the release was compared with {follows or 'no version'}, and the newest is {latest or 'none'}")
     breaks = comparison["breaks"]
-    commits = [f"{commit['title']} (nucleus-os/nucleus@{commit['revision'][:12]})" for commit in comparison["commits"]]
+    commits = [f"{commit['title']} (bitmeadowhq/bitmeadow@{commit['revision'][:12]})" for commit in comparison["commits"]]
     if not all(isinstance(entry, str) and entry.isprintable() for entry in breaks + commits):
         raise SystemExit(f"{path} lists no changes as collider ci changes writes them")
     return breaks, commits
@@ -521,7 +521,7 @@ def require_digest(options):
 def publish_version(options, token):
     """Publishes the release as the next version."""
     require_digest(options)
-    source = f"nucleus-os/nucleus@{options.revision}"
+    source = f"bitmeadowhq/bitmeadow@{options.revision}"
     with tempfile.TemporaryDirectory() as unpacked, tempfile.TemporaryDirectory() as work:
         bundle = Path(unpacked) / "release"
         bundle.mkdir()
@@ -555,7 +555,7 @@ def publish_version(options, token):
         else:
             if options.preview:
                 version, state = preview, "published"
-                message = (f"Nucleus SDK {version}\n\nA preview of unmerged work in nucleus-os/nucleus#{options.pull_request}. "
+                message = (f"Nucleus SDK {version}\n\nA preview of unmerged work in bitmeadowhq/bitmeadow#{options.pull_request}. "
                            "It can change or be dropped, and no version follows it.\n\n" + listing("Platforms", platforms) +
                            f"Generated from {source}, merged with main.")
                 published = [f"refs/tags/{version}"]

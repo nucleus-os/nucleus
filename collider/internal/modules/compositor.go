@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var compositorModules = []Module{
 	{Name: "CompositorServerTypes", Domain: "model", Kind: Library, Path: "desktop/compositor/Sources/CompositorServerTypes", Targets: []Platform{Linux}},

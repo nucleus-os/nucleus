@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/webrender"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webrender"
 )
 
 func (a application) objects() []string {

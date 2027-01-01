@@ -18,12 +18,12 @@ import (
 // protected main, in the bundle a record carries.
 func workflowProof(t *testing.T, authority *ca.VirtualSigstore, workflow string, subject digest.Digest) []byte {
 	t.Helper()
-	built := &Signer{job: job{server: "https://github.com", repository: "nucleus-os/nucleus", runID: "7", attempt: "1"}}
+	built := &Signer{job: job{server: "https://github.com", repository: "bitmeadowhq/bitmeadow", runID: "7", attempt: "1"}}
 	statement, err := built.statement([]proofSubject{{"record", subject}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := authority.Attest("https://github.com/nucleus-os/nucleus/.github/workflows/"+workflow+"@refs/heads/main",
+	signed, err := authority.Attest("https://github.com/bitmeadowhq/bitmeadow/.github/workflows/"+workflow+"@refs/heads/main",
 		"https://token.actions.githubusercontent.com", statement)
 	if err != nil {
 		t.Fatal(err)

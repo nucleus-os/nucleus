@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
 )
 
 // Tests are Collider's own tests that a system has to run for a revision.

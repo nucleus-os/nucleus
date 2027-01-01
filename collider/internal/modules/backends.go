@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var backendModules = []Module{
 	{Name: "BlockingSynchronizationC", Domain: "mechanism", Kind: CLibrary, Path: "backends/skia/Sources/BlockingSynchronizationC"},

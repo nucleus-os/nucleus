@@ -3,9 +3,9 @@ package execution
 import (
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/admission"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/admission"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // Reserve the host's operating margin once per invocation. Charging

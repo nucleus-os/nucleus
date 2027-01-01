@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/explain"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/explain"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
 )
 
 // Follow actual reads in producer order. A body edit changes objects and

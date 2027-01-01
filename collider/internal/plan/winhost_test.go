@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/winroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winroot"
 )
 
 func TestWindowsSurveyOverlapsInstallationWithMicrosoftTrees(t *testing.T) {

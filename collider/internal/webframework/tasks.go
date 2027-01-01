@@ -8,15 +8,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
-	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
-	"github.com/nucleus-os/nucleus/collider/internal/webport"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
-	"github.com/nucleus-os/nucleus/collider/internal/webtools"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webcompiler"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webkitbindings"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webport"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/websdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webtools"
 )
 
 const (

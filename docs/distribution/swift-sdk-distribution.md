@@ -184,18 +184,18 @@ and two candidates, uses a candidate-only API, and checks the linked result
 and unrelated pin. Run the resolver's race tests for concurrent cache use,
 offline restart, corrupt archives, changed PRs and project isolation.
 
-In [samples](https://github.com/nucleus-os/samples/actions/workflows/candidates.yml)
+In [samples](https://github.com/bitmeadowhq/samples/actions/workflows/candidates.yml)
 use the published CLI. Pass the same exact run and candidate ID to every
 build. Exercise the retained PR and a protected main separately. Check
 the manifest and lockfile before selection and after resetting and
 rebuilding the release. Report unavailable displays, interaction and
 capture separately. Keep this manual workflow independent of Pages.
 
-[PR 12](https://github.com/nucleus-os/nucleus/actions/runs/51681488200)
+[PR 12](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51681488200)
 proved partial availability. Linux built, Android was refused and the
 tested merge remained usable after branch deletion. CLI v0.0.6 built all
-six samples against [protected main](https://github.com/nucleus-os/nucleus/actions/runs/51691661622)
-in the [five-platform and Proton matrix](https://github.com/nucleus-os/samples/actions/runs/51694222167).
+six samples against [protected main](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51691661622)
+in the [five-platform and Proton matrix](https://github.com/bitmeadowhq/samples/actions/runs/51694222167).
 Local checks captured all six on Vulkan through Proton and
 verified Web texture readback and a control transition per application.
 These checks establish neither physical presentation nor browser
@@ -325,7 +325,7 @@ naming it as left out.
   old ones before the numbering reaches 0.29.0 again.
 - The owner replaced 0.0.1 once, on 2026-12-20, with the first prebuilt SDK,
   and began the SDK repository's history again at that commit. The first
-  0.0.1, at `c2f0ec6b8979` from nucleus-os/nucleus@bd07ed6ec24a, is in no
+  0.0.1, at `c2f0ec6b8979` from bitmeadowhq/bitmeadow@bd07ed6ec24a, is in no
   branch and its promotion is deleted. SwiftPM refuses the new one where it
   recorded the first: delete `nucleus-sdk-*.json` from its
   `security/fingerprints` directory and resolve again. This is no
@@ -369,7 +369,7 @@ naming it as left out.
   `sdk/package/.github/workflows/samples.yml`, which verifies the tagged
   package's release inventory and every download against the checksums
   in its manifest and descriptors. Independently it calls the samples
-  repository's [native workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+  repository's [native workflow](https://github.com/bitmeadowhq/samples/actions/workflows/samples.yml)
   with the tag. The result stands in the SDK repository beside the
   version it judges, and the call needs no credential. The samples
   repository checks exact pins, installs the published CLI, builds and
@@ -377,7 +377,7 @@ naming it as left out.
   branch. Inspect a failed run in
   the SDK repository and rerun it independently of publication. Dispatch
   the workflow there with a version to check an older release.
-- [Release discovery](https://github.com/nucleus-os/samples/actions/workflows/sdk-releases.yml)
+- [Release discovery](https://github.com/bitmeadowhq/samples/actions/workflows/sdk-releases.yml)
   in the samples repository reconciles every hour. It requests a sample
   run for each version of the last 30 days that has none in either
   repository, so a tag whose run never started is still tested.
@@ -422,7 +422,7 @@ decision and names the pull request.
 
 Every published version carries a DocC site of the SDK's supported surface,
 served from the SDK repository's GitHub Pages at
-`https://nucleus-os.github.io/nucleus-sdk/<version>/documentation/`, with the
+`https://bitmeadowhq.github.io/bitmeadow-sdk/<version>/documentation/`, with the
 site root redirecting to the newest version.
 
 - **Document each public declaration in its defining module.** A facade's
@@ -549,7 +549,7 @@ repository as macOS.
   needs no development package of a library the SDK uses. On Linux a
   release build holds the Swift runtime. On macOS a release program loads
   only the system's libraries. Collider builds none.
-- **Samples.** The [native samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+- **Samples.** The [native samples workflow](https://github.com/bitmeadowhq/samples/actions/workflows/samples.yml)
   builds each supported package with ordinary SwiftPM on Ubuntu and macOS.
   Repository changes exercise tracked pins. Release runs resolve the
   selected tag in a disposable checkout. Each sample's `platforms` file

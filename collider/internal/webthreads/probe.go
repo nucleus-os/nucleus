@@ -7,16 +7,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/chromium"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
-	"github.com/nucleus-os/nucleus/collider/internal/webframework"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
-	"github.com/nucleus-os/nucleus/collider/internal/webtools"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/chromium"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webcompiler"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webframework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/websdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webtools"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 // leftovers are the files under the directories, lock files included.

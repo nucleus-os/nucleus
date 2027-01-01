@@ -14,7 +14,7 @@ matching one without uninstalling the sample.
 
 ## Invariant
 
-A developer with a clean checkout of [Nucleus samples](https://github.com/nucleus-os/samples)
+A developer with a clean checkout of [Nucleus samples](https://github.com/bitmeadowhq/samples)
 can build, install and launch an application on Android using published
 artifacts. The checkout needs no Nucleus sources, Collider, private
 credentials, generated files from a developer machine or local Skia build.
@@ -237,7 +237,7 @@ release archives with Android. The Linux SwiftPM consumer installed
 Android from the selected commit and both hosts ran the desktop consumers.
 Keep the [qualification procedure](../collider/collider-build-qualification.md)
 independent of SDK publication. Selection and publication use the same
-combined qualification. [Delivery](https://github.com/nucleus-os/nucleus/actions/runs/50976242067)
+combined qualification. [Delivery](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50976242067)
 verified the public ZIP against the SDK tag. CLI v0.0.2 selected
 SDK 0.0.2 at `98de23c38036` in both consumers. Android build tools
 verified both APK signatures and Beacon included its bundled resource.
@@ -282,7 +282,7 @@ path before making a sample depend on the new distribution.
 
 ## Phase 4 — Move Cape Solis to samples
 
-[Cape Solis](https://github.com/nucleus-os/samples/tree/main/cape-solis)
+[Cape Solis](https://github.com/bitmeadowhq/samples/tree/main/cape-solis)
 has its own manifest, sources, tests and README in the samples repository.
 It imports `Nucleus` through the published package. Preserve the custom coastal
 drawing, animated boat, water and lighthouse, sky transition, scrollable

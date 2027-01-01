@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 // A history is the public versions of the SDK and the tree of each, read

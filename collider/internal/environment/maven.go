@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/maven"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/maven"
 )
 
 // repository acquires every artifact the verification file pins and lays

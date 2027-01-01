@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Validation runs the physical lifecycle checks with the Khronos layer in

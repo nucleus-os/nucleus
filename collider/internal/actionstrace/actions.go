@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 var runURL = regexp.MustCompile(`^https://github\.com/([a-zA-Z0-9_-]+/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)/actions/runs/([1-9][0-9]*)(?:/attempts/([1-9][0-9]*))?/?$`)

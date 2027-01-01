@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/modules"
-	"github.com/nucleus-os/nucleus/collider/internal/webframework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/modules"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webframework"
 )
 
 // Modules compile together, so each has to wait for all that it reads.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
 )
 
 // An Outcome records how each job of one attempt of a hosted run ended.

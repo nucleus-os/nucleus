@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // Edge records the reason for access. A runtime helper contributes no

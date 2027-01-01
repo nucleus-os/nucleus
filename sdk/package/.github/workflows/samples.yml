@@ -90,6 +90,6 @@ jobs:
                   print(f"Verified {name}")
 
   samples:
-    uses: nucleus-os/samples/.github/workflows/samples.yml@main
+    uses: bitmeadowhq/samples/.github/workflows/samples.yml@main
     with:
       version: ${{ inputs.version || github.ref_name }}

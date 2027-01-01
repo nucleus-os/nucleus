@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
 )
 
 // Artifact identifies a single host executable in a CLI release.

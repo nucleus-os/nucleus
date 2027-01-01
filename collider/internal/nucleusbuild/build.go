@@ -14,9 +14,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/androidlink"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidlink"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
 )
 
 // Result identifies the exact signed APK returned by a successful build.

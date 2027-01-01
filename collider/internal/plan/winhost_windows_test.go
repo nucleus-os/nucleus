@@ -10,8 +10,8 @@ import (
 
 	system "golang.org/x/sys/windows"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/supervise"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/supervise"
 )
 
 // TestMain is Collider's main for a contained run: a Windows action starts

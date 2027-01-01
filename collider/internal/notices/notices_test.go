@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/modules"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/modules"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skia"
 )
 
 // Check inventory coverage against the Git index and the actual build selections.

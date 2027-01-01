@@ -44,7 +44,7 @@ build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result.
 
 Build, sign and verify both display modules together using the
-[driver tools](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus).
+[driver tools](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus).
 The Research Candidate 21 pair built twice byte for byte on Linux
 7.3.0-15-generic. The temporary tree passed signing, failed migration,
 replacement, fresh install and rollback. Both loaded modules matched
@@ -102,7 +102,7 @@ presentations in ten seconds. Six isolated cursor positions repeated
 three distinct checksums without composition. This earlier pair left
 independent motion during a timed flip and physical rollback unmeasured.
 
-Driver [`56e32e3`](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
+Driver [`56e32e3`](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
 (`620.85.02.nucleus29`) orders a single fixed, observed flip before
 the [vblank registration it queues](../../graphics/native-render-qualification.md#nvidia-display-baseline).
 Two isolated builds on 7.3.0-15-generic produced identical source archives
@@ -409,7 +409,7 @@ forwards head and layer. The [DRM helper](https://github.com/torvalds/linux/blob
 uses the most recently processed retrace. Neither path proves which
 retrace showed the image. Cursor planes [skip hardware event counting](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L92-L140).
 
-The [driver fork](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus)
+The [driver fork](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus)
 builds matching `nvidia-modeset` and `nvidia-drm` modules for
 [primary image observation](#image-observation-contract).
 Build, sign, check compatibility and roll back the pair together.
@@ -1311,7 +1311,7 @@ disable, cleanup while disabled, first reattach and gamma rewrite.
 Check whether [plane disable](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L1792-L1812)
 skips the invalidation needed before a cached surface is reused.
 
-The [second DRM candidate](https://github.com/nucleus-os/open-gpu-kernel-modules/commit/089c289)
+The [second DRM candidate](https://github.com/bitmeadowhq/open-gpu-kernel-modules/commit/089c289)
 addresses a specific stale-cache path. Detached property edits skip the
 layer update. [State duplication](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-crtc.c#L2351-L2376)
 keeps the derived surfaces while clearing the transaction's change flags.
@@ -1482,7 +1482,7 @@ It does not establish the cause of the earlier cast or validate NVIDIA
 plane conversion, other drivers or physical HDR.
 
 The published SDK 0.24.0
-passed [clean consumer checks](https://github.com/nucleus-os/nucleus/actions/runs/49946042318)
+passed [clean consumer checks](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49946042318)
 and [independent builds](https://github.com/nucleus-os/nucleus-sdk/actions/runs/49948499503).
 Repeating the physical checks with that SDK gave 631 fullscreen attachments
 on Nucleus with two GBM buffers and a median interval of 16.668 ms. All 16

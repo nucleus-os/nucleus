@@ -45,7 +45,7 @@ enrollment.
 Cloudflare Worker serves that origin from
 [strongly consistent R2](https://developers.cloudflare.com/r2/reference/consistency/)
 repository snapshots and routes package-object requests. Immutable GitHub
-Releases in `nucleus-os/nucleus` are the initial package-object backend. Release
+Releases in `bitmeadowhq/bitmeadow` are the initial package-object backend. Release
 automation uploads complete native package objects there before repository
 metadata can reference them. Repository and package signatures authenticate
 content independently of its download location; GitHub release attestations
@@ -95,7 +95,7 @@ qualifies the packages now; Phase 2 rebuilds them as
 Collider tasks and restores their lifecycle qualification. Final version-bearing package lifecycle
 qualification and signed repository snapshots remain pending.
 
-Immutable releases are enabled for `nucleus-os/nucleus`. Existing runtime
+Immutable releases are enabled for `bitmeadowhq/bitmeadow`. Existing runtime
 publications fit below GitHub's per-asset limit. Final native package assembly
 must enforce that limit for every package family rather than
 relying on those preliminary measurements.

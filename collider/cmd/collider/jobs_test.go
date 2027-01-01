@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cijobs"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
 )
 
 // The workflows make their jobs from the outputs: the parts of a matrix and

@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
 )
 
 // HostSO is the application library loaded by the Android host.

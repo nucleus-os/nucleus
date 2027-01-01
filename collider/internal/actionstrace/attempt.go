@@ -5,7 +5,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // Attempt keeps provider timing distinct from the trace time line.

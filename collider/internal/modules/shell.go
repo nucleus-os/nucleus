@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var shellModules = []Module{
 	{Name: "ShellPamC", Domain: "platform", Kind: SystemLibrary, Path: "desktop/shell/Sources/ShellPamC", PkgConfig: "pam"},

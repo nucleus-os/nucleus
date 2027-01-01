@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
 )
 
 var displayPackage = flag.String("display-package", "", "open a static test window with this SDK package tar")

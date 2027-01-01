@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/layout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/layout"
 )
 
 // Linux sweeps sample allocated bytes separately from the admission guard.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
 )
 
 // An attempt is complete only when every job succeeded or had nothing to do.

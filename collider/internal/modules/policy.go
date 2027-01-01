@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // Paths returns one shortest path from the root to each dependency.

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
 )
 
 func TestDesktopCandidateSupportsLaunchReporting(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 func TestInstrumentationMatchesRecording(t *testing.T) {

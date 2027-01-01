@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/macroot"
 )
 
 func TestExecutableDestination(t *testing.T) {

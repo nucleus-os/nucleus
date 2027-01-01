@@ -125,7 +125,7 @@ jobs:
       packages: write
       id-token: write
     env:
-      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
+      PROTECTED: ${{ github.event_name == 'push' && github.repository == 'bitmeadowhq/bitmeadow' && github.ref == 'refs/heads/main' && github.workflow_ref == 'bitmeadowhq/bitmeadow/.github/workflows/ci.yml@refs/heads/main' }}
     outputs:
       protected: ${{ env.PROTECTED }}
       linux-parts: ${{ steps.plan.outputs.linux-parts }}

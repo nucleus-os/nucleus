@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/winproton"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
 )
 
 func windowsProbeInputs(root, target string) ([]string, []string, []string) {

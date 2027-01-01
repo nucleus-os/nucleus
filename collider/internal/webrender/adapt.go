@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/webframework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webframework"
 )
 
 // Fail closed if the snapshot or framework changes an adaptation site.

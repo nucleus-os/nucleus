@@ -64,8 +64,8 @@ with `Separator`, or `GraphicsContext.fill(rect)` one point thick, and an outlin
 the view's border. Both have whole pixels at every scale. A stroked `Path` keeps its
 exact edges and can blur at a fractional scale.
 
-The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
-version. See <https://github.com/nucleus-os/samples> for examples of controls,
+The API reference is at <https://bitmeadowhq.github.io/bitmeadow-sdk/>, one site per published
+version. See <https://github.com/bitmeadowhq/samples> for examples of controls,
 animation, gestures, persistence and GPU rendering. The SDK is prebuilt on both platforms: one
 static archive each. Read the public `.swiftinterface`
 files in the resolved version's XCFramework under `.build/artifacts` for exact declarations.
@@ -181,7 +181,7 @@ use `Sendable` values for `GPUViewRenderer.Content`. The render worker
 owns the device and the renderer. Report startup errors from the page
 and fix the deployment before retrying.
 
-Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/nucleus-os/cli) for Android.
+Use SDK 0.0.2 or later and the [Nucleus CLI](https://github.com/bitmeadowhq/cli) for Android.
 From a locked Swift package on Linux x86_64, run
 `nucleus doctor --platform android --json` to inspect prerequisites.
 With consent, add `--yes` to install verified tools in the user cache.
@@ -486,7 +486,7 @@ resize. Rebuild clients when moving to the new render protocol.
 Keep a small ring of textures (two or three) per size, drop the ones whose size no longer
 matches after a resize, and drive rendering from `requestFrames`. `present` throws
 `ExternalImageError` when the view has no host, no pixels yet, a size mismatch, or a texture
-from another device. The [samples repository](https://github.com/nucleus-os/samples) shows the complete pattern.
+from another device. The [samples repository](https://github.com/bitmeadowhq/samples) shows the complete pattern.
 
 ## GPU basics
 

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environmenttest"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 // Compile a real package client. A successful control distinguishes a

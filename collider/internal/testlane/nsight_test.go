@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 func TestNsightCapturesOneFrameAfterTheCompleteTest(t *testing.T) {

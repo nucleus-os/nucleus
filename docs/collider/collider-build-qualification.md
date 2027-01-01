@@ -108,14 +108,14 @@ Select `compare` to run the installer and extractor on separate clean
 runners at the standard Swift root. Compare the two verification and
 installation steps after download. Both jobs then check the role digests
 and run the AppContainer fixture, skipping product reproduction.
-In the [Swift 6.4.4 comparison](https://github.com/nucleus-os/nucleus/actions/runs/50734289924)
+In the [Swift 6.4.4 comparison](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50734289924)
 both passed. Verifying the bundle and installing took 65 seconds versus
 77 seconds for verification and extraction. This single pair measures
 isolated setup costs. Routine CI overlaps installation with the host
 survey. Keep the installer unless a revised extraction path demonstrates
 a saving with that overlap.
 
-The [Swift 6.4.4 relocation run](https://github.com/nucleus-os/nucleus/actions/runs/50730744398)
+The [Swift 6.4.4 relocation run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50730744398)
 on `windows-2025-vs2026` matched the declared digest under
 `C:\Relocated Swift\Programs\Swift` and reproduced all 28 selected
 products, including nine public interface checks, the toolchain fixture
@@ -130,7 +130,7 @@ fresh runners before changing how routine jobs obtain Swift.
 The read grant on the checkout must also be complete before anything is
 extracted there. Windows passes it on to one file after another, and a
 directory made while it does can stay closed to every container. In
-[run 52059779474](https://github.com/nucleus-os/nucleus/actions/runs/52059779474)
+[run 52059779474](https://github.com/bitmeadowhq/bitmeadow/actions/runs/52059779474)
 the first action brought the grant 7 s into the 14 s extraction of Skia's
 tree. Clang then reported Dawn's and the Vulkan allocator's headers as
 missing, though the tree held them. The runs before had built Skia
@@ -281,7 +281,7 @@ This post-publication check generates a disposable manifest independently
 of the candidate fixtures. Require a clean public resolution, a lockfile that holds the version at
 that commit, and isolated build, cache, security and configuration
 directories. The resolution downloads the binaries the manifest names for
-the host and builds nothing. The [samples workflow](https://github.com/nucleus-os/samples/actions/workflows/samples.yml)
+the host and builds nothing. The [samples workflow](https://github.com/bitmeadowhq/samples/actions/workflows/samples.yml)
 owns application builds and tests separately. Read its result for the
 tag among the SDK repository's
 [Samples runs](https://github.com/nucleus-os/nucleus-sdk/actions/workflows/samples.yml),
@@ -419,11 +419,11 @@ a server error to fail on the first. The tests in
 `collider/internal/product` hold that a promotion is read only for its own
 version and only under protected main's proof.
 
-In [run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+In [run 50226981673](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50226981673)
 a release's asset answered 404 one second after the release was created,
 which is why the publisher waits for a missing asset.
 
-[Run 50537942280](https://github.com/nucleus-os/nucleus/actions/runs/50537942280)
+[Run 50537942280](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50537942280)
 published [0.0.1](https://github.com/nucleus-os/nucleus-sdk/releases/tag/0.0.1),
 the first version with one release, from `bd07ed6e`. Verification of that
 push had started no delivery. Both candidates passed while the repository
@@ -435,17 +435,17 @@ passed. The delivery took 6 m 46 s.
 
 The runs below published each platform's package ahead of the version.
 
-[Run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+[Run 50036436783](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50036436783)
 promoted `0.29.0`, the first version from published packages.
-[Run 50052374976](https://github.com/nucleus-os/nucleus/actions/runs/50052374976)
+[Run 50052374976](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50052374976)
 held that version while hosted macOS was switched off and the Linux package
-advanced, and [run 50056053102](https://github.com/nucleus-os/nucleus/actions/runs/50056053102)
+advanced, and [run 50056053102](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50056053102)
 switched it on and promoted `0.30.0`, which joins the package the
 earlier run published with the macOS package already public. Its second
 attempt repeated every job, found the release public and added nothing. The two
 versions' qualifications name 177 inputs each, 172 of them the same key
 and product.
-[Run 50331752118](https://github.com/nucleus-os/nucleus/actions/runs/50331752118)
+[Run 50331752118](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50331752118)
 carried the chain that ends at `sdk-publication`. It rebuilt nothing and
 read `0.33.0` published with nothing missing. A version promoted through
 that chain stays [open](#open).
@@ -453,9 +453,9 @@ that chain stays [open](#open).
 #### First binary release
 
 The [retired](../distribution/swift-sdk-distribution.md#publication-contract)
-SDK 0.8.0 came from `d37442af` in [protected verification](https://github.com/nucleus-os/nucleus/actions/runs/49620988921).
+SDK 0.8.0 came from `d37442af` in [protected verification](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49620988921).
 Its sample jobs were cancelled. Independent clean resolutions of the
-[pinned samples](https://github.com/nucleus-os/samples/tree/7f1eba9997297cb0916a0a8248d907324889888a)
+[pinned samples](https://github.com/bitmeadowhq/samples/tree/7f1eba9997297cb0916a0a8248d907324889888a)
 passed on Linux and Xcode 27.3. The macOS manifest
 declared 39 binary targets and zero Swift source targets.
 Four applications built on both hosts.
@@ -463,7 +463,7 @@ The persistence test passed.
 The GPU example built and passed 36 tests on macOS. The GPU and Foundation
 clients ran on both hosts. Linux also ran the desktop and session
 client. Both saved macOS clients passed the same-tag replacement control.
-The [Pages root](https://nucleus-os.github.io/nucleus-sdk/) selected
+The [Pages root](https://bitmeadowhq.github.io/bitmeadow-sdk/) selected
 0.8.0, its `NucleusUI.Rect` page linked to `NucleusGeometry.Rect`, and the
 0.7.0 site remained available.
 
@@ -1187,7 +1187,7 @@ the existing Windows check. On Linux, provision the compile trees first.
 The cross case uses a locally provisioned Windows toolchain and skips
 when absent. A cross result cannot qualify the Windows host.
 
-[Native Windows](https://github.com/nucleus-os/nucleus/actions/runs/51738452624/job/159943700386)
+[Native Windows](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51738452624/job/159943700386)
 matched all seven library outputs in SDK and release mode inside the
 AppContainer. The same initial comparison passed on Linux for native
 and Windows targets. These small fixtures do not reproduce NucleusUI
@@ -1238,7 +1238,7 @@ builds the frontends' side only, against the attested products, where the
 driver may not finish. For native Windows dispatch `reproduce.yml` with
 `trial=windows-frontend`, which runs that mode.
 
-[Run 51771547433](https://github.com/nucleus-os/nucleus/actions/runs/51771547433)
+[Run 51771547433](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51771547433)
 rebuilt both NucleusUI variants four ways in one account on native Windows
 on 2026-12-25. The compile times are those of the actions, because a task's
 own time includes its wait for the other variant.
@@ -1259,8 +1259,8 @@ whole.
 | --- | --- | --- |
 | Linux | NucleusUI SDK and release with their imports | All 122 outputs agree with each other and the trusted products. Every lowered command equals the driver's job |
 | Linux to Windows | All 172 framework tasks that the SDK slice, the three fixture applications and the GPUView suite read, in the SDK and both deployed configurations | All 625 outputs agree with each other and with the production build, whose seven Proton lanes pass. Every lowered command equals the driver's job. The store holds no products of this target |
-| Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/nucleus-os/nucleus/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
-| Native Windows | All 102 framework tasks of the SDK and release configurations, the WindowsTranslationTests suite among them | All 295 outputs match the trusted products, and every command equals the driver's job, in [run 51835969115](https://github.com/nucleus-os/nucleus/actions/runs/51835969115) |
+| Native Windows | NucleusUI SDK and release with their imports | All 108 outputs of the frontends match the trusted products, and every command equals the driver's job, in [run 51751647504](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51751647504). The formerly stalled SDK compile took 154 s |
+| Native Windows | All 102 framework tasks of the SDK and release configurations, the WindowsTranslationTests suite among them | All 295 outputs match the trusted products, and every command equals the driver's job, in [run 51835969115](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51835969115) |
 | Linux | Every task of the release, SDK, deployed and three sanitizer configurations, with the libraries on frontends | All 3,494 outputs agree with each other and with the products CI stored before the change. Every lowered command equals the driver's job |
 | Linux | All 127 program and test suite compiles of the release, deployed and three sanitizer configurations, with their imports | All 2,475 outputs agree with each other and with the production build, and again from a checkout below `/tmp`. Every lowered command equals the driver's job |
 | Linux | Every framework task of the debug and the release Tracy configurations, 93 programs and suites in each | All 1,030 outputs of each configuration agree with each other. Every lowered command equals the driver's job. CI stores neither configuration |
@@ -1299,17 +1299,17 @@ products, 414 module archives lost only that descriptor. Of the 1,583
 archives that differ, 1,415 were held locally and compared: the rest of
 their differences are debug records, and the runtime search paths that
 name a rebuilt library by its digest. The Windows job of
-[run 51754308448](https://github.com/nucleus-os/nucleus/actions/runs/51754308448)
+[run 51754308448](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51754308448)
 built the first such products. Across the 104 tasks that build the Windows
 frameworks, all 295 outputs equal those the driver built at `91947bd88`,
 and 293 of them are held under new keys.
-[Run 51758683296](https://github.com/nucleus-os/nucleus/actions/runs/51758683296)
+[Run 51758683296](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51758683296)
 then repeated the frontend side of all of them on a fresh native runner
 and matched every output and driver command. To repeat the comparison
 after a recipe change, write `collider plan --results` for
 `framework.*windows-x86_64` at both revisions and compare each output's
 digest by task and slot. The driver side of the
-[first native trial](https://github.com/nucleus-os/nucleus/actions/runs/51747077098)
+[first native trial](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51747077098)
 compiled NucleusUI's release variant in 168 s and was cancelled with the
 SDK variant still running after 1,173 s. Both ran at once there, because
 the trial named no job, and no process samples survive.
@@ -1558,7 +1558,7 @@ again if an SDK build becomes what a hosted run waits for.
 Ready work runs in the order of how much depends on it, not of how long it
 takes. No order finishes a job sooner than its longest chain of work, or
 than all its work spread over its slots. In the
-[hosted run](https://github.com/nucleus-os/nucleus/actions/runs/52042159008)
+[hosted run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/52042159008)
 of an ordinary push, the job that ended last was the Linux tests: 759 s,
 with a longest chain of 223 s and 668 s of work for each of its four slots,
 which were all busy for 660 s. A better order could save it at most 91 s.
@@ -1817,7 +1817,7 @@ directory. Revisit reuse if the build can retain independently reusable
 units across real edits while preserving byte identity.
 
 A hosted reproduction also catches a tool the key does not name. In
-[run 50030209639](https://github.com/nucleus-os/nucleus/actions/runs/50030209639)
+[run 50030209639](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50030209639)
 the Linux role repeated the 88 tasks its package reads and 87 matched.
 `skia.prebuilt.linux-x86_64` differed in 12 of its 21 libraries, each by
 the 37 bytes of a compiler revision in the `.comment` section of its C
@@ -1830,14 +1830,14 @@ the change of Swift release moved the bytes and not the key. Skia's
 commands now search `/usr/bin` and `/bin` alone on every role, as the other
 recipes that build with the system's compiler do. Rebuilt on a workstation,
 all 3,054 objects of the Linux tree name the one Ubuntu compiler, and
-[run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+[run 50036436783](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50036436783)
 reproduced the hosted rebuild. The macOS tree kept its bytes under the new
 key. To attribute such a difference, extract the same member from both
 copies under the run's `differences/` directory, compare the objects byte
 for byte and read `readelf -p .comment` from each.
 
 A compiler can also differ from itself. In
-[run 50556218680](https://github.com/nucleus-os/nucleus/actions/runs/50556218680)
+[run 50556218680](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50556218680)
 `framework.NucleusUI.sdk.macos-arm64` did not reproduce: one function of one
 object held branches where the stored copy held conditional selects. About
 one full compile in 16 differed. Swift's output before LLVM and the optimized
@@ -1937,7 +1937,7 @@ divides into. Dispatch it with
 verification has published. Read each job's summary: a task that
 diverged names the archive entries that differ, and the job's
 `collider-runs` artifact holds both copies under `differences/`. The
-[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+[sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50220122092)
 of `b9c1227c` passed every job in its first attempt: 1,346 Linux tasks
 and 303 macOS tasks rebuilt alike in a checkout at another path than any
 job built them in.
@@ -2128,7 +2128,7 @@ waits that began after publication and report clock inversions separately.
 | Finding | Evidence |
 | --- | --- |
 | The registry throttles an unpaced burst | The registry reported 2,000 requests a minute. Two broad rebuilds counted 9,336 and 10,057 throttle retries and over 1,100 transfer restarts each, and each failed a publication that exhausted its retries. |
-| Pacing removes the retries | At 1,800 starts a minute for the run, [divided among its jobs](ci-architecture.md#registry-scheduling), a [broad rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49182834645) of 1,211 executions recorded no retry and no blocked task. Preserve that limit. |
+| Pacing removes the retries | At 1,800 starts a minute for the run, [divided among its jobs](ci-architecture.md#registry-scheduling), a [broad rebuild](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49182834645) of 1,211 executions recorded no retry and no blocked task. Preserve that limit. |
 | Arrival order starves handoffs | Paced in arrival order, 225 handoffs took a median of 89 s and a 95th percentile of 229 s after publication. Downstream priority brought the median to 56 s and left the tail at 342 s. |
 | A reader needs consecutive turns | Each registry operation takes several round trips. `TestVerificationUnderSustainedPublication` holds that a reader is served between writers: permitting one bypass per oldest grant served it in 24 s where seven took 48 s. |
 | Job roots are the unresolved tasks | A warm recovery made 495 verified hits to execute seven tasks. Each job's roots are [limited](ci-architecture.md#jobs) to what the complete plan leaves unresolved. |
@@ -2154,7 +2154,7 @@ no job measures and that a job builds each benchmark program. Compare the hosted
 archive digest, transfer bytes and execution time. Report eliminated
 waits separately from the delays of surviving pairs.
 
-In the [combined job](https://github.com/nucleus-os/nucleus/actions/runs/49202431851/job/151363120906)
+In the [combined job](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49202431851/job/151363120906)
 assembly executed in 0.20s with three local extractions and no transfers.
 The archive matched the separate job's SHA-256,
 `a7740ba2c9821898df1a31c91e7440fd807b5136484307189dd1ddecf7c7f9bd`.
@@ -2209,14 +2209,14 @@ Linux run artifacts and run
 The replay preserves output equality and per-job caches with small local
 payloads and test signatures. Count staging and publication only. With
 fresh task keys and an initially empty HTTP registry, the 1,273 tasks
-from [the broad run](https://github.com/nucleus-os/nucleus/actions/runs/49609643680)
+from [the broad run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49609643680)
 used 8,369 requests, including 1,748 blob writes. Repeating with different
 keys and warm content used 4,873 requests and zero blob writes. The
-[199-task run](https://github.com/nucleus-os/nucleus/actions/runs/49594369954)
+[199-task run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49594369954)
 used 1,324 and 756 respectively. Measure real signing, transfer latency,
 concurrency and handoff in hosted runs.
 
-Compare the broad run above with [signed results](https://github.com/nucleus-os/nucleus/actions/runs/49617139814)
+Compare the broad run above with [signed results](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49617139814)
 using `collider report --jobs 'linux-*' --json RUN_URL`. Both Linux sets
 passed with 1,273 executions and 187 hits. The same 1,270 non-benchmark
 tasks returned identical output maps. Both workflows lost macOS capacity.
@@ -2325,8 +2325,8 @@ acquisition failures. Report other unassigned jobs separately. Group by
 revision and attempt before evaluating how often every required job
 acquired a runner.
 
-The 18 pushes from [51475632854](https://github.com/nucleus-os/nucleus/actions/runs/51475632854)
-through [51670164605](https://github.com/nucleus-os/nucleus/actions/runs/51670164605)
+The 18 pushes from [51475632854](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51475632854)
+through [51670164605](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51670164605)
 on 2026-12-24 UTC, sampled through the latter's first attempt, showed
 30 assignments, 10 acquisition failures and six other unassigned jobs on
 first attempts. Retries added five assignments, three acquisition failures
@@ -2336,7 +2336,7 @@ native jobs ran while the Collider check lacked a runner. This sample
 measures allocation pressure. Repeat the comparison on matched workloads
 before attributing a change in completion rate to consolidation.
 
-[Run 50276882736](https://github.com/nucleus-os/nucleus/actions/runs/50276882736)
+[Run 50276882736](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50276882736)
 at `752d4c74` changed the lane recipe and the benchmark programs, so it
 ran every lane again and built only those programs. Its plan named five
 product jobs, `linux-x86_64-tests`, `macos-arm64` and the three
@@ -2372,7 +2372,7 @@ two Linux assignments and one Mac on retry, consuming another 359 runner
 seconds. The first verdict came at 974 seconds and the passing one at
 1,715 seconds from creation.
 
-Read each run ID under [verification](https://github.com/nucleus-os/nucleus/actions/workflows/ci.yml).
+Read each run ID under [verification](https://github.com/bitmeadowhq/bitmeadow/actions/workflows/ci.yml).
 Counts below include planning, preparation, checks, reproduction, verdict
 and assembly when present. L/M/W count assigned Linux, Mac and Windows
 runners. Queue sums creation to start for assigned jobs. Occupied sums
@@ -2439,7 +2439,7 @@ is making progress. Sample its processes for that.
 
 For Linux, `trial=linux-x86_64` replays the whole role on one machine.
 Compare it with a full sweep, which divides it. The first such replay,
-[run 51699536990](https://github.com/nucleus-os/nucleus/actions/runs/51699536990),
+[run 51699536990](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51699536990),
 filled the disk after 1,352 comparisons. Its log records two full Swift
 snapshot extractions and six Emscripten installations. Check for one
 compiler extraction and at most one Emscripten installation per cold
@@ -2451,13 +2451,13 @@ incomplete separate. The pressure trace also covers untracked files and
 determines whether the 5 GiB free-space reserve held.
 
 After sharing the Web tools,
-[run 51713881923](https://github.com/nucleus-os/nucleus/actions/runs/51713881923)
+[run 51713881923](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51713881923)
 reached the reserve after 1,633 of 1,769 comparisons. The WASI tasks
 held 11.33 GiB of work space. Check that all 35 tasks share a single
 read-only SDK extraction. A local comparison on matching sources
 preserved all 35 output digests with one 348 MiB SDK tree.
 
-[Run 51728696381](https://github.com/nucleus-os/nucleus/actions/runs/51728696381)
+[Run 51728696381](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51728696381)
 reproduced 1,774 of 1,775 products. The reserve stopped the final
 Android CLI emulator task while extracting the system image with
 3,840 MiB free. The retained sample attributed 0.12 GiB to WASI
@@ -2474,14 +2474,14 @@ hosted figure includes. Removing the scratch alone left 1,002 MiB for the
 62. `.abi.json` files were 67 of the 110 MiB of imports in the largest
 task, and no import reads them.
 
-[Run 51763014927](https://github.com/nucleus-os/nucleus/actions/runs/51763014927)
+[Run 51763014927](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51763014927)
 then reproduced all 1,775 products on one allocation, emulator tasks
 included. Free disk never fell below 33.6 GiB in 230 samples, against
 3.8 GiB before, and available memory not below 8.5 GiB. The framework
 work directories retained 0.74 GiB, beside 8.72 GiB of kept outputs. One
 runner therefore holds the Linux role.
 
-[Run 51777836461](https://github.com/nucleus-os/nucleus/actions/runs/51777836461)
+[Run 51777836461](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51777836461)
 replayed the same 1,775 products on two runners, with processor time
 recorded for each action:
 
@@ -2506,7 +2506,7 @@ action before wall time across allocations.
 Check Linux cache entries by size as well as key. Listing the downloads
 directory in the cache manifest let tar include the Swift archive despite
 the exclusion. Selecting the files individually in
-[run 51724058237](https://github.com/nucleus-os/nucleus/actions/runs/51724058237)
+[run 51724058237](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51724058237)
 reduced the remaining downloads from 2,874 to 1,807 MiB. The separate
 Swift entry restored 1,118,334,184 bytes.
 
@@ -2521,7 +2521,7 @@ The Windows queue charges each of those compiles or a nested SwiftPM build
 1024 and 512 MiB and other actions 256 and 128 MiB. These are transient
 reservations. Check retained output growth separately in the trace.
 
-[Run 51758686332](https://github.com/nucleus-os/nucleus/actions/runs/51758686332)
+[Run 51758686332](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51758686332)
 replayed the Windows role on one allocation after its libraries left the
 driver. It reproduced 111 of 112 tasks. NucleusUI's SDK variant compiled
 in 231 s and its release variant in 173 s, one after the other, and no
@@ -2532,7 +2532,7 @@ download's lock file after the download's whole path, and in
 260. In `C:\nucleus-build`, where a build runs, it is 250. The consumer
 now keeps that state in a short directory of the account.
 
-[Run 51770926004](https://github.com/nucleus-os/nucleus/actions/runs/51770926004)
+[Run 51770926004](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51770926004)
 repeated it with that change and reproduced all 112 tasks, the consumer
 included in debug and release. NucleusUI's SDK variant compiled in 195 s
 beside other compiles and its release variant in 123 s, without
@@ -2542,7 +2542,7 @@ throughout, with no `swiftc` as its parent, and its processor time advanced
 in every sample of the role's Swift processes.
 
 Before that, the driver had stalled in a
-[full replay](https://github.com/nucleus-os/nucleus/actions/runs/51720303334):
+[full replay](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51720303334):
 it used about 3,521 s of processor time across 352 samples with no compiler
 running, no I/O and no growing output, until the silence watchdog stopped
 it. Why is not diagnosed. It still links the role's programs, where it has
@@ -2550,12 +2550,12 @@ not stalled. On another stall, sample the driver's own threads before
 taking work off it. Revision `f68801f3b` holds the sampler these runs used,
 `compiler-progress.ps1`.
 
-[Run 51685206370](https://github.com/nucleus-os/nucleus/actions/runs/51685206370)
+[Run 51685206370](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51685206370)
 ran the Mac SDK consumer in both configurations and the sandbox denial
 test on one Xcode allocation. The isolated Go suite and Linux suite
 both lacked a Windows-only dependency in their offline checks. After
 prefetching the pinned module graph,
-[run 51686652545](https://github.com/nucleus-os/nucleus/actions/runs/51686652545)
+[run 51686652545](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51686652545)
 passed all three role checks. The Mac requested one runner even with
 no product misses. The two observations cover separate parts of the
 schedule. Neither supplies a cold combined comparison.
@@ -2598,7 +2598,7 @@ Windows or the Mac while Linux passed was in a package the selection
 covers, but for one failure of `internal/catalog` on Windows. The weekly
 sweep covers that package there.
 
-The [maintainer fork](https://github.com/nucleus-os/nucleus/pull/2)
+The [maintainer fork](https://github.com/bitmeadowhq/bitmeadow/pull/2)
 used standard hosted runners with attempt-local products, before any check
 was selected. The following times
 are seconds from creation to completion, the sum of job durations and
@@ -2607,10 +2607,10 @@ checks ran.
 
 | Successful control | Projected checks and product work | Elapsed | Job sum | Plan |
 | --- | --- | ---: | ---: | ---: |
-| [Initial fork](https://github.com/nucleus-os/nucleus/actions/runs/49179388862) on `fdd0640f` | All checks without a verified baseline, six product jobs | 821 | 2,536 | 39 |
-| [Protected policy change](https://github.com/nucleus-os/nucleus/actions/runs/49182045639) | All eleven checks against `4feb2a22`, no products | 200 | 360 | 48 |
-| [Fork after the base changed](https://github.com/nucleus-os/nucleus/actions/runs/49182460443) | Linguist comment only against `d73e12d5`, eleven reusable checks, no products | 103 | 265 | 33 |
-| [Fork Swift leaf](https://github.com/nucleus-os/nucleus/actions/runs/49182812479) | Both catalog suites, Swift and docs against `d73e12d5`, Linux tests and AddressSanitizer | 804 | 593 | 26 |
+| [Initial fork](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49179388862) on `fdd0640f` | All checks without a verified baseline, six product jobs | 821 | 2,536 | 39 |
+| [Protected policy change](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49182045639) | All eleven checks against `4feb2a22`, no products | 200 | 360 | 48 |
+| [Fork after the base changed](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49182460443) | Linguist comment only against `d73e12d5`, eleven reusable checks, no products | 103 | 265 | 33 |
+| [Fork Swift leaf](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49182812479) | Both catalog suites, Swift and docs against `d73e12d5`, Linux tests and AddressSanitizer | 804 | 593 | 26 |
 
 The two Linux jobs on the leaf edit resolved 41 hits and ran eight
 tasks. They compiled, linked and tested WaylandWireTests in each
@@ -2635,7 +2635,7 @@ measure a workflow that omits jobs.
 
 On 2026-12-14 UTC, `actions/permissions/fork-pr-contributor-approval`
 reported `all_external_contributors` for this repository. The only
-fork pull request, [#2](https://github.com/nucleus-os/nucleus/pull/2),
+fork pull request, [#2](https://github.com/bitmeadowhq/bitmeadow/pull/2),
 reported `MEMBER`. Recheck author association and an actual approval
 before counting an external trial. The organization and repository
 runner lists were empty. The sole organization runner group was
@@ -2701,7 +2701,7 @@ Only the qualification workflow signs a record or a qualification. The
 kind of record as each workflow of protected main and holds which of them a
 reader accepts, those a push signed before included.
 
-[Run 50016215382](https://github.com/nucleus-os/nucleus/actions/runs/50016215382)
+[Run 50016215382](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50016215382)
 signed the first protected reproductions: `reproduce-macos-arm64` repeated
 85 products alike and recorded each. The plan at that revision then named
 none of them.
@@ -2710,8 +2710,8 @@ none of them.
 
 Five cancelled jobs began Android host key `8fd6c07f35e4` without
 recording completion. Of 76 completed products in the
-[Linux tests job](https://github.com/nucleus-os/nucleus/actions/runs/48923034179),
-67 appeared as verified hits in [its successor](https://github.com/nucleus-os/nucleus/actions/runs/48923646024).
+[Linux tests job](https://github.com/bitmeadowhq/bitmeadow/actions/runs/48923034179),
+67 appeared as verified hits in [its successor](https://github.com/bitmeadowhq/bitmeadow/actions/runs/48923646024).
 Count completed reuse separately from abandoned starts. Missing end
 events leave the remaining cost unknown.
 
@@ -2726,7 +2726,7 @@ producer per key, bounded recovery, independent revision results and
 less total work without wider permissions.
 
 A cancelled job still uploads the record of the run it interrupted.
-[Run 49480942781](https://github.com/nucleus-os/nucleus/actions/runs/49480942781)
+[Run 49480942781](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49480942781)
 was cancelled while its five product jobs executed. The Linux tests
 job's `collider-runs` artifact held the run's trace, plan, results and
 task logs. `collider report` reads that directory as an interrupted run:
@@ -2761,7 +2761,7 @@ revision of that version.
 The hosted `xcode-27` image rolls a new Xcode out over days, and a job
 lands on the old image or the new one until it has. Image `20261216.0451`
 installs Xcode 27.3 build `27C47` and image `20261123.0387` stops at 27.2
-build `27B52`. In [run 50012917907](https://github.com/nucleus-os/nucleus/actions/runs/50012917907)
+build `27B52`. In [run 50012917907](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50012917907)
 on 2026-12-17 the macOS Collider check landed on the older one and could
 not select 27.3, so the role declared `macos-26` and Xcode 27.2 again
 while the rollout lasted. The last job on the older image started at
@@ -2775,7 +2775,7 @@ both select. Planned against the store, the declaration left all 1,349
 Linux, Android, Wasm and portable keys unchanged and changed every one of
 the 303 macOS tasks. The 30 that read sources alone derived new keys on a
 Linux host, and the 273 that consume them have none until a Mac builds
-those. [Run 50226981673](https://github.com/nucleus-os/nucleus/actions/runs/50226981673)
+those. [Run 50226981673](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50226981673)
 built all 303 on image `20261216.0451.1`, and a second runner of that image
 rebuilt them to the same bytes. A developer's Mac with the same Xcode
 matched 191 of them then, and matches all of them under the
@@ -2918,7 +2918,7 @@ build tools, Gradle's 134 MiB and the Maven repository's 337 MiB. The
 sixteen trees extract to 9.5 GiB, the toolchain 3,591 MiB and the NDK
 2,239 MiB of it. A host that has assembled a tree holds it once.
 
-[Run 50200751203](https://github.com/nucleus-os/nucleus/actions/runs/50200751203)
+[Run 50200751203](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50200751203)
 at `40c62af9` was the first hosted run to read the trees, and every Linux
 key had changed, so it rebuilt the role.
 
@@ -3062,7 +3062,7 @@ AVX-512, and its own `libc6-dev` is the baseline's.
 | Keys | Of the 1,343 Linux tasks, 201 resolved to another key and 1,142 wait on a producer that did. 300 of the 302 macOS tasks changed with them, because the same change edited files of the framework and Skia recipes, which their keys cover. The two Vulkan generation tasks kept theirs. |
 | Products | The hosted run below published 1,004 Linux products of other bytes and 332 of the same bytes under new keys. On macOS 296 products kept their bytes under new keys, and the consumer check's record alone differs, for the package it names. |
 | The workstation's lanes | 67 isolated native test lanes, the consumer check and `android.project` passed, and `collider environment verify` matched the sixteen trees in 1 m 4 s. The GPU, session, Wayland fixture and Wasm lanes did not run there. |
-| The hosted run | [Run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500) at `172c0ac1` passed on both roles: the builds and tests, the three sanitizers, Android, the headless GPU, loader, Wayland fixture and Wasm lanes the workstation left out, both reproductions and both platform packages. It published SDK `0.33.0`, and an external application resolved it on each role. |
+| The hosted run | [Run 50257754500](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50257754500) at `172c0ac1` passed on both roles: the builds and tests, the three sanitizers, Android, the headless GPU, loader, Wayland fixture and Wasm lanes the workstation left out, both reproductions and both platform packages. It published SDK `0.33.0`, and an external application resolved it on each role. |
 | Lanes that need hardware | `test.gpu-drm` and `test.session-kms` have not run at the level: no hosted runner has their hardware, and the workstation's display was in use. |
 | Render benchmarks | Unmeasured on the workstation, where another track was measuring. The hosted records below decide nothing. |
 
@@ -3075,7 +3075,7 @@ Three inputs surfaced.
 | Skia's raster pipeline | 1,242 `-Wpsabi` warnings for its 512-bit vectors without `-Wno-psabi`. | The flag stays: the vectors pass between static inline helpers and no call crosses that ABI. |
 
 The hosted `benchmark.core` and `benchmark.linux` lanes ran at the level in
-[run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500)
+[run 50257754500](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50257754500)
 and at the baseline in runs 50136122942 and 50200751203. Each records the
 median of three iterations of 28 workloads, on a shared runner whose
 processor no record names. The table gives geometric means of the ratios of
@@ -3185,7 +3185,7 @@ procedure at the cutover. The Mac Studio runs macOS 27.3 and holds the
 role's Xcode at `/Applications/Xcode.app`, which it selects, beside
 Homebrew and the Command Line Tools. Its second build ran with a caller's
 `DEVELOPER_DIR` and `SDKROOT` naming the Command Line Tools. The runner of
-[run 50417750774](https://github.com/nucleus-os/nucleus/actions/runs/50417750774)
+[run 50417750774](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50417750774)
 runs macOS 27.0.1 on three cores as the user `runner`, and holds the
 role's Xcode at `/Applications/Xcode_27.3_Release_Candidate.app` beside
 Xcode 27.0, 27.1 and 27.2. It selected 27.1 when the job began. Its second
@@ -3199,7 +3199,7 @@ and the Command Line Tools away, with a caller's `DEVELOPER_DIR` and
 | The runner against the Mac Studio, each of its builds | The same 302 keys and the same 647 output digests. |
 | The single path against the profile's first builds on the Mac Studio, which ran beside the path it replaced | Every key changed, because every recipe did. All 647 outputs are the same bytes. |
 | The consumer check on the runner while it selects another Xcode | Refused before it builds, naming the selection and the command that selects the role's Xcode. |
-| `collider setup` on the runner | Every fact of the role matches. A runner of this image reports System Integrity Protection disabled in [run 50413582783](https://github.com/nucleus-os/nucleus/actions/runs/50413582783) and the authenticated root enabled, which is why the role asks for the second alone. |
+| `collider setup` on the runner | Every fact of the role matches. A runner of this image reports System Integrity Protection disabled in [run 50413582783](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50413582783) and the authenticated root enabled, which is why the role asks for the second alone. |
 
 | Measure | Mac Studio | Hosted runner |
 | --- | --- | --- |
@@ -3210,7 +3210,7 @@ The cutover's first build on protected main changed every macOS key once.
 Against the products main held before it, 110 of the 647 outputs changed,
 for the three causes below, and the other 537 are the same bytes under new
 keys.
-[Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
+[Run 50424084972](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50424084972)
 at `5db27415` was that build. Both roles rebuilt everything in 37 m 3 s,
 both reproduction jobs passed, the macOS package published and its
 consumer passed, the Linux package qualified as the bytes already public,
@@ -3230,7 +3230,7 @@ of the fixed environment.
 On 2026-12-18 each host cloned `3dac5cff`, whose products protected main
 had published, and resolved the selection with an empty cache: the Mac
 Studio beside its working checkouts, and a clean hosted runner in
-[run 50428732627](https://github.com/nucleus-os/nucleus/actions/runs/50428732627).
+[run 50428732627](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428732627).
 
 | Step | Mac Studio | Hosted runner |
 | --- | --- | --- |
@@ -3255,10 +3255,10 @@ ran at the same revision.
 
 | Check | Result |
 | --- | --- |
-| Contributor verification of a comment added to `NucleusLogger.swift`, as [pull request 5](https://github.com/nucleus-os/nucleus/pull/5) | [Run 50431427562](https://github.com/nucleus-os/nucleus/actions/runs/50431427562) passed every job. The macOS job fetched main's products and built what the change reached in 4 m 18 s, and the Linux job in 4 m 2 s, where each role's full build takes 19 minutes. |
-| The same pull request's first run | [Run 50428848906](https://github.com/nucleus-os/nucleus/actions/runs/50428848906) failed Collider's check on the Mac alone: `TestAFailureInsideAMacRootNamesWhatTheKernelDenied` read the log before the kernel had reported the denial. Sixty repetitions on the Mac Studio reproduced it. A read that finds nothing now repeats over three seconds, and 120 repetitions pass. The fix moved no key: [run 50431309175](https://github.com/nucleus-os/nucleus/actions/runs/50431309175) on protected main built nothing and passed in 13 m 34 s. |
-| The reproduction sweep of protected main | [Run 50428732033](https://github.com/nucleus-os/nucleus/actions/runs/50428732033) passed every job in 24 m 12 s. A runner rebuilt the macOS role's stored products in another directory to the stored bytes in 20 m 41 s, a fresh runner of each role fetched the release candidates and executed nothing, and the sweep recorded its inventory. |
-| Protected verification | [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972) above, with the three sanitizer jobs and both reproduction jobs. |
+| Contributor verification of a comment added to `NucleusLogger.swift`, as [pull request 5](https://github.com/bitmeadowhq/bitmeadow/pull/5) | [Run 50431427562](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50431427562) passed every job. The macOS job fetched main's products and built what the change reached in 4 m 18 s, and the Linux job in 4 m 2 s, where each role's full build takes 19 minutes. |
+| The same pull request's first run | [Run 50428848906](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428848906) failed Collider's check on the Mac alone: `TestAFailureInsideAMacRootNamesWhatTheKernelDenied` read the log before the kernel had reported the denial. Sixty repetitions on the Mac Studio reproduced it. A read that finds nothing now repeats over three seconds, and 120 repetitions pass. The fix moved no key: [run 50431309175](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50431309175) on protected main built nothing and passed in 13 m 34 s. |
+| The reproduction sweep of protected main | [Run 50428732033](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428732033) passed every job in 24 m 12 s. A runner rebuilt the macOS role's stored products in another directory to the stored bytes in 20 m 41 s, a fresh runner of each role fetched the release candidates and executed nothing, and the sweep recorded its inventory. |
+| Protected verification | [Run 50424084972](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50424084972) above, with the three sanitizer jobs and both reproduction jobs. |
 | The Apple GPU lanes on the Mac Studio | `GPUMetalTests`, `RendererMetalTests` and `GPUViewportTests` passed on the test programs the hosted run built, which the Mac fetched. |
 | A native application and the external SDK | The published macOS package's consumer built and ran its clients in the same run, and it promoted `0.34.0`. The samples built against that version on both roles in [run 50427818386](https://github.com/nucleus-os/nucleus-sdk/actions/runs/50427818386). |
 
@@ -3419,7 +3419,7 @@ and damaged download in fixtures. Each must fail without a local rebuild.
 Keep these checks distinct from fresh compilation and published consumer
 tests.
 
-The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+The [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50220122092)
 of `b9c1227c` fetched every
 release on fresh runners and executed nothing: `sdk.package.linux` on the
 Linux role, `sdk.package.macos` on the Mac, and `sdk.release` on both.
@@ -3456,16 +3456,16 @@ manifest and layer counts once by digest.
 Each state has been read from a protected attempt: `running` while jobs
 ran, `partial` with a failing test named, `interrupted`
 after a cancelling push, `unrecorded` from before the records existed, and
-`complete`. [Run 50207416117](https://github.com/nucleus-os/nucleus/actions/runs/50207416117)
+`complete`. [Run 50207416117](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50207416117)
 at `58b7d558` closed `complete` with a product for each of the 1,652
 hosted tasks: 1,652 manifests, 2,297 layers and 5,956,203,914 bytes,
 counted once by digest. That is what one revision holds. The
 [Linux environment](collider-architecture.md#linux-environment) changed
 every key of both roles and added 1,015 layers of 2,887,518,497 bytes,
 because a layer whose bytes do not change is stored once under both keys.
-The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+The [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50220122092)
 of `b9c1227c` recorded the first swept inventory, and the
-[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50428732033)
+[sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50428732033)
 of `3dac5cff` the next, which is the latest passing sweep the retention
 rules root.
 
@@ -3541,12 +3541,12 @@ unchanged, selected the same nine sweep jobs and held no release, and
 `collider report --lanes` exits zero with a match.
 
 Hosted records gave the same result. Reading every attempt of
-[run 50036436783](https://github.com/nucleus-os/nucleus/actions/runs/50036436783)
+[run 50036436783](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50036436783)
 shows `test.UITests.linux-x86_64` under key `9e8a8f70e54b…` failing in
 attempt 1 as job 154247775577 and executing to a pass in attempt 2 as job
 154271854977, both named `linux-x86_64-tests`, each with its own log
 address. Reading the branch over a window that held only the
-[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
+[sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50051889826)
 found `test.CompositorWaylandRuntimeTests.linux-x86_64` failing in both
 sweep attempts under key `ebeac2d7d9c1…` with no pass among the failed
 job's records. The store named attempt 1 of run 50036436783 as that key's
@@ -3557,8 +3557,8 @@ A failure and a pass under one key say that no input separates them, so
 read the failing lane's own log for what did. `test.UITests` failed that
 way on both roles, each time in a retained-observation test whose wait
 reported a missing update. Three failures were read: both attempts of the
-[sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491) of
-`e8556bd0` and [run 50204475890](https://github.com/nucleus-os/nucleus/actions/runs/50204475890)
+[sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50212339491) of
+`e8556bd0` and [run 50204475890](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50204475890)
 on macOS. In each, `reusePoolsStayBoundedAcrossDisjointSnapshots`, a
 synchronous test of another suite, held the main actor the process's
 tests share for 7.6, 7.9 and 16.4 s, where it takes 4.1 s on a
@@ -3574,7 +3574,7 @@ takes, so a hold costs one ten-millisecond quantum.
 `aWaitOutlastsAHoldOfTheMainActor` holds the actor past the deadline of
 each kind of wait. With wall-clock charging it reports the hosted
 message, `Expected updates (2, 0), got (1, 0)`, and finds the update on
-the next line. The [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+the next line. The [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50220122092)
 of `b9c1227c` held the actor for 7.7 s on Linux and 19.4 s on macOS and
 passed the lane on both.
 
@@ -3588,7 +3588,7 @@ passed the lane on both.
 - **[Contributor CI](contributor-ci-plan.md#omit-work-only-on-signed-evidence).** An approved external
   fork has yet to exercise the [selection controls](#selection-controls).
 - **[Reproduction beside the build](#reproduction-records).**
-  [Run 50405614477](https://github.com/nucleus-os/nucleus/actions/runs/50405614477)
+  [Run 50405614477](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50405614477)
   rebuilt every release input with the reproduction jobs starting beside
   the product jobs, and both passed. The Linux reproduction started with
   its role's build job and ended 1 m 46 s before it, and the Mac's started
@@ -3625,12 +3625,12 @@ passed the lane on both.
   and that its number follows. Then read a push during a delivery and a run
   started again.
 - **A version promoted without its public rebuild.**
-  [Run 50424084972](https://github.com/nucleus-os/nucleus/actions/runs/50424084972)
+  [Run 50424084972](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50424084972)
   promoted `0.34.0`, the first version since `sdk-consumer` was removed.
   Both candidates passed, `publish-sdk` committed the version 6 m 10 s
   after `sdk-bundle` started and `sdk-publication` ended 2 m 59 s later:
   9 m 9 s in all, against the 11 m 10 s of
-  [run 50257754500](https://github.com/nucleus-os/nucleus/actions/runs/50257754500),
+  [run 50257754500](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50257754500),
   4 m 3 s of them after its promotion. Its logs show the first row of
   [version publication](#version-publication). The macOS candidate resolved
   the SDK at `0.33.0`, linked `GPUConsumer` and `FoundationConsumer` with
@@ -3648,7 +3648,7 @@ passed the lane on both.
   while Linux, Android and portable keys remain, and return to 27.3 to
   the keys and products it had.
 - **A file job's charge after its job ends.** The
-  [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50051889826)
+  [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50051889826)
   of `f9013694` failed `pendingKeymapRequiresOriginalAuthority` in
   `CompositorWaylandRuntimeTests` in both attempts, in the `revoke` case
   alone: the display still reported pending storage when the test's
@@ -3668,8 +3668,8 @@ passed the lane on both.
   run under another key, `4a178ba0caee…`, on 17 December: the failure
   follows no change to the lane's inputs. Three later sweep attempts
   passed the case under key `3a67c1b7d8fa…`: both of the
-  [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50212339491)
-  of `e8556bd0` and the [sweep](https://github.com/nucleus-os/nucleus/actions/runs/50220122092)
+  [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50212339491)
+  of `e8556bd0` and the [sweep](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50220122092)
   of `b9c1227c`. The [run of `752d4c74`](#hosted-job-selection) then
   failed the `unchanged` case under AddressSanitizer with the keymap
   already installed, and passed it alone from the same programs: the

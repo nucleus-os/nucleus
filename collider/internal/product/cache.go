@@ -11,7 +11,7 @@ import (
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2/content"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 // MaterializeCached stages a verified OCI layer from the account cache. The

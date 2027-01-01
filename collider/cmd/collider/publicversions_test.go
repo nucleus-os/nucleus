@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 // Each platform is compared with the newest version that carries it, so a

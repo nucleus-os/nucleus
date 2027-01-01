@@ -40,7 +40,7 @@ both the codec and rasterizer, including a valid sibling command.
 
 At `91c32108` the UI, renderer and staged SDK checks passed on Linux
 and macOS. Linux also passed the external Foundation client, headless
-GPU checks and Android host build. All 13 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49225015113)
+GPU checks and Android host build. All 13 [hosted jobs](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49225015113)
 passed. Against the time comparison, 706 task keys stayed fixed and
 572 changed. Four Wasm module tasks, the paint executable and its test
 raised the total to 1,284. The final plan scheduled no jobs.
@@ -71,7 +71,7 @@ time change. The Linux external source contract, both staged SDK clients
 and the Android host build passed. A warm standalone run reused all
 twelve tasks across the three comparisons.
 
-The [combined hosted run](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
+The [combined hosted run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49218347941)
 at `f009eb3e` passed all thirteen jobs. Relative to `f217ce11`, the
 resolved plan retained 681 task keys, changed 568 and added 29. No
 task disappeared. After publication `collider ci jobs` resolved all
@@ -131,7 +131,7 @@ matched all four API and ABI files. Both external consumers and all
 ten Wasm controls passed. The Android project verified the generated
 bindings, host library and packaged applications.
 
-The [migration table at the rename](https://github.com/nucleus-os/nucleus/blob/1a3373329e3158c0b4f0583b405016cb90c734d6/docs/architecture/internal-module-naming-plan.md#migration-table)
+The [migration table at the rename](https://github.com/bitmeadowhq/bitmeadow/blob/1a3373329e3158c0b4f0583b405016cb90c734d6/docs/architecture/internal-module-naming-plan.md#migration-table)
 records each owner and its direct consumers. Linux run
 `20261215T160500.965Z-3143912469` passed 61 virtual session checks,
 34 headless GPU tests and 57 DRM tests on the RTX 4090. The virtual
@@ -273,7 +273,7 @@ packaging began selecting products from each platform's declared roots, as
 did an isolated SwiftPM package that built a Nucleus application and ran
 clients of every product. NucleusDesktop and NucleusSessionProtocol are
 Linux products and macOS exports neither. Applications against the finished
-package now belong to the [samples](https://github.com/nucleus-os/samples),
+package now belong to the [samples](https://github.com/bitmeadowhq/samples),
 independent of this checkout.
 
 The session audit removed the supervisor-only `ShellPolicyAttachmentChannel`,
@@ -398,7 +398,7 @@ for byte. Both staged SDK consumers and release checks passed in
 Linux also passed all ten Wasm controls, including Chromium and native
 execution of the returning app. This verifies portability of the
 reviewed source. Browser SDK delivery has its own qualification.
-All 14 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49490750712)
+All 14 [hosted jobs](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49490750712)
 passed, including the address-sanitized Wayland suite. The output
 configuration test observes a display sync after both callbacks to
 verify exactly one reply across bounded scheduler turns.
@@ -923,7 +923,7 @@ independently of callback pacing. The Apple GPU, host, renderer, planner,
 render model and UI selection passed on the Mac Studio with Xcode 27.3.
 These checks establish offscreen pixels, last-reader release and virtual
 display behavior. They add no physical display or Android device evidence.
-At `3de52d4e` all 13 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49359702360)
+At `3de52d4e` all 13 [hosted jobs](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49359702360)
 passed, including the Linux and Mac tests, Android build, all three
 sanitizers and the Wayland benchmark.
 
@@ -1250,8 +1250,8 @@ counting a producer's execution once even when another job hits it.
 | Change | Maximum affected set | Observed work |
 | --- | --- | --- |
 | Compiler reproduction `05c712fe → fdab40f8`, then mount policy `fdab40f8 → a1d72bd2` | 1,283 of 1,285 each | Recipe comparisons only. The [earlier trials](../collider/collider-build-qualification.md) own measured savings |
-| Swift server `2e0e6a90 → aad996b1` | 383 of 1,298 including four additions. Four WaylandServerC tasks disappeared | [Cutover run](https://github.com/nucleus-os/nucleus/actions/runs/49046798637) executed 365 successfully, hit 13 in the set and 763 outside. The Wayland benchmark failed. SHM and three device lanes had no result |
-| Presentation `931aca07 → 6ed5556a` | 414 of 1,298 with no catalog change | [Last source run](https://github.com/nucleus-os/nucleus/actions/runs/49170195505) at `cb4f4962` executed 326, hit 84 in the set and 883 outside. Four affected device lanes were absent. The remaining changes were documentation |
+| Swift server `2e0e6a90 → aad996b1` | 383 of 1,298 including four additions. Four WaylandServerC tasks disappeared | [Cutover run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49046798637) executed 365 successfully, hit 13 in the set and 763 outside. The Wayland benchmark failed. SHM and three device lanes had no result |
+| Presentation `931aca07 → 6ed5556a` | 414 of 1,298 with no catalog change | [Last source run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49170195505) at `cb4f4962` executed 326, hit 84 in the set and 883 outside. Four affected device lanes were absent. The remaining changes were documentation |
 
 All observed executions fell inside their respective predictions.
 The cutover included Wayland recipes and native inputs. Neither Android
@@ -1474,10 +1474,10 @@ host, Apple GPU, interface and SDK consumer checks passed. Android built
 the host, checked imports including generated JNI sources and verified
 the project. Device lifecycle execution remains open.
 
-The [first protected build](https://github.com/nucleus-os/nucleus/actions/runs/49177913945)
+The [first protected build](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49177913945)
 verified Android, both Mac product jobs, the Linux sanitizers and
 benchmark. A [publication failure](../collider/collider-build-qualification.md#hosted-publication-burst)
-blocked the Linux tests and runtime. The [successful follow-up](https://github.com/nucleus-os/nucleus/actions/runs/49180806204)
+blocked the Linux tests and runtime. The [successful follow-up](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49180806204)
 verified the complete plan, recovered those two jobs and rebuilt the
 affected Mac links. The jobs that had no work reused attested products.
 
@@ -1607,7 +1607,7 @@ checks passed. The external clients named graphics and timing through
 `Nucleus`, passed Foundation geometry into a UI signature and supplied
 desktop input and a render wake sink through `NucleusDesktop`.
 Linux also passed the headless GPU and Android host checks. All 13
-[hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
+[hosted jobs](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49231934170)
 passed, including all three sanitizers and the Wayland benchmark.
 Relative to `91c32108`, the full plan retained 581 task keys, changed
 663, added 143 and removed 40. The final 1,387 keys scheduled no jobs.

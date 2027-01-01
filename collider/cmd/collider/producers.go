@@ -9,9 +9,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cijobs"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
 )
 
 // pack writes value as gzip JSON in base64, on one line: a plan's maps pass

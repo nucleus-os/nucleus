@@ -145,7 +145,7 @@ times locate work and never rank it.
 ### Application layout comparison
 
 The UI suites compare layout behavior with AppKit and reproduce the
-arrangements of the public samples, [UI Basics](https://github.com/nucleus-os/samples/tree/ed43e65/ui-basics)
+arrangements of the public samples, [UI Basics](https://github.com/bitmeadowhq/samples/tree/ed43e65/ui-basics)
 among them, without the samples checkout.
 
 - The [application cases](../../../frameworks/ui/Tests/UITests/LayoutTests.swift)

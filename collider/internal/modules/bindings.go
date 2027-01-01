@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var bindingsModules = []Module{
 	{Name: "TracyBridge", Domain: "instrumentation", Kind: CLibrary, Path: "bindings/tracy/Sources/TracyBridge", Checkout: Checkout{Submodule: "third-party/tracy", Directory: "public"}, Link: []Setting{When([]Platform{Linux}, "-lpthread"), When([]Platform{Linux, MacOS, Android}, "-ldl"), When([]Platform{Windows}, "-lws2_32", "-ldbghelp", "-ladvapi32", "-luser32")}},

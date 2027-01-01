@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var waylandModules = []Module{
 	{Name: "WaylandClientC", Domain: "wayland-client", Kind: SystemLibrary, Path: "bindings/wayland/Sources/WaylandClientC", PkgConfig: "wayland-client", Targets: []Platform{Linux}},

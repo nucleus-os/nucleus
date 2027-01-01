@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cijobs"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
 )
 
 // The runs of protected main that say what stands behind a release: a push
@@ -25,7 +25,7 @@ var (
 // require fails in any other run. A run is tied to the main commit Actions
 // resolved at its start.
 func (run protectedRun) require() error {
-	const repository = "nucleus-os/nucleus"
+	const repository = "bitmeadowhq/bitmeadow"
 	if os.Getenv("GITHUB_REPOSITORY") != repository || os.Getenv("GITHUB_REF") != "refs/heads/main" ||
 		os.Getenv("GITHUB_WORKFLOW_REF") != repository+"/.github/workflows/"+run.workflow+"@refs/heads/main" ||
 		os.Getenv("GITHUB_EVENT_NAME") != run.event || !commitName.MatchString(os.Getenv("GITHUB_SHA")) {

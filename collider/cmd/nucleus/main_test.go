@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
 )
 
 func TestSelection(t *testing.T) {
@@ -35,7 +35,7 @@ func TestSelection(t *testing.T) {
 }
 
 func TestApplicationOnlyDependencies(t *testing.T) {
-	const prefix = "github.com/nucleus-os/nucleus/collider/"
+	const prefix = "github.com/bitmeadowhq/bitmeadow/collider/"
 	for _, host := range []string{"linux/amd64", "darwin/arm64", "windows/amd64"} {
 		t.Run(host, func(t *testing.T) {
 			system, arch, _ := strings.Cut(host, "/")

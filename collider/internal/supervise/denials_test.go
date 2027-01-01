@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 )
 
 func TestDenialsAreReadFromTheCommandsOwnReports(t *testing.T) {

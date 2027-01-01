@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
 )
 
 // Tool is an executable shipped as one member of a pinned zip archive.

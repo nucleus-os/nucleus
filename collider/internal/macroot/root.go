@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 )
 
 // Installed is the developer directory of an Xcode in its usual place. A

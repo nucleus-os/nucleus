@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 func TestTreeOwnerExit(t *testing.T) {

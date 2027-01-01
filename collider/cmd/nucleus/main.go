@@ -19,11 +19,11 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusdoctor"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusdoctor"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusinstall"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
 )
 
 func main() {

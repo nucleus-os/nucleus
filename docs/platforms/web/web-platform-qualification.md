@@ -709,7 +709,7 @@ started at 20 pages with no maximum. It retained the input client's
 
 ## Build and reuse
 
-At [`a52ee2a5`](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
+At [`a52ee2a5`](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49231934170)
 a separate Linux checkout reproduced all 26 published outputs byte for
 byte. Nine module tasks each produced a Swift module and object, and
 eight commands linked the consumers. Repeat after publication with
@@ -724,13 +724,13 @@ on keys and output digests for all twenty tasks in the four comparisons.
 The warm repeat reused all twenty. Change the paint client alone to
 exercise linking and execution while preserving the framework products.
 
-At [`91c32108`](https://github.com/nucleus-os/nucleus/actions/runs/49225015113),
+At [`91c32108`](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49225015113),
 `collider build 'wasm.module.*' wasm.input wasm.geometry wasm.time wasm.paint --reproduce`
 on a separate Linux checkout reproduced the published Swift modules and
 object files for all four owners and all four linked Wasm executables
 byte for byte.
 
-After [hosted execution](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
+After [hosted execution](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49218347941)
 at `f009eb3e`, `collider build wasm.input wasm.geometry wasm.time --reproduce`
 on the separate Linux checkout reproduced all three published binaries
 with the digests recorded here.
@@ -746,7 +746,7 @@ garbage collection produced 7,578,140 bytes and the check rejected
 `clock_res_get` before execution. Repeat this comparison when changing
 link policy.
 
-[Hosted CI](https://github.com/nucleus-os/nucleus/actions/runs/49215831589)
+[Hosted CI](https://github.com/bitmeadowhq/bitmeadow/actions/runs/49215831589)
 passed the comparison with the declared Linux toolchain. After publication,
 `collider build wasm.input --reproduce` on a separate Linux checkout
 matched the hosted binary byte for byte. The native libraries on that
@@ -1091,7 +1091,7 @@ without a checkout or network. Export `web.distribution:archive` and
 `web.distribution:descriptor`. Compare the compressed SHA-256 with the
 descriptor.
 
-Run applications directly using the [samples repository](https://github.com/nucleus-os/samples).
+Run applications directly using the [samples repository](https://github.com/bitmeadowhq/samples).
 That repository owns application source, SDK pins, build instructions and
 serving. Use the Nucleus CLI for preview and headless inspection.
 
@@ -1346,7 +1346,7 @@ snapshot with the first release that has them and repeat the browser checks.
 
 ### Web 0.9.0 preview 2
 
-The [experimental archive](https://github.com/nucleus-os/nucleus/releases/tag/web-0.9.0-preview.2)
+The [experimental archive](https://github.com/bitmeadowhq/bitmeadow/releases/tag/web-0.9.0-preview.2)
 selects the same SwiftPM dependency as preview 1. Only this Web slice
 provides the new effects at that pin. On 2026-12-16 Collider reused six
 tool and library inputs and rebuilt frameworks, host, renderer and
@@ -1361,8 +1361,8 @@ These results apply to the preview only.
 
 ## Application and delivery
 
-[Protected qualification](https://github.com/nucleus-os/nucleus/actions/runs/50971840797)
-and [delivery](https://github.com/nucleus-os/nucleus/actions/runs/50976242067)
+[Protected qualification](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50971840797)
+and [delivery](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50976242067)
 passed at `5f89679b0`. The public Linux CLI v0.0.2 built Pelagia,
 Orbit Studio, Field Notes and Landscape from SDK 0.0.2 at `98de23c38036`.
 All four first-frame captures showed the expected scenes in headless

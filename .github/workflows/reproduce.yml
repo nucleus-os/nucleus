@@ -357,8 +357,8 @@ jobs:
   inventory:
     needs: [plan, reproduce, fetch]
     if: >-
-      !cancelled() && (!inputs.trial || inputs.trial == 'all') && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/reproduce.yml@refs/heads/main' &&
+      !cancelled() && (!inputs.trial || inputs.trial == 'all') && github.repository == 'bitmeadowhq/bitmeadow' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'bitmeadowhq/bitmeadow/.github/workflows/reproduce.yml@refs/heads/main' &&
       needs.plan.result == 'success' && needs.reproduce.result == 'success' &&
       (needs.fetch.result == 'success' || (needs.fetch.result == 'skipped' && needs.plan.outputs.fetch-parts == '[]'))
     runs-on: ubuntu-26.04

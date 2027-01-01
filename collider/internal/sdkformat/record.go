@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
 )
 
 const Repository = "nucleus-os/nucleus-sdk"

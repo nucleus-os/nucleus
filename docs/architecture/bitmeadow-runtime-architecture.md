@@ -2670,7 +2670,7 @@ Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
 products: each builds once per key and every machine fetches it.
 
 `third-party/skia` is a commit on the `nucleus` branch of the
-[Skia fork](https://github.com/nucleus-os/skia), which carries the
+[Skia fork](https://github.com/bitmeadowhq/skia), which carries the
 [fix](../graphics/graphite-composition-audit.md#where-producer-ordering-can-fail)
 that Metal needs on top of Skia's newest `chrome/mNNN` milestone branch, and
 tracks Skia's milestones on its own. CEF is an unmodified upstream release,

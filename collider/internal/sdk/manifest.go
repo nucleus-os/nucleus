@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 const manifestHeader = "// swift-tools-version: 6.4.4\nimport PackageDescription\n"

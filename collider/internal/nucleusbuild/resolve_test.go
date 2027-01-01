@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
 )
 
 func TestManifestAndLockMustAgree(t *testing.T) {

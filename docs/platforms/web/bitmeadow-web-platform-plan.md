@@ -354,7 +354,7 @@ as a delivery requirement. The trial did not establish full platform parity.
 Build the [application host](web-platform-qualification.md#browser-application-host)
 independently from rendering. The [distribution](web-platform-qualification.md#browser-build-products)
 packages both for external applications. Run real applications from the
-[samples repository](https://github.com/nucleus-os/samples) for acceptance.
+[samples repository](https://github.com/bitmeadowhq/samples) for acceptance.
 
 ## Phase 6 — Deliver the Web SDK
 

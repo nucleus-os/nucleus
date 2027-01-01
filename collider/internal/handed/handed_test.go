@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // The stand-in keeps the task's name, reads nothing the task was made from,

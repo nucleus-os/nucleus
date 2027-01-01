@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
 )
 
 // Launch identifies the verified installation and the process that presented.

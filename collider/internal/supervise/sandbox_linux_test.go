@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 )
 
 // The host stands in for the root's tree and lends it this test program,

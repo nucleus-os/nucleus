@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
 )
 
 // The release for every platform is published as the next version from the
@@ -178,7 +178,7 @@ func TestPublication(t *testing.T) {
 		t.Fatalf("the version does not download from its own release:\n%s", text)
 	}
 	if message := git("cat-file", "-p", "refs/tags/0.0.1"); !strings.Contains(message, "Release: sha256:"+digest) ||
-		!strings.Contains(message, "nucleus-os/nucleus@"+strings.Repeat("a", 40)) {
+		!strings.Contains(message, "bitmeadowhq/bitmeadow@"+strings.Repeat("a", 40)) {
 		t.Fatalf("the version does not record its release and source:\n%s", message)
 	}
 	// A retry publishes nothing and names the same version.
@@ -246,7 +246,7 @@ func TestPublication(t *testing.T) {
 	compared(`{"follows": "0.0.2", "breaks": [], "commits": [{"revision": "` + strings.Repeat("b", 40) + `", "title": "Add a grid"}]}`)
 	added, _ := publish("", "published 0.0.3", true)
 	exposes(added, "0.0.3")
-	const changed = "Changes since 0.0.2:\n\n- Add a grid (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+	const changed = "Changes since 0.0.2:\n\n- Add a grid (bitmeadowhq/bitmeadow@bbbbbbbbbbbb)\n"
 	if message := git("cat-file", "-p", "refs/tags/0.0.3"); strings.Contains(message, "Breaks") || !strings.Contains(message, changed) {
 		t.Fatalf("a compatible version does not list its changes alone:\n%s", message)
 	}
@@ -283,7 +283,7 @@ func TestPublication(t *testing.T) {
 		return values
 	}
 	exposes(preview("gestures", "published 0.0.5-gestures.1", true), "0.0.5-gestures.1")
-	if message := git("cat-file", "-p", "refs/tags/0.0.5-gestures.1"); !strings.Contains(message, "unmerged work in nucleus-os/nucleus#7") {
+	if message := git("cat-file", "-p", "refs/tags/0.0.5-gestures.1"); !strings.Contains(message, "unmerged work in bitmeadowhq/bitmeadow#7") {
 		t.Fatalf("the preview does not say what it is:\n%s", message)
 	}
 	if text := git("show", "0.0.5-gestures.1:Package.swift"); text != manifest("second", "0.0.5-gestures.1") {
@@ -472,7 +472,7 @@ if sys.argv[3] == "draft":
 else:
     publisher.publish_release(record, "0.2.0", "token")`
 	const message = "Nucleus SDK 0.2.0\n\nBreaks 0.1.0:\n\n- func Grid.row<Value>(_:) has been removed\n\n" +
-		"Changes since 0.1.0:\n\n- Use @inline in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n"
+		"Changes since 0.1.0:\n\n- Use @inline in `the_solver` (bitmeadowhq/bitmeadow@bbbbbbbbbbbb)\n"
 	// released runs one step with the release GitHub has, and returns the
 	// client's calls.
 	released := func(step, existing string, succeeds bool) string {
@@ -506,7 +506,7 @@ else:
 	for _, want := range []string{
 		create + apple + linux + "/bundle/NucleusAndroid-arm64-v8a.zip\n", "--draft\n",
 		`.upToNextMinor(from: "0.2.0")`, "nucleus doctor --platform android --yes",
-		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (nucleus-os/nucleus@bbbbbbbbbbbb)\n",
+		`- func Grid.row\<Value>(\_:) has been removed`, "- Use `@inline` in `the_solver` (bitmeadowhq/bitmeadow@bbbbbbbbbbbb)\n",
 	} {
 		if !strings.Contains(created, want) {
 			t.Errorf("the release is created without %q:\n%s", want, created)

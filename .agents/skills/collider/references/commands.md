@@ -65,7 +65,7 @@ Flags:
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--prove`: With --reproduce, record each reproduction that matched in the product store, signed with the job's identity and written with the registry credentials
 - `--publish`: Publish executed results with the registry credentials
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
@@ -340,7 +340,7 @@ Usage: `collider generate NAME... [flags]`
 
 Flags:
 
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider graph`
@@ -401,7 +401,7 @@ Flags:
 - `--nsight` `<string>`: Capture one named Vulkan frame under .nucleus/nsight with ngfx-capture on PATH and one gpu-headless.linux-x86_64 --filter
 - `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
@@ -422,7 +422,7 @@ Flags:
 
 - `--dpi` `<int>`: Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)
 - `--render-node` `<string>`: DRM render node of the GPU to render on (default: NUCLEUS_TEST_DRM_RENDER_NODE, else the GPU driving the console)
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider report`
@@ -456,7 +456,7 @@ Flags:
 - `--profile-name` `<string>`: Profile directory name under .nucleus/profiles (default: the start time)
 - `--profile-port` `<int>`: First TCP port to try for the Tracy client (default `8086`)
 - `--render-device` `<string>`: DRM render node of the GPU that renders for display devices without a GPU of their own (default: the boot GPU among those driving a display)
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--sanitize` `<string>`: Build the runtime with a SwiftPM sanitizer: address, undefined, or thread
 - `--scale` `<float64>`: Output scale (default `1`)
 - `--seat` `<string>`: udev seat whose display and input devices the session takes (default: seat0)
@@ -500,7 +500,7 @@ Usage: `collider sdk baseline ROLE [flags]`
 Flags:
 
 - `--accept`: Replace the role's baselines with the interfaces the checkout has, breaks included
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider setup`
@@ -565,7 +565,7 @@ Flags:
 - `--publish`: Publish executed results with the registry credentials
 - `--renderdoc` `<string>`: Capture a filtered Vulkan fixture in gpu-headless.linux-x86_64 or gpu-drm.linux-x86_64 under .nucleus/renderdoc using this unpacked RenderDoc directory
 - `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
-- `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
+- `--repository` `<string>`: Product repository (default `ghcr.io/bitmeadowhq/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products; with --await, a task whose product another job is still building executes at once and is compared when that job publishes it
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--seed` `<uint64>`: Set NUCLEUS_TEST_SEED for native test lanes and include it in their keys (zero keeps the suite default)

@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var appleModules = []Module{
 	{Name: "NucleusMetal", Domain: "surface", Kind: Library, Public: true, Path: "platforms/apple/Sources/NucleusMetal", Imports: Imports("NucleusUI"), Upcoming: []string{"InternalImportsByDefault"}, Link: []Setting{When([]Platform{MacOS, IOS}, "-framework", "Metal")}, Targets: []Platform{MacOS, IOS}},

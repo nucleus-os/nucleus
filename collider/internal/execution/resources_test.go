@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/nucleus-os/nucleus/collider/internal/admission"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/admission"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 func TestWindowsCompilerBudget(t *testing.T) {

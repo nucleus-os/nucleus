@@ -1,4 +1,4 @@
-module github.com/nucleus-os/nucleus/collider
+module github.com/bitmeadowhq/bitmeadow/collider
 
 go 1.27.0
 

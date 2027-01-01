@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpmstage"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkarchive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swiftpmstage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 func stageSDK(ctx context.Context, env *task.Env, graph framework.Graph, b androidBuild, skia, imports, ndk string) (map[string]string, error) {

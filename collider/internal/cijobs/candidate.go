@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
 )
 
 // Candidate binds one protected push to its signed retention root and the

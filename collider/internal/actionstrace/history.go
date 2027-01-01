@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // A lane comparison reads several attempts. Each attempt's records are read

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cijobs"
 )
 
 // A revision that cannot be released names each platform it lacks.

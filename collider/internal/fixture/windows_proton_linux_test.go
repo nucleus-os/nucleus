@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/winproton"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
 )
 
 func leaseProton(t *testing.T, source string) string {

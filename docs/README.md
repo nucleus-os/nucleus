@@ -514,11 +514,11 @@ consumer before verifying published packages.
    Phase 1 uses the [native UI](#native-ui) results. In Phase 2, complete
    [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
    for `static_h` on macOS and Linux with ICU on Linux. Add the
-   `nucleus-os/nitro` fork, `@Nucleus` platform, per-runtime registries and
+   `bitmeadowhq/nitro` fork, `@Nucleus` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.
 2. In platform Phase 3 mount React on the application's main actor through
-   the `nucleus-os/nitro-ui` fork. Complete native layout Phase 6 on mixed
+   the `bitmeadowhq/nitro-ui` fork. Complete native layout Phase 6 on mixed
    roots. In platform Phase 4 qualify interaction, gestures, animations,
    [independent application lifetimes and release costs](frameworks/nitro-ui/nitro-ui-native-qualification.md)
    against Swift on both hosts.
@@ -530,7 +530,7 @@ consumer before verifying published packages.
    Add desktop services and navigation, networking, developer tools
    and Worklets. Repeat release and upgrade checks across the expanded
    package set. Complete SDK Phase 4 with a custom module, view and
-   embedded root in `nucleus-os/samples`.
+   embedded root in `bitmeadowhq/samples`.
 5. SDK Phase 5 supplies WebGPU on one Dawn device per
    application, so TypeGPU and three.js's `WebGPURenderer` run on Nucleus.
 6. SDK Phase 6 supplies Web Audio through `nitro-audio-api` on

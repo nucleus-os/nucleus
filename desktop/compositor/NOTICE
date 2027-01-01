@@ -9,7 +9,7 @@ including any implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the accompanying LICENSE for the full terms.
 
 This license covers the compositor program and original sources under
-desktop/compositor/ in nucleus-os/nucleus, except its tools/ directory.
+desktop/compositor/ in bitmeadowhq/bitmeadow, except its tools/ directory.
 The separate shell, session helpers, packaging files and reusable platform
 libraries retain their own licenses. See the platform LICENSE and NOTICE
 and THIRD-PARTY-NOTICES.txt in the parent documentation directory.

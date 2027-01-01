@@ -9,8 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-REPO = "nucleus-os/cli"
-SOURCE = "nucleus-os/nucleus"
+REPO = "bitmeadowhq/cli"
+SOURCE = "bitmeadowhq/bitmeadow"
 URL = f"https://github.com/{SOURCE}"
 TARGETS = {
     "linux/amd64": "nucleus-linux-amd64",
@@ -60,7 +60,7 @@ def baseline():
 def inputs():
     # Include platform-specific dependencies even when planning from Linux.
     paths = {"collider/go.mod", "collider/go.sum", "collider/cmd/nucleuspackage/*.go"}
-    prefix = "github.com/nucleus-os/nucleus/collider/"
+    prefix = "github.com/bitmeadowhq/bitmeadow/collider/"
     for target in TARGETS:
         system, arch = target.split("/")
         env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0")

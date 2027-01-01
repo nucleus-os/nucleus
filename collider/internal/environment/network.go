@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 )
 
 // signedLimit bounds a suite's signed index, which nothing pins before its

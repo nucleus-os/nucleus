@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
 )
 
 // Pin is the exact source selection recorded by SwiftPM.

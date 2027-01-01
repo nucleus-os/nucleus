@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var androidModules = []Module{
 	{Name: "AndroidHostLifecycle", Domain: "model", Kind: Library, Path: "platforms/android/Sources/AndroidHostLifecycle", Imports: Imports("NucleusSynchronization"), Targets: []Platform{Android}},

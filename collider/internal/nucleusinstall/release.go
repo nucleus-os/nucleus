@@ -15,7 +15,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const releases = "https://github.com/nucleus-os/cli/releases/"
+const releases = "https://github.com/bitmeadowhq/cli/releases/"
 
 func download(ctx context.Context, url, path string, limit int64) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -56,7 +56,7 @@ func download(ctx context.Context, url, path string, limit int64) error {
 
 func verifyProvenance(ctx context.Context, manifest, bundle, revision string) error {
 	cmd := exec.CommandContext(ctx, "gh", "attestation", "verify", manifest, "--bundle", bundle,
-		"--repo", "nucleus-os/nucleus", "--signer-workflow", "nucleus-os/nucleus/.github/workflows/cli-candidate.yml",
+		"--repo", "bitmeadowhq/bitmeadow", "--signer-workflow", "bitmeadowhq/bitmeadow/.github/workflows/cli-candidate.yml",
 		"--source-ref", "refs/heads/main", "--source-digest", revision, "--deny-self-hosted-runners")
 	cmd.Dir = filepath.Dir(manifest)
 	output, err := cmd.CombinedOutput()

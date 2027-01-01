@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
 )
 
 // Budget is the account cache's byte budget: 32 GiB for what commands fetch

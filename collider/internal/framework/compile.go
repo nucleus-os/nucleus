@@ -13,16 +13,16 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
-	"github.com/nucleus-os/nucleus/collider/internal/compile/linux"
-	"github.com/nucleus-os/nucleus/collider/internal/compile/macos"
-	"github.com/nucleus-os/nucleus/collider/internal/compile/windows"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/wincross"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile/linux"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile/macos"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile/windows"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skiainclude"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/wincross"
 )
 
 // dependency is one module a compile reads, as far as the compiler is

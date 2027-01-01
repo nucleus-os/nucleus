@@ -127,7 +127,7 @@ Append `/attempts/N` to select an earlier attempt. Otherwise Collider
 pins the latest attempt before fetching jobs. For example, run
 
 ```sh
-collider report --jobs 'linux-*' https://github.com/nucleus-os/nucleus/actions/runs/49617139814
+collider report --jobs 'linux-*' https://github.com/bitmeadowhq/bitmeadow/actions/runs/49617139814
 ```
 
 The [Actions reader](../../collider/internal/actionstrace/actions.go)

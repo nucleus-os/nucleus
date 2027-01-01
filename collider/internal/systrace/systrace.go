@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Variables makes the process's instrumentation match the recording.

@@ -135,7 +135,7 @@ image needs an ordered handoff. A ready image needs no paint submission.
   the stopped commands never signal it.
 
   The signal needs the fix that Nucleus's
-  [Skia fork](https://github.com/nucleus-os/skia) carries.
+  [Skia fork](https://github.com/bitmeadowhq/skia) carries.
   In the upstream [signal branch](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlCommandBuffer.mm#149)
   the bridge cast takes `GetMtlEvent` itself. The wait branch calls
   [the accessor](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/mtl/MtlBackendSemaphore.mm)

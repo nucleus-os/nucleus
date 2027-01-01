@@ -7,16 +7,16 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/webframework"
-	"github.com/nucleus-os/nucleus/collider/internal/webport"
-	"github.com/nucleus-os/nucleus/collider/internal/webrender"
-	"github.com/nucleus-os/nucleus/collider/internal/websdk"
-	"github.com/nucleus-os/nucleus/collider/internal/webskia"
-	"github.com/nucleus-os/nucleus/collider/internal/webtools"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webframework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webport"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webrender"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/websdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webskia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/webtools"
 )
 
 const (

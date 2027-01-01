@@ -18,7 +18,7 @@ import (
 	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
 
-	"github.com/nucleus-os/nucleus/collider/internal/admission"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/admission"
 )
 
 // OpenRepository opens the product repository name with a shared per-job budget.

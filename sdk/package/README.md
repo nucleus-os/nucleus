@@ -5,7 +5,7 @@
 > extent permitted by law. See the [Apache 2.0 license](https://www.apache.org/licenses/LICENSE-2.0)
 > and the SDK's `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt`.
 
-The Swift package for building apps and games on [Nucleus](https://github.com/nucleus-os/nucleus).
+The Swift package for building apps and games on [Nucleus](https://github.com/bitmeadowhq/bitmeadow).
 It is generated from a verified revision of the Nucleus repository and published as version
 tags; `main` holds the newest. Changes go to the Nucleus repository, not here.
 
@@ -155,8 +155,8 @@ of its own.
   swift build -c release --static-swift-stdlib -Xswiftc -use-ld=lld
   ```
 
-- API documentation: <https://nucleus-os.github.io/nucleus-sdk/>
-- Samples: <https://github.com/nucleus-os/samples>
+- API documentation: <https://bitmeadowhq.github.io/bitmeadow-sdk/>
+- Samples: <https://github.com/bitmeadowhq/samples>
 
 ## Agent skill
 

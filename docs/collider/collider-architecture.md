@@ -1020,7 +1020,7 @@ it in its own module graph.
 
 ## Product store
 
-Each task key addresses one OCI manifest at `ghcr.io/nucleus-os/products`
+Each task key addresses one OCI manifest at `ghcr.io/bitmeadowhq/products`
 under `sha256-<key>`. The [signed result](../../collider/internal/product/proof.go)
 binds the key to its named outputs, sorted by slot, with their media types,
 sizes and SHA-256 digests. Sign the SHA-256 of that canonical manifest

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdkarchive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkarchive"
 )
 
 // The bits of a Mach-O symbol's type and description that say what it is.

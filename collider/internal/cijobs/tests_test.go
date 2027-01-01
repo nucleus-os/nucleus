@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cirun"
 )
 
 // The gate passes on the check's own success or on the record, and on

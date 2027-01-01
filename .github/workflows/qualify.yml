@@ -29,8 +29,8 @@ jobs:
   # divides the comparisons it still lacks among one machine of each system.
   plan:
     if: >-
-      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/qualify.yml@refs/heads/main'
+      github.repository == 'bitmeadowhq/bitmeadow' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'bitmeadowhq/bitmeadow/.github/workflows/qualify.yml@refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:

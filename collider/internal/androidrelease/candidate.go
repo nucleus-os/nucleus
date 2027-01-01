@@ -10,10 +10,10 @@ import (
 	"io"
 	"os"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androidapp"
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androidapp"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Package is the task that assembles Android's package. Only the descriptor

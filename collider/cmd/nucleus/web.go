@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusdoctor"
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusrun"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusdoctor"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusrun"
 )
 
 func printDoctor(report nucleusdoctor.Report, machine bool) error {

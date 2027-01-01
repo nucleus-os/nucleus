@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/macroot"
 )
 
 // What the macOS role asks of a host. A build action reads the role's

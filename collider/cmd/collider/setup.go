@@ -13,13 +13,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/environment"
-	"github.com/nucleus-os/nucleus/collider/internal/javapackage"
-	"github.com/nucleus-os/nucleus/collider/internal/macroot"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/testlane"
-	"github.com/nucleus-os/nucleus/collider/internal/tracy"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environment"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/javapackage"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/macroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/testlane"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/tracy"
 )
 
 // TracyBridge reads the checkout's Tracy headers and implementation.

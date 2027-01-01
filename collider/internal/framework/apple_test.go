@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 func TestAppleCompileDestinations(t *testing.T) {

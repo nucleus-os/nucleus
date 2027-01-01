@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
 )
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }

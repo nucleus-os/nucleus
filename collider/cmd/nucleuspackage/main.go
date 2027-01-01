@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/mod/semver"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusinstall"
 )
 
 func main() {
@@ -96,7 +96,7 @@ func check(m *nucleusinstall.Manifest, info *buildinfo.BuildInfo, target string)
 	for _, s := range info.Settings {
 		settings[s.Key] = s.Value
 	}
-	if info.Path != "github.com/nucleus-os/nucleus/collider/cmd/nucleus" ||
+	if info.Path != "github.com/bitmeadowhq/bitmeadow/collider/cmd/nucleus" ||
 		settings["GOOS"]+"/"+settings["GOARCH"] != target || settings["CGO_ENABLED"] != "0" {
 		return fmt.Errorf("unexpected executable for %s", target)
 	}

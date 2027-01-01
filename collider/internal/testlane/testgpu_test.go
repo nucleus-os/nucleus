@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // fakeDRM lays out a sysfs DRM class directory: each render node's device

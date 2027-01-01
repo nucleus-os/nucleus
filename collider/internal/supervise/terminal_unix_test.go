@@ -16,7 +16,7 @@ import (
 
 	"github.com/creack/pty"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 )
 
 func TestInteractiveCommandRestoresForeground(t *testing.T) {

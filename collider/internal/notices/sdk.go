@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // CheckSDK verifies everything the selected targets link.

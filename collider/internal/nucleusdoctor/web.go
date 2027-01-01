@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"runtime"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusbuild"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusbuild"
 )
 
 // Web checks the host and the compiler inputs of a SwiftPM-selected Web SDK.

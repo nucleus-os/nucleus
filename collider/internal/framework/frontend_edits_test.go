@@ -13,7 +13,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
 )
 
 var frontendEdits = flag.String("frontend-edits", "", "rebuild the -frontend selection after each edit whose name matches this expression. Edits sources of this checkout, so run it in a worktree of its own")

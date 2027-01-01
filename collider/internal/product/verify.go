@@ -53,7 +53,7 @@ type Verifier struct {
 func workflowIdentity(file string) (verify.CertificateIdentity, error) {
 	return verify.NewShortCertificateIdentity(
 		"https://token.actions.githubusercontent.com", "",
-		"https://github.com/nucleus-os/nucleus/.github/workflows/"+file+"@refs/heads/main", "",
+		"https://github.com/bitmeadowhq/bitmeadow/.github/workflows/"+file+"@refs/heads/main", "",
 	)
 }
 

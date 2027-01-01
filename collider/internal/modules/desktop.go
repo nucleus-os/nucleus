@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var desktopModules = []Module{
 	{Name: "NucleusConfig", Domain: "model", Kind: Library, Public: true, Path: "desktop/config/Sources/NucleusConfig"},

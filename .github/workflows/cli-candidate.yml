@@ -17,8 +17,8 @@ permissions:
 jobs:
   candidate:
     if: >-
-      github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' &&
-      github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/cli-candidate.yml@refs/heads/main'
+      github.repository == 'bitmeadowhq/bitmeadow' && github.ref == 'refs/heads/main' &&
+      github.workflow_ref == 'bitmeadowhq/bitmeadow/.github/workflows/cli-candidate.yml@refs/heads/main'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
@@ -70,8 +70,8 @@ jobs:
           cd "$CANDIDATE"
           cp "$BUNDLE" provenance.json
           for file in manifest.json nucleus-*; do
-            gh attestation verify "$file" --bundle provenance.json --repo nucleus-os/nucleus \
-              --signer-workflow nucleus-os/nucleus/.github/workflows/cli-candidate.yml \
+            gh attestation verify "$file" --bundle provenance.json --repo bitmeadowhq/bitmeadow \
+              --signer-workflow bitmeadowhq/bitmeadow/.github/workflows/cli-candidate.yml \
               --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -122,7 +122,7 @@ jobs:
 
   verify:
     needs: [candidate, publish]
-    uses: nucleus-os/cli/.github/workflows/verify.yml@dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+    uses: bitmeadowhq/cli/.github/workflows/verify.yml@dce95b007c5ed60a8ead9abaeda9fc69108e45ba
     with:
       installer: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
       version: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && needs.candidate.outputs.version || needs.candidate.outputs.previous }}

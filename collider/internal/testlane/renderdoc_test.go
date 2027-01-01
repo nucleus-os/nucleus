@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 func TestRenderDocCaptureIsPrivateAndRequiresOutput(t *testing.T) {

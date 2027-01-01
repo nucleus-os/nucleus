@@ -12,15 +12,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
-	"github.com/nucleus-os/nucleus/collider/internal/headless"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/wasm"
-	"github.com/nucleus-os/nucleus/collider/internal/wasm/bindings"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environmenttest"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/headless"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/wasm"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/wasm/bindings"
 )
 
 // Keep the upstream comparison out of the application and its product keys.

@@ -1,6 +1,6 @@
 # Browser Graphite qualification
 
-Run the actual application from the [samples repository](https://github.com/nucleus-os/samples)
+Run the actual application from the [samples repository](https://github.com/bitmeadowhq/samples)
 using its published SDK pin and instructions. Use normal browser settings.
 The application itself is the acceptance surface. Collider builds the
 SDK and checks portable contracts independently.

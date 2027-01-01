@@ -1,6 +1,6 @@
 package skia
 
-import "github.com/nucleus-os/nucleus/collider/internal/acquire"
+import "github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 
 // LinuxGN is the GN revision Skia's build files expect, for Linux x86_64.
 var LinuxGN = acquire.Tool{

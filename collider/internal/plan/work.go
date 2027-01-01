@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
 )
 
 // claimOutputs returns a directory for what one resolution of workspace

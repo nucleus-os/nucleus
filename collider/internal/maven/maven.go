@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 )
 
 // repositories are the Maven repositories the Gradle project declares, in

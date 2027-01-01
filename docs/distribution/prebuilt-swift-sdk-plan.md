@@ -192,7 +192,7 @@ tools version state it.
 
 **Gate evidence.** Version 0.0.1, replaced on 2026-12-20, passed in fresh
 clients that resolve it by URL and checksum on both native platforms, in
-[delivery 50567134667](https://github.com/nucleus-os/nucleus/actions/runs/50567134667).
+[delivery 50567134667](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50567134667).
 The public samples build and pass against it without client linker settings.
 
 ## Phase 5 — Add the Windows archive
@@ -202,7 +202,7 @@ since a Windows SDK without a window host cannot run an application.
 This phase is the packaging half of that plan's Phase 5.
 
 The local cross-build produces `sdk.slice.windows.linux-x86_64`. The
-[samples](https://github.com/nucleus-os/samples) build against the textual
+[samples](https://github.com/bitmeadowhq/samples) build against the textual
 interfaces and archive alone and present under Proton. The native Windows
 role builds `sdk.slice.windows`. The initial API and ABI baselines come from the
 Windows-target digester and the native role verifies them. The unified

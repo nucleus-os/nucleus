@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
 )
 
 // Android is the Linux tool selection shipped inside a verified Android SDK.

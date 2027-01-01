@@ -403,7 +403,7 @@ Research Candidates 1–21 ran on the RTX 4090 driving a Dell S2725QC
 over HDMI at fixed 3840×2160 and 120 Hz, on the 620.85.02 open driver,
 on December 25 and 26, 2026. Repeat the [image observation checks](../desktop/compositor/compositor-hardware-qualification.md#hardware-presentation-evidence)
 after any driver, firmware, clock or mode change. The kernel probes were
-temporary and stay in the [instrumented driver](https://github.com/nucleus-os/open-gpu-kernel-modules/tree/5d5c79932242ad72006c28b0984aacd0a51b950c/nucleus).
+temporary and stay in the [instrumented driver](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/5d5c79932242ad72006c28b0984aacd0a51b950c/nucleus).
 
 | Rule | Reason |
 | --- | --- |
@@ -477,7 +477,7 @@ its [composer](../../backends/webgpu/Sources/CompositionWebGPU/Composer.swift)
 draws them with the browser's WebGPU. Graphite paints into images on the
 same device, in a submission before the composer's. For a renderer
 change run the browser row of the [renderer lanes](#renderer-lanes) and
-compare all six [samples](https://github.com/nucleus-os/samples).
+compare all six [samples](https://github.com/bitmeadowhq/samples).
 
 ## Open and unmeasured
 

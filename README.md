@@ -29,8 +29,8 @@ declares first-party modules and builds frameworks with Swift and Clang.
 External Swift applications consume the generated SDK through SwiftPM.
 [SDK 0.8.0](https://github.com/nucleus-os/nucleus-sdk/tree/0.8.0) ships macOS
 binary frameworks and Linux sources with native artifacts. See the
-[SDK documentation](https://nucleus-os.github.io/nucleus-sdk/) and
-[samples](https://github.com/nucleus-os/samples).
+[SDK documentation](https://bitmeadowhq.github.io/bitmeadow-sdk/) and
+[samples](https://github.com/bitmeadowhq/samples).
 
 ## Direction
 
@@ -82,7 +82,7 @@ namespaces) and reports the packages its editor and its host-run tests read,
 which `--install` installs when they are missing:
 
 ```sh
-git clone --recurse-submodules git@github.com:nucleus-os/nucleus.git
+git clone --recurse-submodules git@github.com:bitmeadowhq/bitmeadow.git
 cd nucleus
 tools/collider setup --install
 ```

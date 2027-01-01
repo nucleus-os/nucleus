@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/affected"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/affected"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 func TestIterationKeepsStressWhenEvidenceIsMissingOrTheSuiteChanged(t *testing.T) {

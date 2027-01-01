@@ -4,11 +4,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/skia"
-	"github.com/nucleus-os/nucleus/collider/internal/swifttesting"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/skia"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/swifttesting"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // deployedTests repeat a Linux test lane over programs built as the desktop

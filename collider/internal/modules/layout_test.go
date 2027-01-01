@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	. "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // placed is a module of kind and domain at path.

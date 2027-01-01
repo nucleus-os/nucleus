@@ -10,8 +10,8 @@ import (
 
 	digest "github.com/opencontainers/go-digest"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
 )
 
 // extractedBudget is the allocated bytes a checkout keeps of the product

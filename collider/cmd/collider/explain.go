@@ -15,14 +15,14 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/actionstrace"
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/execution"
-	"github.com/nucleus-os/nucleus/collider/internal/explain"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/actionstrace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/execution"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/explain"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // explainCommand says why keys changed between two resolutions.
@@ -64,7 +64,7 @@ func explainCommand() *cobra.Command {
 					return errors.New("name the tasks to plan, or both --from and --to")
 				}
 				options := plan.Options{Workspace: workspace, Log: cmd.ErrOrStderr(), DryRun: true}
-				if options.Repository, err = productRepository("ghcr.io/nucleus-os/products"); err != nil {
+				if options.Repository, err = productRepository("ghcr.io/bitmeadowhq/products"); err != nil {
 					return err
 				}
 				if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {

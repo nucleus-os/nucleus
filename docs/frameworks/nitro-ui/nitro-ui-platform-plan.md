@@ -50,10 +50,10 @@ hosts. The Web host has separate delivery checks.
   independently. Match upstream frames under equivalent constraints.
 - **Bindings.** Nitro binds hybrid objects, services and native views.
   Generated layout FFI calls the provider through checked host handles.
-  Build Nitro from `nucleus-os/nitro`. Each hybrid API has a Nitro
+  Build Nitro from `bitmeadowhq/nitro`. Each hybrid API has a Nitro
   spec with a `@Nucleus` implementation in Swift or C++ for macOS and
   Linux. Give each runtime its own registry and dispatcher.
-- **NitroUI's specs, Nucleus's implementations.** `nucleus-os/nitro-ui`
+- **NitroUI's specs, Nucleus's implementations.** `bitmeadowhq/nitro-ui`
   forks NitroUI to add `@Nucleus` to its specs and the `nucleus` platform to
   its bundler and CLI. Keep upstream JavaScript except for the reviewed
   host hooks for native hierarchy mutation, layout and root disposal.
@@ -219,7 +219,7 @@ no bearing on this gate.
   [Hermes runtime plan](hermes-runtime-plan.md): one Collider product per
   role and flavor. Only development includes the debugger. Verify both
   against the same release-built `hermesc` and `shermes`.
-- **Nitro.** `nucleus-os/nitro` makes Nitro's Swift and C++ core build on
+- **Nitro.** `bitmeadowhq/nitro` makes Nitro's Swift and C++ core build on
   Linux: `Darwin` imports become platform conditionals, SimdUTF builds for
   Linux x86_64, and the flags that reach `unsafeFlags` become declarations
   SwiftPM accepts. `nitro-core` gains `@Nucleus`, taking `swift` or `c++`,
@@ -442,7 +442,7 @@ props.
 
 ## Phase 8 — Run JavaScript off the main actor with Worklets
 
-- **Host.** `nucleus-os/react-native-worklets` adds an installation entry
+- **Host.** `bitmeadowhq/react-native-worklets` adds an installation entry
   that needs no TurboModule and replaces the three React Native headers its
   C++ core includes (`CallInvoker`, `JSBigString`, and
   `react_native_assert`) with interfaces the host implements. The Nucleus

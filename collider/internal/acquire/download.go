@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
 )
 
 // Section is the account cache section that holds fetched files, each

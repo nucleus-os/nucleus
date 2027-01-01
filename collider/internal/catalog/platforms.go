@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/nucleus-os/nucleus/collider/internal/docc"
-	"github.com/nucleus-os/nucleus/collider/internal/release"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkresolve"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/docc"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkresolve"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // A Platform is one platform the SDK supports.

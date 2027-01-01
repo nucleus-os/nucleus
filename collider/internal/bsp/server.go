@@ -19,8 +19,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // Resolver resolves the tasks named by patterns and returns the environment

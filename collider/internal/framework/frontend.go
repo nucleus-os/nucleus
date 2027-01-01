@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/compile"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/compile"
 )
 
 // starts is what a driver command of task runs as: the compiler's frontends,

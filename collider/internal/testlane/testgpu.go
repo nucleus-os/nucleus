@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/winproton"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
 )
 
 // testGPUVariable names the DRM render node of the GPU tests use, or a link

@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
-	"github.com/nucleus-os/nucleus/collider/internal/tracy"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/devruntime"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/tracy"
 )
 
 // profiling records one Tracy-enabled session into directory.

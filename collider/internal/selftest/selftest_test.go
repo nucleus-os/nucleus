@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 )
 
 // checkout is a repository with a Collider of a few packages, beside every
@@ -65,7 +65,7 @@ func newCheckout(t *testing.T) checkout {
 	c.write("tools/publish-nucleus-sdk.py", "first\n")
 	c.write("frameworks/Value.swift", "let value = 1\n")
 
-	const module = "github.com/nucleus-os/nucleus/collider/"
+	const module = "github.com/bitmeadowhq/bitmeadow/collider/"
 	asks := "package here\n\nimport (\n\t\"runtime\"\n\t\"testing\"\n)\n\nfunc TestHere(t *testing.T) { t.Log(runtime.GOOS) }\n"
 	// These ask which system they run on.
 	c.write("collider/cmd/collider/here_test.go", asks)

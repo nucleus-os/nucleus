@@ -15,7 +15,7 @@ import (
 )
 
 // Module is the Collider module path. Recipe packages live beneath it.
-const Module = "github.com/nucleus-os/nucleus/collider"
+const Module = "github.com/bitmeadowhq/bitmeadow/collider"
 
 // deliveries are the packages that deliver a recipe's pinned inputs and
 // store them in the account cache. Every byte they hand a recipe is fixed

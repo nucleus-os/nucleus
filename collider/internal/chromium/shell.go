@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 )
 
 const (

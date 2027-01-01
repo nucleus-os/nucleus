@@ -7,12 +7,12 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/nucleusinstall"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nucleusinstall"
 )
 
 func TestCandidateIdentity(t *testing.T) {
 	info := &buildinfo.BuildInfo{
-		Path: "github.com/nucleus-os/nucleus/collider/cmd/nucleus",
+		Path: "github.com/bitmeadowhq/bitmeadow/collider/cmd/nucleus",
 		Settings: []debug.BuildSetting{
 			{Key: "GOOS", Value: "linux"}, {Key: "GOARCH", Value: "amd64"},
 			{Key: "CGO_ENABLED", Value: "0"}, {Key: "vcs.revision", Value: "abc"},

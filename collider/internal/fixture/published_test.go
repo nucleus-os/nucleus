@@ -9,11 +9,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/environmenttest"
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkrepo"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkresolve"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/environmenttest"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkrepo"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkresolve"
 )
 
 // TestPublishedSDK resolves a public version as SwiftPM does for anyone. An

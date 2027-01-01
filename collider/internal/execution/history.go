@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
-	"github.com/nucleus-os/nucleus/collider/internal/graph"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/graph"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 type Plan struct {

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
 )
 
 func write(t *testing.T, root string, files map[string]string) {

@@ -121,7 +121,7 @@ Package.swift. It leaves the lockfile unchanged.
 
 Use one conventional executable target under `Sources/<target>` with
 only the Nucleus product dependency. Supply `Android/application.json`,
-as the [samples](https://github.com/nucleus-os/samples) do. The entry names the Swift App type. Place optional assets and resources
+as the [samples](https://github.com/bitmeadowhq/samples) do. The entry names the Swift App type. Place optional assets and resources
 in `Android/assets` and `Android/res`. The SDK supplies the activity and
 manifest. Custom targets, plugins, SwiftPM resources and release signing
 remain outside this build path.
@@ -228,15 +228,15 @@ for pacing. Report unavailable tracks explicitly.
 
 ## Standalone CLI distribution
 
-[nucleus-os/cli](https://github.com/nucleus-os/cli) is the public
+[bitmeadowhq/cli](https://github.com/bitmeadowhq/cli) is the public
 distribution repository for installation instructions, bootstrap scripts
 and GitHub Releases. The Go implementation and candidate builds stay in
-Nucleus. [CLI v0.0.1](https://github.com/nucleus-os/cli/releases/tag/v0.0.1)
+Nucleus. [CLI v0.0.1](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.1)
 matched the local build byte for byte. The public installers verified
 the signed release and `nucleus update --check --json` reported the
 installed version as current on Linux x86_64, macOS arm64 and Windows
-x86_64. [CLI v0.0.2](https://github.com/nucleus-os/cli/releases/tag/v0.0.2)
-passed [installation on all three hosts](https://github.com/nucleus-os/cli/actions/runs/50977294372).
+x86_64. [CLI v0.0.2](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.2)
+passed [installation on all three hosts](https://github.com/bitmeadowhq/cli/actions/runs/50977294372).
 An isolated Linux installation detected and applied the v0.0.1 to
 v0.0.2 update. Verify macOS and Windows upgrades separately.
 
@@ -339,18 +339,18 @@ macOS and Windows with the distribution repository's verification workflow.
    reports presentation and copies the same submission for capture. Static
    windows passed without input. A missing Wayland display reported the
    failed connection and exited without a receipt.
-3. [CLI v0.0.3](https://github.com/nucleus-os/cli/releases/tag/v0.0.3)
+3. [CLI v0.0.3](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.3)
    uses SwiftPM's locked product and supervises checked launches. Published
-   [installation and update discovery](https://github.com/nucleus-os/cli/actions/runs/51229515993)
+   [installation and update discovery](https://github.com/bitmeadowhq/cli/actions/runs/51229515993)
    passed on all three desktop hosts.
 4. Collider and the CLI share Windows compiler inputs and Proton sandbox
    construction. The SDK consumer passed automatic selection and each
    required API. Cape Solis produced the same PNG for each API as its
    corresponding candidate capture.
-5. [Cape Solis](https://github.com/nucleus-os/samples/tree/55a6b79/cape-solis)
+5. [Cape Solis](https://github.com/bitmeadowhq/samples/tree/55a6b79/cape-solis)
    ran from independent samples checkouts using those published versions.
    Run `nucleus run --check --capture first.png --json` with a fresh path
-   per target. The [native workflow](https://github.com/nucleus-os/samples/actions/runs/51233850822)
+   per target. The [native workflow](https://github.com/bitmeadowhq/samples/actions/runs/51233850822)
    also builds the application with the public CLI on all three hosts.
 
 | Target | Presentation evidence |
@@ -361,7 +361,7 @@ macOS and Windows with the distribution repository's verification workflow.
 | Proton Experimental 27263902, RTX 4090 | Private Xvfb, 792 × 566 PNG with Vulkan, confirmed by host diagnostics. |
 | Android 17 Google APIs 37.2 | Headless emulator, Lavapipe Vulkan, 720 × 1280 PNG. Nightfall, text entry, rotation and cold note restoration passed. |
 | Pixel 7 Pro, Android 17 arm64 | In-place update and physical presentation passed. The focused app's 1440 × 3120 screen capture showed the coastline, note field and waypoint list. |
-| WebGPU, Chrome 159 | Headless 780 × 437 canvas PNG matched the [gallery](https://nucleus-os.github.io/samples/cape-solis/) capture. |
+| WebGPU, Chrome 159 | Headless 780 × 437 canvas PNG matched the [gallery](https://bitmeadowhq.github.io/samples/cape-solis/) capture. |
 
 ## Phase 1 — Report the first frame
 
@@ -411,7 +411,7 @@ a previous process's frame and a frame from a revoked surface as evidence.
 ## Phase 2 — Create, run and diagnose
 
 Defer `new` and the SDK starter template until review of the
-[public samples](https://github.com/nucleus-os/samples) identifies a
+[public samples](https://github.com/bitmeadowhq/samples) identifies a
 project structure we want new applications to follow. Review how the
 samples organize shared code, platform entry points, resources and tests.
 Check that developers can build, run and modify them using the published
@@ -509,8 +509,8 @@ overrides select an existing toolchain and verified runner respectively.
 The latter accepts the pinned GE tree or Collider's normalized Valve
 Proton Experimental build 27263902. Doctor never installs into an override.
 
-[CLI v0.0.4](https://github.com/nucleus-os/cli/releases/tag/v0.0.4)
-passed [public installation checks](https://github.com/nucleus-os/nucleus/actions/runs/51271049133)
+[CLI v0.0.4](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.4)
+passed [public installation checks](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51271049133)
 on Linux, macOS and Windows. Starting with an empty Windows cache, the
 published Linux executable provisioned the toolchain and runner for an
 independent Cape Solis checkout on SDK 0.0.5. Doctor selected the RTX 4090

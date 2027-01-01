@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // Owner is a directory that holds first-party modules, and the modules

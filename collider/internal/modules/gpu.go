@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var gpuModules = []Module{
 	{Name: "GPUMath", Domain: "gpu", Kind: Library, Public: true, Path: "frameworks/gpu/Sources/GPUMath", Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}, Experimental: []string{"Lifetimes"}},

@@ -60,7 +60,7 @@ implementation and qualification records.
   `sdk/package/` supplies the published SDK root and its agent skill.
 - `integration-tests/` exercises public interfaces and cross-product
   contracts and holds the rendering benchmarks.
-- Samples live in the separate public `nucleus-os/samples` repository and use
+- Samples live in the separate public `bitmeadowhq/samples` repository and use
   Nucleus only through the published SDK. Their own CI tests each new
   version, and release candidates on request. Keep Nucleus CI independent of
   the samples checkout. Applications that use a finished SDK belong there or

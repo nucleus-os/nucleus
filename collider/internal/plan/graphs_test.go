@@ -17,9 +17,9 @@ import (
 	digest "github.com/opencontainers/go-digest"
 	"oras.land/oras-go/v2/content/memory"
 
-	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/identity"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
 )
 
 // A drawnTask is one task of a drawn graph. Its output holds its name, its

@@ -12,12 +12,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/testlane"
-	"github.com/nucleus-os/nucleus/collider/internal/winproton"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/testlane"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
 )
 
 func protonCommand() *cobra.Command {
@@ -108,7 +108,7 @@ func protonCommand() *cobra.Command {
 	flags := command.Flags()
 	flags.StringVar(&renderNode, "render-node", "", "DRM render node of the GPU to render on (default: NUCLEUS_TEST_DRM_RENDER_NODE, else the GPU driving the console)")
 	flags.IntVar(&dpi, "dpi", 0, "Display DPI the program sees: 96 is a scale of 1, 144 of 1.5 (default: Wine's 96)")
-	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")
+	flags.StringVar(&repositoryName, "repository", "ghcr.io/bitmeadowhq/products", "Product repository")
 	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
 	return command
 }

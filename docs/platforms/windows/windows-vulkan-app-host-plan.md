@@ -557,7 +557,7 @@ the macOS and Linux ones:
   path holds the same bytes in every slice is unchanged.
 - `sdk.release-check.windows-x86_64` checks that slice in the release.
 
-Gate: the [samples](https://github.com/nucleus-os/samples) build against
+Gate: the [samples](https://github.com/bitmeadowhq/samples) build against
 the Windows slice on a GitHub-hosted Windows runner. On Linux build the
 same sample for Linux and Windows. Check the selected modules,
 runtime DLLs and assets and run the Windows result

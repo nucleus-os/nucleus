@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/linuxroot"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxroot"
 )
 
 // A tree leaves out the packages of the trees it is declared over, so a

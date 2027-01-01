@@ -14,7 +14,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
 )
 
 // A handoff holds the results other jobs of a run that cannot publish

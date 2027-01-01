@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
 )
 
 // TestMain is Collider's main for a contained run: a Windows action starts

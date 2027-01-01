@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/plan"
-	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
-	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
-	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/plan"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/product"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/task"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/windispatch"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winprovision"
 )
 
 func windowsRoot(t *testing.T) string {
@@ -31,7 +31,7 @@ func windowsDispatch(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil)
+	repo, err := product.OpenRepository("ghcr.io/bitmeadowhq/products", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

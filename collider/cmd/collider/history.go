@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/execution"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/execution"
 	"github.com/spf13/cobra"
 )
 

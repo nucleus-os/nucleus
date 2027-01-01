@@ -10,13 +10,13 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/sdkformat"
-	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
-	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
-	"github.com/nucleus-os/nucleus/collider/internal/winprovision"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdkformat"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdklayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winlayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winprovision"
 )
 
 // WindowsTools locates the developer's licensed cross-compilation inputs.

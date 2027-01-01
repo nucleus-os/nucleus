@@ -7,7 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/nucleus-os/nucleus/collider/internal/hold"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/hold"
 )
 
 // locksCommand shows what the account's commands hold of the machine.

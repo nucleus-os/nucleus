@@ -143,7 +143,7 @@ SDK and its skill. Test a mismatched compiler, stale binding and wrong
 bundle before exercising the matching artifacts.
 
 **Gate.** On clean macOS and Linux x86_64 hosts build the editable list
-in `nucleus-os/samples` from published packages alone. Implement its store
+in `bitmeadowhq/samples` from published packages alone. Implement its store
 as an application Nitro module. Repeat [native qualification](nitro-ui-native-qualification.md)
 in release mode, including teardown with a pending save. Record versions
 and results separately for staged and published packages. Keep the
@@ -157,7 +157,7 @@ Add each supported package to the manifest and repeat the affected
 consumer checks. Verify the core consumer still builds independently.
 Teach custom views and library distribution in the SDK skill.
 
-After platform Phase 9, expand the example in `nucleus-os/samples` with
+After platform Phase 9, expand the example in `bitmeadowhq/samples` with
 `ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
 declares a Nitro module and a Nitro view in its own Swift, and it installs a
 packed library that ships a Swift and a C++ hybrid object for Nucleus.
@@ -185,7 +185,7 @@ Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
 and three.js's `WebGPURenderer` run on Nucleus.
 
 - **Bindings.** `react-native-wgpu`'s C++ WebGPU bindings, plain JSI over
-  Dawn, install into a runtime through `nucleus-os/react-native-wgpu`, which
+  Dawn, install into a runtime through `bitmeadowhq/react-native-wgpu`, which
   adds a `nitro-ui` export whose canvas is a NitroUI view, implemented for
   Nucleus.
 - **One Dawn device per application.** Collider builds Dawn at a pinned
@@ -208,7 +208,7 @@ package for NitroUI, is the audio of every Nucleus application and game: its
 audio graph plays, processes, and records sound, and nothing else in Nucleus
 or the engine mixes audio.
 
-- **Fork.** `nucleus-os/react-native-audio-api` carries the package's open
+- **Fork.** `bitmeadowhq/react-native-audio-api` carries the package's open
   host-independent core and Nitro package, and adds `@Nucleus`
   implementations of its `AudioAPIInstaller` and `AudioSystem` specs. The
   installer reuses the package's C++ installer unchanged.

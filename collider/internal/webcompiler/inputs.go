@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/acquire"
 )
 
 // Compiler names the snapshot directory at its stable sandbox path.

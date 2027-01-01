@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nucleus-os/nucleus/collider/internal/catalog"
-	"github.com/nucleus-os/nucleus/collider/internal/framework"
-	"github.com/nucleus-os/nucleus/collider/internal/notices"
-	"github.com/nucleus-os/nucleus/collider/internal/sdk"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/catalog"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/notices"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
 )
 
 func TestSDKLicenses(t *testing.T) {

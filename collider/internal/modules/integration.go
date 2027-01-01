@@ -1,6 +1,6 @@
 package modules
 
-import . "github.com/nucleus-os/nucleus/collider/internal/framework"
+import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 
 var integrationModules = []Module{
 	{Name: "MobileProbe", Domain: "validation", Kind: Executable, Path: "integration-tests/ios/Fixtures/MobileProbe", Platforms: []Platform{IOS, IOSSimulator}, Cxx: true,

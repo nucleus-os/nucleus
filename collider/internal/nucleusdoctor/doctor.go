@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/toolarchive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/toolarchive"
 )
 
 // Check identifies a resolved component or explains why it is unavailable.

@@ -14,7 +14,7 @@ hosts. Collider builds the runtime and matching compilers from one
 pinned source. The [Web host](nitro-ui-platform-plan.md#web-host) uses
 the browser's JavaScript engine and has no Hermes target.
 
-- **One source.** `third-party/hermes` is a gitlink to the `nucleus-os/hermes`
+- **One source.** `third-party/hermes` is a gitlink to the `bitmeadowhq/hermes`
   fork, based on the revision NitroUI's `nitro-hermes` submodule pins. The
   fork carries only what Nucleus needs and upstream does not yet have, each
   change offered upstream. Moving NitroUI's pin moves this one in the same
@@ -95,7 +95,7 @@ unit for a shipping runtime again with that runtime's own compiler.
 
 ## Phase 1 — Build Hermes on macOS
 
-`third-party/hermes` joins the repository as a gitlink to `nucleus-os/hermes`
+`third-party/hermes` joins the repository as a gitlink to `bitmeadowhq/hermes`
 at NitroUI's pin, with no fork changes yet. `hermes.release.macos-arm64`
 configures upstream CMake from that tree with pinned CMake and Ninja,
 `HERMES_ENABLE_DEBUGGER=OFF`, `HERMES_ENABLE_INTL=ON`, the JIT and

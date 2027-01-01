@@ -16,15 +16,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/admission"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
-	"github.com/nucleus-os/nucleus/collider/internal/filelock"
-	"github.com/nucleus-os/nucleus/collider/internal/graph"
-	"github.com/nucleus-os/nucleus/collider/internal/hold"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/supervise"
-	"github.com/nucleus-os/nucleus/collider/internal/trace"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/admission"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/cache"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/filelock"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/graph"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/hold"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/supervise"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/trace"
 )
 
 // Action runs either a command or a Go function that writes its diagnostics

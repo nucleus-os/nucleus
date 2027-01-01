@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/archive"
 )
 
 // Install keeps each executable's libraries and helpers under its own prefix.

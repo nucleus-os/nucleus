@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/androiddevice"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/androiddevice"
 )
 
 const app = "dev.nucleus.android.smoke"

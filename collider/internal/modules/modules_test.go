@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	. "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 )
 
 // owned declares a synthetic module under the real module's owner: its

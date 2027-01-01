@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nucleus-os/nucleus/collider/internal/process"
-	"github.com/nucleus-os/nucleus/collider/internal/supervise"
-	"github.com/nucleus-os/nucleus/collider/internal/winlayout"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/process"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/supervise"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/winlayout"
 )
 
 // compilerProbe compares independently planned jobs, without consulting
