@@ -25,6 +25,64 @@ private let side = 256
 /// Metal what drawing each through a texture of its own gives.
 @MainActor
 @Suite struct MetalPaintingTests {
+    @Test func aResizeReusesMemoryAndKeepsTheExactImage() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let storage = ImageStorage(limits: .init(budget: 64 << 20, ceiling: 64 << 20))
+        let memory = CompositionMemory(device: device, storage: storage)
+        let size = CompositionFormat(width: 512, height: 512, range: .standard)
+        let (current, lease) = try #require(memory.replacement(size))
+        let bytes = try #require(current.heap?.size)
+        let first = try autoreleasepool {
+            let (old, oldLease) = try #require(memory.replacement(size))
+            let heap = try #require(old.heap)
+            storage.settle(submitted: 1)
+            try #require(memory.recycle(old, lease: oldLease, after: current))
+            memory.settle(keeping: true)
+            #expect(storage.bytes(of: .spare) == UInt64(heap.size))
+            #expect(storage.takenBytes == UInt64(bytes + heap.size))
+            storage.finished(through: 1)
+            return heap
+        }
+        let slightlySmaller = CompositionFormat(width: 503, height: 499, range: .standard)
+        let (resized, second) = try #require(memory.replacement(slightlySmaller))
+        #expect(resized.heap === first)
+        #expect(resized.width == 503 && resized.height == 499 && resized.pixelFormat == .bgra8Unorm)
+        #expect(storage.bytes(of: .spare) == 0 && storage.takenImages == 2)
+        try #require(memory.recycle(current, lease: lease, after: resized))
+        memory.settle(keeping: true)
+        storage.settle(submitted: 2)
+        storage.finished(through: 2)
+        memory.settle(keeping: true)
+        #expect(storage.takenBytes == UInt64(first.size))
+        storage.release(second)
+        #expect(storage.takenBytes == 0)
+    }
+
+    @Test func aResizeRespectsPressureAndReferencesBeyondRetirement() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let storage = ImageStorage(limits: .init(budget: 64 << 20, ceiling: 64 << 20))
+        let memory = CompositionMemory(device: device, storage: storage)
+        let size = CompositionFormat(width: 384, height: 256, range: .extended)
+        let (old, a) = try #require(memory.replacement(size))
+        let (current, b) = try #require(memory.replacement(size))
+        storage.settle(submitted: 1)
+        storage.finished(through: 1)
+        try #require(memory.recycle(old, lease: a, after: current))
+        memory.settle(keeping: true)
+        let (third, c) = try #require(memory.replacement(size))
+        #expect(third.heap !== old.heap)
+        #expect(third.pixelFormat == .rgba16Float)
+        try #require(memory.recycle(current, lease: b, after: third))
+        storage.relieve()
+        #expect(storage.bytes(of: .spare) == 0 && storage.takenImages == 1)
+        memory.trim()
+        storage.settle(submitted: nil)
+        storage.release(c)
+        #expect(storage.takenBytes == 0)
+        let large = CompositionFormat(width: 2048, height: 2048, range: .standard)
+        #expect(memory.replacement(large) == nil)
+        #expect(storage.takenBytes == 0 && storage.shortages == 0)
+    }
 
     private struct Layer {
         var paint: UInt64

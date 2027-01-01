@@ -61,11 +61,7 @@ import SkiaGraphiteBridge
     private func make(
         _ size: CompositionFormat, for usage: MTLTextureUsage
     ) -> MadeImage<any MTLTexture> {
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: size.range == .standard ? .bgra8Unorm : .rgba16Float,
-            width: Int(size.width), height: Int(size.height), mipmapped: false)
-        descriptor.storageMode = .private
-        descriptor.usage = usage
+        let descriptor = CompositionMemory.descriptor(size, usage: usage)
         guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
             return .unavailable
         }

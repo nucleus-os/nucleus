@@ -84,6 +84,47 @@ import Testing
         #expect(storage.admit(.composition, bytes: 60, need: .required) != nil)
     }
 
+    @Test func aSpareCompositionKeepsItsChargeAndLastReader() throws {
+        let storage = ledger()
+        let image = try #require(storage.admit(.composition, bytes: 60, need: .required))
+        let evicted = Evicted()
+        func park() -> Bool {
+            storage.setAside(image) { _ in evicted.names.append("spare") }
+        }
+        #expect(!park())
+        storage.settle(submitted: 1)
+        storage.read(image)
+        storage.settle(submitted: 2)
+        #expect(park())
+        storage.finished(through: 1)
+        storage.relieve()
+        #expect(storage.bytes(of: .spare) == 60 && storage.bytes(of: .composition) == 0)
+        #expect(!storage.reclaim(image))
+        storage.finished(through: 2)
+        #expect(storage.reclaim(image))
+        #expect(!storage.reclaim(image))
+        storage.read(image)
+        run(storage, 3)
+        storage.relieve()
+        #expect(evicted.names.isEmpty && storage.bytes(of: .composition) == 60)
+        #expect(storage.peakBytes == 60 && storage.takenImages == 1)
+        #expect(park())
+        storage.relieve()
+        #expect(evicted.names == ["spare"] && !storage.reclaim(image))
+        #expect(storage.takenBytes == 0)
+    }
+
+    @Test func droppingABusySpareStillWaitsForCompletion() throws {
+        let storage = ledger()
+        let image = try #require(storage.admit(.composition, bytes: 60, need: .required))
+        storage.settle(submitted: 1)
+        #expect(storage.setAside(image) { _ in Issue.record("busy spare evicted") })
+        storage.release(image)
+        #expect(storage.retiringBytes == 60 && storage.heldBytes == 0)
+        storage.finished(through: 1)
+        #expect(storage.takenBytes == 0)
+    }
+
     @Test func whatIsCheapToDrawAgainGivesWayFirst() throws {
         let storage = ledger()
         let evicted = Evicted()

@@ -21,6 +21,7 @@ import SkiaGraphiteBridge
     private let painter: GraphitePainter
     let queue: CompositionQueue
     private let composer: Composer
+    private let backing: CompositionMemory
     let stores: FrameStores<any MTLTexture, PaintImage>
     private var contents = Contents.Sources()
     private var draws = FrameDraws()
@@ -46,7 +47,8 @@ import SkiaGraphiteBridge
         self.composer = composer
         gpu.isCompositionIdle = { queue.isIdle(within: $0) }
         painter = GraphitePainter(gpu, driver)
-        stores = FrameStores(storage: driver.storage)
+        backing = CompositionMemory(device: gpu.device, storage: driver.storage)
+        stores = FrameStores(storage: driver.storage, reuse: backing)
     }
 
     package var kept: any FrameKeeper { stores }
@@ -74,6 +76,7 @@ import SkiaGraphiteBridge
         if !isSubmitted { painter.discard() }
         let isFull = stores.storage.deviceIsFull
         let isShort = stores.storage.isShort
+        backing.settle(keeping: isSubmitted && !isShort)
         scratch.settle(submitted: isSubmitted, isShort: isShort)
         steps.settle(submitted: isSubmitted, isShort: isShort)
         if isSubmitted || isShort { rowMemories.settle(isShort: isShort) }
@@ -476,12 +479,14 @@ import SkiaGraphiteBridge
     }
 
     package func forget(output: UInt64) {
+        backing.trim()
         conversions[output] = nil
         stores.forget(output)
         composer.trim()
     }
 
     package func relieveMemory() {
+        backing.trim()
         conversions.removeAll()
         scratch.removeAll()
         steps.removeAll()

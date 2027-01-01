@@ -40,8 +40,7 @@ package final class ImageStorage {
         case capture
         /// What one recording draws into and reads, and no other.
         case scratch
-        /// An image that shows nothing any more, kept to draw the next painting
-        /// of its size into.
+        /// Backing that shows nothing any more, kept for another image.
         case spare
 
         /// What drawing a byte of the image again costs, next to a byte of a
@@ -105,7 +104,7 @@ package final class ImageStorage {
         }
     }
 
-    /// Names an admitted image. No two images share one.
+    /// Names one admitted allocation. Only one live image may use it.
     package struct Lease: Hashable, Sendable {
         fileprivate let id: UInt64
     }
@@ -234,6 +233,30 @@ package final class ImageStorage {
             takenImages < limits.images
         else { return nil }
         return hold(use, bytes: bytes, evict: evict)
+    }
+
+    /// Transfer a replaced composition to the spare pool. It stays
+    /// charged, and neither eviction nor reuse may pass its last reader.
+    package func setAside(_ lease: Lease, evict: @escaping (Lease) -> Void) -> Bool {
+        guard !isShort, takenBytes <= limits.budget, !isRecorded(lease),
+            let old = held[lease.id], old.use == .composition
+        else { return false }
+        held[lease.id] = Held(
+            use: .spare, bytes: old.bytes, worth: worth(of: .spare), readAt: old.readAt,
+            lastRead: old.lastRead, evict: evict)
+        return true
+    }
+
+    /// A spare can become the next composition once its last submission
+    /// has finished. Record a read only if the device makes the image.
+    package func reclaim(_ lease: Lease) -> Bool {
+        guard !isShort, !isRecorded(lease), let old = held[lease.id],
+            old.use == .spare, (old.lastRead ?? 0) <= finished
+        else { return false }
+        held[lease.id] = Held(
+            use: .composition, bytes: old.bytes, worth: worth(of: .composition),
+            readAt: old.readAt, lastRead: nil, evict: { _ in })
+        return true
     }
 
     private func hold(

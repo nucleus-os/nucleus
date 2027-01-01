@@ -24,10 +24,10 @@ package final class FrameStores<Surface, Sampled> {
     }
 
     /// `storage` can bound other images of the same device as well.
-    package init(storage: ImageStorage) {
+    package init(storage: ImageStorage, reuse: (any CompositionReuse<Surface>)? = nil) {
         self.storage = storage
         paintings = PaintedImages(storage: storage)
-        compositions = CompositionStore(storage: storage)
+        compositions = CompositionStore(storage: storage, reuse: reuse)
         retainedGroup = RetainedGroup(storage: storage)
     }
 

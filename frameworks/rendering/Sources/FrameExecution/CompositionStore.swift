@@ -23,6 +23,16 @@ package enum CompositionRetention {
     package static let heldFrames = 60
 }
 
+/// A device can reuse the memory of successive compositions even when
+/// their dimensions differ. The new image holds no valid pixels. Charge
+/// its full backing to the same storage, or decline to use spare memory.
+package protocol CompositionReuse<Image>: AnyObject {
+    associatedtype Image
+    func replacement(_ format: CompositionFormat) -> (image: Image, lease: ImageStorage.Lease)?
+    /// True transfers the old lease to the device for reuse.
+    func recycle(_ image: Image, lease: ImageStorage.Lease, after replacement: Image) -> Bool
+}
+
 /// What holds each output's composition, and which frame it is of: an image
 /// the output keeps, or the display's own images, drawn into directly.
 ///
@@ -81,7 +91,12 @@ package final class CompositionStore<Image> {
     private var outputs: [UInt64: Output] = [:]
     private var changes: UInt64 = 0
 
-    package init(storage: ImageStorage) { self.storage = storage }
+    private let reuse: (any CompositionReuse<Image>)?
+
+    package init(storage: ImageStorage, reuse: (any CompositionReuse<Image>)? = nil) {
+        self.storage = storage
+        self.reuse = reuse
+    }
 
     // MARK: - What a composition holds
 
@@ -178,7 +193,8 @@ package final class CompositionStore<Image> {
             if let lease = output.lease.take() { storage.release(lease) }
             output.image = nil
         } else if !isKept {
-            var new = made(format)
+            let replacement = output.image == nil ? nil : reuse?.replacement(format)
+            var new = replacement.map { MadeImage.made($0) } ?? made(format)
             if case .unavailable = new, output.lease != nil {
                 // Both do not fit, and this frame draws every pixel, so the
                 // image it replaces goes first. While the device still reads
@@ -190,7 +206,11 @@ package final class CompositionStore<Image> {
             guard case .made(let new) = new else { return nil }
             // What was filtered for the output can have given way to it.
             output = outputs[frame.outputID] ?? Output()
-            if let old = output.lease { storage.release(old) }
+            if let old = output.lease, let image = output.image,
+                reuse?.recycle(image, lease: old, after: new.image) != true
+            {
+                storage.release(old)
+            }
             output.image = new.image
             output.lease = new.lease
             output.unneededFrames = 0
