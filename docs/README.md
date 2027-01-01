@@ -219,9 +219,10 @@ owning contracts change. Keep the native desktop sequence above.
    is active. Replace the current single-threaded archive with one
    cross-origin-isolated SDK using pthreads, shared Wasm memory and a
    dedicated render worker. The [concurrency plan](platforms/web/web-render-concurrency-plan.md)
-   passed its runtime and snapshot checks in Chromium. Next qualify worker
-   graphics, integrate NucleusUI, measure independent progress and qualify
-   the threaded archive. Require [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
+   passed its runtime, snapshot and [worker graphics checks](platforms/web/web-platform-qualification.md#worker-graphics)
+   in Chromium. Next establish thread-safe Observation for NucleusUI,
+   integrate the application, measure independent progress and qualify the
+   threaded archive. Require [application equivalence](platforms/web/web-platform-qualification.md#application-and-delivery)
    and [graphics effects](graphics/ui-graphics-effects-plan.md) on that build.
 
 ### Text interaction

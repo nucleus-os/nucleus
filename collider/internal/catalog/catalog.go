@@ -46,6 +46,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/webcheck"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
 	"github.com/nucleus-os/nucleus/collider/internal/webframework"
+	"github.com/nucleus-os/nucleus/collider/internal/webgraphics"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webrender"
@@ -218,8 +219,9 @@ func Local(test framework.Configuration, patterns []string) []task.Task {
 	}
 	if slices.ContainsFunc(patterns, func(pattern string) bool { return strings.HasPrefix(pattern, "web.") }) {
 		web := webframework.Resolve(modules.Declared())
-		local = append(local, websdk.Task(websdk.Threaded), webthreads.Probe(webthreads.Control, web),
-			webthreads.Probe(webthreads.Swift, web), webthreads.Probe(webthreads.Snapshot, web))
+		local = append(local, webskia.Task(webskia.Threaded), websdk.Task(websdk.Threaded),
+			webthreads.Probe(webthreads.Control, web), webthreads.Probe(webthreads.Swift, web),
+			webthreads.Probe(webthreads.Snapshot, web), webgraphics.Task(web))
 	}
 	wanted := map[string]bool{}
 	for _, name := range patterns {
@@ -424,7 +426,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 			androidrelease.Package(packageOf(AndroidTarget)))
 		web := webframework.Resolve(modules.Declared())
 		tasks = append(tasks, webcompiler.Task(), websdk.Task(websdk.Name), webport.Task(), webruntime.Task(),
-			webkitbindings.Task(), webskia.Task(),
+			webkitbindings.Task(), webskia.Task(webskia.Name),
 			web.Task(webframework.Frameworks), web.Task(webframework.Host),
 			webrender.Task(web), webapp.Task(web), webapp.Package(packageOf(WebTarget)))
 		tasks = append(tasks, webcheck.Tasks()...)

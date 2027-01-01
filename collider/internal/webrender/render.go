@@ -30,6 +30,22 @@ func Bridge(m webframework.Modules) string     { return m.Path("SkiaGraphiteBrid
 func Text(m webframework.Modules) string       { return m.Path("TextBackendNative") }
 func TextBridge(m webframework.Modules) string { return m.Path("TextRenderingBridge") }
 
+// GraphiteFlags keeps the application and the worker control on the same
+// device bridge, Emdawn port, C++ ABI and set of Skia archives.
+func GraphiteFlags(render string) []string {
+	flags := []string{
+		"--use-port=/port/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
+		"-I/skia", "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
+		"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", "-I" + strings.TrimSuffix(render, "/"),
+		render + "GraphiteDevice.cpp", "-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH",
+		"-sSTACK_SIZE=1048576", "-sEXPORTED_RUNTIME_METHODS=HEAPU8", "--no-entry",
+	}
+	for _, a := range strings.Fields("skia skcms skshaper skunicode_icu skunicode_core icu harfbuzz freetype2 png zlib") {
+		flags = append(flags, "/skia/out/lib"+a+".a")
+	}
+	return flags
+}
+
 // backend is the one file of the text backend the browser adapts.
 func backend(m webframework.Modules) string {
 	return m.Path("TextBackend") + "/SkiaTextLayoutBackend.swift"

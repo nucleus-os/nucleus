@@ -18,10 +18,12 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/webcompiler"
+	"github.com/nucleus-os/nucleus/collider/internal/webgraphics"
 	"github.com/nucleus-os/nucleus/collider/internal/webkitbindings"
 	"github.com/nucleus-os/nucleus/collider/internal/webport"
 	"github.com/nucleus-os/nucleus/collider/internal/webruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/websdk"
+	"github.com/nucleus-os/nucleus/collider/internal/webskia"
 	"github.com/nucleus-os/nucleus/collider/internal/webthreads"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
@@ -48,13 +50,24 @@ func TestBrowserCrossBuildSelectionAndReuse(t *testing.T) {
 		})
 	}
 	for _, product := range Local(framework.Release, []string{"*", "web.*"}) {
-		if product.Name == websdk.Threaded {
+		if strings.HasPrefix(product.Name, "web.threads.") {
 			t.Fatal("wildcard selected threaded browser toolchain")
 		}
 	}
 	control := selectWeb(webthreads.Control)
 	if len(control) != 1 || control[0].Name != webthreads.Control {
 		t.Fatal("pthread control pulled in the Swift runtime")
+	}
+	graphics := selectWeb(webgraphics.Name)
+	var names []string
+	for _, product := range graphics {
+		names = append(names, product.Name)
+	}
+	slices.Sort(names)
+	want := []string{webcompiler.Name, webport.Name, websdk.Threaded, webskia.Threaded, webgraphics.Name}
+	slices.Sort(want)
+	if !slices.Equal(names, want) || graphics[len(graphics)-1].Hardware == "" {
+		t.Fatalf("unexpected worker graphics closure: %v", names)
 	}
 	for _, name := range []string{webthreads.Swift, webthreads.Snapshot, "web.distribution", "sdk.package.web"} {
 		var baseline, threaded bool

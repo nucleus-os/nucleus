@@ -131,7 +131,7 @@ func (c Check) run(ctx context.Context, env *task.Env, dir string) (map[string]s
 	if err != nil {
 		return nil, err
 	}
-	if err := nucleusrun.Probe(ctx, site, string(script)); err != nil {
+	if _, err := nucleusrun.Probe(ctx, site, string(script)); err != nil {
 		return nil, err
 	}
 	record := filepath.Join(dir, "passed")

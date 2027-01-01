@@ -19,8 +19,8 @@ import (
 )
 
 type browserReport struct {
-	png []byte
-	err error
+	data []byte
+	err  error
 }
 
 func siteHandler(root *os.Root, host, script string, reports chan<- browserReport, capture bool) (http.Handler, error) {
@@ -47,6 +47,8 @@ func siteHandler(root *os.Root, host, script string, reports chan<- browserRepor
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("Cache-Control", "no-store")
 		if reports != nil && r.URL.Path == endpoint && r.Method == "POST" && r.Header.Get("Origin") == "http://"+host {
@@ -126,17 +128,30 @@ func siteHandler(root *os.Root, host, script string, reports chan<- browserRepor
 // Web serves a private build until cancellation or checks its first frame
 // in a disposable headless Chromium profile. Only the check injects a probe.
 func Web(ctx context.Context, site string, check bool, capture string, ready func(string) error) error {
-	return serve(ctx, site, checkScript, check, capture, ready)
+	return serve(ctx, site, checkScript, check, capture != "", ready, func(data []byte) error {
+		if capture == "" {
+			return nil
+		}
+		return writeCapture(capture, func(w io.Writer) error {
+			_, err := w.Write(data)
+			return err
+		})
+	})
 }
 
 // Probe runs a private build in a disposable headless Chromium profile with
-// script loaded before it. The script posts text for a failure, or an empty
-// octet stream, to the address in its element's data-report attribute.
-func Probe(ctx context.Context, site, script string) error {
-	return serve(ctx, site, script, true, "", nil)
+// script loaded before it. The script posts text for a failure, or its
+// record as an octet stream, to the address in its data-report attribute.
+func Probe(ctx context.Context, site, script string) ([]byte, error) {
+	var record []byte
+	err := serve(ctx, site, script, true, false, nil, func(data []byte) error {
+		record = data
+		return nil
+	})
+	return record, err
 }
 
-func serve(ctx context.Context, site, script string, check bool, capture string, ready func(string) error) error {
+func serve(ctx context.Context, site, script string, check, capture bool, ready func(string) error, accept func([]byte) error) error {
 	root, err := os.OpenRoot(site)
 	if err != nil {
 		return err
@@ -152,7 +167,7 @@ func serve(ctx context.Context, site, script string, check bool, capture string,
 	if check {
 		reports = make(chan browserReport, 1)
 	}
-	handler, err := siteHandler(root, host, script, reports, capture != "")
+	handler, err := siteHandler(root, host, script, reports, capture)
 	if err != nil {
 		return err
 	}
@@ -221,12 +236,6 @@ func serve(ctx context.Context, site, script string, check bool, capture string,
 		if result.err != nil {
 			return result.err
 		}
-		if capture != "" {
-			return writeCapture(capture, func(w io.Writer) error {
-				_, err := w.Write(result.png)
-				return err
-			})
-		}
-		return nil
+		return accept(result.data)
 	}
 }

@@ -1,4 +1,18 @@
 // Device and queue operations have no knowledge of the document or canvas.
+export async function requestHardwareAdapter(signal) {
+    if (!navigator.gpu) throw Error("Hardware WebGPU is required.")
+    const options = { powerPreference: "high-performance" }
+    let adapter = await navigator.gpu.requestAdapter(options)
+    // Chromium can return null while its GPU process initializes.
+    if (!adapter) {
+        await new Promise(requestAnimationFrame)
+        signal?.throwIfAborted()
+        adapter = await navigator.gpu.requestAdapter(options)
+    }
+    if (!adapter || adapter.info.isFallbackAdapter) throw Error("Hardware WebGPU is unavailable.")
+    return adapter
+}
+
 function beginDrawing(app) {
     if (!app._startDrawing())
         throw Error("Graphite initialization failed")

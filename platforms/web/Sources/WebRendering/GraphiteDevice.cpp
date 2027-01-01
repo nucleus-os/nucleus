@@ -1,12 +1,30 @@
 #include "GraphiteDevice.hpp"
+#include "include/core/SkString.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/ContextOptions.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/dawn/DawnBackendContext.h"
+#include "include/private/SkLog.h"
 #include <emscripten.h>
+#include <emscripten/console.h>
 
-// One device generation per single-threaded Wasm instance.
+// Supply Skia's platform log sink. Its default stderr sink synchronously
+// proxies fd_write to the document, including during device loss.
+void SkLogVAList(SkLogPriority priority, const char format[], va_list args) {
+    SkString message;
+    message.printVAList(format, args);
+    switch (priority) {
+    case SkLogPriority::kError:
+        return emscripten_console_error(message.c_str());
+    case SkLogPriority::kWarning:
+        return emscripten_console_warn(message.c_str());
+    default:
+        return emscripten_console_log(message.c_str());
+    }
+}
+
+// One owner per Wasm instance. Only the drawing thread may access this state.
 namespace web {
 using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;

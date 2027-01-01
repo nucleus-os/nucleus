@@ -54,6 +54,11 @@ func TestPreview(t *testing.T) {
 			if tc.path == "" && string(data) != files["index.html"] {
 				t.Error("normal preview modified HTML")
 			}
+			if tc.code == 200 && (resp.Header.Get("Cross-Origin-Opener-Policy") != "same-origin" ||
+				resp.Header.Get("Cross-Origin-Embedder-Policy") != "require-corp" ||
+				resp.Header.Get("Cross-Origin-Resource-Policy") != "same-origin") {
+				t.Errorf("%s: missing isolation headers: %v", tc.path, resp.Header)
+			}
 		}
 		req, err := http.NewRequest("GET", url, nil)
 		if err != nil {
