@@ -5802,10 +5802,102 @@ The longest interval between new images was 25 to 83 ms, the ends of
 each transition included. The application's own requests were more than
 one and a half refreshes apart nine and six times in the first launch.
 Layout, publication, drawable acquisition and rendering run in series
-for each size there, so the remaining misses start in the application.
+for each size there. The [serial path](#serial-path-of-a-fullscreen-transition)
+attributes those gaps.
 A composited window shows a size three refreshes after its request. At
 the slower spacings the median was 13.9 to 17.2 ms. The trace cannot
 tell a stretched image from a sharp one, and no drag was attended.
+
+##### Serial path of a fullscreen transition
+
+**The chain has CPU to spare. It waits on AppKit and the window server,
+and each size reaches the display four to five refreshes after AppKit
+delivers it.** On January 1, 2027, temporary host-clock stamps marked
+every stage of the Studio's transition chain in the Mac display lane:
+AppKit's size, its hold behind the acquisition in flight, the UI turn,
+publication, the render thread's reply, `nextDrawable`, rendering and
+each pass of the main run loop. The dense table entered and left
+fullscreen in eight launches (`20270101T184031.592Z-1726385547`,
+`20270101T184916.181Z-740609351`). A Metal System Trace over the second
+run's five launches supplied display swaps under the
+[matching rule](#mac-display-deadline-and-resize-delivery), which the
+transitions' rate barely tests. A Time Profiler recording of one more
+launch (`20270101T184508.869Z-4118927202`) named the main thread's work.
+The machine, display and load match that record. The stamps are not in
+the tree.
+
+**One size per refresh in steady motion.** AppKit's frame animation
+delivers a size 0.6 ms after each refresh. A new size waits until the
+acquisition in flight returns, so the UI turn for one size overlaps the
+rendering of the size before. Medians over the five traced launches:
+
+| Stage | Entry, ms | Exit, ms |
+| --- | ---: | ---: |
+| Size held behind the acquisition in flight | 2.0–2.4 | 0.05–0.9 |
+| UI turn, layout through publication | 2.9–3.0 | 2.8–2.9 |
+| Publication to the render thread | 0.2–0.8 | 0.06–0.07 |
+| `nextDrawable` | 4.2–4.6 | 1.1–3.6 |
+| Rendering through submission | 3.4–3.7 | 3.5–3.6 |
+| Size to present request | 14.0–14.5 | 8.2–12.7 |
+| Present request to display | 25.6–26.8 | 22.3–25.1 |
+| Size to display | 41.0–41.1 | 32.8 |
+
+In 375 ms of steady entry the profiler sampled the main thread 157
+times at 1 ms: 128 in the UI turn and 28 in AppKit. The turn takes a
+third of each refresh and rendering 3.5 ms on its own thread. During
+entry `nextDrawable` returns about 3 ms after a refresh and sets the
+pace. The layer holds three drawables, and a request takes three
+refreshes to reach the display, so a swap probably has to release one
+first. That cause is inferred.
+
+**Where a refresh passes without a new size.** New images arrived one
+refresh apart in 211 of 244 intervals on entry and 249 of 275 on exit.
+
+| Where | Entry, 33 longer intervals | Exit, 26 longer intervals |
+| --- | --- | --- |
+| Start | 23 in the first 225 ms | 5, one per launch at 54–68 ms |
+| Middle | 2 | 16 |
+| End | 8 after 545 ms | 5, one per launch |
+
+- **Entry start.** AppKit's fullscreen setup holds one pass of the main
+  run loop for 31 to 79 ms with three size changes inside. In the
+  profiled launch 15 of the 53 ms after the host requested the animation
+  ran on the CPU, in fullscreen tiling and the first commit, and the
+  thread waited for the rest. Passes of 12 to 52 ms follow for 150 ms,
+  each holding at most two UI turns. In 14 of the 23 intervals the main
+  thread took 4.7 to 24.1 ms to accept a returned drawable. In five more
+  `nextDrawable` took 6.9 to 13.2 ms. Both threads wait at once, which
+  points at the window server and is not proven.
+- **Exit start.** The first sizes cost more: a UI turn of 3.4 to 5.3 ms
+  and rendering of 5.1 to 7.5 ms.
+- **Ends.** AppKit's completion pass lasts 12 to 24 ms on entry and 16
+  to 42 ms on exit.
+- **Exit middle.** Three intervals follow a `nextDrawable` of 12.7 to
+  13.2 ms near 335 ms in three launches, and three a main thread held
+  4.4 to 11.2 ms. Most of the other ten show no long stage.
+
+**The request's place in the refresh decides the display.** Under the
+matching rule a request made up to 5 ms after a refresh shows three
+refreshes after it, and one made 6 ms or later shows four. Entry made
+183 of its 248 requests 5 to 9 ms after a refresh, so its sizes show
+five refreshes after AppKit delivered them. Exit made 126 of 291 before
+5 ms, 56 in the next millisecond and 109 later. Its sizes show four
+refreshes late at the median and five at the 90th percentile in three
+launches of five. One to five of its 58 or 59 requests per launch were
+replaced before display, against one to three on entry. Requests that
+fall either side of that point probably account for the exit intervals
+with no long stage.
+
+**Decision.** Keep the chain's order. Its stages fit a refresh with
+room, and the refreshes it misses wait on AppKit or the window server.
+The open cost is the lag. The host view scales its last image to the
+window's bounds, so the display shows each size scaled toward a window
+four or five refreshes ahead. No one has looked at that, and the trace
+cannot show it. Measure presenting a transition's drawable inside the
+Core Animation transaction that carries the window's frame, which is
+what [`presentsWithTransaction`](https://developer.apple.com/documentation/quartzcore/cametallayer/presentswithtransaction)
+exists for. Count the main thread's wait for rendering against the
+removed lag.
 
 ##### Ordered commands during resize
 

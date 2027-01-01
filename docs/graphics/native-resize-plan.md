@@ -254,11 +254,17 @@ before application mutation. Neither result proves refresh compliance.
    swaps in a Metal System Trace now supply the presentation evidence
    that drawable times withhold during a resize. The dense table
    showed a new size on 74–92% of the refreshes of a fullscreen
-   transition on the Studio, and the missing ones trace to gaps
-   between the application's own requests. Measure that serial path
-   from layout to presentation next. Judge render time on the
-   fullscreen series: the Studio's clock falls from 3.2 to 1.75 GHz
-   when sizes arrive 50 ms apart.
+   transition on the Studio. The [serial path](../frameworks/ui/native-layout-qualification.md#serial-path-of-a-fullscreen-transition)
+   from layout to presentation fits a refresh with room: the UI turn
+   takes 2.9 ms and rendering 3.5 ms on separate threads. The missing
+   refreshes wait on AppKit or the window server, most of them in the
+   first 225 ms of entry and at each end. A size reaches the display
+   four to five refreshes after AppKit delivers it, three of them
+   after the present request. Measure presentation inside the
+   transaction that carries the window's frame next, and have someone
+   watch a transition. Judge render time on the fullscreen series:
+   the Studio's clock falls from 3.2 to 1.75 GHz when sizes arrive
+   50 ms apart.
 
 ## Phase 6 — Keep a single line independent of its width
 
