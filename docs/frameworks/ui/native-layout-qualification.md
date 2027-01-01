@@ -5958,6 +5958,17 @@ transition.
 - **Early acquisition matters.** One launch that acquired the drawable
   only after publication waited 6.3 ms for the frame on entry and showed
   23 of 37 images one refresh apart.
+- **At 60 Hz the cost does not appear.** Two launches of each mode on
+  the M5 Air's own 2560 × 1664 display, on mains power, presented one
+  image per refresh in both modes: 110 of 113 intervals separately and
+  117 of 122 with the transaction. No pass that carries one size
+  outlasted a refresh, at a median of 6.0 to 9.2 ms against 16.7 ms.
+  Entry captures showed the mark scaled in 71 of 175 separately, by up
+  to 9.4%, and in 1 of 145 with the transaction, in height alone. The
+  Air's exit captures kept a mark more often. They showed it scaled in
+  27 of 60 separately and 6 of 52 with the transaction, by up to 30% in
+  both, so the transaction does not yet cover every exit frame or the
+  capture misreads them.
 - **Held sizes disappear.** Presented separately, 39 to 59 of each
   transition's sizes waited behind an acquisition in eleven of twelve
   transitions. With the transaction none did, because the main thread
