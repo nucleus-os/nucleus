@@ -251,7 +251,14 @@ invalidates the history on next use. Both per-label lookup and recording
 comparison check the originating backend and generations.
 
 The [publisher](../../../frameworks/ui/Sources/NucleusUI/ViewPaintCache.swift)
-interns registered paint by full recording and size. Equal hashes still
+interns registered paint by full recording and drawing size. For an
+unstyled, width-certified label with a known ink extent, anchor the
+complete drawing at the local origin. Use the far bounds of its
+recorded ink plus the antialias fringe for registration. A cell
+resize inside the proof changes placement and clipping without
+requesting display. It cannot clear pending display work. A partial
+edit must resolve the new drawing's extent even if geometry is clean.
+Other views and styled drawings register at the view size. Equal hashes still
 require equal recordings. An immutable built-in drawing can supply its
 digest when it is the complete recording. Different retained digests
 prove a change. Hash floating-point values with the same equality as

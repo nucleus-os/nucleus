@@ -691,8 +691,9 @@ bool TextLayoutService::metrics(
         if (!paragraph) {
             return false;
         }
+        const auto width = paragraphLayoutWidth(handle, outMetrics.inkRight, outMetrics.inkBottom);
         fillTextMetrics(
-            paragraph.get(), paragraphLayoutWidth(handle), outLines.data(), outLines.size(),
+            paragraph.get(), width, outLines.data(), outLines.size(),
             &outMetrics);
         return true;
     });

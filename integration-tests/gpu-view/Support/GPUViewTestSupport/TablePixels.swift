@@ -260,6 +260,8 @@ package enum TablePixels {
                 let created = text.layoutCreationCount - before
                 if previousWidth >= 1900 && frame.size.width >= 1900 {
                     try #require(created == 0, "new paragraphs at step \(step)")
+                    try #require(publisher.lastMetrics.registrationsCreated == 0)
+                    try #require(publisher.lastMetrics.paintBytes == 0)
                 }
                 previousWidth = frame.size.width
                 print(
@@ -278,6 +280,9 @@ package enum TablePixels {
         defer { live.shutDown() }
         let reference = try make()
         defer { reference.shutDown() }
+        if !following {
+            try compareClippedLabels(live, reference, attach: attach, detach: detach)
+        }
         try withUI(live) { context in
             let table = LabelTable(at: 0)
             let publisher = ViewLayerPublisher(context: context)
@@ -288,6 +293,11 @@ package enum TablePixels {
                 let h = following ? frame.size.height : 1440
                 if step == 0 || (following && frame != last) { try attach(live, w, h) }
                 table.frame = frame
+                if last.size.width >= 1900 && frame.size.width >= 1900 {
+                    table.layoutIfNeeded()
+                    let dirty = table.subviews.filter { $0.needsDisplay }.count
+                    try #require(dirty == 0, "\(dirty) recordings requested at step \(step)")
+                }
                 _ = try publisher.publish(roots: [table])
                 if frame == last {
                     try #require(publisher.lastMetrics.commits == 0)
@@ -313,6 +323,63 @@ package enum TablePixels {
                 last = frame
             }
             try publisher.invalidate()
+        }
+    }
+
+    /// Start with identical short cells. Expose the descenders, move the
+    /// ancestor clip, edit one cell, then grow it and cross the fit boundary.
+    private static func compareClippedLabels<R: GPUViewTestRenderer>(
+        _ live: R, _ reference: R,
+        attach: (R, Double, Double) throws -> Void, detach: (R) -> Void
+    ) throws {
+        func place(_ root: View, _ step: Int, isolated: Bool) {
+            root.clipsToBounds = true
+            root.frame = Rect(x: 2.25, y: 3.5, width: step == 2 ? 32 : 190, height: 100)
+            if root.subviews.isEmpty {
+                for _ in 0..<2 {
+                    let label = Label("999.9")
+                    if isolated { label.cornerRadius = 0.5 }
+                    root.addSubview(label)
+                }
+            }
+            for (i, view) in root.subviews.enumerated() {
+                guard let label = view as? Label else { continue }
+                let tall = i == 1 && step > 0
+                let width = tall ? [90.0, 140, 140, 140, 158, 21, 148][step] : 90
+                label.frame = Rect(
+                    x: tall ? 8.25 : 1.5, y: Double(i * 40), width: width,
+                    height: tall ? 32 : 9)
+                if tall && step >= 3 { label.textColor = Color(1, 0.2, 0.1, 1) }
+            }
+        }
+        try attach(live, 200, 110)
+        defer { detach(live) }
+        try withUI(live) { context in
+            let root = View()
+            let publisher = ViewLayerPublisher(context: context)
+            for step in 0...6 {
+                place(root, step, isolated: false)
+                _ = try publisher.publish(roots: [root])
+                if step == 1 || step == 4 {
+                    try #require(publisher.lastMetrics.registrationsCreated == 0)
+                }
+                let actual = try live.capture()
+                try attach(reference, 200, 110)
+                let expected = try withUI(reference) { fresh in
+                    let other = View()
+                    place(other, step, isolated: true)
+                    let oracle = ViewLayerPublisher(context: fresh)
+                    _ = try oracle.publish(roots: [other])
+                    let image = try reference.capture()
+                    try oracle.invalidate()
+                    return image
+                }
+                detach(reference)
+                let same = actual.bytes.elementsEqual(expected.bytes)
+                try #require(same, "clipped label mismatch at step \(step)")
+            }
+            try publisher.invalidate()
+            try #require(publisher.retainedPaintRegistrationCount == 0)
         }
     }
 

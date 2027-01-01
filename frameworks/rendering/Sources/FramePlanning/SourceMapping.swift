@@ -31,9 +31,16 @@ extension TextureQuad {
     /// Two places can show one painting over a pixel more or less, and share
     /// the larger image. It keeps its size, and the smaller place cuts its last
     /// pixel off.
-    package func placing(width: Int32, height: Int32) -> (mapping: SourceMapping, isCut: Bool) {
+    package func placing(width: Int32, height: Int32, anchorsText: Bool = false) -> (
+        mapping: SourceMapping, isCut: Bool
+    ) {
         let mapping = mapping
         let shown = mapping.destination
+        if anchorsText, mapping.source == nil {
+            let origin = shown.wholePixels.map { PlanRect($0) } ?? shown
+            let ink = PlanRect(x: origin.x, y: origin.y, w: Float(width), h: Float(height))
+            return (SourceMapping(source: nil, destination: ink, transform: transform), true)
+        }
         guard role == .paint, mapping.source == nil, let pixels = shown.wholePixels,
             0...1 ~= width - pixels.width, 0...1 ~= height - pixels.height
         else { return (mapping, unclippedPaintDestination != nil) }

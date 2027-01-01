@@ -101,6 +101,8 @@ struct SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ParagraphMetrics final {
   float height{0.0f};
   float minIntrinsicWidth{0.0f};
   float maxIntrinsicWidth{0.0f};
+  float inkRight{0.0f};
+  float inkBottom{0.0f};
   float alphabeticBaseline{0.0f};
   float ideographicBaseline{0.0f};
   uint32_t lineCount{0};

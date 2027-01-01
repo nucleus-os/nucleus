@@ -47,6 +47,7 @@ extension PaintedImages {
         /// One image, or those of a large painting's tiles that are needed.
         package let parts: [Part]
         var glyphRun: FrameDraws.GlyphRun?
+        var anchorsText = false
         /// How to read a client's colors; nil where they are the working space's.
         private let decoding: ColorDecoding?
 
@@ -72,6 +73,7 @@ extension PaintedImages {
                 tiles: parts.first?.tile == nil ? [] : parts.compactMap(\.tile),
                 place: parts.first?.place, decoding: decoding)
             shown.glyphRun = glyphRun
+            shown.anchorsText = anchorsText
             return shown
         }
     }
@@ -138,7 +140,10 @@ extension PaintedImages {
                 return paint(
                     production,
                     pictures: painter.dependencies(on: request.images, headroom: target.headroom),
-                    range: range, writer: painter.writer(of: production, range: range),
+                    range: range,
+                    writer: request.requiresRecording
+                        ? .recording : painter.writer(of: production, range: range),
+                    requiresRecording: request.requiresRecording,
                     shown: request.shown, outputID: output
                 ) { drawing in
                     drew = true
@@ -153,7 +158,9 @@ extension PaintedImages {
             }
             switch shown {
             case .drawn(let shown) where !shown.parts.isEmpty || shown.glyphRun != nil:
-                images[request.content] = shown
+                var image = shown
+                image.anchorsText = request.anchorsText
+                images[request.content] = image
             case .drawn, .failed: isComplete = false
             case .refused: return .refused
             }

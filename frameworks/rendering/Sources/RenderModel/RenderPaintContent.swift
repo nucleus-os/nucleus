@@ -89,6 +89,9 @@ package final class PaintContentStore: Sendable {
         /// A single text command has no image dependencies. Its layout
         /// and paint handle identify the same ink across frames.
         package let glyphLayout: UInt64?
+        package var anchorsText: Bool {
+            glyphLayout != nil && commands[0].flags.contains(.nativeTextSize)
+        }
         package let effectHandles: [UInt64]
         /// Whether a color covers all of it, so that nothing beneath it shows.
         package let isOpaque: Bool

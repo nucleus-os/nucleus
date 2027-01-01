@@ -1,6 +1,6 @@
 # Native resize plan
 
-Status: active. Phase 2 is next. Review the [native UI baseline](../README.md#native-ui)
+Status: active. Phase 3 is next. Review the [native UI baseline](../README.md#native-ui)
 after Phase 5 and before NitroUI platform Phase 2.
 
 ## Invariant
@@ -94,6 +94,12 @@ Check old and new coverage, changed foreground, shrunk cells, a partial
 edit followed by growth and newly exposed ink. Bound retained bytes and
 return live registrations to baseline after release. Update the drawing
 and paint identity rules with the implementation.
+
+**Result.** The [resize replay](../frameworks/ui/native-layout-qualification.md#resize-replay)
+now requests no label redraws and registers no paint between fitting
+sizes. The [ink mapping](rendering-architecture.md#glyph-composition)
+applies to atlas and isolated output. Continue to publish the actual
+cell geometry. Full snapshots remain the next target.
 
 ## Phase 3 — Publish geometry without rebuilding view snapshots
 

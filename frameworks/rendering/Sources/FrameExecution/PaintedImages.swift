@@ -13,6 +13,7 @@ package struct PaintKey: Hashable, Sendable {
     /// Two scales can give one painting as many pixels.
     package var scale: Double
     package var range: ContentRange
+    var requiresRecording = false
     /// The painting's pixels the image holds; nil for all of them.
     package var area: RegionRect?
 
@@ -46,6 +47,7 @@ package struct PaintKey: Hashable, Sendable {
             && pictures == previous.pictures
             && width == previous.width && height == previous.height && scale == previous.scale
             && range == previous.range && area == previous.area
+            && requiresRecording == previous.requiresRecording
     }
 
     /// Whether this is all or some of what `painting` is.
@@ -58,6 +60,7 @@ package struct PaintKey: Hashable, Sendable {
     /// Whether this is of the same drawing as `other`, at any scale.
     func showsSame(as other: PaintKey) -> Bool {
         revision == other.revision && pictures == other.pictures
+            && requiresRecording == other.requiresRecording
     }
 }
 
@@ -343,6 +346,7 @@ package final class PaintedImages<Image> {
         else { return nil }
         let painting = showing.painting
         guard painting.revision == request.reference.handle.raw, painting.scale == scale,
+            painting.requiresRecording == request.requiresRecording,
             Int(painting.width) * Int(painting.height) <= PaintProduction.maximumWholePixels,
             let entry = layer.whole.first(where: { $0.key == painting })
         else { return nil }
@@ -360,13 +364,15 @@ package final class PaintedImages<Image> {
     /// all.
     package func paint(
         _ production: PaintProduction, pictures: PaintImageDependencies = .init(),
-        range: ContentRange, writer: PageWriter = .recording, shown: PlanRect? = nil,
+        range: ContentRange, writer: PageWriter = .recording, requiresRecording: Bool = false,
+        shown: PlanRect? = nil,
         outputID: UInt64, draw: (Drawing) -> MadeImage<Image>
     ) -> Outcome<[Part]> {
-        let painting = PaintKey(
+        var painting = PaintKey(
             layerID: production.layerID, revision: production.revision, pictures: pictures,
             width: production.width, height: production.height, scale: production.scale,
             range: range)
+        painting.requiresRecording = requiresRecording
         // Pages always repaint a place whole. Resolve a replacement before
         // computing damage or looking for tiles, without holding a copy of
         // the layer's entries across the write.

@@ -98,7 +98,7 @@ private func paintContentLayerError(from err: PaintContentRegistrationError) -> 
     case .invalidHandle:
         return .invalidHandle(detail: "register paint content: invalid resource host handle")
     case .invalidArgument:
-        return .invalidArgument(detail: "register paint content: missing commands pointer")
+        return .invalidArgument(detail: "register paint content: invalid drawing or dimensions")
     case .outOfMemory:
         return .outOfMemory
     }

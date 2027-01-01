@@ -442,6 +442,8 @@ package struct FramePaintRequest: Sendable {
     /// The immutable layout of a single text command, only when every
     /// appearance admits the same pixel-for-pixel sampling.
     package var glyphLayout: UInt64?
+    package var anchorsText = false
+    package var requiresRecording = false
 
     /// What operations sample of it.
     package var content: FrameComposition.Content { .texture(reference) }

@@ -331,12 +331,41 @@ private final class PayloadPaintView: View {
         #expect(publisher.lastMetrics.registrationsCreated == 1)
         label.frame.width = 91
         _ = try publisher.publish(roots: [label])
-        #expect(publisher.lastMetrics.registrationsCreated == 1)
+        #expect(publisher.lastMetrics.registrationsCreated == 0)
         for i in 1...12 {
             label.text = "\(i)"
             _ = try publisher.publish(roots: [label])
             #expect(publisher.retainedPaintRegistrationCount <= 3)
         }
+        try publisher.invalidate()
+        #expect(publisher.retainedPaintRegistrationCount == 0)
+    }
+
+    @Test func fittingLabelsShareInkAcrossDifferentCellSizes() throws {
+        let (registrar, context) = makeCountingContext()
+        let publisher = ViewLayerPublisher(context: context)
+        let root = View()
+        let first = Label("office")
+        let second = Label(first.text)
+        for label in [first, second] {
+            label.frame = Rect(width: 100, height: 9)
+            root.addSubview(label)
+        }
+        _ = try publisher.publish(roots: [root])
+        let baseline = registrar.registrationCount
+        #expect(publisher.retainedPaintRegistrationCount == 1)
+        for step in 1...64 {
+            second.frame = Rect(x: 0.25, y: 30, width: 100 + Double(step), height: 28)
+            #expect(!second.needsDisplay)
+            _ = try publisher.publish(roots: [root])
+            #expect(publisher.lastMetrics.paintBytes == 0)
+            #expect(publisher.retainedPaintRegistrationCount == 1)
+        }
+        #expect(registrar.registrationCount == baseline)
+        second.frame.width = 5
+        #expect(second.needsDisplay)
+        _ = try publisher.publish(roots: [root])
+        #expect(publisher.retainedPaintRegistrationCount == 2)
         try publisher.invalidate()
         #expect(publisher.retainedPaintRegistrationCount == 0)
     }

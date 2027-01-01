@@ -111,9 +111,10 @@ extension ViewLayerPublisher {
         didMutate: inout Bool,
         metrics: inout ViewPublicationMetrics
     ) throws(LayerError) {
-        let width = Float(snapshot.frame.width)
-        let height = Float(snapshot.frame.height)
         let recording = snapshot.recording
+        let ink = recording.anchoredLayout?.inkExtent
+        let width = ink.map { Float($0.width) } ?? Float(snapshot.frame.width)
+        let height = ink.map { Float($0.height) } ?? Float(snapshot.frame.height)
 
         if recording.isEmpty {
             if state.paint != nil {

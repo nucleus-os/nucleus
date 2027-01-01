@@ -273,14 +273,18 @@ bool borrowParagraph(
   }
 }
 
-float paragraphLayoutWidth(uint64_t handle) noexcept {
+float paragraphLayoutWidth(uint64_t handle, float &inkRight, float &inkBottom) noexcept {
   try {
     if (handle == 0) {
       return 0.0f;
     }
     std::lock_guard<std::mutex> lock(g_paragraph_mutex);
     auto it = g_paragraphs.find(handle);
-    return it == g_paragraphs.end() ? 0.0f : it->second.layoutWidth;
+    if (it == g_paragraphs.end()) return 0.0f;
+    const auto ink = it->second.picture->cullRect();
+    inkRight = ink.right();
+    inkBottom = ink.bottom();
+    return it->second.layoutWidth;
   } catch (...) {
     return 0.0f;
   }

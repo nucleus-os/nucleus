@@ -96,11 +96,15 @@ public struct PaintCommandFlags: Swift.OptionSet, Swift.Sendable {
     /// that join their corners, as a border whose sides differ.
     public static let snapsToPixels = PaintCommandFlags(rawValue: 1 << 9)
 
+    /// A single text drawing anchored at the layer origin, clipped to the cell.
+    package static let nativeTextSize = PaintCommandFlags(rawValue: 1 << 10)
+
     public static let `default`: PaintCommandFlags = [.antialias]
 
     public static let known: PaintCommandFlags = [
         .stroke, .antialias, .evenOddFill, .tintImage,
         .capRound, .capSquare, .joinRound, .joinBevel, .hasTransform, .snapsToPixels,
+        .nativeTextSize,
     ]
 }
 

@@ -40,6 +40,7 @@ package enum PaintRegistration {
         // stay comparable. The registered content owns them.
         var leases: [TextLayoutLease] = []
         var commands = recording.commands
+        if recording.anchorsText { commands[0].flags.insert(.nativeTextSize) }
         var effects: [RuntimeEffect] = []
         defer { withExtendedLifetime(effects) {} }
         for i in commands.indices where commands[i].shading == .effect {

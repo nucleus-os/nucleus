@@ -155,10 +155,22 @@ public final class Label: View, LayoutBaselineProviding, ~Sendable {
         } else {
             drawing = paragraph(containerWidth: width)
         }
-        if let recording = drawing.glyphs?.plainLabel(color: textColor) { return recording }
-        let context = GraphicsContext(textSystem: uiContext.services.textSystem)
-        drawing.draw(in: context, color: textColor)
-        return context.recording
+        var recording: PaintRecording
+        if let existing = drawing.glyphs?.plainLabel(color: textColor) {
+            recording = existing
+        } else {
+            let context = GraphicsContext(textSystem: uiContext.services.textSystem)
+            drawing.draw(in: context, color: textColor)
+            recording = context.recording
+        }
+        if let storage = drawing.layout.storage, storage.minimumDrawingWidth != nil,
+            storage.inkExtent.width > 1, storage.inkExtent.height > 1,
+            storage.inkExtent.width.isFinite, storage.inkExtent.height.isFinite,
+            recording.commands.count == 1, recording.textLayouts.count == 1
+        {
+            recording.anchorsText = true
+        }
+        return recording
     }
 
     public override func draw(in context: GraphicsContext) {

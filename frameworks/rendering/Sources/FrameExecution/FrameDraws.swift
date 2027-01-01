@@ -147,6 +147,7 @@ package struct FrameDraws: Sendable {
     /// of the tiles of a large painting that are there, or a place on a page.
     package struct Shown: Equatable, Sendable {
         var glyphRun: GlyphRun?
+        var anchorsText = false
         /// The pixels of all of it.
         package let size: ImageSize
         /// Empty where one image holds everything.
@@ -731,8 +732,12 @@ package struct FrameDraws: Sendable {
                 PlanTextureReference(role: texture.role, handle: handle))
             guard let shown = shown(content) else { return }
             let size = shown.size
-            let (mapping, isCut) = texture.placing(width: size.width, height: size.height)
-            let clip = isCut ? texture.dst.centeredRect : nil
+            let (mapping, isCut) = texture.placing(
+                width: size.width, height: size.height, anchorsText: shown.anchorsText)
+            var clip = isCut ? texture.dst.centeredRect : nil
+            if shown.anchorsText, let ink = mapping.destination.centeredRect {
+                clip = clip?.intersection(ink)
+            }
             if isCut, clip == nil { return }
             if let run = shown.glyphRun {
                 guard let whole = mapping.destination.exactPixels,

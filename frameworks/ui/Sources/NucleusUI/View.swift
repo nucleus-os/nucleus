@@ -782,6 +782,14 @@ open class View: Responder, Accessible, ~Sendable {
         }
         if sizeChanged {
             setNeedsLayout()
+            // Geometry still publishes and damages both placements. Only
+            // the existing complete drawing can waive a new display pass.
+            if styleOverride == nil, let layout = cachedRecording.anchoredLayout,
+                let minimum = layout.minimumDrawingWidth, rect.size.width >= minimum,
+                layout.isCurrent(in: uiContext.services.textSystem)
+            {
+                return
+            }
             setNeedsDisplay()
         }
     }

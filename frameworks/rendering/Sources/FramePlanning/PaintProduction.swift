@@ -47,6 +47,13 @@ package struct PaintProduction {
     /// A painting of more pixels than this is kept in tiles, so that showing or
     /// changing a part of it costs that part.
     package static let maximumWholePixels = 2048 * 2048
+
+    /// Keep the same rasterizer when a small ink image replaces a
+    /// standalone cell. Processor pages and recordings can round differently.
+    package static func fitsPage(width: Int32, height: Int32) -> Bool {
+        width > 0 && height > 0 && max(width, height) <= 1024
+            && UInt64(width) * UInt64(height) <= 1 << 17
+    }
     package static let tileSide: Int32 = 1024
     /// Smaller tiles save nothing of a painting that shows whole and changes
     /// everywhere, and each command is drawn again in every tile it reaches.
@@ -132,7 +139,7 @@ package struct PaintProduction {
         return tiles
     }
 
-    private static func pixelExtent(_ value: Double) -> Int32 {
+    static func pixelExtent(_ value: Double) -> Int32 {
         if !value.isFinite || value <= 1 { return 1 }
         return Int32(min(value.rounded(), Double(Int32.max)))
     }

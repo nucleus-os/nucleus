@@ -40,6 +40,12 @@ public enum BlendMode: Sendable, Equatable {
 /// a product *test* that reaches for the command list is asserting on the wrong
 /// thing, which is how a bug that rendered nothing once passed a green suite.
 public struct PaintRecording: Sendable, Equatable {
+    /// Only a complete unstyled label can opt out of stretching.
+    var anchorsText = false
+
+    @MainActor var anchoredLayout: TextLayoutStorage? {
+        anchorsText ? textLayouts.first?.storage : nil
+    }
     /// A retained visual can supply the complete recording to many views.
     /// Any further drawing turns that value into a different cache key.
     fileprivate(set) var retainedDigest: Int?
@@ -80,7 +86,8 @@ public struct PaintRecording: Sendable, Equatable {
     /// any metrics. Identical immutable layouts need no deep comparison.
     public static func == (lhs: Self, rhs: Self) -> Bool {
         if let a = lhs.retainedDigest, let b = rhs.retainedDigest, a != b { return false }
-        guard lhs.commands == rhs.commands, lhs.payload == rhs.payload,
+        guard lhs.anchorsText == rhs.anchorsText, lhs.commands == rhs.commands,
+            lhs.payload == rhs.payload,
             lhs.shaderSources == rhs.shaderSources, lhs.textLayouts.count == rhs.textLayouts.count
         else { return false }
         for index in lhs.textLayouts.indices {

@@ -77,10 +77,6 @@ struct PaintPages<Image> {
         }
     }
 
-    /// The most pixels a painting on a page has, and the longest it is. A
-    /// larger one costs little more by itself.
-    private static var mostPixels: UInt64 { 1 << 17 }
-    private static var longest: Int32 { 1024 }
     private static var smallestSide: Int32 { 256 }
     private static var largestSide: Int32 { 2048 }
 
@@ -102,8 +98,7 @@ struct PaintPages<Image> {
     }
 
     static func fits(width: Int32, height: Int32) -> Bool {
-        width > 0 && height > 0 && max(width, height) <= longest
-            && UInt64(width) * UInt64(height) <= mostPixels
+        PaintProduction.fitsPage(width: width, height: height)
     }
 
     /// A place for `key` on one of the `writer`'s pages, before page `number`

@@ -562,8 +562,9 @@ package final class ViewLayerPublisher: ~Sendable {
                         traversalUpdates[position].change = .bound(nil, revision)
                         continue
                     }
+                    let size = recording.anchoredLayout?.inkExtent ?? entry.view.frame.size
                     let paint = try bind(
-                        recording, width: previous.key.width, height: previous.key.height,
+                        recording, width: Float(size.width), height: Float(size.height),
                         replacing: previous, editedLabel: entry.view is Label,
                         cacheDelta: &cacheDelta, metrics: &metrics)
                     transaction.paintReplacements.append(

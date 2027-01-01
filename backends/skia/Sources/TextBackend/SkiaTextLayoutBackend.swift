@@ -279,6 +279,11 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
                 let minimum = (Double(metrics.maxIntrinsicWidth).rounded(.up) + 1) * inverseScale
                 if minimum > 0, containerWidth >= minimum {
                     result.minimumDrawingWidth = minimum
+                    // The view clips negative bearings. Include the far
+                    // antialias fringe even if the first cell clips it.
+                    result.inkExtent = Size(
+                        width: (Double(metrics.inkRight) * inverseScale).rounded(.up) + 1,
+                        height: (Double(metrics.inkBottom) * inverseScale).rounded(.up) + 1)
                 }
             }
             return result

@@ -691,12 +691,36 @@ package struct FrameComposition: Sendable {
                 if quad.role == .content { clientOperations.insert(use.operation) }
                 let reference = PlanTextureReference(role: quad.role, handle: handle)
                 if quad.role == .paint {
-                    let shown = quad.shownPainting(on: output)
+                    // Each cell clips the same origin-aligned ink. Cell
+                    // fractions do not describe a subset of that image.
+                    let anchored = painting?.anchorsText == true
+                    let shown = anchored ? nil : quad.shownPainting(on: output)
+                    let extent: PixelSize?
+                    if anchored, let painting {
+                        let scale = Double(plan.frame.scale)
+                        extent = PixelSize(
+                            width: UInt32(
+                                PaintProduction.pixelExtent(Double(painting.width) * scale)),
+                            height: UInt32(
+                                PaintProduction.pixelExtent(Double(painting.height) * scale)))
+                    } else {
+                        extent = quad.paintExtent
+                    }
+                    let cell = quad.paintExtent
+                    let standalone =
+                        anchored
+                        && cell.map {
+                            !PaintProduction.fitsPage(
+                                width: Int32(clamping: $0.width), height: Int32(clamping: $0.height)
+                            )
+                        } == true
+                    let allowsGlyphs =
+                        quad.allowsGlyphs && (!anchored || cell != nil) && !standalone
                     if let place = painted[reference] {
                         var request = paintings[place]
-                        let extent = quad.paintExtent
+                        if standalone { request.requiresRecording = true }
                         if request.glyphLayout != nil,
-                            !quad.allowsGlyphs
+                            !allowsGlyphs
                                 || !PaintPlacement.canShareGlyphs(
                                     request.extent, extent, of: painting,
                                     scale: Double(plan.frame.scale))
@@ -718,9 +742,10 @@ package struct FrameComposition: Sendable {
                         FramePaintRequest(
                             layerID: quad.layerId, reference: reference,
                             localDamage: quad.localPaintDamage, shown: shown,
-                            extent: quad.paintExtent,
+                            extent: extent,
                             images: needImages(of: painting),
-                            glyphLayout: quad.allowsGlyphs ? painting?.glyphLayout : nil))
+                            glyphLayout: allowsGlyphs ? painting?.glyphLayout : nil,
+                            anchorsText: anchored, requiresRecording: standalone))
                 } else if known.insert(.texture(reference)).inserted {
                     imports.append(reference)
                 }

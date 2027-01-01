@@ -4144,6 +4144,40 @@ breaking or picture construction. No new cache or wider history.
 | Air | `20261231T235759.184Z-1507057659` | `20261231T235901.399Z-1565433817` |
 | Linux | `20261231T235753.563Z-25816347` | `20261231T235839.110Z-2890448142` |
 
+**Phase 2, anchored drawings.** Same trace and timing boundary.
+Compare with the Phase 1 after column above. The changes to publication
+time are concentrated between fitting widths. The counts of new
+paragraphs across the trace stayed the same.
+
+| Steps, mean ms | Studio | Air | Linux |
+| --- | ---: | ---: | ---: |
+| 0 cold | 38.36 | 23.36 | 35.63 |
+| 1–2 narrow expansion | 36.84 | 21.93 | 36.09 |
+| 3–5 crossing up | 33.14 | 19.82 | 29.48 |
+| 7–8 fitting expansion | 12.16 | 6.69 | 9.97 |
+| 9–10 fitting contraction | 12.01 | 6.62 | 10.54 |
+| 13–15 crossing down | 19.54 | 10.89 | 16.39 |
+| 16–18 narrow contraction | 30.66 | 18.13 | 29.09 |
+
+Between fitting sizes all 1,920 labels stayed display-clean and
+publication created zero registrations and staged zero paint bytes.
+The resize table has no background or marker. The separate 250-edit
+control retains both. Two labels starting with one drawing kept a
+single registration across 64 different placements with no further
+paint bytes. Shrinking below fit split the registration and publisher
+invalidation returned the count to zero. The existing bounded layout
+and paint histories remain in force. This counts registration payload,
+not total heap or GPU memory.
+
+Compare a short and a tall cell at fractional origins against fresh
+masked labels. Cover ancestor clipping, a foreground edit, growth and
+shrinkage. The separate glyph control caught Metal differences at
+3.5× and 4× on bringing a large cell's small ink onto a processor
+page. Keeping the recording rasterizer for those cells restored
+byte equality. Runs on Studio `20270101T001200.198Z-4242426057`,
+Air `20270101T001201.971Z-1373291190` and Linux
+`20270101T001154.739Z-790365579`.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

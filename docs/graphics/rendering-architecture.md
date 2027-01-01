@@ -316,7 +316,18 @@ damage clips can cut through a glyph. Other painters can decline the run.
 Keep scale in both placement and ink identity even when two scales give
 the same pixel extent. A processor atlas requires a label that would also
 fit on a [shared paint page](../../frameworks/rendering/Sources/FrameExecution/PaintPages.swift).
-Larger Metal labels keep their standalone Graphite rasterization.
+Larger Metal cells keep Graphite rasterization, even when the ink
+alone would fit a processor page. Include that decision in the image
+key so that a size change across the boundary cannot reuse pixels
+from the other rasterizer.
+
+An [eligible label](../frameworks/ui/bitmeadow-ui-api-contract.md#layout-scrolling-and-collection-identity)
+marks its single command as anchored text. Its registered dimensions
+cover the ink independently of the cell. Produce the same pixel extent
+at output scale for every use. Start at the unclipped cell origin and
+intersect the ink with the visible cell and ancestor clips. An isolated
+texture uses this same mapping. If any visible cell needs the recording
+rasterizer, use it for the shared request.
 
 The [producer](../../backends/skia/Sources/Renderer/render/PaintProducer.swift)
 borrows the recorded paragraph synchronously and copies one positioned
@@ -325,7 +336,8 @@ Each page keeps placements for up to 4,096 combinations of immutable
 paint, layout, scale and pixel extent. It retains neither text nor fonts.
 The [composition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
 uses the same lookup to select direct drawing, list image dependencies
-and identify a single plain text command. When visible uses have different
+and identify a single plain text command. For ordinary stretched paintings
+where visible uses have different
 pixel extents, each must fit the same logical bounds at output scale.
 Snapping can give two adjacent sizes per axis. Keep the larger extent on
 each axis and clip the run at each smaller destination without stretching

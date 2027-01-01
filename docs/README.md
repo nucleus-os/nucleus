@@ -459,8 +459,8 @@ and [paint selection](frameworks/ui/native-layout-qualification.md#counting-visi
 The ordinary table showed less compilation work. Its overall latency
 improvement remains unproved. Keep it as a control in the resize review.
 
-**Next on Linux and macOS.** Start [native resize Phase 2](graphics/native-resize-plan.md#phase-2--separate-the-drawing-from-its-placement)
-by keeping eligible label drawings registered across placement changes. Follow
+**Next on Linux and macOS.** Start [native resize Phase 3](graphics/native-resize-plan.md#phase-3--publish-geometry-without-rebuilding-view-snapshots)
+by publishing frame changes directly for cells with stable drawings. Follow
 [the measured costs](frameworks/ui/native-layout-qualification.md#resizing-the-label-table)
 through text, painting, geometry publication and rendering. Review
 the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
