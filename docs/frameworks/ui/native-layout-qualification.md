@@ -5085,6 +5085,21 @@ every changed layout. Even complete reuse on Linux does not guarantee
 the deadline when many bindings change. Count first visits and reversals
 separately. A fast UI step does not establish presentation.
 
+**Publishing an existing cut.** A separate instrumented Linux run
+(`20270101T111903.037Z-1195978163`) changed all 1,920 bindings on
+two digits-first return steps without creating a layout. Times in ms
+include a test transaction sink and exclude rendering.
+
+| Step | New registrations | Width assignment | Display | Staging (registration within it) | Cache acceptance | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| 189 | 0 | 1.46 | 2.71 | 1.96 (0) | 1.52 | 9.34 |
+| 269 | 1,920 | 1.50 | 3.08 | 3.05 (0.81) | 1.53 | 10.92 |
+
+Commit took under 0.01 ms. The total also includes scheduling,
+traversal, teardown and probe overhead. These are individual steps
+at different widths. Registration alone cannot explain the overrun
+on step 189.
+
 **Controls at `606a725d8`.** The Vulkan and Metal viewport checks
 passed, including isolated glyph comparisons at eleven scales and
 fresh resize comparisons at three (`20270101T110825.794Z-1703665110`,
