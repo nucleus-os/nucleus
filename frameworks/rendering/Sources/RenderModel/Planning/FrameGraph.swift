@@ -1,5 +1,4 @@
 package import NucleusGraphics
-package import RenderModel
 
 /// All that one recording draws, in order: a frame's stationary stack, its
 /// scene, and the passes that take the scene to the display and to copies.

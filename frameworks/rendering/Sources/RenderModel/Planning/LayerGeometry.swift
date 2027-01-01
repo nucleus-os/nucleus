@@ -6,7 +6,6 @@
 /// Per-output composition target. The renderer and damage walker are
 /// parameterized by this; each output derives its own from its Display.
 /// Mirrors `RenderTarget`.
-internal import RenderModel
 
 internal import struct NucleusGeometry.Rect
 

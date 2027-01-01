@@ -24,7 +24,6 @@ import Dispatch
 internal import NucleusPresentation
 import Glibc
 internal import FrameExecution
-internal import FramePlanning
 internal import NucleusRendering
 internal import RenderModel
 import NucleusDiagnostics

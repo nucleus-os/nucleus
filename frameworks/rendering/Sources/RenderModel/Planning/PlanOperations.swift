@@ -1,5 +1,3 @@
-internal import RenderModel
-
 /// The commands in drawing order. Build flat during emission and culling.
 /// A retained list has bounded leaves, so a later version shares unchanged
 /// ranges with its readers. Each branch bounds all its writes. A filter

@@ -1,12 +1,11 @@
 import NucleusGraphics
 internal import NucleusRendering
-import RenderModel
+@testable import RenderModel
 import RendererVulkan
 import Testing
 
 @testable import CompositionVulkan
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// Frames repaired one after another, into display images reused in any order,
 /// hold to the byte what drawing every operation of the scene alone gives, and

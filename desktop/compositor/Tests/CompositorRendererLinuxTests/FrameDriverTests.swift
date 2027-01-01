@@ -1,8 +1,7 @@
 internal import NucleusRendering
-import RenderModel
+@testable import RenderModel
 import Testing
 
-@testable import FramePlanning
 @testable import Renderer
 
 struct RendererTestWakeSink: AsyncRenderWakeSink {

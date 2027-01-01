@@ -1,8 +1,6 @@
 import FramePlanningTestSupport
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 /// Graphite and the native composer each work a shadow out pixel by pixel,
 /// with no image of it.

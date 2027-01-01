@@ -1,6 +1,5 @@
 // A single target walk resolves inherited properties and emits visible operations.
 // Standalone consumers can supply a tree directly for a one-shot evaluation.
-package import RenderModel
 
 internal import struct NucleusGeometry.Rect
 internal import struct NucleusGraphics.Color

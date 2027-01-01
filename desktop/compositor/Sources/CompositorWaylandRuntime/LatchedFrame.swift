@@ -1,5 +1,5 @@
 import CompositorServerTypes
-package import FramePlanning
+package import RenderModel
 
 /// What the desktop held for one output when it asked for a frame: the
 /// commit and content each surface showed, the callbacks the frame answers,

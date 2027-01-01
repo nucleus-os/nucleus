@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct FrameDamageTests {
     private static func appearance(

@@ -102,7 +102,7 @@ The [Swift application](../frameworks/ui/native-layout-qualification.md#swift-li
 exposed a separate boundary case. In `20261229T191947.470Z-1188452922`
 the neighboring virtual output requested a scene frame for every
 fullscreen commit. The margin for possible motion extended beyond the
-static window. [FrameDemand](../../frameworks/rendering/Sources/FramePlanning/FrameDemand.swift)
+static window. [FrameDemand](../../frameworks/rendering/Sources/RenderModel/Planning/FrameDemand.swift)
 now uses the walk's aligned geometry and clip for stationary translations
 without shadows or surface effects. A fractional-scale test covers
 rounding short of the edge, crossing by one pixel and vacating it.
@@ -375,7 +375,7 @@ WHERE c.evidence='producer';
 ## Materials
 
 Both composers blur what lies beneath a [material](rendering-architecture.md#backdrop-materials)
-in the same steps, whose footprints come from [one place](../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift).
+in the same steps, whose footprints come from [one place](../../frameworks/rendering/Sources/RenderModel/Planning/DualKawase.swift).
 So does Graphite, which draws them for tests alone, as a control. Check each
 against the [reference](../../frameworks/rendering/Tests/Support/FramePlanningTestSupport/KawaseReference.swift),
 which works every step out over the whole output in double precision and
@@ -412,7 +412,7 @@ by as much as it widens a color's distance from its lightness.
   a standard deviation of 19.2 points, where the Gaussian had nine. Two levels
   have one of 9.4.
 
-One [constant](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
+One [constant](../../frameworks/rendering/Sources/RenderModel/Planning/FramePlan.swift),
 `ExecSpec.materialBlur`, sets that strength, and a `RenderTarget` can take
 another from one frame to the next. The planner and shaders take levels and
 offset as data, and a test that needs a certain strength names it, so
@@ -423,7 +423,7 @@ changing the constant changes nothing else. Measure the cost of
 
 A [clear blur](../frameworks/ui/bitmeadow-ui-graphics-contract.md#procedural-paint-and-backdrop-sampling)
 is the Gaussian of the sigma an application chose. The native renderers take
-it in [steps](../../frameworks/rendering/Sources/FramePlanning/GaussianBlur.swift):
+it in [steps](../../frameworks/rendering/Sources/RenderModel/Planning/GaussianBlur.swift):
 they halve the source until the sigma is at most four pixels, blur along rows
 and then columns, and enlarge the result with a cubic B-spline. Halving and
 enlarging spread the source by a known variance, which the two passes leave
@@ -1061,7 +1061,7 @@ black, invisible in the byte comparison.
 
 With backdrops and a copy, 239 retained scene pixels changed at step 3
 and 376 at step 9. A clear blur reads a halo around its output. Keep
-that halo in [scene repair](../../frameworks/rendering/Sources/FramePlanning/FrameDamage.swift)
+that halo in [scene repair](../../frameworks/rendering/Sources/RenderModel/Planning/FrameDamage.swift)
 so the filter sees the right input. Present the original edits, the
 outputs of all reached filters and cursor damage. A halo pixel that
 changed independently must still reach the display.
@@ -6038,7 +6038,7 @@ it is divided decides what that costs. In headless Chrome at 3840×2160:
 | Drawn into the canvas in regions, before | 2.8 | 100 |
 | In tiles of 1024 pixels | 7.9 | 200 |
 | In one image | 2.3 | 453 |
-| In [large tiles](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift), adopted | 4.0 | 296 |
+| In [large tiles](../../frameworks/rendering/Sources/RenderModel/Planning/PaintProduction.swift), adopted | 4.0 | 296 |
 
 Small tiles draw most of its long curves again in each one. For one image
 Graphite keeps four samples of color and depth at its full size.

@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // port — M44 mapping/concatenation, the local-composition matrix + clip rescale,
 // rounded-clip accumulation down the tree, and logical→target-physical

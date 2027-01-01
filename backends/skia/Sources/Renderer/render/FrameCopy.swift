@@ -8,8 +8,7 @@ package import NucleusRendering
 // Pixels reach mapped memory on a worker, never on the renderer's thread.
 
 internal import FrameExecution
-package import FramePlanning
-import RenderModel
+package import RenderModel
 
 #if canImport(Glibc)
 import Glibc

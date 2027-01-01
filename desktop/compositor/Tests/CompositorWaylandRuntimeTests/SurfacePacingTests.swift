@@ -1,4 +1,4 @@
-@testable import FramePlanning
+@testable import RenderModel
 import Renderer
 import Testing
 

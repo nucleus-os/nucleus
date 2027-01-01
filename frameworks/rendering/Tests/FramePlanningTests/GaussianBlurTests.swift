@@ -1,9 +1,7 @@
 import Foundation
 import FramePlanningTestSupport
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct GaussianBlurTests {
     private static let sigmas = [0.5, 1, 3, 4, 4.01, 6, 8, 8.01, 13, 20, 40, 64]

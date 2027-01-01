@@ -1,4 +1,4 @@
-package import FramePlanning
+package import RenderModel
 import TimeConversion
 
 package struct RenderFrameTimings: Sendable, Equatable {

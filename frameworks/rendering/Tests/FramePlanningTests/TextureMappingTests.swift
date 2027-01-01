@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 /// Which part of a client's buffer each part of the display shows. Every
 /// expected value is worked out by hand from the size of the buffer and of the

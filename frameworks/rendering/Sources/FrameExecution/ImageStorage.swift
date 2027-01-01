@@ -1,4 +1,4 @@
-internal import FramePlanning
+internal import RenderModel
 
 /// The device memory that one renderer's images take, and which of them give
 /// way when there is too little of it.

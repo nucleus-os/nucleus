@@ -1,10 +1,8 @@
-import RenderModel
+@testable import RenderModel
 import NucleusComposition
 import NucleusPresentation
 import NucleusWindowing
 import Testing
-
-@testable import FramePlanning
 
 /// Layers that follow their parent: the presentation walk resolves a layer's
 /// resizing from its parent's presented bounds at every frame, so a window

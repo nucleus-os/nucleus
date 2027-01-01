@@ -1,5 +1,4 @@
 /// Composition-plan rect (`composition_plan.Rect`): f32 target-physical space.
-package import RenderModel
 
 internal import struct NucleusGeometry.Rect
 

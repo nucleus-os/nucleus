@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // ops, counters, inline backdrop commands) and the pure plan-command lowering (textured quad native vs fill
 // sizing, source-rect basis, opaque coverage, rounded clip mask).

@@ -1,10 +1,9 @@
 @testable import FrameExecution
-@testable import FramePlanning
 import FramePlanningTestSupport
 import Metal
 import NucleusGraphics
 import QuartzCore
-import RenderModel
+@testable import RenderModel
 import Synchronization
 import Testing
 

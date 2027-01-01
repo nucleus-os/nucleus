@@ -1,4 +1,3 @@
-package import FramePlanning
 package import RenderModel
 
 /// Premultiplied colors, row by row, that are sampled as a GPU samples an

@@ -1,4 +1,3 @@
-package import FramePlanning
 package import RenderModel
 
 /// What one device context keeps from frame to frame, within one bound on

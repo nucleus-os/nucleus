@@ -1,6 +1,5 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import FrameExecution
-package import FramePlanning
 import NucleusGraphics
 package import NucleusRendering
 package import RenderModel

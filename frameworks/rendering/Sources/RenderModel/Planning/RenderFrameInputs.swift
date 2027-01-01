@@ -7,7 +7,6 @@
 
 /// Resolved appearance after `auto` → `light|dark` translation at lowering time.
 /// Mirrors `composition_plan.ResolvedAppearance`.
-internal import RenderModel
 
 enum ResolvedAppearance: UInt8 {
     case light

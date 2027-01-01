@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 /// The renderer half of the bounds-origin model: a layer's scroll offset shifts
 /// its children and nothing else.

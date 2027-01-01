@@ -1,5 +1,3 @@
-internal import RenderModel
-
 /// Hashes lowered operations, to tell whether an appearance draws what it
 /// drew before. The value never leaves the process or outlives its target's
 /// history.

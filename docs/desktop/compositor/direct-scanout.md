@@ -179,7 +179,7 @@ acquire. Presentation feedback follows the flip.
 
 A notification, panel or popup over a fullscreen client leaves the
 client's buffer on the primary plane. The
-[frame plan](../../../frameworks/rendering/Sources/FramePlanning/ClientCover.swift)
+[frame plan](../../../frameworks/rendering/Sources/RenderModel/Planning/ClientCover.swift)
 finds the rectangle around everything drawn above the client, shadows
 included. The renderer composes that rectangle, the client's own pixels
 under the rest, and the overlay plane shows it opaque in the same place.

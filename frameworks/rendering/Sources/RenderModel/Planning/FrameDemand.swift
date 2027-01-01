@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// The layers that could contribute to one target. Keep IDs alone so the
 /// display never holds publication credit or client resources for this test.
 package struct FrameDemand {

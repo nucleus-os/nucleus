@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // Presentation footprint — outward-rounded physical damage, shadow visual-outset
 // inflation, clip trimming, the plan-rect projection, and the stable model-rect

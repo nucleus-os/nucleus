@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // Snapshot inputs and the changes that reach each target.
 @Suite struct FrameInputsTests {

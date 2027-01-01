@@ -2,7 +2,6 @@ internal import DmaBufLayout
 import Drm
 import EncodedImageTestSupport
 import FrameExecution
-import FramePlanning
 import FramePlanningTestSupport
 import Gbm
 import Glibc

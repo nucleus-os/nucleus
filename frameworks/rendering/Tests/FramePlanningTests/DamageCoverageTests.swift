@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 /// Repairing what a frame's damage names shows what drawing all of it would.
 @MainActor

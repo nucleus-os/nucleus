@@ -1,8 +1,6 @@
 import FramePlanningTestSupport
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct DualKawaseTests {
     /// Colors with no pattern that a wrong pixel could repeat.

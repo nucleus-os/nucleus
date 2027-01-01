@@ -1,9 +1,8 @@
 import FrameExecution
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 
-@testable import FramePlanning
 @testable import Renderer
 
 /// What the control draws a composition's operations with.

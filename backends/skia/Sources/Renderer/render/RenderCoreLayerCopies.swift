@@ -4,7 +4,6 @@
 // at its output's scale whether or not any output shows them.
 
 internal import FrameExecution
-internal import FramePlanning
 package import RenderModel
 
 /// A copy of the layers under one root of a published scene.

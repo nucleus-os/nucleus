@@ -1,9 +1,8 @@
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import NucleusGraphics
 import Testing
 
-@testable import FramePlanning
 @testable import Renderer
 
 private enum PaintFixtureResources {

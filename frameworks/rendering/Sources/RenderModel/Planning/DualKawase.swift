@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// How a material spreads what lies beneath it: the source is halved a few
 /// times and brought back through the same sizes, and each step averages a few
 /// filtered samples around every pixel.

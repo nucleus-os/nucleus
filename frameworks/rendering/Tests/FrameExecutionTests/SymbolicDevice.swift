@@ -1,10 +1,9 @@
 import NucleusGraphics
 import NucleusRendering
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// A device that draws symbols in place of colors. A pixel's symbol follows
 /// from everything drawn into it that still shows, in order, so two pixels

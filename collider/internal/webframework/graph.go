@@ -34,7 +34,7 @@ func Resolve(declared framework.Declarations) Modules {
 		framework.Module{Name: "GPUWebGPU", Path: "backends/webgpu/Sources/GPUWebGPU", Imports: framework.Imports("GPUCore"),
 			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}, Experimental: []string{"Lifetimes"}},
 		framework.Module{Name: "CompositionWebGPU", Path: "backends/webgpu/Sources/CompositionWebGPU",
-			Imports:  framework.Imports("FrameExecution", "FramePlanning", "NucleusGraphics", "RenderModel"),
+			Imports:  framework.Imports("FrameExecution", "NucleusGraphics", "RenderModel"),
 			Upcoming: []string{"InternalImportsByDefault", "ExistentialAny", "MemberImportVisibility"}},
 		framework.Module{Name: "WebImages", Path: "platforms/web/Sources/WebImages", Imports: framework.Imports("NucleusUI"),
 			Upcoming: []string{"InternalImportsByDefault"}},

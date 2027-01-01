@@ -1,9 +1,7 @@
-import RenderModel
+@testable import RenderModel
 import NucleusPresentation
 import NucleusWindowing
 import Testing
-
-@testable import FramePlanning
 
 /// A frame samples only the client surfaces that reach its output, so a
 /// window wholly on one output never reads as presented by another.

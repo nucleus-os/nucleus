@@ -1,6 +1,5 @@
-package import FramePlanning
 internal import NucleusGraphics
-internal import RenderModel
+package import RenderModel
 
 /// One image per device that keeps the stationary stack beneath what changes,
 /// so that a repair draws only what moved. It is optional: no frame needs it,

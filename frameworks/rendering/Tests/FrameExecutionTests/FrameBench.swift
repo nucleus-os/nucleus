@@ -1,10 +1,9 @@
 import NucleusGraphics
 import NucleusRendering
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// The shared owners driven as a device's renderer drives them, without a
 /// device: a scene, the outputs that show it, and compositions whose images

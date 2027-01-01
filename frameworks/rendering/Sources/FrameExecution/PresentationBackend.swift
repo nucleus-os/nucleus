@@ -1,4 +1,4 @@
-package import FramePlanning
+package import RenderModel
 package import NucleusGraphics
 // The presentation-backend boundary: the render core is platform-agnostic and
 // trades in these types; the concrete backend (Linux DRM/KMS scanout, a Vulkan

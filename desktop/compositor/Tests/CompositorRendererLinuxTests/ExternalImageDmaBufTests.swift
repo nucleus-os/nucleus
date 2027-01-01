@@ -1,13 +1,12 @@
 internal import DmaBufLayout
 import FrameExecution
-@testable import FramePlanning
 import Drm
 import Glibc
 import NucleusGraphics
 internal import NucleusRendering
 import NucleusDmaBuf
 import PaintingVulkan
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import WindowClientRender
 import Testing

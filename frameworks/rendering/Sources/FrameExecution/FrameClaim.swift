@@ -1,7 +1,6 @@
-package import FramePlanning
 internal import NucleusGraphics
 internal import NucleusRendering
-internal import RenderModel
+package import RenderModel
 
 /// One output's next frame while it is prepared: everything its preparation
 /// reads, and the output's hold on the frame. `draft` asks nothing of the

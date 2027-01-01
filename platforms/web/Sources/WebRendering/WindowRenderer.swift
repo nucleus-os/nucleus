@@ -1,6 +1,5 @@
 import CompositionWebGPU
 internal import FrameExecution
-internal import FramePlanning
 import Layers
 internal import NucleusGraphics
 import NucleusRendering

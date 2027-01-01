@@ -1,8 +1,6 @@
 import FramePlanningTestSupport
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct BackdropRepairTests {
     private static let output = RegionRect(x: 0, y: 0, width: 72, height: 56)

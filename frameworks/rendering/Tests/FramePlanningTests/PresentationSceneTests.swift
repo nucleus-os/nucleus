@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // per-layer geometry (world matrix / clip / visible rect / combined opacity),
 // remote-host inline resolution + damage fact, the damage-fact lowering family,

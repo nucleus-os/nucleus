@@ -1,7 +1,6 @@
 #if os(Linux) || os(Android) || os(Windows)
 package import CompositionVulkan
 package import FrameExecution
-package import FramePlanning
 package import NucleusGraphics
 package import RenderModel
 package import Renderer

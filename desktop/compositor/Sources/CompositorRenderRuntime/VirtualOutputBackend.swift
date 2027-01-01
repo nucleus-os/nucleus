@@ -1,6 +1,5 @@
 package import NucleusGraphics
 package import CompositorDisplayPlanning
-internal import FramePlanning
 import Glibc
 internal import NucleusPresentation
 package import NucleusRendering

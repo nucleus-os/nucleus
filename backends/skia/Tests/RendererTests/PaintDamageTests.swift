@@ -1,6 +1,5 @@
 import FrameExecution
-@testable import FramePlanning
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import Testing
 

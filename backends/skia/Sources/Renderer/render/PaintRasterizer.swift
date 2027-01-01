@@ -10,7 +10,7 @@
 
 import SkiaGraphiteBridge
 internal import NucleusGraphics
-internal import FramePlanning
+internal import RenderModel
 
 /// Safe facade over the Skia C++ paint bridge. Every pointer is borrowed only
 /// for its enclosing buffer closure and all C++ values remain render-thread

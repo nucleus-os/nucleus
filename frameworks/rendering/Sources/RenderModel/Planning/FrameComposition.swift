@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// The passes that bring one output's retained composition up to a frame: the
 /// operations its missing pixels need, the content those draw, and what each
 /// backdrop reads.

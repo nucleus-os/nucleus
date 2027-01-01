@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// A frame that one client's opaque surface fills, pixel for pixel, with what
 /// lies above it. A display can show the client's buffer by itself and the
 /// finished picture of `area` over it.

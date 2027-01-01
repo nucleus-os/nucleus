@@ -126,7 +126,7 @@ var boundaries = []struct{ from, to string }{
 	{"NucleusWindowClientHost", "TextBackend"},
 	{"MacHost", "RendererMetal"},
 	{"AndroidCore", "VulkanC"},
-	{"FramePlanning", "FrameExecution"},
+	{"RenderModel", "FrameExecution"},
 	{"FrameExecution", "Renderer"},
 	{"FrameExecution", "SkiaGraphiteBridge"},
 	{"NucleusFoundation", "Renderer"},

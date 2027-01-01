@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// An output's ordering, without a scene lease, device state or resource
 /// contents. Each accepted version shares command pages and placement
 /// indices with its predecessor. No version holds a previous plan alive.

@@ -7,7 +7,7 @@
 // presentation tick across every surface.
 
 internal import CompositorDisplayPlanning
-internal import FramePlanning
+internal import RenderModel
 internal import CompositorServer
 import CompositorServerTypes
 internal import CompositorWindowManager

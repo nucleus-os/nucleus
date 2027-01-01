@@ -1,10 +1,9 @@
 import FramePlanningTestSupport
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// Graphite and the native composer each take a material through its steps and
 /// give it its look, as a scalar reference does.

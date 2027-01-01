@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @MainActor
 @Suite struct CompiledSceneTests {

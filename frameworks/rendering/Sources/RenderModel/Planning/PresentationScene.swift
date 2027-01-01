@@ -1,8 +1,6 @@
 // The per-layer geometric lowering between the retained tree and the plan's
 // operations: world matrix, clip, visible rect and combined opacity.
 
-internal import RenderModel
-
 internal import struct NucleusGeometry.Rect
 // MARK: - Per-layer geometric lowering
 

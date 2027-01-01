@@ -1,9 +1,8 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// What a prepared frame says of its target before any renderer sees it: how
 /// much of an image it repairs, and whether anything shows through it.

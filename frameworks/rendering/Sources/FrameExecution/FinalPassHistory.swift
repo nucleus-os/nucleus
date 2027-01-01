@@ -1,4 +1,3 @@
-import FramePlanning
 package import RenderModel
 
 /// What each image of an output's pool lacks of its composition, as a bounded

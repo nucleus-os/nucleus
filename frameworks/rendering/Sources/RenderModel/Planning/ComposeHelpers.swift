@@ -3,8 +3,6 @@
 // local-composition matrix (position, anchor, and transform around a pivot)
 // and the model→effective bounds clip/backdrop rescale.
 
-internal import RenderModel
-
 enum ComposeHelpers {
     /// Fit a clip authored against a layer's model bounds to its presented
     /// bounds. The rect follows the bounds; the corner radii stay in points, as

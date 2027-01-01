@@ -1,10 +1,9 @@
-@testable import FramePlanning
 import CompositorServer
 import CompositorServerTypes
 import CompositorWindowScene
 import Glibc
 import Layers
-import RenderModel
+@testable import RenderModel
 import Renderer
 import Testing
 import WaylandProtocolTypes

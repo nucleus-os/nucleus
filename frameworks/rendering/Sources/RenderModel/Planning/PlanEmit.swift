@@ -5,7 +5,6 @@
 // The live emit walker calls these geometry helpers directly.
 
 /// Where a layer's texture content comes from. Mirrors `TextureContentKind`.
-internal import RenderModel
 
 internal import struct NucleusGeometry.Rect
 internal import NucleusGraphics

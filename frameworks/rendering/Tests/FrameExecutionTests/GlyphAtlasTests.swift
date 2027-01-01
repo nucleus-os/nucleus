@@ -1,9 +1,8 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 private extension GlyphAtlas {
     func resolve(

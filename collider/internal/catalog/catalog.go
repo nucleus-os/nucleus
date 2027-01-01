@@ -330,7 +330,7 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		{"geometry", "NucleusGeometry"},
 		{"time", "TimeConversion"},
 		{"paint", "NucleusGraphics"},
-		{"frame", "FramePlanning"},
+		{"frame", "RenderModel"},
 		{"app", "NucleusApp"},
 		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},

@@ -8,7 +8,6 @@
 // the compositor's main actor (the loop drives them on that thread) and crosses only Sendable values.
 
 package import CompositorDisplayPlanning
-package import FramePlanning
 import Glibc
 package import CompositorServer
 package import CompositorServerTypes

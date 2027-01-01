@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 /// Where layers at rest lie on a fractional output's pixels.
 @Suite struct PixelAlignmentTests {

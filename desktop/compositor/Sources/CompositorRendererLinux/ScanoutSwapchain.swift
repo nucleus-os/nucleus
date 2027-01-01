@@ -2,7 +2,7 @@ import DrmC
 import Glibc
 import CompositorDrmC
 internal import FrameExecution
-internal import FramePlanning
+internal import RenderModel
 internal import NucleusGraphics
 internal import NucleusRendering
 internal import RendererVulkan

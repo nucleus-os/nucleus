@@ -1,5 +1,4 @@
 #if canImport(Metal)
-import FramePlanning
 import FramePlanningTestSupport
 import Metal
 import NucleusGraphics

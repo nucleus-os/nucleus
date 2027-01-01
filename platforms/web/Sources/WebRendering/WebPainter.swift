@@ -1,6 +1,5 @@
 import CompositionWebGPU
 internal import FrameExecution
-internal import FramePlanning
 internal import NucleusGraphics
 internal import RenderModel
 import SkiaGraphiteBridge

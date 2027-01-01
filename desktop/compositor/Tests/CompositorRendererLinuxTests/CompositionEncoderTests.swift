@@ -1,13 +1,11 @@
 import CompositionVulkan
 import FrameExecution
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import Testing
 import Vulkan
 import VulkanC
-
-@testable import FramePlanning
 
 /// The native composer shows what Graphite does, and what each pixel of a
 /// frame comes out as depends on nothing but the plan.

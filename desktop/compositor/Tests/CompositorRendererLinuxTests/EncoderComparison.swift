@@ -1,14 +1,13 @@
 import CompositionVulkan
 import FrameExecution
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import RendererVulkan
 import SkiaGraphiteBridge
 import Testing
 import Vulkan
 import VulkanC
 
-@testable import FramePlanning
 @testable import Renderer
 
 /// Draws the same plans with Graphite and with the native composer, from the

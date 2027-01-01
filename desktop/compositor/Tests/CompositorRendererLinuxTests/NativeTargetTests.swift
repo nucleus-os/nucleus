@@ -4,7 +4,7 @@ import Gbm
 import Glibc
 import NucleusGraphics
 internal import NucleusRendering
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import Testing
 import Vulkan
@@ -12,7 +12,6 @@ import VulkanC
 
 @testable import CompositionVulkan
 @testable import FrameExecution
-@testable import FramePlanning
 @testable import RendererVulkan
 
 /// Frames the native renderer draws with buffers that others hold in between:

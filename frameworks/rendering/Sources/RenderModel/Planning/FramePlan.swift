@@ -10,7 +10,6 @@
 /// Opaque renderer texture handle. Mirrors `composition_plan.PlanTextureHandle`
 /// (`enum(u64)`, `invalid = 0`).
 package import NucleusGraphics
-package import RenderModel
 
 package struct PlanTextureHandle: Equatable, Hashable, Sendable {
     package var raw: UInt64 = 0

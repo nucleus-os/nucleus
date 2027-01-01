@@ -279,7 +279,7 @@ final class RouterWindowDriver {
         }
     }
 
-    private func intersects(_ rect: WindowRect, _ output: LogicalRect) -> Bool {
+    private func intersects(_ rect: WindowRect, _ output: CompositorServer.LogicalRect) -> Bool {
         rect.x < output.x + output.width && rect.x + rect.width > output.x
             && rect.y < output.y + output.height && rect.y + rect.height > output.y
     }
@@ -611,7 +611,7 @@ final class RouterWindowDriver {
         guard outputID != 0, let output = layout.display(id: outputID) else { return false }
         let r = output.logicalRect
         let zones = wm.layerShellPolicy.recalcZones(outputID: outputID) ?? LayerExclusiveZones()
-        let usable = LogicalRect(
+        let usable = CompositorServer.LogicalRect(
             x: r.x + Double(zones.left),
             y: r.y + Double(zones.top),
             width: max(1, r.width - Double(zones.left) - Double(zones.right)),

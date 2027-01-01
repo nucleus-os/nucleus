@@ -951,8 +951,10 @@ and a build that combines the two modules.
 
 #### Rendering module experiments
 
-**December 31, 2026.** Keep the SDK module boundaries. The most promising
-lead is how planning uses the generic layer index.
+**December 31, 2026.** These workloads kept the SDK module boundaries.
+The most promising lead was how planning uses the generic layer index.
+The [resize trace](#model-and-planning-in-one-module) then combined model
+and planning. `FramePlanning` below names the planner's former module.
 
 **Scope.** At `a9145be6e`, Collider declared 290 first-party modules,
 including 142 Swift libraries. Of the 119 libraries outside validation,
@@ -1074,11 +1076,72 @@ These include symbols. The latter also exposed planning's `LogicalRect`
 to a model client. Two references in `RouterWindowDriver.swift` needed
 explicit `CompositorServer.LogicalRect` qualification.
 
-**Decision.** Keep the compiler settings and module graph. Measure
-`LayerIndex` mutation and the surrounding work in `CompiledScene.update`
-and `RetainedPlan` separately. Compare a focused change against both
-the local index and the unchanged build before exposing storage or
-moving ownership.
+**Decision.** Keep the compiler settings. Edits and scrolling alone did
+not justify changing the module graph. Measure `LayerIndex` mutation and
+the surrounding work in `CompiledScene.update` and `RetainedPlan`
+separately. Compare a focused change against both the local index and
+the unchanged build before exposing storage.
+
+#### Model and planning in one module
+
+`RenderModel` holds the planner, under `Planning/`. A resize trace showed
+what the former boundary cost when every layer moves.
+
+**Why resize differs.** The workloads above change a few records a step.
+A resize compiles and plans all 1,920 layers, so each lookup in the
+model's generic tables runs once per layer. A planner compiled without
+those bodies calls `LayerIndex.Page.lookup` and `LayerTable.withGeometry`
+unspecialized and builds their generic metadata at run time.
+
+**Method.** January 1, 2027 UTC, at `913aa4a57`. Run
+[`resizeRender`](../frameworks/ui/native-layout-qualification.md#resize-render-cost-profile)
+on Linux under Callgrind as that record describes. Compare two builds
+with test access. Deployed shares bodies across modules. The second is a
+temporary local configuration that emulates the SDK's policy on Linux:
+the deployed settings, with `-disable-cmo` in place of
+`-cross-module-optimization` for each non-public library under
+`frameworks/` and `backends/`. Count instructions inside the render call
+over 80 steps. Exclude the NVIDIA driver's completion poll, which spins
+only under Valgrind.
+
+| Million instructions per step | Following target | Fixed target | Run |
+| --- | ---: | ---: | --- |
+| Deployed, separate modules | 55.16 | 79.22 | `20270101T043622.369Z-3742207418` |
+| Deployed, combined | 54.58 | 78.59 | `20270101T044737.150Z-1826257055` |
+| No shared bodies, separate modules | 74.66 | 99.08 | `20270101T043419.064Z-3596047526` |
+| No shared bodies, combined | 54.61 | 78.59 | `20270101T044625.590Z-2241102769` |
+
+Without shared bodies the boundary cost 37% more render instructions
+with a following target and 26% more with a fixed one. Combining the
+modules removed all of it. The deployed build changed by 1%.
+
+| No shared bodies, following target | Separate | Combined |
+| --- | ---: | ---: |
+| Scene compilation | 17.77 | 5.17 |
+| Planning | 27.57 | 20.98 |
+| Damage and repair | 9.56 | 8.75 |
+| Run-time generic metadata, whole step | 13.67 | 2.39 |
+| Unspecialized generic code, whole step | 1.96 | 0.51 |
+
+**Limits.** The Linux configuration emulates the SDK's sharing mode. It
+keeps Linux's static runtime and cross-module optimization everywhere
+else. The Mac SDK build is unmeasured on this trace. Its evidence is the
+table above: scroll instructions fell 5–6% on both Macs and the six
+scenes 2.5–3.3% on Studio.
+
+**Cost.** The module compiles 51 files as one unit, so an edit to the
+planner or the model recompiles both, as the build cost above measured.
+The model's Linux closure grows from five modules to eight with
+`NucleusGeometry`, `NucleusPresentation` and `NucleusWindowing`.
+`FrameExecution` stays separate. It brings Tracy, outside the model
+domain, and its calls into the model accounted for 1.1 of the 19.5
+million instructions.
+
+**Repeat.** Add the flag change above to a copy of the deployed test
+configuration in `compilation` and give it a lane. Run both lanes with
+`--filter gpuDRM_resizeRender`, then count each lane's test program
+under Callgrind. Repeat after a toolchain change, and before separating
+a generic container from the code that walks it.
 
 ### Swift frontend comparison
 

@@ -885,13 +885,15 @@ Use an offscreen target to exercise device work without a window.
 
 ### Portable frame and native execution
 
-The Linux graph for `FramePlanning` contains eight modules.
+The Linux graph for `RenderModel`, which holds the planner, contains
+eight modules.
 The [frame fixture](../../integration-tests/wasm-frame/main.swift)
 also links rendering and text metrics. Its [Chromium record](../platforms/web/web-platform-qualification.md#portable-frame-preparation)
 checks the exact import surface and the return to Swift after submission.
 The [independence tests](../../collider/internal/catalog/independence_test.go)
-require changes to the walk to reach both planners and the browser
-comparison while preserving the render model and the paint control.
+require changes to the walk to reach the model's portable and native
+builds and the browser comparison while preserving composition and the
+paint control.
 A text metrics change reaches the frame comparison. Text service and
 DMA-BUF edits leave it reusable. The Linux layout and import files stay out
 of the Android source package and its build key.
@@ -947,7 +949,8 @@ Every frame produced 56 operations, 56 appearances, 16 references and
 16 sampled surfaces. The median rose 8.73 µs from Phase 1, within the
 preceding cut's spread. The walk and its recursive emission still
 compile together. `FrameDriver` in `Renderer` now calls the walk
-in `FramePlanning` and supplies a clock for telemetry. Both
+in `FramePlanning`, since merged into `RenderModel`, and supplies a
+clock for telemetry. Both
 libraries use `-O`, `-wmo` and library evolution with no explicit
 cross-module optimization flag. The probe omits optional telemetry.
 Retain the cost check when changing the walk. Array capacity measures

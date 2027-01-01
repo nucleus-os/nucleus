@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // emission — a backdrop ExecSpec, the resolved content TextureQuads (with
 // rounded-clip mask + opacity + the foreground-vibrancy reference to the ancestor

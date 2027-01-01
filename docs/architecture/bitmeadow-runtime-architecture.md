@@ -713,7 +713,7 @@ New content alone repairs the pixels that show it and leaves the layer's
 shadow as it is.
 
 Each native frame driver and browser window renderer owns one disposable
-[compiled scene](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift).
+[compiled scene](../../frameworks/rendering/Sources/RenderModel/Planning/CompiledScene.swift).
 Its index maps layer identities to local geometry, scroll offsets, effect
 groups and the local portions of damage signatures. It retains scaled
 clips separately and shares ordered child ranges with the latest revision.
@@ -807,9 +807,9 @@ a page is redrawn whole.
 The [paired captures](../graphics/native-render-qualification.md#paired-painting-and-repair)
 check the resulting copies and pixels.
 
-The [frame planner](../../frameworks/rendering/Sources/FramePlanning/PresentationWalk.swift)
+The [frame planner](../../frameworks/rendering/Sources/RenderModel/Planning/PresentationWalk.swift)
 walks the retained revision for one target. It keeps ordered appearances
-separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift)
+separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/RenderModel/Planning/PaintProduction.swift)
 binds local commands and their image dependencies to a revision, damage
 and scaled extent. A tinted image samples coverage. Destination blends
 read the earlier paint in that local image. Backdrop operations sample
@@ -1206,7 +1206,7 @@ Apply a delta only to its named base. For a skipped base compare detached
 pages in both directions, including removals. Shared pages end the search.
 The compiler holds one complete revision and no queue of old indices.
 The owner tracks active animations and modified records as it writes.
-For multiple outputs, the [demand index](../../frameworks/rendering/Sources/FramePlanning/FrameDemand.swift)
+For multiple outputs, the [demand index](../../frameworks/rendering/Sources/RenderModel/Planning/FrameDemand.swift)
 retains layer IDs and host relationships per target. Before publication
 drains the changes, compare the affected branches with their former
 coverage. Include shadows and reachable motion. Rebuild for a changed
@@ -1268,12 +1268,12 @@ it, and a refusal returns it beside what changed since. An answer names the
 binding generation. Detach drops that history. Producer completions wait
 for every remaining binding.
 
-The [ordered plan](../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+The [ordered plan](../../frameworks/rendering/Sources/RenderModel/Planning/RetainedPlan.swift)
 uses the walk's layer positions for both drawing and repair when each
 layer appears once. A clipped layer keeps an empty slot. Repeated layers
 require separate appearances, so the ordinary walk keeps their individual
 drawing keys. Repair and encoding read the same command geometry.
-The [frame's resource summary](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
+The [frame's resource summary](../../frameworks/rendering/Sources/RenderModel/Planning/FramePlan.swift)
 keeps partial paint history by layer. Two layers showing the same paint
 may have reached it from different earlier images. A repair uses the
 history of the first layer it draws for that paint. Each new frame
@@ -1379,14 +1379,14 @@ as `limitExceeded`. Those that wait hold at most half of the queue's
 generations and half of its bytes, so others still decode. The rest give
 up their pixels and are decoded again once the waiting ones are uploaded.
 
-The [composition planner](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+The [composition planner](../../frameworks/rendering/Sources/RenderModel/Planning/FrameComposition.swift)
 walks from the repair back through the scene. A backdrop restores the
 need for everything it samples. An opaque operation ends that need only
 on whole pixels inside its coverage. A rounded client, background or
 painting can hide content through its interior while the curved edges still
 need that content. A painting hides what lies beneath it when one opaque
 color reaches all of the pixels the painting is
-[placed over](../../frameworks/rendering/Sources/FramePlanning/PaintProduction.swift).
+[placed over](../../frameworks/rendering/Sources/RenderModel/Planning/PaintProduction.swift).
 An XRGB shared-memory image provides opaque pixels by its import format.
 Recheck every attachment and require full effective opacity.
 
@@ -1400,10 +1400,10 @@ draws every planned pixel, so nothing later makes up for one that could
 have been left out. A large shadow's band and its
 flat middle are separate pieces, and the middle is marked as one color.
 Each piece keeps its operation's whole
-[source mapping](../../frameworks/rendering/Sources/FramePlanning/SourceMapping.swift).
+[source mapping](../../frameworks/rendering/Sources/RenderModel/Planning/SourceMapping.swift).
 A mapping with no source rectangle shows all of the image. One whose
 rectangle is empty shows nothing. A backdrop's pixel reads and writes come from one
-[dependency record](../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift),
+[dependency record](../../frameworks/rendering/Sources/RenderModel/Planning/FramePlan.swift),
 which culling, damage, direct scanout, composition and the filter's own
 steps share. Initialize the repair with a clear unless its first
 draw is a solid fill or style background that covers the entire repair
@@ -1414,7 +1414,7 @@ How much a rounded mask covers of a pixel follows from the mask and the
 pixel [alone](../graphics/rendering-architecture.md#pixel-contract), so no
 repair, cover or content edge changes a
 [corner](../../desktop/compositor/Tests/CompositorRendererLinuxTests/RoundedMaskPixelTests.swift).
-The [lowering](../../frameworks/rendering/Sources/FramePlanning/PlanEmit.swift)
+The [lowering](../../frameworks/rendering/Sources/RenderModel/Planning/PlanEmit.swift)
 clears float error from two places: the mask of a layer at rest, and the
 edges of a client's source rectangle where its content is not cut. Such an
 edge is exactly the buffer's. Judge whether the two edges meet in display
@@ -1514,7 +1514,7 @@ nothing back and pay for the redraws. The images a renderer reports in
 `image_evictions`, `image_refusals` and `image_shortages` show what the
 ledger decided.
 
-The [frame graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+The [frame graph](../../frameworks/rendering/Sources/RenderModel/Planning/FrameGraph.swift)
 orders every pass of one recording: the group image, the scene and its
 filters, then the pointer, the conversion, the display's image and copies.
 Each write makes the image's next version, which keeps the last one's
@@ -2531,7 +2531,7 @@ The compositor's contracts to clients:
 uses scene visibility, window overlap, lock state and fullscreen
 occlusion. [Submission](../../desktop/compositor/Sources/CompositorWaylandRuntime/WlCompositor.swift)
 includes the shown roots' descendants for callbacks. It freezes each
-commit and attachment with its [views](../../frameworks/rendering/Sources/FramePlanning/FrameSampling.swift)
+commit and attachment with its [views](../../frameworks/rendering/Sources/RenderModel/Planning/FrameSampling.swift)
 on the accepted path. The source and destination describe each mapping.
 Visible regions exclude proven opaque coverage in output pixels.
 Backdrop inputs can survive even with no directly visible pixels.

@@ -40,8 +40,11 @@ displays, captures or refreshes. One output can combine many clients.
 | Device implementation | Allocations, imports, barriers, encoding, queue and completion primitives | Submitted images, fences, use records and completion evidence |
 | Presentation adapter | Surface generation, host credit, acquire and present, feedback | Outcomes for the precise work accepted |
 
-Keep portable orchestration under `frameworks/rendering`. FramePlanning
-owns device-free decisions. FrameExecution owns admission, output
+Keep portable orchestration under `frameworks/rendering`. RenderModel
+owns the retained model and the device-free decisions planned from it.
+They compile as one module, so the compiler
+[specializes planning](../collider/collider-build-qualification.md#model-and-planning-in-one-module)
+over the model's generic tables. FrameExecution owns admission, output
 history, retained groups, image storage and completion accounting,
 generic over the images a device makes. Neither names a backend's
 handles. Keep painting, shaping, rasterization and their bridges in Skia.
@@ -133,7 +136,7 @@ Refusal never promotes the proposed version. Losing image contents
 forces full repair even when the drawing order can be reused.
 
 For an application tree with one placement per layer and no occluded draws,
-[the planner](../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+[the planner](../../frameworks/rendering/Sources/RenderModel/Planning/RetainedPlan.swift)
 indexes appearances in traversal order. Match publisher, revision or
 direct predecessor, topology, output transform, entry roots and lock
 generation. Recompute affected branches through their actual ancestors,
@@ -161,7 +164,7 @@ and writes it at the retained position. A previous plan keeps its own
 pages. Compare positions only across an exact predecessor. Across
 unrelated plans match appearances by layer ID and occurrence.
 
-[Command pages](../../frameworks/rendering/Sources/FramePlanning/PlanOperations.swift)
+[Command pages](../../frameworks/rendering/Sources/RenderModel/Planning/PlanOperations.swift)
 group sixteen appearances per leaf. Retained texture commands name their
 layer. Each plan shares the publication's immutable binding index and
 resolves a painting when a command reaches the repair or an explicit
@@ -181,7 +184,7 @@ new or old area and move the affected filter indices. Rebuild if a
 window-relative filter boundary or occlusion would need a new decision.
 
 Each retained layer occurs once and draws at most one painting. The
-[compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+[compiler](../../frameworks/rendering/Sources/RenderModel/Planning/CompiledScene.swift)
 keeps the scene's use count beside each immutable registration. Count
 placements even for a missing registration. The scene table can supply
 an output only when all registrations are present and the registry
@@ -226,7 +229,7 @@ The forward walk reuses the same description for direct drawing, image
 dependencies and glyph eligibility. It combines the extents of repeated
 uses. When the composition consists of one draw with no imports or
 images, its ordered painting requests already identify every texture
-read by that pass. The [graph](../../frameworks/rendering/Sources/FramePlanning/FrameGraph.swift)
+read by that pass. The [graph](../../frameworks/rendering/Sources/RenderModel/Planning/FrameGraph.swift)
 uses those requests directly. For other compositions determine the
 reads of each pass from its own pieces so the last reader stays exact.
 Flat command streams already address bound commands directly.
@@ -257,7 +260,7 @@ animation sample edits on either side. A complete initial publication
 can supply registrations without a predecessor. Charge the sequence to
 its revision and return it with the root. A description alone cannot
 keep a registry entry live.
-The [compiler](../../frameworks/rendering/Sources/FramePlanning/CompiledScene.swift)
+The [compiler](../../frameworks/rendering/Sources/RenderModel/Planning/CompiledScene.swift)
 counts active uses. It consults the registry for names missing from the
 matching delta, as after a skipped publication. Only images can change
 their source under the same name, so only they need a reverse index of
@@ -334,7 +337,7 @@ borrows the recorded paragraph synchronously and copies one positioned
 run of up to 64 glyphs. Placement follows the original shaped positions.
 Each page keeps placements for up to 4,096 combinations of immutable
 paint, layout, scale and pixel extent. It retains neither text nor fonts.
-The [composition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+The [composition](../../frameworks/rendering/Sources/RenderModel/Planning/FrameComposition.swift)
 uses the same lookup to select direct drawing, list image dependencies
 and identify a single plain text command. For ordinary stretched paintings
 where visible uses have different

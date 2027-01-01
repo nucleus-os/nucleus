@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct FrameCompositionTests {
     private static let output = RegionRect(x: 0, y: 0, width: 100, height: 100)

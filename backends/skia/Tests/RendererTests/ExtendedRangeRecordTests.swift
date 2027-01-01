@@ -6,11 +6,10 @@ import Darwin
 import NucleusGraphics
 internal import NucleusRendering
 import EncodedImageTestSupport
-import RenderModel
+@testable import RenderModel
 import SkiaGraphiteBridge
 import Testing
 
-@testable import FramePlanning
 @testable import Renderer
 
 /// A frame records whether it draws a color beyond sRGB, which is what lets a

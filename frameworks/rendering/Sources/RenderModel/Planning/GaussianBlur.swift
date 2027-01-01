@@ -1,5 +1,3 @@
-package import RenderModel
-
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Android)

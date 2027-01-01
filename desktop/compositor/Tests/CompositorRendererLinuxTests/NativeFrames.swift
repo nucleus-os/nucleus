@@ -1,7 +1,7 @@
 import NucleusGraphics
 internal import NucleusRendering
 import PaintingVulkan
-import RenderModel
+@testable import RenderModel
 import RendererVulkan
 import SkiaGraphiteBridge
 import Testing
@@ -10,7 +10,6 @@ import VulkanC
 
 @testable import CompositionVulkan
 @testable import FrameExecution
-@testable import FramePlanning
 @testable import Renderer
 
 extension Composer.Work {

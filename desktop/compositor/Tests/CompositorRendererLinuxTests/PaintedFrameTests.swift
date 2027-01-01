@@ -1,7 +1,7 @@
 import NucleusGraphics
 internal import NucleusRendering
 import NucleusTypography
-import RenderModel
+@testable import RenderModel
 import Renderer
 import RendererVulkan
 import SkiaGraphiteBridge
@@ -11,7 +11,6 @@ import Vulkan
 
 @testable import CompositionVulkan
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// Text, curves and pictures that Graphite draws for a native frame show in
 /// that very frame, as they do when each painting is drawn whole and by itself:

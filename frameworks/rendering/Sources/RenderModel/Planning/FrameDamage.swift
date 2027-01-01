@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// A rectangle of an output's pixels.
 package struct FrameCopyRegion: Sendable, Equatable {
     package var x: Int32

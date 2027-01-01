@@ -1,9 +1,8 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
 
 @testable import FrameExecution
-@testable import FramePlanning
 
 /// Which images paintings are drawn into, what of an older one still holds,
 /// and when each goes. The images here hold, for each pixel, the revision that

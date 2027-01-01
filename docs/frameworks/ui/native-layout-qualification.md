@@ -1386,7 +1386,9 @@ index and the paintings are `RenderModel`'s. The compiler does not give
 `FramePlanning` the
 [body of a `package` function](../../collider/collider-build-qualification.md#bodies-that-name-a-resilient-type),
 and `@inlinable` changes nothing. `FramePaints` now lives beside the index,
-where the compiler specializes it. Two runs with only the annotation
+where the compiler specializes it. Planning as a whole
+[joined the model](../../collider/collider-build-qualification.md#model-and-planning-in-one-module)
+later for the same reason. Two runs with only the annotation
 (`20261230T025752.634Z-1433571398` and `20261230T025904.448Z-1871706370`)
 behave as the code before them, so they count as Before here. After are
 `20261230T030225.252Z-2478837284` and `20261230T030336.228Z-233103562`.
@@ -1409,7 +1411,7 @@ own type, so they cannot move beside each other as `FramePaints` did.
 (`20261230T000404.744Z-3075732823`) 53% of the damage and repair walk went
 to finding where a changed rectangle shows in a blur. Each rectangle
 searched the whole width and height of every blur level. The
-[blur](../../../frameworks/rendering/Sources/FramePlanning/DualKawase.swift)
+[blur](../../../frameworks/rendering/Sources/RenderModel/Planning/DualKawase.swift)
 now solves for each edge and corrects it with the same sampling test. Both
 gave the same rectangle in 400,000 random cases. Sixteen rows took 2.6 µs
 instead of 32 on Linux. Compare the repeat above with
@@ -3790,8 +3792,8 @@ scene. Runs were Studio `20261231T220904.106Z-2110165030`, Air
 `20261231T220859.771Z-1438484783`.
 
 **A single culled draw.** Adding 960 painted views outside the output
-caused 250 rebuilds on each host. [Culling](../../../frameworks/rendering/Sources/FramePlanning/FramePlan.swift)
-removed their draws. [Plan retention](../../../frameworks/rendering/Sources/FramePlanning/RetainedPlan.swift)
+caused 250 rebuilds on each host. [Culling](../../../frameworks/rendering/Sources/RenderModel/Planning/FramePlan.swift)
+removed their draws. [Plan retention](../../../frameworks/rendering/Sources/RenderModel/Planning/RetainedPlan.swift)
 at the time required the surviving operation count to equal the number
 lowered. See the [subsequent correction](#retaining-plans-across-output-edges).
 Isolate this on each Mac with the smaller UI payload. Place one static

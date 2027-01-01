@@ -1,7 +1,5 @@
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 // RenderTarget assembly: field passthrough, the f32 scale narrowing, and the
 // ceil/clamp full-output usable area across integer, fractional, and degenerate

@@ -1,5 +1,3 @@
-package import RenderModel
-
 /// One of the backdrops an output shows, from frame to frame.
 package struct BackdropID: Hashable, Sendable {
     package let layer: LayerAppearance

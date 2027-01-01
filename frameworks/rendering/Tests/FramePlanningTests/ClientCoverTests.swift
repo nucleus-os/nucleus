@@ -1,8 +1,6 @@
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
-
-@testable import FramePlanning
 
 @Suite struct ClientCoverTests {
     private static let whole = PlanRect(x: 0, y: 0, w: 100, h: 100)

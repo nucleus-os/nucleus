@@ -3,7 +3,6 @@ package import DmaBufLayout
 import Drm
 import Glibc
 package import FrameExecution
-package import FramePlanning
 package import NucleusGraphics
 package import NucleusRendering
 package import RenderModel

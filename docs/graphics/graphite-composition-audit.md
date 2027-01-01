@@ -21,7 +21,7 @@ hide its largest new cost.
 [DirectPainting](../../frameworks/rendering/Sources/RenderModel/DirectPainting.swift)
 admits up to 32 rectangles, rounded rectangles and images. Text takes
 a separate path during paint resolution.
-[FrameComposition](../../frameworks/rendering/Sources/FramePlanning/FrameComposition.swift)
+[FrameComposition](../../frameworks/rendering/Sources/RenderModel/Planning/FrameComposition.swift)
 checks the placement too. Overlapping commands need isolation when the
 group fades or a rounded mask cuts it. For an accepted `inPlace` piece it
 resolves the embedded images and skips the paint producer.

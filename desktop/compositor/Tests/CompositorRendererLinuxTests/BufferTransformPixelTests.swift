@@ -1,8 +1,7 @@
 @testable import CompositionVulkan
 @testable import FrameExecution
-@testable import FramePlanning
 import NucleusGraphics
-import RenderModel
+@testable import RenderModel
 import Testing
 import VulkanC
 
