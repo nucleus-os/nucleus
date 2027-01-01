@@ -17,7 +17,7 @@ import Testing
     static func input(layerRect: LogicalRect, bounds: Bounds, clip: ClipState = .none) -> LayerInput
     {
         LayerInput(
-            layerId: 1, layer: Layer(id: 1, kind: .container), bounds: bounds,
+            layerId: 1, bounds: bounds,
             parentMatrix: M44.identity, worldMatrix: M44.identity, clip: clip,
             layerRect: layerRect, visibleRect: layerRect, combinedOpacity: 1)
     }

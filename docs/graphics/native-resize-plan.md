@@ -215,9 +215,11 @@ before application mutation. Neither result proves refresh compliance.
    run-time metadata lookups of per-layer values take the rest. Scene
    compilation already ignores the target. Moving placement out of the
    `Layer` value and sharing one record between the stages are justified.
-   Specialize the painted-image and glyph caches regardless. Studio
-   instruction counts, its shipping configuration on this replay and
-   Metal submission on a changed target remain unmeasured.
+   Follow the [scene representation plan](scene-representation-plan.md).
+   The [placement and residency measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency)
+   isolate a size-dependent cost in the deployed Mac display path.
+   Studio instruction counts and the shipping build on the identical
+   five-width replay remain outstanding.
 2. The [Linux wake trace](../frameworks/ui/native-layout-qualification.md#linux-frame-wake-and-main-turn)
    clears the scheduler. Four wakeups onto idle processors carry a
    callback to the edit in 0.3 ms. The main thread's turn runs 6.1 ms of

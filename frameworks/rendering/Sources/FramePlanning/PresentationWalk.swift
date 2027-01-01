@@ -192,7 +192,7 @@ package enum PresentationWalk {
             && (lockContexts.map { $0.contains(contextStack.last ?? compositorContextId) } ?? true)
 
         if emitting {
-            plan.beginAppearance(of: layerId, content: contentChange(input, target))
+            plan.beginAppearance(of: layerId, content: contentChange(layer, input, target))
         }
 
         var childStack = vibrancyStack
@@ -201,23 +201,23 @@ package enum PresentationWalk {
         // content so window chrome offsets, fractional scale, and animation cannot
         // leave the sampled background behind the client pixels.
         if emitting && layer.presentation.backgroundEffect {
-            emitSurfaceBackgroundEffect(input, target, &plan)
+            emitSurfaceBackgroundEffect(layer, input, target, &plan)
         }
         // Backdrop attachment: emit its blur band and become the active vibrancy
         // group for descendant content.
         if let attachment = layer.backdropAttachment {
             let groupId = record?.group ?? (attachment.groupId != 0 ? attachment.groupId : layerId)
-            if emitting { emitBackdrop(input, attachment, groupId, target, &plan) }
+            if emitting { emitBackdrop(layer, input, attachment, groupId, target, &plan) }
             childStack.append(groupId)
         }
 
         if emitting {
             // The shadow decoration draws beneath the content.
-            emitShadow(input, target, &plan)
+            emitShadow(layer, input, target, &plan)
             // Background and borders draw above the shadow and below content.
-            emitVisualStyle(input, target, &plan)
+            emitVisualStyle(layer, input, target, &plan)
             // Resolved content.
-            emitContent(input, vibrancyStack, target, &plan)
+            emitContent(layer, input, vibrancyStack, target, &plan)
         }
 
         // Children compose against the scrolled matrix; this layer's own
@@ -281,10 +281,12 @@ package enum PresentationWalk {
     }
 
     /// The rounded-clip mask for a layer's content (nil when no corner is rounded).
-    private static func maskRRect(_ input: LayerInput, _ dst: PlanRect, _ target: RenderTarget)
+    private static func maskRRect(
+        _ layer: Layer, _ input: LayerInput, _ dst: PlanRect, _ target: RenderTarget
+    )
         -> RRectMask?
     {
-        let radii = input.layer.effectiveCornerRadii()
+        let radii = layer.effectiveCornerRadii()
         if radii.0 == 0 && radii.1 == 0 && radii.2 == 0 && radii.3 == 0 { return nil }
         let s = Float(target.fractionalScale)
         return RRectMask(rect: dst, radii: (radii.0 * s, radii.1 * s, radii.2 * s, radii.3 * s))
@@ -315,11 +317,11 @@ package enum PresentationWalk {
     }
 
     private static func emitContent(
-        _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget,
+        _ layer: Layer, _ input: LayerInput, _ vibrancyStack: [UInt64], _ target: RenderTarget,
         _ plan: inout FramePlan
     ) {
-        guard let content = contentTexture(input.layer.content) else { return }
-        let sample = input.layer.presentation.contentSample
+        guard let content = contentTexture(layer.content) else { return }
+        let sample = layer.presentation.contentSample
         if sample.srcSize.0 > 0, sample.srcSize.1 > 0,
             sample.logicalSize.w > 0, sample.logicalSize.h > 0
         {
@@ -334,9 +336,9 @@ package enum PresentationWalk {
                     transform: sample.transform, logicalSize: sample.logicalSize,
                     opaqueFullSurface: sample.opaqueFullSurface))
             if content.role == .paint {
-                quad?.localPaintDamage = PaintDamage(input.layer.damage)
+                quad?.localPaintDamage = PaintDamage(layer.damage)
             }
-            quad?.foregroundVibrancy = vibrancy(input.layer, vibrancyStack)
+            quad?.foregroundVibrancy = vibrancy(layer, vibrancyStack)
             if let quad { plan.appendTextureQuad(quad) }
             return
         }
@@ -361,10 +363,10 @@ package enum PresentationWalk {
                 layerId: input.layerId, role: content.role, texture: content.handle,
                 dst: dst, unclippedPaintDestination: full == dst ? nil : full, src: nil,
                 alpha: input.combinedOpacity,
-                maskRRect: maskRRect(input, full, target),
-                foregroundVibrancy: vibrancy(input.layer, vibrancyStack),
+                maskRRect: maskRRect(layer, input, full, target),
+                foregroundVibrancy: vibrancy(layer, vibrancyStack),
                 localPaintDamage: content.role == .paint
-                    ? PaintDamage(input.layer.damage)
+                    ? PaintDamage(layer.damage)
                     : nil))
     }
 
@@ -376,11 +378,11 @@ package enum PresentationWalk {
     /// reaches. A painting's has only what was drawn, and its pixels are this
     /// target's.
     private static func contentChange(
-        _ input: LayerInput, _ target: RenderTarget
+        _ layer: Layer, _ input: LayerInput, _ target: RenderTarget
     ) -> DrawnAppearance.ContentChange {
-        guard input.layer.damage.flags.content else { return .none }
-        guard let damage = input.layer.damage.localContentRects else { return .all }
-        let isPaint = contentTexture(input.layer.content)?.role == .paint
+        guard layer.damage.flags.content else { return .none }
+        guard let damage = layer.damage.localContentRects else { return .all }
+        let isPaint = contentTexture(layer.content)?.role == .paint
         let scale = Float(target.fractionalScale)
         // Off the pixel grid the painting is filtered, or drawn there without
         // an image. Either blends one pixel more: of the image or the target.
@@ -424,11 +426,11 @@ package enum PresentationWalk {
     }
 
     private static func emitBackdrop(
-        _ input: LayerInput, _ attachment: BackdropAttachment, _ groupId: UInt64,
+        _ layer: Layer, _ input: LayerInput, _ attachment: BackdropAttachment, _ groupId: UInt64,
         _ target: RenderTarget, _ plan: inout FramePlan
     ) {
         guard let region = physicalRect(input, target) else { return }
-        let radii = input.layer.effectiveCornerRadii()
+        let radii = layer.effectiveCornerRadii()
         let s = Float(target.fractionalScale)
         let shape: EffectShape =
             (radii.0 == 0 && radii.1 == 0 && radii.2 == 0 && radii.3 == 0)
@@ -447,15 +449,15 @@ package enum PresentationWalk {
                 mask: attachment.mask,
                 tintRgba: tintComponents(attachment.tint, &plan),
                 tintBlend: attachment.tint.a,
-                alpha: input.layer.effectiveMaterialOpacity() * input.combinedOpacity,
+                alpha: layer.effectiveMaterialOpacity() * input.combinedOpacity,
                 blur: target.materialBlur.scaled(by: target.fractionalScale),
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
     }
 
     private static func emitSurfaceBackgroundEffect(
-        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
+        _ layer: Layer, _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
     ) {
-        let regions = input.layer.presentation.backgroundEffectRegions
+        let regions = layer.presentation.backgroundEffectRegions
         var localRects: [(Float, Float, Float, Float)] = []
         if regions.wholeSurface || regions.rects.isEmpty {
             localRects.append((0, 0, input.bounds.w, input.bounds.h))
@@ -494,9 +496,9 @@ package enum PresentationWalk {
     }
 
     private static func emitShadow(
-        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
+        _ layer: Layer, _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
     ) {
-        guard let shadow = input.layer.model.visualStyle?.shadow,
+        guard let shadow = layer.model.visualStyle?.shadow,
             shadow.color.a > 0, let visible = input.visibleRect,
             input.bounds.w > 0, input.bounds.h > 0,
             let dst = physicalRect(input, target)
@@ -515,7 +517,7 @@ package enum PresentationWalk {
             x: dst.x + (shadow.offsetX * s - spread) * scale.x,
             y: dst.y + (shadow.offsetY * s - spread) * scale.y,
             w: dst.w + 2 * spread * scale.x, h: dst.h + 2 * spread * scale.y)
-        let styleRadii = input.layer.effectiveCornerRadii()
+        let styleRadii = layer.effectiveCornerRadii()
         let radii: Float4
         if shadow.cornerRadius > 0 {
             let r = max(0, shadow.cornerRadius * s + spread)
@@ -548,9 +550,9 @@ package enum PresentationWalk {
     }
 
     private static func emitVisualStyle(
-        _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
+        _ layer: Layer, _ input: LayerInput, _ target: RenderTarget, _ plan: inout FramePlan
     ) {
-        guard let style = input.layer.model.visualStyle,
+        guard let style = layer.model.visualStyle,
             let dst = physicalRect(input, target)
         else { return }
         let visible =
@@ -561,7 +563,7 @@ package enum PresentationWalk {
             || (style.borderLeft.width > 0 && style.borderLeft.color.a > 0)
         guard visible else { return }
         let scale = Float(target.fractionalScale)
-        let radii = input.layer.effectiveCornerRadii()
+        let radii = layer.effectiveCornerRadii()
         // Whole pixels also in motion, so a border keeps its thickness as its
         // layer comes to rest.
         func width(_ edge: BorderEdge) -> Float { PixelGrid.wholeWidth(edge.width * scale) }

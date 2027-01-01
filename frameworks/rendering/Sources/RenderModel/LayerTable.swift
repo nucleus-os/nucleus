@@ -29,11 +29,11 @@ package struct LayerIndex<Record: Sendable>: Sendable {
             return shift == 0 || branches[offset(mask)].contains(id)
         }
 
-        func lookup(_ id: UInt64) -> Record? {
+        func lookup<T>(_ id: UInt64, _ read: (Record) -> T) -> T? {
             let mask = bit(id)
             guard covers(id), occupied & mask != 0 else { return nil }
             let slot = offset(mask)
-            return shift == 0 ? records[slot] : branches[slot].lookup(id)
+            return shift == 0 ? read(records[slot]) : branches[slot].lookup(id, read)
         }
 
         mutating func insert(_ record: Record, id: UInt64) -> Bool {
@@ -117,7 +117,7 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     package private(set) var count = 0
 
     package subscript(_ id: UInt64) -> Record? {
-        get { root.lookup(id) }
+        get { root.lookup(id) { $0 } }
         set {
             if let record = newValue {
                 _ = insert(record, id: id)
@@ -128,6 +128,9 @@ package struct LayerIndex<Record: Sendable>: Sendable {
     }
 
     fileprivate func contains(_ id: UInt64) -> Bool { root.contains(id) }
+    fileprivate func read<T>(_ id: UInt64, _ body: (Record) -> T) -> T? {
+        root.lookup(id, body)
+    }
     /// Visit the occupied slots in ascending key order.
     func visit(_ body: (Record) -> Void) { root.visit(body) }
 
@@ -237,6 +240,27 @@ package struct ContentBindings: Sendable {
 /// share the same storage rules without keeping another change history.
 package struct LayerTable: Sendable {
     private var index = LayerIndex<Layer>()
+    /// The first placement reads the original geometry. Further placements
+    /// touch only these pages until an ordinary layer write folds it back in.
+    private struct Placement: Sendable, Equatable {
+        var position: Point2D
+        var bounds: Bounds
+        var clip: RenderClip?
+
+        init(_ properties: ModelProperties) {
+            position = properties.position
+            bounds = properties.bounds
+            clip = properties.clip
+        }
+
+        func apply(to properties: inout ModelProperties) {
+            properties.position = position
+            properties.bounds = bounds
+            properties.clip = clip
+        }
+    }
+
+    private var placements = LayerIndex<Placement>()
     package private(set) var bindings = ContentBindings()
     private var pending: [UInt64: DamageState] = [:]
     var hasPendingDamage: Bool { !pending.isEmpty }
@@ -271,8 +295,20 @@ package struct LayerTable: Sendable {
 
     /// Walking topology needs neither content bindings nor pending damage.
     package func parent(of id: UInt64) -> ParentLookup {
-        guard let layer = index[id] else { return .missing }
-        return .known(layer.parent)
+        index.read(id) { .known($0.parent) } ?? .missing
+    }
+
+    /// Compilation needs the placed model and its presentation overrides,
+    /// without children, animations, binding or pending damage.
+    package func withGeometry<T>(
+        of id: UInt64, _ body: (ModelProperties, PresentationState, UInt64?) -> T
+    ) -> T? {
+        index.read(id) { layer in
+            var properties = layer.model.properties
+            placements[id]?.apply(to: &properties)
+            let group = layer.backdropAttachment.map { $0.groupId == 0 ? id : $0.groupId }
+            return body(properties, layer.presentation, group)
+        }
     }
 
     package func contains(_ id: UInt64) -> Bool { index.contains(id) }
@@ -281,9 +317,12 @@ package struct LayerTable: Sendable {
     package func detachedIDs(from old: Self) -> Set<UInt64> {
         var ids = bindings.changes(from: old.bindings)
         index.collectDetached(from: old.index, into: &ids)
+        placements.collectDetached(from: old.placements, into: &ids)
         return ids
     }
 
+    /// Only stable pages. SnapshotStorage accounts for the placement and
+    /// binding pages as well when measuring total retained bytes.
     package func detachedStorage(from old: Self) -> (pages: UInt64, records: UInt64, bytes: UInt64)?
     {
         index.detachedStorage(from: old.index)
@@ -303,10 +342,14 @@ package struct LayerTable: Sendable {
             }
         }
         bindings.capture(in: storage, into: &keys)
+        placements.capture(in: storage, into: &keys) { _, records, links in
+            storage.buffer(records, page: true, into: &links)
+        }
     }
 
     private func joined(_ stable: Layer) -> Layer {
         var layer = stable
+        placements[layer.id]?.apply(to: &layer.model.properties)
         layer.content = bindings[layer.id] ?? .none
         if let damage = pending[layer.id] { layer.damage = damage }
         return layer
@@ -320,6 +363,7 @@ package struct LayerTable: Sendable {
                 return
             }
             precondition(layer.id == id)
+            if placements.contains(id) { placements[id] = nil }
             if layer.content != (bindings[id] ?? .none) {
                 bindings[id] = layer.content == .none ? nil : layer.content
             }
@@ -332,6 +376,34 @@ package struct LayerTable: Sendable {
             }
             noteChange(id, animating: !layer.animations.isEmpty)
         }
+    }
+
+    mutating func place(_ edit: LayerPlacement) {
+        let id = edit.nodeId
+        guard let prior = placements[id] ?? index.read(id, { Placement($0.model.properties) })
+        else { return }
+        let f = edit.frame
+        var next = prior
+        if edit.clipped {
+            let empty = f.w <= 0 || f.h <= 0
+            next.clip = RenderClip(
+                rect: (0, 0, empty ? 0 : f.w, empty ? 0 : f.h),
+                radii: (0, 0, 0, 0), antiAlias: true, transform: .identity)
+        }
+        next.position = Point2D(x: f.x, y: f.y)
+        next.bounds = Bounds(w: f.w, h: f.h)
+        var damage = pending[id] ?? DamageState()
+        damage.replacedPaint = .none
+        if next.bounds != prior.bounds {
+            LayerPlacement.resize(
+                to: next.bounds, clip: &next.clip, content: bindings[id], damage: &damage)
+        }
+        if next != prior {
+            placements[id] = next
+            damage.flags.property = true
+        }
+        if damage.flags.any() { pending[id] = damage }
+        changed.insert(id)
     }
 
     mutating func update(_ id: UInt64, _ body: (inout Layer) -> Void) {
@@ -369,6 +441,7 @@ package struct LayerTable: Sendable {
     mutating func removeValue(forKey id: UInt64) -> Layer? {
         guard let stable = index.remove(id) else { return nil }
         let layer = joined(stable)
+        if placements.contains(id) { placements[id] = nil }
         bindings[id] = nil
         pending[id] = nil
         noteChange(id, animating: false)

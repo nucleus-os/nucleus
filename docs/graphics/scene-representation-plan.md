@@ -1,6 +1,7 @@
 # Scene representation during resize
 
-Status: active. Start with warmed text and placement costs.
+Status: active. Concrete glyph layouts, placement storage and projected
+compilation landed. See [measurements](../frameworks/ui/native-layout-qualification.md#placement-and-metal-residency).
 
 The [resize plan](native-resize-plan.md) owns the motion and delivery
 decision. This work reduces CPU work per delivered size. Linux scheduling
@@ -48,3 +49,17 @@ elapsed time nor visible delivery.
 
 Reprofile after each change. Stop or revise a proposed optimization when
 the measured cost disappears or the controls regress.
+
+## Next comparison
+
+The walk still joins a layer once. Geometry no longer carries that layer
+through emission. Composition uses the shared backdrop index for filters.
+Count remaining copies before extending the split or replacing the
+operation pages. The Linux instruction target remains unverified.
+
+On Metal, compare exact-sized allocations with bounded reuse of backing
+storage across a resize. Keep logical texture extent, clipping, sampling,
+damage, color and readback exact. Account for capacity in the image ledger,
+including old sizes still in flight. Require safe retirement, trim and
+recovery, stable memory after settling and an improvement on the physical
+display. Test the cost of committing residency separately from the queue.

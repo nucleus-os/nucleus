@@ -179,6 +179,20 @@ package struct LayerPlacement: Sendable {
         self.frame = frame
         self.clipped = clipped
     }
+
+    /// Both compact placements and ordinary property writes resize an
+    /// existing clip and invalidate the backing of painted layers.
+    static func resize(
+        to bounds: Bounds, clip: inout RenderClip?, content: LayerContent?,
+        damage: inout DamageState
+    ) {
+        clip?.rect.2 = bounds.w
+        clip?.rect.3 = bounds.h
+        if case .paint = content {
+            damage.flags.backingReallocate = true
+            damage.markContent(nil)
+        }
+    }
 }
 
 /// One producer commit: structural, property, and animation deltas for one
@@ -550,23 +564,8 @@ package enum TransactionApplier: Sendable {
             }
             tree.layers.update(index) { applyPropertyUpdate(pu, to: &$0) }
         }
-        for edit in txn.placements {
-            diagnostics.applyDictionaryProbes &+= 1
-            guard let index = tree.layers.index(forKey: edit.nodeId) else { continue }
-            tree.layers.update(index) { node in
-                let prior = node.model.properties
-                let f = edit.frame
-                if edit.clipped {
-                    let empty = f.w <= 0 || f.h <= 0
-                    node.model.properties.clip = RenderClip(
-                        rect: (0, 0, empty ? 0 : f.w, empty ? 0 : f.h),
-                        radii: (0, 0, 0, 0), antiAlias: true, transform: .identity)
-                }
-                node.model.properties.position = Point2D(x: f.x, y: f.y)
-                applyBounds(Bounds(w: f.w, h: f.h), to: &node)
-                if node.model.properties != prior { node.damage.flags.property = true }
-            }
-        }
+        diagnostics.applyDictionaryProbes &+= UInt64(txn.placements.count)
+        for edit in txn.placements { tree.layers.place(edit) }
         diagnostics.applyDictionaryProbes &+= UInt64(txn.paintReplacements.count)
         tree.layers.replacePaint(txn.paintReplacements)
     }
@@ -854,19 +853,10 @@ package enum TransactionApplier: Sendable {
     }
 
     private static func applyBounds(_ newBounds: Bounds, to node: inout Layer) {
-        let boundsChanged =
-            node.model.properties.bounds.w != newBounds.w
-            || node.model.properties.bounds.h != newBounds.h
-        if boundsChanged {
-            node.model.properties.bounds = newBounds
-            if node.model.properties.clip != nil {
-                node.model.properties.clip!.rect.2 = newBounds.w
-                node.model.properties.clip!.rect.3 = newBounds.h
-            }
-            if case .paint = node.content {
-                node.damage.flags.backingReallocate = true
-                node.damage.markContent(nil)
-            }
-        }
+        guard node.model.properties.bounds != newBounds else { return }
+        node.model.properties.bounds = newBounds
+        LayerPlacement.resize(
+            to: newBounds, clip: &node.model.properties.clip, content: node.content,
+            damage: &node.damage)
     }
 }

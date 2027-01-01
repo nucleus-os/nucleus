@@ -301,6 +301,8 @@ package enum TablePixels {
                 try #require(metrics.snapshotsAuthored == 0)
                 try #require(metrics.placementsAuthored == cells.count)
                 try #require(first.tree.get(id)?.model.properties == original)
+                let stable = last.tree.layers.detachedStorage(from: first.tree.layers)
+                try #require(stable?.records == 0, "placement copied stable layer records")
                 try #require(
                     last.tree.get(id)?.model.properties.bounds.w == Float(cells[0].frame.width))
                 try #require(

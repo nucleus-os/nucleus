@@ -4663,6 +4663,60 @@ and ordinary desktop load, SDK display run
 Median render through submission was 7.70 ms and eight exceeded 8.33 ms.
 One transition cannot establish a latency gain.
 
+##### Placement and Metal residency
+
+Placement now detaches position, bounds and clip pages independently.
+Holding the first revision across 16 moves and resizes of 1,920 cells
+gave these snapshot ledger bytes. The baseline above predates the split.
+These figures exclude backend GPU memory and process overhead.
+
+| Host | Earlier peak | New peak | First and last after reclamation | Run |
+| --- | ---: | ---: | ---: | --- |
+| Linux | 6,312,592 | 3,114,016 | 2,709,136 | `20270101T024239.426Z-3649253181` |
+| Studio | 6,682,896 | 3,343,392 | 2,888,152 | `20270101T024035.945Z-2845247114` |
+
+Compilation reads placed properties and presentation directly. The walk
+passes geometry separately from the layer. After these changes, before
+removing the redundant backdrop dependency from composition records,
+one SDK table transition recorded 33 intermediate submissions at median
+7.91 ms on Studio and 24 at 6.30 ms on Air
+(`20270101T024544.198Z-2475361011`, `20270101T024546.180Z-2324818786`).
+The Studio results overlap earlier samples. No sustained speedup or
+4 ms result is established.
+
+**Metal submission.** Temporary host timers in the SDK display build on
+the M2 Ultra Studio (5120 × 2880, 120 Hz) and M5 Air (3420 × 2148, 60 Hz)
+used automatic clocks and ordinary desktop load. The same GPU rendered
+and drove the display on each Mac. Two verbose probes failed to reach
+fixture rest. Exclude them. Shorter probes completed normally.
+
+| Median during entry, ms | Slot hold | At fixed size | Encoding | Queue call including present | Run |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Studio | 1.186 | <0.001 | 0.021 | 0.032 | `20270101T024924.546Z-920962936` |
+| Air | 0.506 | <0.001 | 0.037 | 0.023 | `20270101T024926.684Z-3080862641` |
+
+The first 52 submissions included 33 and 24 intermediate widths,
+respectively. A second probe logged holds over 100 µs. It captured
+33 and 24 intermediate widths and the first full-size hold. Median
+`MTLResidencySet.commit()` among those intermediate widths took 1.170
+and 0.424 ms. Replacing references, removing allocations and registering
+resources together stayed under 0.003 ms. The first full-size commits
+took 1.511 and 0.515 ms (`20270101T025011.902Z-3380485041`,
+`20270101T025014.265Z-162894851`). Each slow hold listed a changing
+texture width and a 1024-wide texture. The drawable uses its own residency
+set. This locates a synchronous CPU cost. It does not identify the work
+inside Metal or explain all of the separate offscreen measurement.
+
+**Display controls without probes.** Studio run
+`20270101T025100.626Z-77373081` and Air run
+`20270101T025102.579Z-943986620` passed dense resize, table updates,
+isolated mutations and scrolling. The corner fixture observed 9 and 18
+intermediate images. Both showed 250 table updates with zero full
+rebuilds. Studio recorded a two-period maximum visible interval during
+both table updates and scrolling. Air stayed at one period. These are
+single launches. The Linux physical comparison, energy, modest hardware
+and attended motion checks remain open.
+
 ##### Linux frame wake and main turn
 
 A frame callback reaches the application's edit through four thread

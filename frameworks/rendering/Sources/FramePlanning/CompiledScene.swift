@@ -11,14 +11,28 @@ struct CompiledLayer: Sendable {
     let group: UInt64?
 
     init(_ layer: Layer) {
-        if case .none = layer.model.properties.resizing {
-            local = resolveLayerGeometry(layer, in: nil)
+        self.init(
+            layer.model.properties, layer.presentation,
+            layer.backdropAttachment.map { $0.groupId == 0 ? layer.id : $0.groupId })
+    }
+
+    init(_ model: ModelProperties, _ presentation: PresentationState, _ group: UInt64?) {
+        let transform = EffectiveLayer.composedTransform(model: model, presentation: presentation)
+        if case .none = model.resizing {
+            let bounds = EffectiveLayer.bounds(model: model, presentation: presentation)
+            local = ResolvedLayerGeometry(
+                bounds: bounds,
+                localMatrix: M44.layerComposition(
+                    position: EffectiveLayer.position(model: model, presentation: presentation),
+                    anchorPoint: EffectiveLayer.anchorPoint(
+                        model: model, presentation: presentation),
+                    transform: transform, width: bounds.w, height: bounds.h))
         } else {
             local = nil
         }
-        translates = layer.composedTransform().isTranslation
-        scroll = layer.effectiveScrollOffset()
-        group = layer.backdropAttachment.map { $0.groupId == 0 ? layer.id : $0.groupId }
+        translates = transform.isTranslation
+        scroll = EffectiveLayer.scrollOffset(model: model, presentation: presentation)
+        self.group = group
     }
 }
 
@@ -116,17 +130,27 @@ package final class CompiledScene {
         }
         pending = nil
         func compile(_ id: UInt64, registration: PaintContentStore.Registration? = nil) {
-            let layer = scene.tree.get(id)
-            updateClip(id, to: layer)
+            var prepared: RenderClip?
+            let record = scene.tree.layers.withGeometry(of: id) { model, presentation, group in
+                let record = CompiledLayer(model, presentation, group)
+                if let clip = model.clip {
+                    prepared = ComposeHelpers.scaledClipForBounds(
+                        clip: clip, modelBounds: model.bounds,
+                        effectiveBounds: record.local?.bounds
+                            ?? EffectiveLayer.bounds(model: model, presentation: presentation))
+                }
+                return record
+            }
+            if prepared != nil || view.clips[id] != nil { view.clips[id] = prepared }
             let old = view.tree.layers.bindings[id]
-            let next = layer?.content
+            let next = scene.tree.layers.bindings[id]
             if old != next {
                 if case .paint(let handle) = old { remove(id, from: handle) }
                 if case .paint(let handle) = next {
                     insert(id, into: handle, paints: paints, registration: registration)
                 }
             }
-            view.records[id] = layer.map(CompiledLayer.init)
+            view.records[id] = record
         }
         // The lease describes one edge. Samples on either side or a gap
         // require the actual old and new trees, even at equal edit counts.
@@ -152,17 +176,6 @@ package final class CompiledScene {
         view.tree = scene.tree
         revision = scene.revision
         return ids.count
-    }
-
-    private func updateClip(_ id: UInt64, to layer: Layer?) {
-        if let layer, let clip = layer.model.properties.clip {
-            view.clips[id] = ComposeHelpers.scaledClipForBounds(
-                clip: clip,
-                modelBounds: layer.model.properties.bounds, effectiveBounds: layer.effectiveBounds()
-            )
-        } else if view.clips[id] != nil {
-            view.clips[id] = nil
-        }
     }
 
     private func insert(

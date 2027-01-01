@@ -10,7 +10,6 @@ internal import struct NucleusGeometry.Rect
 /// `LayerInput`.
 struct LayerInput {
     var layerId: UInt64
-    var layer: Layer
     /// The layer's presented bounds, its resizing resolved.
     var bounds: Bounds
     var parentMatrix: M44
@@ -102,7 +101,7 @@ func lowerLayerInput(
     if case .empty = clip { return nil }
     let layerRect = mappedLogicalRect(worldMatrix, bounds)
     return LayerInput(
-        layerId: layerId, layer: layer, bounds: bounds,
+        layerId: layerId, bounds: bounds,
         parentMatrix: parentMatrix, worldMatrix: worldMatrix, clip: clip,
         layerRect: layerRect, visibleRect: clipLayerRect(clip, layerRect),
         combinedOpacity: parentOpacity * layerOpacity, origin: origin)

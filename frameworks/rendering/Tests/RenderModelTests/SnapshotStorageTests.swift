@@ -16,6 +16,40 @@ import Testing
         return store
     }
 
+    @Test func placementSharesStablePagesAndSurvivesMixedEdits() throws {
+        let store = try populated(33, limits: SnapshotLimits())
+        let original = try #require(store.publish())
+        func move(_ x: Float) throws -> RenderSnapshot {
+            var edit = Transaction(contextId: compositorContextId)
+            edit.placements = (2...33).map {
+                LayerPlacement(
+                    nodeId: UInt64($0), frame: RenderRect(x: x, y: 2, w: x, h: 10),
+                    clipped: x == 20)
+            }
+            try store.ingest(edit).get()
+            return try #require(store.publish())
+        }
+        let first = try move(20)
+        let second = try move(30)
+        let layers = second.tree.layers
+        #expect(layers.detachedStorage(from: original.tree.layers)?.records == 0)
+        #expect(layers.detachedIDs(from: original.tree.layers).isSuperset(of: 2...33))
+        #expect(original.tree.get(2)?.model.properties.clip == nil)
+        #expect(first.tree.get(2)?.model.properties.clip?.rect.2 == 20)
+        #expect(second.tree.get(2)?.model.properties.clip?.rect.2 == 30)
+        var edit = Transaction(contextId: compositorContextId)
+        var update = LayerPropertyUpdate(nodeId: 2)
+        update.opacity = 0.5
+        edit.propertyUpdates = [update]
+        edit.removed = [LayerRemoved(nodeId: 3)]
+        try store.ingest(edit).get()
+        let last = store.snapshot()
+        #expect(last.get(2)?.model.properties.opacity == 0.5)
+        #expect(last.get(2)?.model.properties.position.x == 30)
+        #expect(last.get(3) == nil)
+        #expect(first.tree.get(3)?.model.properties.position.x == 20)
+    }
+
     @Test func paintJournalRejectsAtomicallyAndPinsOnlyLiveRevisions() throws {
         let store = try populated(3, limits: SnapshotLimits())
         let paints = store.resourceHost.paintContents

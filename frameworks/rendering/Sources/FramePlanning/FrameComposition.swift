@@ -448,7 +448,6 @@ package struct FrameComposition: Sendable {
             let registration: PaintContentStore.Registration?
             var visible: Region
             var covered: UInt64 = 0
-            var backdrop: BackdropDependency?
         }
 
         /// The pixels that are drawn, those that filters sample among them.
@@ -524,7 +523,6 @@ package struct FrameComposition: Sendable {
                     operation: index, location: location, registration: registration,
                     visible: started)
                 if case .backdrop = op, filter == nil { continue }
-                use.backdrop = filter
                 if let filter, filter.blur == nil {
                     // Skia's blur draws all of its shape.
                     use.visible = Region(filter.writes)
@@ -660,7 +658,9 @@ package struct FrameComposition: Sendable {
                     }
                 }
             }
-            if let filter = use.backdrop {
+            // Only a backdrop needs its dependency. The walk and this pass
+            // share the same operation index, even when ownership changes.
+            if case .backdrop = op, let filter = backdrops[use.operation]?.filter {
                 endRun()
                 passes.append(.backdrop(Backdrop(filter, draws: use.visible, on: output)))
                 continue
