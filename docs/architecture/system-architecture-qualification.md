@@ -764,6 +764,8 @@ In `20270101T035019.415Z-1329317335`, moving focus from A to B and back
 to A before the next publication left B as the last reported target.
 Keep the final focus per window and preserve intervening speech. Both
 Linux suites passed this revision in `20270101T035056.385Z-3783930711`.
+Studio run `20270101T035138.435Z-4032197393` passed the full Mac UI suite,
+the compact phone and mini Simulator checks and the device build.
 
 Private-bus run `20270101T032604.387Z-2767556251` passed with zero and one
 registry subscription. Check direct signals and a late client's first
@@ -778,13 +780,16 @@ In `20270101T034135.950Z-3299850678`, Chromium and native Swift both
 retained the previous snapshot across a single field edit, received
 exactly one updated ID, then received an announcement with no node changes
 and an empty next publication. The production host built in
-`20270101T033540.503Z-3224415554`. Live browser screen reader feedback
+`20270101T033540.503Z-3224415554`. Both tasks passed again after the
+focus change in `20270101T035113.001Z-2838321075`. Live browser screen reader feedback
 remains a [separate check](../platforms/web/web-platform-qualification.md).
 
 Run `collider test windows-host.proton.linux-x86_64`. In
 `20270101T033512.705Z-4002985201` a UI Automation client on another
 thread read the text field, button and button bounds at 96 and 144 DPI
-under Proton. This exercises the [Windows snapshot reader](../platforms/windows/windows-vulkan-app-host-plan.md).
+under Proton. The full lane passed again after the focus change in
+`20270101T035151.393Z-881082145`. This exercises the
+[Windows snapshot reader](../platforms/windows/windows-vulkan-app-host-plan.md).
 Native Windows assistive technology and its control patterns remain
 unmeasured. Keep [UIKit element counts and spoken feedback](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
 separate from those checks.

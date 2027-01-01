@@ -2031,6 +2031,20 @@ for 3.142 and 3.131 s. The application process started over a second
 after the timeout. The boot journal also records the timeout before
 these changes, including at 244672.469160 s.
 
+Through 248018 s of this boot, the journal recorded 196 test session
+starts and 36 head 0 timeouts. Every timeout followed the most recent
+start by 3.140–3.222 s. Each had an empty dequeue warning 104–128 ms
+later. The preceding [enhanced and stock boots](#stock-and-enhanced-nvidia-6208502)
+recorded 98 and 24 starts respectively with zero such timeouts. The
+fixtures, time since boot and display activity differ. These counts
+locate the failure during handoff but cannot attribute it to a patch.
+
+To repeat, select one boot and compare successive timestamps from
+`journalctl -b -o short-monotonic -g 'Started nucleus-test-session@|Flip event timeout on head 0|nvidia-drm-crtc.h:395'`.
+Match the warning site to the running source before comparing versions.
+The [December 15 timeout](#presentation-checks-on-2026-12-14) occurred
+during shutdown. Keep it separate from failures entering a session.
+
 The blocking `nv_drm_atomic_commit` waits three seconds for an empty
 flip list and drains it on expiry. In all three runs the subsequent
 warning came from `nv_drm_event_callback` through
