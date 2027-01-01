@@ -729,6 +729,29 @@ checks that first read as well as subsequent events. Linux run
 tests with seed 1713. The [UIKit controls](../platforms/ios/ios-app-host-qualification.md#interaction-and-accessibility)
 check native identity and projection work separately.
 
+**Incremental publication.** Release run `20270101T032110.093Z-3334025581`
+repeated both retained workloads on the same Linux host. The benchmark
+holds a reader's old snapshot while publishing, then separately times
+reading the new flat value and releasing the old one. Tree medians in ms.
+
+| Labels | Initial | Clean | One | Every sixteenth | Announcement | Move root |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 120 | 0.223 | 0.0010 | 0.0039 | 0.0177 | 0.0015 | 0.179 |
+| 1,920 | 3.372 | 0.0019 | 0.0059 | 0.362 | 0.0023 | 2.768 |
+
+One edit visited two views and copied and compared one record at either
+size. The large batch copied 120. With 1,920 labels, mutations themselves
+took 0.0016 and 0.063 ms and full snapshot reads took 0.089 and 0.070 ms
+for one and 120 edits. The large initial and movement controls regressed
+to 6.622 and 6.520 ms with dictionary staging in
+`20270101T031900.504Z-2603467519`. Contiguous staging and reusing properties
+under inherited motion brought both below the original baseline.
+Studio `20270101T032115.439Z-4074495285` and Linux
+`20270101T031900.025Z-2760261632` passed the semantic checks. Compare
+with fresh traversal after reparenting, hiding, order changes and action
+replacement. Retain the old snapshot through visual publication in both
+orders. Verify that 64 temporary rows and their branches retire.
+
 ### Product interfaces
 
 Run `collider build sdk.surface.linux-x86_64` and its Mac counterpart.

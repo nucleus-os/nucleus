@@ -1,7 +1,6 @@
 # Incremental accessibility publication
 
-Status: active. Clean publication and separate notification delivery
-passed. Phase 3 is next.
+Status: active. Shared publication passed. Phase 4 is next.
 
 A single label edit should change one semantic record even when the
 window contains thousands of siblings. A client arriving after that edit
@@ -49,6 +48,13 @@ revision once, delivers once and changes zero nodes. Exercise a window-only
 change, focus, reorder, a notification during delivery and a dormant host.
 
 ## Phase 3 — Update the affected semantic records
+
+Complete. The [retained checks](../../architecture/system-architecture-qualification.md#accessibility-construction-follow-up)
+now require one copy and comparison for one label. The fresh traversal
+matched across reparenting, explicit order, hiding and action replacement.
+All 64 temporary views and their records retired. Studio and Linux passed
+the shared accessibility tests. The held snapshot models a concurrent
+reader. Actual Windows provider verification belongs to Phase 6.
 
 Own one record per live semantic ID in the scene, with ordered children,
 its current parent and attachment, and a route to the owning context.

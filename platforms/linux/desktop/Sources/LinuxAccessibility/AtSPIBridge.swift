@@ -72,7 +72,7 @@ package final class AtSPIBridge {
             removed: [], notifications: [])
         for tree in trees {
             let delta = tree.publish()
-            update.rootIDs += tree.snapshot.rootIDs
+            update.rootIDs += delta.rootIDs
             for id in delta.removed where owners[id] === tree {
                 owners[id] = nil
                 snapshot.nodes[id] = nil
@@ -81,7 +81,8 @@ package final class AtSPIBridge {
             // A scene can have published before joining this application.
             let initial = published.insert(ObjectIdentifier(tree)).inserted
             let inserted =
-                initial ? tree.snapshot.nodes.values.sorted { $0.id < $1.id } : delta.inserted
+                initial && (delta.revision > 1 || delta.inserted.isEmpty)
+                ? tree.snapshot.nodes.values.sorted { $0.id < $1.id } : delta.inserted
             for node in inserted {
                 precondition(owners[node.id] == nil)
                 owners[node.id] = tree

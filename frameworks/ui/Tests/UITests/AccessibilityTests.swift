@@ -476,6 +476,106 @@ import Testing
         #expect(!tree.publish().notifications.contains { $0.announcement != nil })
     }
 
+    @Test func sparseWorkIsIndependentOfVisualPublication() throws {
+        let root = View()
+        let rows = (0..<256).map { Label("Row \($0)") }
+        for row in rows { root.addSubview(row) }
+        let (scene, _) = makeScene(root: root)
+        let tree = scene.accessibilityTree
+        tree.publish()
+        let original = tree.snapshot
+        for i in [0, 17, 255] {
+            rows[i].text = "New"
+            if i != 17 { _ = try scene.publish() }
+            let delta = tree.publish()
+            #expect(delta.updated.map(\.id) == [rows[i].accessibilityID])
+            #expect(tree.lastMetrics.nodesVisited == 2)
+            #expect(tree.lastMetrics.nodesCompared == 1)
+            #expect(tree.lastMetrics.nodesCopied == 1)
+            #expect(tree.lastMetrics.idsSorted == 1)
+            #expect(original.nodes[rows[i].accessibilityID]?.label == "Row \(i)")
+            #expect(tree.node(for: rows[i].accessibilityID)?.label == "New")
+        }
+        let live = tree.retainedBranchCount
+        for _ in 0..<64 {
+            weak var released: Label?
+            do {
+                let row = Label("Temporary")
+                released = row
+                root.addSubview(row)
+                tree.publish()
+                row.removeFromSuperview()
+                tree.publish()
+            }
+            #expect(released == nil)
+            #expect(tree.retainedBranchCount == live)
+        }
+        try scene.disconnect()
+        #expect(tree.retainedBranchCount == 0)
+        #expect(tree.publish().removed.count == original.nodes.count)
+    }
+
+    @Test func sparseReconciliationMatchesFreshTraversal() throws {
+        let root = View()
+        let a = View()
+        let b = View()
+        let button = Button(title: "Test")
+        let label = Label("First")
+        a.addSubview(button)
+        b.addSubview(label)
+        root.addSubview(a)
+        root.addSubview(b)
+        let (scene, window) = makeScene(root: root)
+        let tree = scene.accessibilityTree
+        func check() {
+            let old = tree.snapshot
+            let change = tree.publish()
+            let reference = AccessibilityTree(scene: scene)
+            reference.publish()
+            let expected = reference.snapshot
+            #expect(tree.snapshot.nodes == expected.nodes)
+            #expect(change.rootIDs == expected.rootIDs)
+            let keys = Set(expected.nodes.keys)
+            let prior = Set(old.nodes.keys)
+            #expect(change.inserted.map(\.id) == keys.subtracting(prior).sorted())
+            #expect(change.removed == prior.subtracting(keys).sorted())
+            let changed = keys.intersection(prior).filter { old.nodes[$0] != expected.nodes[$0] }
+            #expect(change.updated.map(\.id) == changed.sorted())
+            #expect(tree.publish().isEmpty)
+        }
+        check()
+        b.isAccessibilityElement = true
+        b.addSubview(button)
+        label.text = "Second"
+        check()
+        b.accessibilityChildren = [button, label]
+        check()
+        b.accessibilityChildren = nil
+        a.addSubview(button)
+        check()
+        a.isHidden = true
+        b.isAccessibilityElement = false
+        check()
+        a.isHidden = false
+        b.frame.x += 20
+        check()
+        var called = 0
+        button.setAccessibilityAction(.press) { _ in
+            called = 1; return true
+        }
+        check()
+        button.setAccessibilityAction(.press) { _ in
+            called = 2; return true
+        }
+        check()
+        #expect(tree.perform(.init(target: button.accessibilityID, action: .press)))
+        #expect(called == 2)
+        window.orderOut()
+        check()
+        window.orderFront()
+        check()
+    }
+
     @Test func valueChangesPublishAnIncrementalNodeAndNotification() {
         let slider = Slider()
         slider.frame = Rect(x: 0, y: 0, width: 120, height: 24)

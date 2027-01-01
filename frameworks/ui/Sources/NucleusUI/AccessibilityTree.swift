@@ -22,27 +22,10 @@ public final class AccessibilityTree: ~Sendable {
     private typealias ActionHandler =
         @MainActor (AccessibilityActionRequest) -> Bool
 
-    private struct Signature: Equatable {
-        var attachment: UInt64
-        var structure: UInt64
-        var geometry: UInt64
-        var visibility: UInt64
-        var transform: UInt64
-        var scrolling: UInt64
-        var accessibility: UInt64
-        var subtreeStructure: UInt64
-        var subtreeGeometry: UInt64
-        var subtreeVisibility: UInt64
-        var subtreeTransform: UInt64
-        var subtreeScrolling: UInt64
-        var subtreeAccessibility: UInt64
-    }
-
     private struct SubtreeResult {
         var roots: [AccessibilityID]
         var nodes: [AccessibilityID: AccessibilityNodeSnapshot]
         var handlers: [AccessibilityID: ActionHandler]
-        var collections: [CollectionReference] = []
 
         static var empty: SubtreeResult {
             SubtreeResult(roots: [], nodes: [:], handlers: [:])
@@ -59,12 +42,34 @@ public final class AccessibilityTree: ~Sendable {
         }
     }
 
-    private struct CacheRecord {
-        var signature: Signature
-        var parentID: AccessibilityID?
-        var windowID: WindowID
-        var windowFrame: Rect
-        var result: SubtreeResult
+    /// Local membership only. The parent can differ from the visual parent.
+    @MainActor private final class Branch {
+        let id: ViewID
+        weak var view: View?
+        weak var parent: Branch?
+        var children: [Branch] = []
+        var affected: [Branch] = []
+        var roots: [AccessibilityID] = []
+        var virtualRoots: [AccessibilityID] = []
+        var virtualIDs: [AccessibilityID] = []
+        var element: AccessibilityID?
+        var generation = ViewDirtyGenerations()
+        var attachment: UInt64?
+        var hidden = false
+        var visited: UInt64 = 0
+        var marked = false
+        var changed = false
+        var membershipChanged = false
+
+        init(_ view: View) {
+            id = view.id
+            self.view = view
+        }
+    }
+
+    private struct Record {
+        var node: AccessibilityNodeSnapshot
+        var action: ActionHandler?
     }
 
     private struct WindowInput: Equatable {
@@ -74,7 +79,7 @@ public final class AccessibilityTree: ~Sendable {
         var role: AccessibilityRole
         var state: AccessibilityState
         var root: ViewID?
-        var signature: Signature?
+        var attachment: UInt64?
     }
 
     private struct Pending {
@@ -125,10 +130,38 @@ public final class AccessibilityTree: ~Sendable {
         }
     }
     private var exclusions: [Rect] = []
-    private var cache: [ViewID: CacheRecord] = [:]
-    private var handlers: [AccessibilityID: ActionHandler] = [:]
-    private var collections: [CollectionReference] = []
-    public private(set) var snapshot = AccessibilityTreeSnapshot()
+    private var branches: [ViewID: Branch] = [:]
+    private var dirty: Set<ViewID> = []
+    private var membership: Set<ViewID> = []
+    private var retired: [Branch] = []
+    private var pass: UInt64 = 0
+    private var collections: [ViewID: CollectionReference] = [:]
+    private var records: [AccessibilityID: Record] = [:]
+    private var writes: [Record] = []
+    private var removals: Set<AccessibilityID> = []
+    private var revision: UInt64 = 0
+    private var roots: [AccessibilityID] = []
+    private var flat: AccessibilityTreeSnapshot?
+    /// A stable value for readers that need the entire published scene.
+    /// Delta consumers can keep prior values without copying the live table.
+    public var snapshot: AccessibilityTreeSnapshot {
+        if let flat { return flat }
+        let value = AccessibilityTreeSnapshot(
+            revision: revision, rootIDs: roots,
+            nodes: records.mapValues(\.node))
+        flat = value
+        return value
+    }
+    var retainedBranchCount: Int { branches.count }
+    func invalidate(_ id: ViewID) {
+        if branches[id] != nil { dirty.insert(id) }
+    }
+    func invalidateChildren(_ id: ViewID) {
+        if branches[id] != nil {
+            membership.insert(id)
+            dirty.insert(id)
+        }
+    }
     package private(set) var lastMetrics =
         AccessibilityPublicationMetrics()
     private var currentMetrics = AccessibilityPublicationMetrics()
@@ -139,8 +172,15 @@ public final class AccessibilityTree: ~Sendable {
 
     func disconnect() {
         onNotificationsPending = nil
-        cache.removeAll()
-        handlers.removeAll()
+        scene?.uiContext.semanticReaders.removeAll { $0.tree == nil || $0.tree === self }
+        branches.removeAll()
+        dirty.removeAll()
+        membership.removeAll()
+        if !records.isEmpty {
+            _ = snapshot
+            removals.formUnion(records.keys)
+        }
+        records.removeAll()
         collections.removeAll()
         // Retain the last snapshot until the adapter consumes its removals.
     }
@@ -148,7 +188,7 @@ public final class AccessibilityTree: ~Sendable {
     /// Publish a stable flat snapshot and the smallest semantic diff from the
     /// preceding publication.
     ///
-    /// Clean subtrees are reused from their generation cache. A geometry change
+    /// Clean branches retain their published records. A geometry change
     /// on an ancestor rebuilds descendant frames, but an unrelated value or
     /// selection change does not walk clean sibling subtrees.
     @discardableResult
@@ -161,153 +201,150 @@ public final class AccessibilityTree: ~Sendable {
         currentMetrics = AccessibilityPublicationMetrics()
         guard let scene else {
             return AccessibilityTreeUpdate(
-                revision: snapshot.revision,
-                rootIDs: [],
-                inserted: [],
-                updated: [],
-                removed: [],
-                notifications: [])
+                revision: revision, rootIDs: [], inserted: [], updated: [],
+                removed: [], notifications: [])
         }
-
+        if pass == 0 && scene.activationState != .disconnected {
+            scene.uiContext.semanticReaders.removeAll { $0.tree == nil }
+            scene.uiContext.semanticReaders.append(.init(tree: self))
+        }
+        pass += 1
         let windows = scene.windows.filter(\.isVisible)
         let nextInputs = windows.map { window in
             WindowInput(
                 id: window.id, frame: window.frame, title: window.title,
                 role: windowAccessibilityRole(window), state: windowState(window),
-                root: window.root?.id, signature: window.root.map(signature(for:)))
+                root: window.root?.id, attachment: window.root?.attachmentGeneration)
         }
         var notifications = takeNotifications()
-        if inputs == nextInputs, exclusions == scene.insets.displayExclusions {
+        let exclusionsChanged = exclusions != scene.insets.displayExclusions
+        var rootIDs = roots
+        if inputs != nextInputs || exclusionsChanged || !dirty.isEmpty {
+            exclusions = scene.insets.displayExclusions
+            markPaths()
+            rootIDs = windows.map(\.accessibilityID)
+            for (i, input) in inputs.enumerated() {
+                let next = nextInputs.first { $0.id == input.id }
+                if next == nil { removals.insert(roots[i]) }
+                if next?.root != input.root, let id = input.root, let old = branches[id] {
+                    retired.append(old)
+                }
+            }
+            for (window, input) in zip(windows, nextInputs) {
+                let old = inputs.first { $0.id == window.id }
+                let root = window.root.map { branch(for: $0) }
+                let changed =
+                    root.map {
+                        visit(
+                            $0, parent: nil, parentID: window.accessibilityID, window: window,
+                            inherited: exclusionsChanged || old?.root != input.root
+                                || old?.attachment != input.attachment || old?.frame != input.frame)
+                    } ?? false
+                if old != input || changed {
+                    let node = AccessibilityNodeSnapshot(
+                        id: window.accessibilityID,
+                        parentID: nil, childIDs: root?.roots ?? [], windowID: window.id,
+                        role: input.role, label: input.title.isEmpty ? nil : input.title,
+                        description: nil, value: nil, state: input.state, actions: [],
+                        orientation: nil, rangeValue: nil, textSelection: nil, relationships: [:],
+                        frameInScene: window.frame, liveRegion: .off)
+                    writes.append(Record(node: node))
+                }
+            }
+            inputs = nextInputs
+            // Reparenting may have visited a displaced branch under a new owner.
+            for old in retired { retire(old) }
+            retired.removeAll(keepingCapacity: true)
+        } else {
             currentMetrics.nodesVisited = UInt64(windows.count)
             currentMetrics.cachedSubtreesReused = UInt64(windows.count)
-            notifications = deduplicated(notifications)
-            if !notifications.isEmpty { snapshot.revision += 1 }
-            currentMetrics.eventsEmitted = UInt64(notifications.count)
-            lastMetrics = currentMetrics
-            publishMetrics(lastMetrics)
-            return AccessibilityTreeUpdate(
-                revision: snapshot.revision, rootIDs: snapshot.rootIDs,
-                inserted: [], updated: [], removed: [], notifications: notifications)
-        }
-        inputs = nextInputs
-        if exclusions != scene.insets.displayExclusions {
-            exclusions = scene.insets.displayExclusions
-            cache.removeAll(keepingCapacity: true)
-        }
-        var nextNodes: [AccessibilityID: AccessibilityNodeSnapshot] = [:]
-        var nextHandlers: [AccessibilityID: ActionHandler] = [:]
-        var nextCollections: [CollectionReference] = []
-        var rootIDs: [AccessibilityID] = []
-        for window in windows {
-            let windowParentID = window.accessibilityID
-            let content =
-                window.root.map {
-                    build(
-                        view: $0,
-                        parentID: windowParentID,
-                        window: window,
-                        ancestorGeometryChanged: false)
-                } ?? .empty
-
-            let windowNode = AccessibilityNodeSnapshot(
-                id: windowParentID,
-                parentID: nil,
-                childIDs: content.roots,
-                windowID: window.id,
-                role: windowAccessibilityRole(window),
-                label: window.title.isEmpty ? nil : window.title,
-                description: nil,
-                value: nil,
-                state: windowState(window),
-                actions: [],
-                orientation: nil,
-                rangeValue: nil,
-                textSelection: nil,
-                relationships: [:],
-                frameInScene: window.frame,
-                liveRegion: .off)
-            nextNodes[windowParentID] = windowNode
-            nextNodes.merge(content.nodes) { _, latest in latest }
-            currentMetrics.entriesMerged += UInt64(content.nodes.count + content.handlers.count)
-            currentMetrics.nodesCopied += UInt64(content.nodes.count)
-            nextHandlers.merge(content.handlers) { _, latest in latest }
-            nextCollections += content.collections
-            rootIDs.append(windowParentID)
         }
 
-        let oldNodes = snapshot.nodes
-        let oldIDs = Set(oldNodes.keys)
-        let nextIDs = Set(nextNodes.keys)
-        let inserted = nextIDs.subtracting(oldIDs)
-            .sorted()
-            .compactMap { nextNodes[$0] }
-        let removed = oldIDs.subtracting(nextIDs).sorted()
-        currentMetrics.idsSorted = UInt64(nextIDs.count + removed.count)
-        currentMetrics.nodesCompared = UInt64(oldIDs.count - removed.count)
-        let updated = nextIDs.intersection(oldIDs)
-            .sorted()
-            .compactMap { id -> AccessibilityNodeSnapshot? in
-                guard let old = oldNodes[id], let next = nextNodes[id],
-                    old != next
-                else { return nil }
-                appendDerivedNotifications(
-                    from: old,
-                    to: next,
-                    into: &notifications)
-                return next
+        var inserted: [AccessibilityNodeSnapshot] = []
+        var updated: [AccessibilityNodeSnapshot] = []
+        for record in writes {
+            let id = record.node.id
+            if !removals.isEmpty { removals.remove(id) }
+            if let old = records[id] {
+                currentMetrics.nodesCompared += 1
+                if old.node != record.node { updated.append(record.node) }
+            } else {
+                inserted.append(record.node)
             }
-
-        for node in inserted {
-            notifications.append(
-                AccessibilityNotification(
-                    kind: .structure,
-                    target: node.id))
         }
-        for id in removed {
-            notifications.append(
-                AccessibilityNotification(
-                    kind: .structure,
-                    target: id))
+        inserted.sort { $0.id < $1.id }
+        updated.sort { $0.id < $1.id }
+        let removed = removals.sorted()
+        currentMetrics.idsSorted = UInt64(inserted.count + updated.count + removed.count)
+        for node in updated {
+            appendDerivedNotifications(from: records[node.id]!.node, to: node, into: &notifications)
         }
+        for node in inserted { notifications.append(.init(kind: .structure, target: node.id)) }
+        for id in removed { notifications.append(.init(kind: .structure, target: id)) }
         notifications = deduplicated(notifications)
         currentMetrics.nodesInserted = UInt64(inserted.count)
         currentMetrics.nodesUpdated = UInt64(updated.count)
         currentMetrics.nodesRemoved = UInt64(removed.count)
         currentMetrics.eventsEmitted = UInt64(notifications.count)
 
-        let rootsChanged = rootIDs != snapshot.rootIDs
-        let changed =
-            !inserted.isEmpty
-            || !updated.isEmpty
-            || !removed.isEmpty
-            || !notifications.isEmpty
-            || rootsChanged
-        let revision = changed ? snapshot.revision &+ 1 : snapshot.revision
-        precondition(
-            revision != 0 || !changed,
-            "accessibility tree revision exhausted")
-        snapshot = AccessibilityTreeSnapshot(
-            revision: revision,
-            rootIDs: rootIDs,
-            nodes: nextNodes)
-        handlers = nextHandlers
-        collections = nextCollections
+        let nodesChanged = !inserted.isEmpty || !updated.isEmpty || !removed.isEmpty
+        if nodesChanged { flat = nil }
+        if nodesChanged || !notifications.isEmpty || roots != rootIDs {
+            revision += 1
+            roots = rootIDs
+            flat?.revision = revision
+            flat?.rootIDs = roots
+        }
+        for id in removed { records[id] = nil }
+        if records.isEmpty { records.reserveCapacity(writes.count) }
+        for record in writes { records[record.node.id] = record }
+        currentMetrics.nodesCopied = UInt64(writes.count)
+        writes.removeAll(keepingCapacity: writes.capacity <= max(64, 2 * records.count))
+        removals.removeAll(keepingCapacity: true)
         lastMetrics = currentMetrics
         publishMetrics(lastMetrics)
-
         return AccessibilityTreeUpdate(
-            revision: revision,
-            rootIDs: rootIDs,
-            inserted: inserted,
-            updated: updated,
-            removed: removed,
-            notifications: notifications)
+            revision: revision, rootIDs: roots, inserted: inserted,
+            updated: updated, removed: removed, notifications: notifications)
+    }
+
+    private func markPaths() {
+        // Consume before calling providers. Mutations during traversal belong
+        // to the next publication even when they affect the same owner.
+        for id in dirty {
+            guard var branch = branches[id] else { continue }
+            branch.changed = true
+            branch.membershipChanged = membership.contains(id)
+            while !branch.marked {
+                branch.marked = true
+                guard let parent = branch.parent else { break }
+                parent.affected.append(branch)
+                branch = parent
+            }
+        }
+        dirty.removeAll(keepingCapacity: true)
+        membership.removeAll(keepingCapacity: true)
+    }
+
+    private func branch(for view: View) -> Branch {
+        if let existing = branches[view.id] { return existing }
+        let branch = Branch(view)
+        branches[view.id] = branch
+        return branch
+    }
+
+    private func retire(_ branch: Branch) {
+        guard branch.visited != pass, branches.removeValue(forKey: branch.id) != nil else { return }
+        if let id = branch.element { removals.insert(id) }
+        removals.formUnion(branch.virtualIDs)
+        collections[branch.id] = nil
+        for child in branch.children { retire(child) }
     }
 
     /// The element `id` names, including a collection item the snapshot
     /// leaves out.
     package func node(for id: AccessibilityID) -> AccessibilityNodeSnapshot? {
-        if let node = snapshot.nodes[id] { return node }
+        if let record = records[id] { return record.node }
         guard let item = unpublishedItem(id) else { return nil }
         return item.nodes[id]
     }
@@ -333,13 +370,13 @@ public final class AccessibilityTree: ~Sendable {
     }
 
     private func collection(_ id: AccessibilityID) -> (any AccessibilityCollection)? {
-        guard snapshot.nodes[id]?.itemCount != nil else { return nil }
-        return collections.first { $0.view?.accessibilityID == id }?.collection
+        guard records[id]?.node.itemCount != nil else { return nil }
+        return collections.values.first { $0.view?.accessibilityID == id }?.collection
     }
 
     /// Describe an item no snapshot holds, from the collection it is in now.
     private func unpublishedItem(_ id: AccessibilityID) -> SubtreeResult? {
-        for reference in collections {
+        for reference in collections.values {
             guard let collection = reference.collection, let window = collection.window,
                 window.isVisible, window.windowScene === scene,
                 let index = collection.accessibilityItemIndex(of: id)
@@ -358,9 +395,9 @@ public final class AccessibilityTree: ~Sendable {
     @discardableResult
     public func perform(_ request: AccessibilityActionRequest) -> Bool {
         guard let scene, scene.activationState != .disconnected else { return false }
-        if let node = snapshot.nodes[request.target] {
-            guard node.actions.contains(request.action),
-                let handler = handlers[request.target]
+        if let record = records[request.target] {
+            guard record.node.actions.contains(request.action),
+                let handler = record.action
             else { return false }
             return handler(request)
         }
@@ -371,103 +408,132 @@ public final class AccessibilityTree: ~Sendable {
         return handler(request)
     }
 
-    private func build(
-        view: View,
-        parentID: AccessibilityID?,
-        window: Window,
-        ancestorGeometryChanged: Bool
-    ) -> SubtreeResult {
-        currentMetrics.nodesVisited &+= 1
-        let signature = signature(for: view)
-        let ownGeometryChanged: Bool
-        if let old = cache[view.id] {
-            ownGeometryChanged =
-                old.signature.geometry != signature.geometry
-                || old.signature.transform != signature.transform
-                || old.signature.scrolling != signature.scrolling
-        } else {
-            ownGeometryChanged = true
+    /// Returns whether the ordered IDs contributed to the parent changed.
+    private func visit(
+        _ branch: Branch, parent: Branch?, parentID: AccessibilityID,
+        window: Window, inherited: Bool
+    ) -> Bool {
+        guard let view = branch.view else { return false }
+        currentMetrics.nodesVisited += 1
+        let replaced = branch.attachment != view.attachmentGeneration || branch.parent !== parent
+        branch.visited = pass
+        guard inherited || replaced || branch.marked else {
+            currentMetrics.cachedSubtreesReused += 1
+            return false
         }
-        if !ancestorGeometryChanged,
-            let old = cache[view.id],
-            old.signature == signature,
-            old.parentID == parentID,
-            old.windowID == window.id,
-            old.windowFrame == window.frame
-        {
-            currentMetrics.cachedSubtreesReused &+= 1
-            return old.result
-        }
-
-        guard !view.isHidden else {
-            let result = SubtreeResult.empty
-            cache[view.id] = CacheRecord(
-                signature: signature,
-                parentID: parentID,
-                windowID: window.id,
-                windowFrame: window.frame,
-                result: result)
-            return result
-        }
-
+        let own = inherited || replaced || branch.changed
+        let inheritedOnly = inherited && !replaced && !branch.changed
+        let previous = branch.generation
+        let generation = view.dirtyGenerations
+        let moved =
+            inherited || replaced || previous.geometry != generation.geometry
+            || previous.transform != generation.transform
+            || previous.scrolling != generation.scrolling
+        let hidden = view.isHidden
+        let reconcile =
+            replaced || branch.membershipChanged || hidden != branch.hidden
+            || previous.structure != generation.structure
+        let oldElement = branch.element
         let isElement =
-            view.isAccessibilityElement
+            !hidden && view.isAccessibilityElement
             && (exclusions.isEmpty || !excluded(sceneFrame(of: view, in: window)))
-        let semanticParent = isElement ? view.accessibilityID : parentID
-        let normalChildren =
-            view.storedAccessibilityChildren
-            ?? view.childViews.map { $0 as any Accessible }
-        var childResults: [SubtreeResult] = []
-        childResults.reserveCapacity(normalChildren.count)
-        for child in normalChildren {
-            guard let childView = child as? View else { continue }
-            childResults.append(
-                build(
-                    view: childView,
-                    parentID: semanticParent,
-                    window: window,
-                    ancestorGeometryChanged:
-                        ancestorGeometryChanged || ownGeometryChanged))
-        }
-
-        let virtualElements =
-            view.storedAccessibilityVirtualChildrenProvider?() ?? []
-        for virtual in virtualElements {
-            childResults.append(
-                build(
-                    virtual: virtual,
-                    owner: view,
-                    parentID: semanticParent,
-                    window: window))
-        }
-
-        let collection = view.accessibilityCollection
-        if let collection {
-            for index in collection.describedAccessibilityItems {
-                childResults.append(
-                    build(
-                        virtual: collection.accessibilityElement(at: index),
-                        owner: view,
-                        parentID: semanticParent,
-                        window: window,
-                        itemIndex: index))
+        let element = isElement ? view.accessibilityID : nil
+        let semanticParent = element ?? parentID
+        branch.parent = parent
+        branch.attachment = view.attachmentGeneration
+        branch.hidden = hidden
+        branch.generation = generation
+        branch.changed = false
+        branch.membershipChanged = false
+        branch.marked = false
+        if oldElement != element, let oldElement { removals.insert(oldElement) }
+        branch.element = element
+        if reconcile {
+            retired.append(contentsOf: branch.children)
+            if hidden {
+                branch.children = []
+            } else if let explicit = view.storedAccessibilityChildren {
+                branch.children = explicit.compactMap { ($0 as? View).map(self.branch(for:)) }
+            } else {
+                branch.children = view.childViews.map(self.branch(for:))
             }
         }
-
-        var result = SubtreeResult.empty
-        for child in childResults {
-            result.nodes.merge(child.nodes) { _, latest in latest }
-            currentMetrics.entriesMerged += UInt64(child.nodes.count + child.handlers.count)
-            currentMetrics.nodesCopied += UInt64(child.nodes.count)
-            result.handlers.merge(child.handlers) { _, latest in latest }
-            result.collections += child.collections
+        let propagate = moved || oldElement != element
+        var orderChanged = reconcile || oldElement != element
+        for child in (reconcile || propagate ? branch.children : branch.affected) {
+            if visit(
+                child, parent: branch, parentID: semanticParent, window: window,
+                inherited: propagate)
+            {
+                orderChanged = true
+            }
         }
-        if collection != nil {
-            result.collections.append(
-                CollectionReference(view: view, parentID: semanticParent))
-        }
-        let childRoots = childResults.flatMap(\.roots)
+        branch.affected.removeAll(keepingCapacity: true)
+        guard own || orderChanged else { return false }
 
+        let collection = hidden ? nil : view.accessibilityCollection
+        // A moved ancestor changes scene coordinates, but leaves local
+        // properties and the attachment's actions intact.
+        if inheritedOnly, !orderChanged, collection == nil,
+            view.storedAccessibilityVirtualChildrenProvider == nil
+        {
+            if let element, var record = records[element] {
+                record.node.frameInScene = sceneFrame(of: view, in: window)
+                record.node.windowID = window.id
+                record.node.parentID = parentID
+                writes.append(record)
+            }
+            return false
+        }
+        if let collection {
+            collections[view.id] = CollectionReference(view: collection, parentID: semanticParent)
+        } else if !collections.isEmpty {
+            collections[view.id] = nil
+        }
+
+        if !branch.virtualIDs.isEmpty || !branch.virtualRoots.isEmpty || collection != nil
+            || view.storedAccessibilityVirtualChildrenProvider != nil
+        {
+            removals.formUnion(branch.virtualIDs)
+            branch.virtualIDs.removeAll(keepingCapacity: true)
+            var virtualRoots: [AccessibilityID] = []
+            func include(_ result: SubtreeResult) {
+                virtualRoots += result.roots
+                for (id, node) in result.nodes {
+                    branch.virtualIDs.append(id)
+                    writes.append(Record(node: node, action: result.handlers[id]))
+                }
+            }
+            if !hidden {
+                for virtual in view.storedAccessibilityVirtualChildrenProvider?() ?? [] {
+                    include(
+                        build(
+                            virtual: virtual, owner: view, parentID: semanticParent, window: window)
+                    )
+                }
+            }
+            if let collection {
+                for index in collection.describedAccessibilityItems {
+                    include(
+                        build(
+                            virtual: collection.accessibilityElement(at: index),
+                            owner: view, parentID: semanticParent, window: window, itemIndex: index)
+                    )
+                }
+            }
+            if branch.virtualRoots != virtualRoots { orderChanged = true }
+            branch.virtualRoots = virtualRoots
+        }
+        let childRoots: [AccessibilityID]
+        if orderChanged {
+            childRoots = branch.children.flatMap(\.roots) + branch.virtualRoots
+        } else if let element {
+            childRoots = records[element]?.node.childIDs ?? []
+        } else {
+            return false
+        }
+
+        let oldRoots = branch.roots
         if isElement {
             let properties = resolvedProperties(for: view)
             let actions = actions(for: view)
@@ -496,20 +562,16 @@ public final class AccessibilityTree: ~Sendable {
                 frameInScene: sceneFrame(of: view, in: window),
                 liveRegion: properties.liveRegion,
                 itemCount: collection?.accessibilityItemCount)
-            result.nodes[node.id] = node
-            result.roots = [node.id]
-            result.handlers[node.id] = attachedAction(for: view, actionHandler(for: view))
+            writes.append(
+                Record(
+                    node: node,
+                    action: actions.isEmpty
+                        ? nil : attachedAction(for: view, actionHandler(for: view))))
+            if oldElement != element { branch.roots = [node.id] }
         } else {
-            result.roots = childRoots
+            branch.roots = childRoots
         }
-
-        cache[view.id] = CacheRecord(
-            signature: signature,
-            parentID: parentID,
-            windowID: window.id,
-            windowFrame: window.frame,
-            result: result)
-        return result
+        return oldRoots != branch.roots
     }
 
     private func build(
@@ -535,6 +597,7 @@ public final class AccessibilityTree: ~Sendable {
         var result = SubtreeResult.empty
         for child in childResults {
             result.nodes.merge(child.nodes) { _, latest in latest }
+            currentMetrics.entriesMerged += UInt64(child.nodes.count + child.handlers.count)
             result.handlers.merge(child.handlers) { _, latest in latest }
         }
         let properties = virtual.properties
@@ -582,24 +645,6 @@ public final class AccessibilityTree: ~Sendable {
             else { return false }
             return action(request)
         }
-    }
-
-    private func signature(for view: View) -> Signature {
-        Signature(
-            attachment: view.attachmentGeneration,
-            structure: view.dirtyGenerations.structure,
-            geometry: view.dirtyGenerations.geometry,
-            visibility: view.dirtyGenerations.visibility,
-            transform: view.dirtyGenerations.transform,
-            scrolling: view.dirtyGenerations.scrolling,
-            accessibility: view.dirtyGenerations.accessibility,
-            subtreeStructure: view.subtreeDirtyGenerations.structure,
-            subtreeGeometry: view.subtreeDirtyGenerations.geometry,
-            subtreeVisibility: view.subtreeDirtyGenerations.visibility,
-            subtreeTransform: view.subtreeDirtyGenerations.transform,
-            subtreeScrolling: view.subtreeDirtyGenerations.scrolling,
-            subtreeAccessibility:
-                view.subtreeDirtyGenerations.accessibility)
     }
 
     private func excluded(_ frame: Rect) -> Bool {

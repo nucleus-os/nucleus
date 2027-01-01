@@ -226,6 +226,17 @@ public final class UIContext: ~Sendable {
     /// The gesture recognizers waiting for time to pass.
     var timedGestures: [GestureRecognizer] = []
 
+    // A scene starts tracking on its first publication. Visual and semantic
+    // readers can consume their changes in either order.
+    struct SemanticReader {
+        weak var tree: AccessibilityTree?
+    }
+    var semanticReaders: [SemanticReader] = []
+
+    func invalidateAccessibility(_ id: ViewID) {
+        for reader in semanticReaders { reader.tree?.invalidate(id) }
+    }
+
     private struct EnvironmentConsumer {
         var link: ViewLink
         var nextFree = -1

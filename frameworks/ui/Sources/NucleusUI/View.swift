@@ -1022,6 +1022,7 @@ open class View: Responder, Accessible, ~Sendable {
         #endif
         let context = uiContext
         dirtyGenerations.geometry = context.recordGeometryWrite()
+        context.invalidateAccessibility(id)
         if context.hasActionPolicy || hasMutationActionPolicies {
             recordActionPolicy(.geometry)
         }
@@ -1061,6 +1062,7 @@ open class View: Responder, Accessible, ~Sendable {
         if x != target.x { child.storedFrame.x = target.x }
         if y != target.y { child.storedFrame.y = target.y }
         child.dirtyGenerations.geometry = context.recordGeometryWrite()
+        context.invalidateAccessibility(child.id)
         #if LAYOUT_DIAGNOSTICS
         ViewLayoutDiagnostics.current.frameWrites += 1
         ViewLayoutDiagnostics.current.translatedFrames += 1
@@ -1195,6 +1197,11 @@ open class View: Responder, Accessible, ~Sendable {
         let generation = uiContext.allocateGeneration()
         uiContext.requestFrame()
         dirtyGenerations[domain] = generation
+        switch domain {
+        case .accessibility, .geometry, .structure, .transform, .scrolling, .visibility:
+            uiContext.invalidateAccessibility(id)
+        case .content, .style, .animation: break
+        }
         if domain != .accessibility {
             recordActionPolicy(domain)
         }

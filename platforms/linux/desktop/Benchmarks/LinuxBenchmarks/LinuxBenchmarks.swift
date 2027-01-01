@@ -49,6 +49,10 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
             .exact("clean_merged", 0),
             .exact("announcement_copied", 0),
             .exact("one_projected", 1),
+            .exact("one_visited", 2),
+            .exact("one_compared", 1),
+            .exact("one_copied", 1),
+            .exact("batch_copied", UInt64((count + 15) / 16)),
             .exact("batch_projected", UInt64((count + 15) / 16)),
             .exact("announcement_projected", 0),
             .exact("announcement_events", 1),
@@ -88,10 +92,14 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
             var model = AtSPIExportModel(applicationName: "Table")
             var metrics: [String: UInt64] = [:]
             var checksum: UInt64 = 0
+            var reader = AccessibilityTreeSnapshot()
             @MainActor func publish(_ phase: String) -> AccessibilityTreeUpdate {
                 let change = phases.measure(phase + "_tree") { tree.publish() }
+                // Keep the prior value alive across the edit, as an off-thread
+                // reader can. Charge materialization and release separately.
+                phases.measure(phase + "_snapshot") { reader = tree.snapshot }
                 let projection = phases.measure(phase + "_projection") {
-                    model.project(snapshot: tree.snapshot, update: change)
+                    model.project(snapshot: reader, update: change)
                 }
                 metrics[phase + "_visited"] = tree.lastMetrics.nodesVisited
                 metrics[phase + "_reused"] = tree.lastMetrics.cachedSubtreesReused
@@ -111,12 +119,14 @@ private func retainedAccessibility(_ count: Int) -> BenchmarkWorkload {
                 throw BenchmarkFailure.semantic("clean semantic tree changed")
             }
             let edited = labels[count / 2]
-            edited.text = "Changed"
+            phases.measure("one_mutation") { edited.text = "Changed" }
             let edit = publish("one")
             guard edit.updated.map(\.id) == [edited.accessibilityID],
                 edit.updated.first?.label == "Changed"
             else { throw BenchmarkFailure.semantic("wrong semantic edit") }
-            for i in stride(from: 0, to: count, by: 16) { labels[i].text = "Batch" }
+            phases.measure("batch_mutation") {
+                for i in stride(from: 0, to: count, by: 16) { labels[i].text = "Batch" }
+            }
             _ = publish("batch")
             edited.postAccessibilityAnnouncement("Ready")
             let announcement = publish("announcement")

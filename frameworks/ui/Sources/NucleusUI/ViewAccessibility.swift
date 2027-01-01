@@ -58,6 +58,7 @@ extension View {
         get { storedAccessibilityChildren }
         set {
             storedAccessibilityChildren = newValue
+            for reader in uiContext.semanticReaders { reader.tree?.invalidateChildren(id) }
             recordMutation(.accessibility)
         }
     }

@@ -22,12 +22,26 @@ announcements, focus, actions, and incremental subtree reuse. Each scene
 publishes ordered window roots. An action belongs to its current attachment
 and becomes invalid immediately on removal.
 
-The current tree produces sparse changes by building a flat snapshot and
-comparing it with its predecessor. Even a cached root contributes all
-its nodes and handlers to that snapshot. The [publication plan](accessibility-publication-plan.md)
-owns the change to local record updates. Keep the tree independent of the
-renderer's dirty list. Semantic changes, root order and announcements can
-each require publication without changing pixels.
+The first publication registers a weak reader with the UI context.
+Ordinary mutations and bulk frame writes identify changed view owners.
+Each tree marks their paths through its own ordered membership, independent
+of visual publication. A branch holds its local children and the IDs it
+contributes to its parent. Flattened groups can contribute several IDs.
+Reconcile membership at the changed parent and retire unreachable branches
+after visiting possible new parents. Propagate inherited movement through
+descendants and reuse their local properties where exposure stays stable.
+
+Resolve the affected records and their actions on the main actor before
+committing the change. Sort only the output deltas. Full snapshot readers
+share a stable value materialized on demand. Hosts can use ordered roots,
+delta values and point lookups without constructing that dictionary.
+Compare root order independently of node changes. An unchanged publication
+preserves revision. An announcement alone advances it once.
+
+Each scene keeps the newest 64 pending notifications. They expire on
+window removal, hiding, a change of attachment or disconnect. A host can
+consume a coalesced main-actor wake without requesting another frame.
+Notifications posted during delivery remain pending for the next turn.
 
 A virtualized collection's snapshot describes the items its viewport
 materializes and the focused one, and states how many items there are.
