@@ -1164,8 +1164,8 @@ extension PlanOp {
 
     /// The same of an operation that shows `painting`, which the plan does not
     /// hold.
-    package func opaqueArea(showing painting: PaintContentStore.Content?) -> RegionRect? {
-        guard let painting, painting.isOpaque, case .textureQuad(let quad) = self,
+    func opaqueArea(showing painting: PaintContentStore.Registration?) -> RegionRect? {
+        guard let painting, painting.content.isOpaque, case .textureQuad(let quad) = self,
             quad.alpha == 1, quad.blendMode == .srcOver, quad.src == nil,
             quad.foregroundVibrancy == nil, let whole = quad.dst.exactPixels
         else { return opaqueArea }

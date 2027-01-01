@@ -498,10 +498,12 @@ package struct FrameComposition: Sendable {
                 }
                 if index < operations.lowerBound { break }
                 end = index
-                pending.removeAll {
-                    guard index < $0.source else { return false }
-                    needed.formUnion($0.reads)
-                    return true
+                if !pending.isEmpty {
+                    pending.removeAll {
+                        guard index < $0.source else { return false }
+                        needed.formUnion($0.reads)
+                        return true
+                    }
                 }
                 if needed.isEmpty, pending.isEmpty { break }
                 candidates += 1
@@ -577,7 +579,7 @@ package struct FrameComposition: Sendable {
                             pending.append((filter.source, pyramid.reads))
                             sampled.formUnion(pyramid.reads)
                         }
-                    } else if let opaque = op.opaqueArea(showing: registration?.content) {
+                    } else if let opaque = op.opaqueArea(showing: registration) {
                         needed.subtract(opaque)
                     }
                 }
@@ -613,7 +615,7 @@ package struct FrameComposition: Sendable {
             // What a filter samples has to be there before it.
             filters.last.map({ $0.material.source > bottom.operation }) ?? true,
             case let first = bottom.location?.command ?? plan.ops[bottom.operation],
-            first.initializes(started, showing: bottom.registration?.content)
+            first.initializes(started, showing: bottom.registration)
         {
             // A single solid background replaces both the clear and the
             // pieces we would otherwise draw around the foreground.
@@ -629,8 +631,8 @@ package struct FrameComposition: Sendable {
         var imagesInPlace: [PaintContentHandle: [UInt64]] = [:]
         var layersInPlace: [UInt64] = []
         /// The images `painting` draws, which the frame then needs.
-        func needImages(of painting: PaintContentStore.Content?) -> [UInt64] {
-            let drawn = painting?.imageDependencies ?? []
+        func needImages(of painting: PaintContentStore.Registration?) -> [UInt64] {
+            let drawn = painting?.content.imageDependencies ?? []
             for image in drawn where known.insert(.image(image)).inserted { images.append(image) }
             return drawn
         }
@@ -667,8 +669,8 @@ package struct FrameComposition: Sendable {
                 passes.append(.backdrop(Backdrop(filter, draws: use.visible, on: output)))
                 continue
             }
-            let painting = use.registration?.content
-            if case .textureQuad(let quad) = op, let painting, let direct = painting.direct,
+            let painting = use.registration
+            if case .textureQuad(let quad) = op, let painting, let direct = painting.content.direct,
                 let texture = quad.texture, quad.draws(direct)
             {
                 let start = run.count
@@ -676,7 +678,7 @@ package struct FrameComposition: Sendable {
                     use.operation, command: op, location: use.location,
                     visible: use.visible, inPlace: true, to: &run)
                 if run.count > start { layersInPlace.append(quad.layerId) }
-                if !painting.imageDependencies.isEmpty {
+                if !painting.content.imageDependencies.isEmpty {
                     let handle = PaintContentHandle(raw: texture.raw)
                     if imagesInPlace[handle] == nil {
                         imagesInPlace[handle] = needImages(of: painting)
@@ -696,7 +698,7 @@ package struct FrameComposition: Sendable {
                 if quad.role == .paint {
                     // Each cell places and clips the same ink. Cell
                     // fractions do not describe a subset of that image.
-                    let anchor = painting?.anchor.map {
+                    let anchor = painting?.content.anchor.map {
                         PlacedAnchor($0, scale: Float(plan.frame.scale))
                     }
                     let anchored = anchor != nil
@@ -706,9 +708,10 @@ package struct FrameComposition: Sendable {
                         let scale = Double(plan.frame.scale)
                         extent = PixelSize(
                             width: UInt32(
-                                PaintProduction.pixelExtent(Double(painting.width) * scale)),
+                                PaintProduction.pixelExtent(Double(painting.content.width) * scale)),
                             height: UInt32(
-                                PaintProduction.pixelExtent(Double(painting.height) * scale)))
+                                PaintProduction.pixelExtent(Double(painting.content.height) * scale)
+                            ))
                     } else {
                         extent = quad.paintExtent
                     }
@@ -754,7 +757,7 @@ package struct FrameComposition: Sendable {
                             shown: shown,
                             extent: extent,
                             images: needImages(of: painting),
-                            glyphLayout: allowsGlyphs ? painting?.glyphLayout : nil,
+                            glyphLayout: allowsGlyphs ? painting?.content.glyphLayout : nil,
                             anchor: anchor, requiresRecording: standalone))
                 } else if known.insert(.texture(reference)).inserted {
                     imports.append(reference)
@@ -1054,12 +1057,12 @@ extension PlanOp {
     /// client texture depends on resolving an external image successfully, and
     /// a painting's on drawing one. `painting` is the one shown.
     fileprivate func initializes(
-        _ region: Region, showing painting: PaintContentStore.Content?
+        _ region: Region, showing painting: PaintContentStore.Registration?
     ) -> Bool {
         switch self {
         case .fillQuad, .visualStyle: break
         case .textureQuad(let quad):
-            guard let direct = painting?.direct, quad.draws(direct) else { return false }
+            guard let direct = painting?.content.direct, quad.draws(direct) else { return false }
         case .shadowQuad, .backdrop: return false
         }
         guard let opaque = opaqueArea(showing: painting) else { return false }
@@ -1069,10 +1072,10 @@ extension PlanOp {
     /// The painting it shows, of `paints`.
     fileprivate func painting(
         of paints: FramePaints
-    ) -> PaintContentStore.Content? {
+    ) -> PaintContentStore.Registration? {
         guard case .textureQuad(let quad) = self, quad.role == .paint, let handle = quad.texture
         else { return nil }
-        return paints[PaintContentHandle(raw: handle.raw)]
+        return paints.registration(for: PaintContentHandle(raw: handle.raw))
     }
 
     /// Visit what drawing the operation samples, without making a list of it.

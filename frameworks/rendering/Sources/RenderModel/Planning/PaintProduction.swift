@@ -208,15 +208,16 @@ package struct PaintPlacement: Equatable, Sendable {
     /// against the original bounds so successive uses cannot drift by a pixel each.
     static func canShareGlyphs(
         _ held: PixelSize?, _ next: PixelSize?,
-        of content: PaintContentStore.Content?, scale: Double
+        of painting: PaintContentStore.Registration?, scale: Double
     ) -> Bool {
         if held == next { return true }
-        guard let content else { return false }
+        guard let painting else { return false }
         func native(_ size: PixelSize?) -> Bool {
             guard let size, let width = Int32(exactly: size.width),
                 let height = Int32(exactly: size.height)
             else { return false }
-            return fits(width, content.width, scale) && fits(height, content.height, scale)
+            return fits(width, painting.content.width, scale)
+                && fits(height, painting.content.height, scale)
         }
         return native(held) && native(next)
     }

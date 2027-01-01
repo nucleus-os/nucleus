@@ -648,6 +648,35 @@ import Testing
         #expect(draws.glyphs.last?.atlas == SIMD4(1004, 1016, 20, 8))
     }
 
+    @Test func retainedAndForegroundPaintingsEachStartAtIndexZero() throws {
+        var plan = FramePlan(FrameInfo(width: 200, height: 120))
+        for id: UInt64 in [1, 2] {
+            plan.beginAppearance(of: id)
+            plan.appendTextureQuad(
+                TextureQuad(
+                    role: .paint, texture: .init(raw: id),
+                    dst: PlanRect(x: Float(id) * 30, y: 0, w: 20, h: 8), src: nil, alpha: 1))
+        }
+        plan.cullOccludedOps()
+        let below = try #require(
+            plan.stationaryPrefix(since: plan.drawn.filter { $0.key.layer == 1 }))
+        let group = try #require(
+            FrameComposition.Group(
+                below, of: plan, output: Self.output, repair: Region(Self.output), valid: Region(),
+                paints: [:]))
+        let graph = FrameGraph(
+            .init(
+                .retained(group), range: .standard, route: .direct, target: Self.output), of: plan)
+        let bottom = FrameDraws.Shown(width: 20, height: 8, place: .init(page: 3, x: 0, y: 0))
+        let top = FrameDraws.Shown(width: 20, height: 8, place: .init(page: 7, x: 0, y: 0))
+        var draws = FrameDraws()
+        try draws.draw(
+            graph, of: plan, paints: [:], scale: 1, over: Self.ground,
+            paintings: .init(foreground: [top], retained: [bottom])
+        ) { _ in nil }
+        #expect(draws.batches.map(\.source) == [.page(3), .image(.retained), .page(7)])
+    }
+
     @Test func aMissingPaintingKeepsTheIndicesOfSharedAndSplitDraws() throws {
         func cell(_ id: UInt64, _ x: Float) -> TextureQuad {
             TextureQuad(
