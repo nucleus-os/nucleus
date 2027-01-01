@@ -2051,6 +2051,13 @@ loop. It never supplies drawables. A stationary hold or release gives
 pacing back to Metal, so animation continues while the edge stays put.
 Resuming the drag hands the next size to AppKit again.
 
+An isolated programmatic size change keeps Metal pacing. If the visible
+window changes size again before the output admits a submission, AppKit
+drives subsequent sizes through the same handoff as a moving edge.
+Compare submission serials on this output only. A stationary refresh,
+detachment or change of visibility ends the evidence for continued motion.
+This detects starvation without introducing a timeout or a second queue.
+
 During a Spaces transition, keep the latest requested destination
 separate from the confirmed mode. After AppKit confirms, dispatch a
 pending reversal on the next main actor turn. Failure and close clear

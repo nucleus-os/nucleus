@@ -15,6 +15,9 @@ internal import AppKit
 /// the next.
 @MainActor
 package final class MovingScene: View {
+    /// The ordinary table before edits, without a frame loop or window control.
+    package static func stationaryTable() -> View { LabelTable(at: 0) }
+
     package enum Part: String, Sendable {
         /// A small card with round corners moves over the rest.
         case card

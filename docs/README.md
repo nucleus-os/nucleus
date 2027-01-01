@@ -459,10 +459,9 @@ and [paint selection](frameworks/ui/native-layout-qualification.md#counting-visi
 The ordinary table showed less compilation work. Its overall latency
 improvement remains unproved. Keep it as a control in the resize review.
 
-**Next on Linux and macOS.** The [Phase 5 review](frameworks/ui/native-layout-qualification.md#resize-qualification-and-baseline-decision)
-found stretching during repeated programmatic resize and insufficient
-Studio headroom. Fix intermediate delivery, investigate the remaining
-cost and repeat the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
+**Next on Linux and macOS.** [Intermediate delivery](frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up)
+passed the dense resize check. Resolve remaining Studio frame cost,
+trace Linux delivery delays and repeat the [motion and regression checks](graphics/native-resize-plan.md#phase-5--qualify-motion-and-review-the-baseline)
 before starting NitroUI platform Phase 2.
 Use the [frame delivery results](graphics/application-render-qualification.md#mac-frame-delivery-after-idle)
 to interpret [native frame headroom](frameworks/ui/native-layout-qualification.md#native-frame-headroom).

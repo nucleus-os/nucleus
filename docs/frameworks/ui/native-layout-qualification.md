@@ -4435,6 +4435,87 @@ Wayland changes to output flips. The two eight-step sweeps peaked at
 16.49 and 8.22 ms request to flip. This gray surface isolates window
 delivery. It does not exercise dense text during the sweep.
 
+##### Resize delivery follow-up
+
+Repeat [dense programmatic growth](../../graphics/application-render-qualification.md#programmatic-resize-with-a-dense-table)
+on the Macs above. Use the same three-machine setup for the table and scroll controls. The old
+Mac path captured no intermediate colors despite 26 Studio and 32 Air
+layouts. Offering immediate UI work alone still yielded none on Studio.
+Keep normal pacing on the first change. If the next size arrives before
+a submission, use the existing AppKit handoff until motion stops.
+A capture across changing bounds counts only as evidence of intermediate
+color. Require stable endpoint captures independently.
+
+**Render work.** For the ordinary fullscreen table, bracket render entry
+through submission and select only intermediate sizes as above. A whole
+repair can return before flattening either plan's appearance dictionary.
+When culling removes nothing, keep the emitted operations, counters and
+resource summary. Construct clipped regions only for backdrop reads or
+client contributions. A separate trial building retained pages during
+validation saved only 0.08 ms in planning and lost time overall on Air.
+It was removed.
+
+| Host and change | Samples | Plan / damage / total median ms | Run |
+| --- | ---: | --- | --- |
+| Studio, delivery only | 29 | 3.08 / 1.35 / 9.27 | `20270101T011633.851Z-2509915749` |
+| Studio, skip full comparisons | 31 | 3.11 / 0.93 / 8.78 | `20270101T011718.021Z-351298158` |
+| Studio, also keep visible stream | 33 | 2.74 / 0.95 / 8.44 | `20270101T011929.441Z-1691405973` |
+| Air, delivery only | 24 | 2.10 / 0.90 / 7.04 | `20270101T011635.741Z-3079974776` |
+| Air, skip full comparisons | 24 | 2.06 / 0.61 / 6.51 | `20270101T011719.573Z-1342666851` |
+| Air, also keep visible stream | 24 | 1.91 / 0.62 / 6.98 | `20270101T011931.569Z-3059127643` |
+
+Each row is one launch. The Air comparison-only run passed the table
+but missed every stable intermediate marker capture in the separate
+growth test. Nine intermediate widths reached submission. This led to
+separating color from alignment. Air total gains remain uncertain.
+On Studio 21 of 33 intermediate submissions exceeded 8.33 ms.
+
+**Final release controls.** Remove timers. Repeat the ordinary 250 edits
+and 720-step scroll after idle in each launch. Run the dense test on
+both Macs and include fullscreen, interruption and isolated idle edits
+in the first pair. All nine ordinary tables reported 250 presentations
+and zero warmed rebuilds. Visible intervals peaked at one refresh except
+for a two-refresh gap in Studio run two and Linux run one. Linux times
+are estimates. The marker proves intermediate delivery, not smooth
+presentation on every refresh.
+
+| Host | Intermediate captures | Table submission p99 ms | Scroll submission max ms | Run IDs |
+| --- | --- | --- | --- | --- |
+| Studio | 12 / 12 / 10 | 4.61 / 4.83 / 4.82 | 3.76 / 3.65 / 3.78 | `20270101T012041.932Z-2507725375`, `20270101T012220.131Z-892482701`, `20270101T012303.510Z-2179963684` |
+| Air | 17 / 15 / 16 | 7.85 / 7.82 / 7.58 | 2.17 / 2.89 / 2.32 | `20270101T012043.901Z-1117971948`, `20270101T012217.821Z-2210219362`, `20270101T012300.583Z-2344593818` |
+| Linux | separate Wayland check above | 6.62 / 3.86 / 5.74 | 2.23 / 2.06 / 2.05 | `20270101T012037.342Z-2535135313`, `20270101T012212.938Z-2341007223`, `20270101T012256.297Z-181018606` |
+
+**Stalls.** Revisit Studio frame 213 in `20270101T005323.539Z-3315035230`.
+The observation row gives 25.43 ms from render entry to report, but only
+2.25 ms of render-thread CPU over the enclosing call and 0.24 ms of GPU
+composition. At least 23 ms elapsed off CPU. Planning and submission
+wall times include that wait. These clocks cannot distinguish scheduling
+from blocking. On recurrence collect a thread-state trace at that serial
+before changing planning or priority.
+
+Linux instrumentation measured from the Wayland callback stamp to
+`WindowTimingFixture.moving`, then wall and thread CPU to probe capture
+after UI publication, queue time, submission and estimated presentation.
+No per-frame logging. Across 250 edits each, the longest callback-to-queue
+turns in `20270101T012353.470Z-2200046457` and
+`20270101T012426.429Z-3679850268` spent 2.66 and 2.61 ms before the edit.
+In `20270101T012548.688Z-510422253` the longest callback-to-visible
+sample changed 240 labels. It spent 3.30 ms before mutation, 1.60 ms
+through UI publication (1.60 ms CPU), then 0.82 ms to queue. It reached
+submission at 8.32 ms and estimated presentation at 17.53 ms. The next
+slowest estimated latency was 9.72 ms. The pre-edit interval includes
+dispatch and UI preparation. Split those before attributing the miss to
+the scheduler or changing pacing.
+
+**Verification.** Host and Metal presentation suites passed on Studio
+(`20270101T012402.445Z-4216377453`). Fresh resize comparisons passed on
+Studio (`20270101T012628.470Z-3296350380`) and Air
+(`20270101T012404.003Z-1758410969`). Air also compared table and mutation
+scenes. Linux Vulkan resize, table and mutation comparisons passed
+in `20270101T012613.502Z-1618916040`, and the planning and execution
+suites passed in `20270101T012618.269Z-2396598223`. The simulator lanes reused cached results. Physical mobile timing,
+live accessibility during motion and an attended Studio drag remain open.
+
 ## Layout performance
 
 Use the [Linux scorecard](#linux-scorecard) and [frozen budgets](#swift-solver-targets)

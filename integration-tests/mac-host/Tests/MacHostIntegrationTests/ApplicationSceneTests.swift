@@ -58,6 +58,10 @@ struct ApplicationSceneTests {
         }
     }
 
+    @Test func denseResize() async throws {
+        try await transition("dense-resize")
+    }
+
     @Test func liveResize() async throws {
         try await transition("live-resize")
     }

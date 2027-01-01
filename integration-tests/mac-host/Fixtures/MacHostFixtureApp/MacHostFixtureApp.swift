@@ -63,7 +63,7 @@ private struct SceneFixture: App {
     var body: some Scene {
         WindowGroup("Mac host fixture") {
             if WindowTransition.scenes.contains(part) {
-                TransitionView()
+                TransitionView(dense: part == "dense-resize")
             } else if let variant = MutationWindow.Variant(rawValue: part) {
                 MutationWindow(variant)
             } else {
@@ -82,9 +82,13 @@ final class TransitionView: View {
     private let corners = (0..<4).map { _ in View() }
     private let label = Label()
 
-    override init() {
+    private let table: View?
+
+    init(dense: Bool) {
+        table = dense ? MovingScene.stationaryTable() : nil
         super.init()
         Self.current = self
+        if let table { addSubview(table) }
         backgroundColor = Color(0.13, 0.17, 0.21, 1)
         label.textColor = Color(0.66, 0.68, 0.70, 1)
         addSubview(label)
@@ -99,8 +103,16 @@ final class TransitionView: View {
     override func layout() {
         layouts += 1
         let w = bounds.width, h = bounds.height
+        table?.frame = bounds
         observeLayout?(w, h)
         for (i, corner) in corners.enumerated() {
+            if table != nil {
+                // Only an intermediate layout paints violet. Scaling either
+                // endpoint cannot satisfy the capture check.
+                corner.backgroundColor =
+                    w > 800 && w < 960
+                    ? Color(0.43, 0.30, 0.46, 1) : Color(0.24, 0.39, 0.46, 1)
+            }
             corner.frame = Rect(
                 x: i % 2 == 0 ? 0 : w - 64, y: i < 2 ? 0 : h - 64, width: 64, height: 64)
         }

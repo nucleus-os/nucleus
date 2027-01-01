@@ -33,6 +33,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private var transitioning: Bool { transition != nil }
     private var resizeClock: CADisplayLink?
     private var movedSinceRefresh = false
+    private var lastResizeSubmission: UInt64?
     private var resizing: Bool { resizeClock != nil }
 
     init?(
@@ -146,6 +147,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func endLiveResize() {
+        lastResizeSubmission = nil
         guard let resizeClock else { return }
         resizeClock.invalidate()
         self.resizeClock = nil
@@ -180,7 +182,19 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                     scale: scale, maximumFPS: nsWindow.screen?.maximumFramesPerSecond ?? 0,
                     displayID: display?.0, refresh: display?.1 ?? .unknown))
         else { return }
-        if view.inLiveResize && !transitioning { trackResize() }
+        if view.inLiveResize && !transitioning {
+            trackResize()
+        } else if !transitioning && attached && nsWindow.occlusionState.contains(.visible)
+            && (scene.displayBounds.width != width || scene.displayBounds.height != height)
+        {
+            // An isolated change can use the normal display link. If another
+            // size supersedes it before submission, let AppKit drive the burst.
+            let submitted = presenter.gate.usage.submitted
+            if resizing || lastResizeSubmission == submitted { trackResize() }
+            lastResizeSubmission = submitted
+        } else {
+            lastResizeSubmission = nil
+        }
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         window.setSurfaceAssociation(
             WindowSurfaceAssociation(
@@ -192,6 +206,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func viewAttachmentChanged(_ attached: Bool) {
+        lastResizeSubmission = nil
         self.attached = attached
         presenter.setVisible(
             attached && (transitioning || nsWindow.occlusionState.contains(.visible)))
@@ -438,6 +453,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {
+        lastResizeSubmission = nil
         if attached && (transitioning || nsWindow.occlusionState.contains(.visible)) {
             presenter.setVisible(true)
             requestFrame()

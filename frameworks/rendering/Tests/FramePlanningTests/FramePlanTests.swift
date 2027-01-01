@@ -120,6 +120,7 @@ import Testing
         plan.cullOccludedOps()
         #expect(plan.ops.count == 1)
         #expect(plan.resourceSummary.clientSurfaceIDs == [2])
+        #expect(plan.clientDraws.map(\.operation) == [0])
         #expect(plan.resourceSummary.textureReferences.map(\.handle.raw) == [2])
         if case .textureQuad(let quad) = plan.ops[0] {
             #expect(quad.layerId == 2)
@@ -140,6 +141,8 @@ import Testing
                 opaqueRect: PlanRect(x: 0.2, y: 0.2, w: 9.6, h: 9.6)))
         fractional.cullOccludedOps()
         #expect(fractional.ops.count == 2, "inward opaque rounding must not over-cull")
+        #expect(fractional.clientDraws.map(\.operation) == [0, 1])
+        #expect(fractional.work.copied == 0)
 
         var rounded = FramePlan()
         rounded.appendTextureQuad(

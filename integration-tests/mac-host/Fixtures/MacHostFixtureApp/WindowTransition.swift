@@ -8,6 +8,7 @@ import QuartzCore
 @MainActor
 enum WindowTransition {
     static let scenes = [
+        "dense-resize",
         "transition", "immersive", "immersive-close", "reverse", "close-entering", "live-resize",
     ]
 
@@ -69,13 +70,19 @@ enum WindowTransition {
         }
         let control = CommandLine.arguments.contains("transition-control")
         var ok = true
-        for phase in ["initial", "enter", "exit", "resize", "restore", "reveal", "enter", "exit"] {
+        let dense = CommandLine.arguments.contains("dense-resize")
+        let phases =
+            dense
+            ? ["initial", "resize", "restore"]
+            : ["initial", "enter", "exit", "resize", "restore", "reveal", "enter", "exit"]
+        for phase in phases {
             let start = CACurrentMediaTime()
             let before = TransitionView.current?.layouts ?? 0
             switch phase {
             case "enter", "exit": window.toggleFullScreen(nil)
             case "restore":
-                window.setContentSize(NSSize(width: original.width - 80, height: original.height))
+                window.setContentSize(
+                    dense ? original : NSSize(width: original.width - 80, height: original.height))
             case "reveal":
                 NSApp.hide(nil)
                 window.setContentSize(original)
@@ -90,12 +97,14 @@ enum WindowTransition {
             var missing = 0
             var transparent = 0
             var corners = false
+            var intermediate = 0
             var firstMatch: Double?
             repeat {
-                let capture = try? await sample(window)
+                let capture = try? await sample(window, allowMotion: dense && phase == "resize")
                 if let sample = capture, !sample.transparent {
                     samples += 1
-                    corners = control || sample.corners
+                    corners = control || (sample.corners && (!dense || !sample.intermediate))
+                    if sample.intermediate { intermediate += 1 }
                     let size = view.bounds.size
                     if firstMatch == nil, corners,
                         control
@@ -122,6 +131,10 @@ enum WindowTransition {
                 try await Task.sleep(for: .milliseconds(8))
             } while CACurrentMediaTime() - start < (phase == "initial" ? 0.3 : 1.45)
             let backing = view.convertToBacking(view.bounds).size
+            if dense {
+                print("summary dense \(phase) intermediate=\(intermediate)")
+                if phase == "resize" { ok = ok && intermediate > 0 && view.bounds.width == 960 }
+            }
             let size = view.bounds.size
             let layouts = (TransitionView.current?.layouts ?? 0) - before
             if !control, phase == "enter" || phase == "exit",
@@ -256,7 +269,7 @@ enum WindowTransition {
             motion?.cancel()
             marker.frame = .zero
             var size: CGSize
-            var pixels: (covered: Bool, corners: Bool, transparent: Bool)?
+            var pixels: Capture?
             repeat {
                 while view.inLiveResize { try await Task.sleep(for: .milliseconds(50)) }
                 size = view.bounds.size
@@ -374,9 +387,13 @@ enum WindowTransition {
             == Exit.allCases.flatMap { _ in [WindowPresentationMode.immersive, .windowed] }
     }
 
-    private static func sample(_ window: NSWindow, topInset: CGFloat? = nil) async throws -> (
-        covered: Bool, corners: Bool, transparent: Bool
-    )? {
+    private typealias Capture = (
+        covered: Bool, corners: Bool, transparent: Bool, intermediate: Bool
+    )
+
+    private static func sample(
+        _ window: NSWindow, topInset: CGFloat? = nil, allowMotion: Bool = false
+    ) async throws -> Capture? {
         let content = try await SCShareableContent.currentProcess
         guard let own = content.windows.first(where: { Int($0.windowID) == window.windowNumber })
         else { return nil }
@@ -391,7 +408,8 @@ enum WindowTransition {
         let image = try await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(desktopIndependentWindow: own), configuration: config)
         // A change of aspect ratio during capture can letterbox the sample.
-        guard window.frame.size == size, size == own.frame.size else { return nil }
+        let stable = window.frame.size == size && size == own.frame.size
+        guard stable || allowMotion else { return nil }
         let bitmap = NSBitmapImageRep(cgImage: image)
         var samples: [Double] = []
         for x in [5, image.width / 2, image.width - 6] {
@@ -399,7 +417,7 @@ enum WindowTransition {
                 if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
                     // ScreenCaptureKit can include transparent padding while
                     // Spaces moves the window. Count this sample as missing.
-                    guard color.alphaComponent > 0 else { return (false, false, true) }
+                    guard color.alphaComponent > 0 else { return (false, false, true, false) }
                     samples.append(Double(color.blueComponent))
                 }
             }
@@ -417,6 +435,10 @@ enum WindowTransition {
             else { return false }
             return color.blueComponent > lowest + 0.1
         }
-        return (lowest >= 0.025, corners, false)
+        let mark = bitmap.colorAt(x: inset, y: row)?.usingColorSpace(.sRGB)
+        let intermediate = mark.map { $0.redComponent > $0.greenComponent + 0.05 } ?? false
+        // A moving capture can prove the marker changed, never final alignment.
+        if !stable && !(corners && intermediate) { return nil }
+        return (lowest >= 0.025, stable && corners, false, corners && intermediate)
     }
 }

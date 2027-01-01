@@ -1,7 +1,7 @@
 # Native resize plan
 
-Status: active. Phase 5 found a motion failure. Resolve it and repeat
-qualification before NitroUI platform Phase 2.
+Status: active. Phase 5 confirmed intermediate delivery. Close the
+remaining throughput and motion gaps before NitroUI platform Phase 2.
 
 ## Invariant
 
@@ -202,12 +202,15 @@ sampled intermediate render still exceeded one period. Repeated AppKit
 size changes outside live tracking stretched the previous image on both
 Macs. Keep the plan open.
 
-1. Reproduce the [dense corner check](../frameworks/ui/native-layout-qualification.md#motion-evidence)
-   with a repeatable assertion for intermediate sizes. Preserve the
-   pairing of layout and drawable under successive requests. Keep
-   isolated changes, visibility, release and interruption cheap and safe.
-2. Profile the remaining Studio work at the same sizes and verify
-   throughput and actual motion separately. Resolve the scroll stall
-   and Linux tail uncertainty against repeated controls.
-3. Repeat this gate, including the outstanding attended and accessibility
+**Follow-up.** The [dense corner check](application-render-qualification.md#programmatic-resize-with-a-dense-table)
+now observes intermediate images on both Macs. [Repeated controls](../frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up)
+separate the Studio scroll wait from CPU work and locate a Linux tail
+before application mutation. Neither result proves refresh compliance.
+
+1. Isolate the remaining Studio cost on an identical size trace, including
+   acquisition, GPU scheduling and submission. Measure visible delivery
+   separately from admitted sizes.
+2. Trace Linux callback dispatch through UI wake and the next presentation
+   on a long frame. Capture Studio thread states if the off-CPU wait recurs.
+3. Repeat this gate, including attended Studio and live accessibility
    checks. Require presentation evidence before claiming smoothness.

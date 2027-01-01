@@ -434,13 +434,13 @@ extension FramePlan {
         from previous: FramePlan, preservesContents: Bool, kept: FilteredSources,
         cursorDamage: [FrameCopyRegion]
     ) -> FrameDamage {
+        var changes = FrameDamage.Changes(bounds: bounds)
+        guard !frame.fullDamage && preservesContents else { return changes.whole }
         guard let retained, let old = previous.retained, retained.predecessor === old.version else {
             return damage(
                 since: previous.drawn, preservesContents: preservesContents,
                 kept: kept, cursorDamage: cursorDamage)
         }
-        var changes = FrameDamage.Changes(bounds: bounds)
-        guard !frame.fullDamage && preservesContents else { return changes.whole }
         for owner in retained.rebound {
             guard let value = retained[owner] else { continue }
             changes.add(

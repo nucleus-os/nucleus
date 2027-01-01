@@ -853,9 +853,13 @@ package struct FramePlan: Sendable {
         since previous: [LayerAppearance: DrawnAppearance]?, preservesContents: Bool,
         kept: FilteredSources = FilteredSources(), cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
-        FrameDamage.plan(
+        // A fresh destination needs no materialized appearance dictionary.
+        guard preservesContents, !frame.fullDamage, let previous else {
+            return FrameDamage.Changes(bounds: bounds).whole
+        }
+        return FrameDamage.plan(
             drawn: drawn, previous: previous, backdrops: placedBackdrops, kept: kept,
-            forceFull: frame.fullDamage || !preservesContents,
+            forceFull: false,
             width: frame.width, height: frame.height, cursorDamage: cursorDamage)
     }
 
@@ -969,12 +973,11 @@ package struct FramePlan: Sendable {
         var sampling: [(source: Int, reads: RegionRect)] = []
         let output = Region(self.bounds)
         clientDraws.removeAll(keepingCapacity: true)
-        var kept: [PlanOp] = []
-        kept.reserveCapacity(ops.count)
-        var keptOwners: [Int?] = []
-        keptOwners.reserveCapacity(ops.count)
+        // Keep the emitted stream and its summary unless a draw actually
+        // disappears. Record omissions in reverse scene order.
+        var omitted: [Int] = []
         for index in ops.indices.reversed() {
-            let (op, owner) = (ops[index], owners[index])
+            let op = ops[index]
             sampling.removeAll {
                 guard index < $0.source else { return false }
                 backdropInputs.formUnion($0.reads)
@@ -984,14 +987,19 @@ package struct FramePlan: Sendable {
             if filters.last?.operation == index { filter = filters.removeLast() }
             let bounds = op.footprint
             if let bounds {
-                if frame.excludes(bounds) { continue }
-                let footprint =
+                if frame.excludes(bounds) {
+                    omitted.append(index)
+                    continue
+                }
+                var footprint: Region {
                     output.isEmpty ? Region(bounds) : Region(bounds).intersection(output)
+                }
                 let readsBackdrop =
                     !backdropInputs.isEmpty
                     && !footprint.intersection(backdropInputs).isEmpty
                 if !readsBackdrop && opaque.contains(bounds) {
                     work.occluded = true
+                    omitted.append(index)
                     continue
                 }
                 if case .textureQuad(let quad) = op, quad.role == .content,
@@ -1004,27 +1012,43 @@ package struct FramePlan: Sendable {
                         destination: RenderRect(x: dst.x, y: dst.y, w: dst.w, h: dst.h),
                         visible: footprint.subtracting(opaque), backdropInput: readsBackdrop,
                         path: .sampled)
-                    clientDraws.append(ClientDraw(operation: kept.count, view: view))
+                    clientDraws.append(ClientDraw(operation: index, view: view))
                 }
                 // A live prefix is sampled before later opaque draws.
                 // Preserve all potential taps until an earlier opaque
                 // draw proves they cannot reach this filter.
                 if let filter { sampling.append((filter.source, filter.reads)) }
             }
-            kept.append(op)
-            keptOwners.append(owner)
             if let rect = op.opaqueArea {
                 opaque.formUnion(rect)
                 if !backdropInputs.isEmpty { backdropInputs.subtract(rect) }
             }
         }
         clientDraws.reverse()
-        for index in clientDraws.indices {
-            clientDraws[index].operation = kept.count - 1 - clientDraws[index].operation
+        guard !omitted.isEmpty else {
+            recordAppearances()
+            return
+        }
+        var client = 0
+        var kept: [PlanOp] = []
+        kept.reserveCapacity(ops.count - omitted.count)
+        var keptOwners: [Int?] = []
+        keptOwners.reserveCapacity(ops.count - omitted.count)
+        for index in ops.indices {
+            if omitted.last == index {
+                omitted.removeLast()
+                continue
+            }
+            if client < clientDraws.count && clientDraws[client].operation == index {
+                clientDraws[client].operation = kept.count
+                client += 1
+            }
+            kept.append(ops[index])
+            keptOwners.append(owners[index])
         }
         work.copied += kept.count * 2
-        ops = PlanOperations(Array(kept.reversed()))
-        owners = keptOwners.reversed()
+        ops = PlanOperations(kept)
+        owners = keptOwners
         counters.textureQuads = 0
         counters.fillQuads = 0
         counters.shadowQuads = 0

@@ -869,6 +869,18 @@ and Air (`20261231T234139.402Z-3991781902`) each showed all 250 settled
 edits with no full plan rebuilds. Ordinary entry and exit, interrupted
 transitions, immersive mode and scrolling after exit passed on both.
 
+### Programmatic resize with a dense table
+
+Run `ApplicationSceneTests/denseResize` in the physical Mac display lane.
+Grow the 1,920-label table from 800 × 600 to 960 × 720 and restore it.
+The corners change hue only at intermediate widths. Require a captured
+intermediate color and the original color at both settled sizes, plus
+coverage, corner hit tests and matching drawable dimensions. An image
+captured across a size change can prove the intermediate color only.
+It cannot verify settled alignment. Capture counts depend on how often
+ScreenCaptureKit returns usable images and do not measure refresh rate.
+See the [repeated runs](../frameworks/ui/native-layout-qualification.md#resize-delivery-follow-up).
+
 ### Interruptions and live resize
 
 December 31 UTC, macOS 27.4 (26D5036l), Xcode 27C47, AC power,
