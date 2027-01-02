@@ -98,8 +98,8 @@ struct ViewScrollEffects: ~Sendable {
         }
         guard composes else { return nil }
         return AffineTransform.translation(x: move.x, y: move.y)
-            .concatenating(.rotation(degrees: degrees))
-            .concatenating(.scale(x: scale, y: scale))
+            .rotatedBy(degrees: degrees)
+            .scaledBy(x: scale, y: scale)
     }
 }
 

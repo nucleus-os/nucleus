@@ -80,10 +80,14 @@ import Testing
         #expect(rect == Rect(origin: Point(x: 1, y: 2), size: Size(width: 3, height: 4)))
     }
 
-    @Test func transformCompositionUsesColumnMajorApplicationOrder() {
+    @Test func concatenatingAppliesTheReceiverFirst() {
         let translation = Transform.translation(x: 10, y: 20, z: 30)
         let scale = Transform.scale(x: 2, y: 3, z: 4)
-        let composed = translation.concatenating(scale)
+        let composed = scale.concatenating(translation)
+        let moved = translation.concatenating(scale)
+        #expect(moved.m30 == 20)
+        #expect(moved.m31 == 60)
+        #expect(moved.m32 == 120)
 
         #expect(composed.m00 == 2)
         #expect(composed.m11 == 3)

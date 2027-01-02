@@ -339,20 +339,29 @@ public final class GraphicsContext {
     /// renderer composes backing scale and this matrix exactly once.
     public var currentTransform: AffineTransform { state.transform }
 
+    /// Moves the origin of what is drawn next. Like each transform call here
+    /// it changes the coordinate system itself, as Core Graphics does: the
+    /// offset is measured in the current coordinates, so an earlier
+    /// `scaleBy` scales it. After `translateBy(x: 10, y: 0)` and then
+    /// `scaleBy(x: 2, y: 2)`, a point at x 3 is drawn at x 16.
     public func translateBy(x: Double, y: Double) {
-        state.transform = state.transform.translated(x: x, y: y)
+        state.transform = state.transform.translatedBy(x: x, y: y)
     }
 
+    /// Scales what is drawn next about the current origin.
     public func scaleBy(x: Double, y: Double) {
-        state.transform = state.transform.scaled(x: x, y: y)
+        state.transform = state.transform.scaledBy(x: x, y: y)
     }
 
+    /// Rotates what is drawn next about the current origin.
     public func rotateBy(degrees: Double) {
-        state.transform = state.transform.rotated(degrees: degrees)
+        state.transform = state.transform.rotatedBy(degrees: degrees)
     }
 
+    /// Applies `transform` to what is drawn next, before the transform
+    /// already in effect.
     public func concatenate(_ transform: AffineTransform) {
-        state.transform = state.transform.concatenating(transform)
+        state.transform = transform.concatenating(state.transform)
     }
 
     // MARK: - Drawing

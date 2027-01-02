@@ -137,6 +137,37 @@ import Testing
         #expect(parent.hitTest(Point(x: 100, y: 100)) === parent)
     }
 
+    // MARK: - Composition order
+
+    /// Composition follows Core Graphics. `concatenating` applies the
+    /// receiver first. The `…By` builders put the new step before the
+    /// receiver, so a chain reads from the outermost step to the innermost.
+    @Test func compositionFollowsCoreGraphics() {
+        let move = AffineTransform.translation(x: 10, y: 0)
+        let double = AffineTransform.scale(x: 2, y: 2)
+        let point = Point(x: 3, y: 0)
+
+        #expect(move.concatenating(double).apply(point) == Point(x: 26, y: 0))
+        #expect(double.concatenating(move).apply(point) == Point(x: 16, y: 0))
+        #expect(move.scaledBy(x: 2, y: 2).apply(point) == Point(x: 16, y: 0))
+        #expect(double.translatedBy(x: 10, y: 0).apply(point) == Point(x: 26, y: 0))
+
+        let turned = move.rotatedBy(degrees: 90).apply(Point(x: 1, y: 0))
+        #expect(abs(turned.x - 10) < 1e-12 && abs(turned.y - 1) < 1e-12)
+    }
+
+    /// Each context call changes the coordinate system that later calls and
+    /// drawing use, so the call nearest the drawing applies to it first.
+    @Test func contextTransformsApplyInsideTheOnesBefore() {
+        let graphics = GraphicsContext(textSystem: testTextSystem())
+        graphics.translateBy(x: 10, y: 0)
+        graphics.scaleBy(x: 2, y: 2)
+        #expect(graphics.currentTransform.apply(Point(x: 3, y: 0)) == Point(x: 16, y: 0))
+
+        graphics.concatenate(.translation(x: 1, y: 0))
+        #expect(graphics.currentTransform.apply(Point(x: 3, y: 0)) == Point(x: 18, y: 0))
+    }
+
     @Test func aSingularTransformHasNoInverse() {
         #expect(AffineTransform(a: 0, b: 0, c: 0, d: 0).inverted() == nil)
         #expect(AffineTransform(a: 1, b: 2, c: 2, d: 4).inverted() == nil, "parallel rows")

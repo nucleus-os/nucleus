@@ -25,9 +25,9 @@ precondition(area == 8_589_934_590)
 print(UInt64(wide.width * wide.height))
 
 let rotation = Transform.rotation(radians: .pi / 2)
-let transform = Transform.translation(x: -7, y: 11)
+let transform = Transform.scale(x: 2, y: 3)
     .concatenating(rotation)
-    .concatenating(.scale(x: 2, y: 3))
+    .concatenating(.translation(x: -7, y: 11))
 let affine = transform.affineProjection
 precondition(transform.isFinite)
 precondition(abs(affine.a) < 1e-12 && abs(affine.d) < 1e-12)

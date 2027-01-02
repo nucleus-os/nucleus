@@ -87,27 +87,32 @@ public struct AffineTransform: Equatable, Sendable {
         Point(x: a * point.x + c * point.y + tx, y: b * point.x + d * point.y + ty)
     }
 
-    /// `self` applied after `other` — i.e. `other` is the outer transform, so
-    /// successive `translateBy`/`scaleBy` calls compose in call order.
+    /// This transform followed by `other`: a point passes through `self`
+    /// first and `other` second, as `CGAffineTransform.concatenating` does.
     public func concatenating(_ other: AffineTransform) -> AffineTransform {
         AffineTransform(
-            a: other.a * a + other.b * c,
-            b: other.a * b + other.b * d,
-            c: other.c * a + other.d * c,
-            d: other.c * b + other.d * d,
-            tx: other.tx * a + other.ty * c + tx,
-            ty: other.tx * b + other.ty * d + ty)
+            a: a * other.a + b * other.c,
+            b: a * other.b + b * other.d,
+            c: c * other.a + d * other.c,
+            d: c * other.b + d * other.d,
+            tx: tx * other.a + ty * other.c + other.tx,
+            ty: tx * other.b + ty * other.d + other.ty)
     }
 
-    public func translated(x: Double, y: Double) -> AffineTransform {
+    /// A translation followed by this transform. The offset is measured in
+    /// the coordinate space this transform maps from, so it is scaled and
+    /// rotated with everything else, as `CGAffineTransform.translatedBy` does.
+    public func translatedBy(x: Double, y: Double) -> AffineTransform {
         AffineTransform.translation(x: x, y: y).concatenating(self)
     }
 
-    public func scaled(x: Double, y: Double) -> AffineTransform {
+    /// A scale about the origin followed by this transform.
+    public func scaledBy(x: Double, y: Double) -> AffineTransform {
         AffineTransform.scale(x: x, y: y).concatenating(self)
     }
 
-    public func rotated(degrees: Double) -> AffineTransform {
+    /// A rotation about the origin followed by this transform.
+    public func rotatedBy(degrees: Double) -> AffineTransform {
         AffineTransform.rotation(degrees: degrees).concatenating(self)
     }
 

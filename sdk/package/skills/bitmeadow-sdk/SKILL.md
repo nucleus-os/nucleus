@@ -43,6 +43,12 @@ the closure. An ordinary `App` already enters the loop through `App.main()`.
   bounded log lines. Keep the registration and call `cancel()` to remove
   it. Receivers can overlap and in-flight calls can finish after cancellation.
 
+`GraphicsContext` transforms follow Core Graphics. `translateBy`, `scaleBy`,
+`rotateBy` and `concatenate` each change the coordinate system that later
+calls and drawing use, so `translateBy(x: 10, y: 0)` then `scaleBy(x: 2, y: 2)`
+draws x 3 at x 16. `AffineTransform.concatenating` applies the receiver first,
+and `translatedBy`, `scaledBy` and `rotatedBy` put the new step before it.
+
 Use `Shader(sksl:arguments:)` and `.shader(shader, bounds: bounds)` in
 `GraphicsContext.fill` or `stroke` for procedural local-point shading.
 Load the UTF-8 source once from a copied package resource. Bind floating

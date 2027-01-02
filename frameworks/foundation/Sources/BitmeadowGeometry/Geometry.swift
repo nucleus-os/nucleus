@@ -295,19 +295,20 @@ public struct Transform: Swift.Equatable, Swift.Sendable {
         return transform
     }
 
-    /// Returns `self × other`: `other` is applied first, then `self`.
+    /// This transform followed by `other`: a point passes through `self`
+    /// first and `other` second, as `CATransform3DConcat` does.
     public func concatenating(_ other: Transform) -> Transform {
         let lhs = [
-            m00, m01, m02, m03,
-            m10, m11, m12, m13,
-            m20, m21, m22, m23,
-            m30, m31, m32, m33,
-        ]
-        let rhs = [
             other.m00, other.m01, other.m02, other.m03,
             other.m10, other.m11, other.m12, other.m13,
             other.m20, other.m21, other.m22, other.m23,
             other.m30, other.m31, other.m32, other.m33,
+        ]
+        let rhs = [
+            m00, m01, m02, m03,
+            m10, m11, m12, m13,
+            m20, m21, m22, m23,
+            m30, m31, m32, m33,
         ]
         var result = [Swift.Double](repeating: 0, count: 16)
         for column in 0..<4 {

@@ -67,10 +67,9 @@ extension View {
         let size = frame.size
         let anchorX = size.width * 0.5
         let anchorY = size.height * 0.5
-        return AffineTransform.translation(x: anchorX, y: anchorY)
-            .concatenating(effect.map { $0.concatenating(own) } ?? own)
-            .concatenating(
-                AffineTransform.translation(x: -anchorX, y: -anchorY))
+        return AffineTransform.translation(x: -anchorX, y: -anchorY)
+            .concatenating(effect.map { own.concatenating($0) } ?? own)
+            .concatenating(AffineTransform.translation(x: anchorX, y: anchorY))
     }
 
     private func convertToWindowSpace(_ point: Point) -> Point {
