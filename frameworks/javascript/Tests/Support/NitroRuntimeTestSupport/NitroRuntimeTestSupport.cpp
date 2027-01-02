@@ -1,6 +1,9 @@
 #include "NitroRuntimeTestSupport.h"
 
 #include <NitroModules/Dispatcher.hpp>
+#include <NitroModules/HybridClass.hpp>
+#include <NitroModules/HybridClassRegistry.hpp>
+#include <NitroModules/HybridObject.hpp>
 #include <NitroModules/InstallNitro.hpp>
 #include <cstring>
 #include <exception>
@@ -65,15 +68,92 @@ private:
   bool closed = false;
 };
 
-std::string evaluate(const char* script) {
+// What a vault issues. No script creates one.
+class Receipt final : public margelo::nitro::HybridObject {
+public:
+  struct Class {
+    using Base = HybridObject::Class;
+    static constexpr const char* name = "Receipt";
+    static const std::shared_ptr<const margelo::nitro::HybridClass>& get() {
+      static const auto hybridClass = margelo::nitro::HybridClass::create<Class>(
+          [](margelo::nitro::HybridClass& clazz) { clazz.registerHybridProperty("value", &Receipt::getValue); });
+      return hybridClass;
+    }
+  };
+
+  explicit Receipt(double value) : value(value) {}
+
+  double getValue() { return value; }
+
+protected:
+  const std::shared_ptr<const margelo::nitro::HybridClass>& getHybridClass() override { return Class::get(); }
+
+private:
+  const double value;
+};
+
+class Vault final : public margelo::nitro::HybridObject {
+public:
+  struct Class {
+    using Base = HybridObject::Class;
+    static constexpr const char* name = "Vault";
+    static const std::shared_ptr<const margelo::nitro::HybridClass>& get() {
+      static const auto hybridClass = margelo::nitro::HybridClass::create<Class>([](margelo::nitro::HybridClass& clazz) {
+        clazz.registerHybridConstructor(&Vault::create);
+        clazz.registerHybridMethod("issue", &Vault::issue);
+      });
+      return hybridClass;
+    }
+  };
+
+  static std::shared_ptr<Vault> create() { return std::make_shared<Vault>(); }
+
+  std::shared_ptr<Receipt> issue(double value) { return std::make_shared<Receipt>(value); }
+
+protected:
+  const std::shared_ptr<const margelo::nitro::HybridClass>& getHybridClass() override { return Class::get(); }
+};
+
+std::shared_ptr<const margelo::nitro::HybridClassRegistry> registry(NitroRuntimeTestClasses classes) {
+  auto registry = std::make_shared<margelo::nitro::HybridClassRegistry>();
+  switch (classes) {
+    case NitroRuntimeTestClassesNone:
+      break;
+    case NitroRuntimeTestClassesRegistered:
+      registry->registerHybridClasses({{"test.Vault", Vault::Class::get()}, {"test.Receipt", Receipt::Class::get()}});
+      break;
+    case NitroRuntimeTestClassesTransferable:
+      registry->allowTransfer(Receipt::Class::get());
+      break;
+  }
+  return registry;
+}
+
+std::unique_ptr<jsi::Runtime> makeRuntime() {
+  return facebook::hermes::makeHermesRuntime(::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
+}
+
+std::string evaluate(const char* script, NitroRuntimeTestClasses classes) {
+  // The creator outlives the runtime under test and keeps its receipt's
+  // JavaScript object for as long.
+  auto creator = makeRuntime();
+  margelo::nitro::install(*creator, std::make_shared<OwnerDispatcher>(), registry(NitroRuntimeTestClassesRegistered));
+  auto receipt = std::make_shared<Receipt>(7);
+  jsi::Value held = receipt->toObject(*creator);
+
   auto dispatcher = std::make_shared<OwnerDispatcher>();
-  auto runtime = facebook::hermes::makeHermesRuntime(::hermes::vm::RuntimeConfig::Builder().withMicrotaskQueue(true).build());
+  auto runtime = makeRuntime();
   struct Closing {
     OwnerDispatcher& dispatcher;
     ~Closing() { dispatcher.close(); }
   } closing{*dispatcher};
   try {
-    margelo::nitro::install(*runtime, dispatcher);
+    margelo::nitro::install(*runtime, dispatcher, registry(classes));
+    runtime->global().setProperty(
+        *runtime, "receiveReceipt",
+        jsi::Function::createFromHostFunction(
+            *runtime, jsi::PropNameID::forAscii(*runtime, "receiveReceipt"), 0,
+            [receipt](jsi::Runtime& runtime, const jsi::Value&, const jsi::Value*, size_t) { return receipt->toObject(runtime); }));
     auto value = runtime->evaluateJavaScript(std::make_shared<jsi::StringBuffer>(script), "test.js");
     runtime->drainMicrotasks();
     dispatcher->drain();
@@ -87,10 +167,10 @@ std::string evaluate(const char* script) {
 
 } // namespace
 
-char* NitroRuntimeTestEvaluate(const char* script, bool* threw) {
+char* NitroRuntimeTestEvaluate(const char* script, NitroRuntimeTestClasses classes, bool* threw) {
   try {
     *threw = false;
-    return strdup(evaluate(script).c_str());
+    return strdup(evaluate(script, classes).c_str());
   } catch (const std::exception& error) {
     *threw = true;
     return strdup(error.what());

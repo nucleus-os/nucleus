@@ -15,11 +15,14 @@ import Darwin
         let message: String
     }
 
-    /// The completion value of `script` in a new runtime with Nitro installed.
-    private func evaluate(_ script: String) throws -> String {
+    /// The completion value of `script` in a new runtime whose registry holds
+    /// `classes` beside Nitro's own.
+    private func evaluate(
+        _ script: String, classes: NitroRuntimeTestClasses = NitroRuntimeTestClassesNone
+    ) throws -> String {
         var threw = false
         // The support library returns a NUL-terminated string the caller owns.
-        let result = unsafe NitroRuntimeTestEvaluate(script, &threw)
+        let result = unsafe NitroRuntimeTestEvaluate(script, classes, &threw)
         defer { unsafe free(result) }
         let text = unsafe String(cString: result)
         if threw { throw Thrown(message: text) }
@@ -55,6 +58,61 @@ import Darwin
         #expect(throws: Thrown(message: "no such class")) {
             try evaluate("throw new Error('no such class')")
         }
+    }
+
+    @Test func aRegisteredClassIsCreatedByName() throws {
+        let script = """
+            const Vault = NitroModulesProxy.getHybridClass('test.Vault');
+            new Vault().issue(3).value;
+            """
+        #expect(try evaluate(script, classes: NitroRuntimeTestClassesRegistered) == "3")
+    }
+
+    @Test func aRegistryHoldsOnlyWhatItsHostRegistered() throws {
+        let names = "NitroModulesProxy.getAllHybridClassNames().sort().join()"
+        #expect(try evaluate(names) == "HybridObject,NitroModulesProxy")
+        #expect(
+            try evaluate(names, classes: NitroRuntimeTestClassesRegistered)
+                == "HybridObject,NitroModulesProxy,test.Receipt,test.Vault")
+        #expect(
+            try evaluate(names, classes: NitroRuntimeTestClassesTransferable)
+                == "HybridObject,NitroModulesProxy")
+    }
+
+    @Test func anOmittedClassFailsItsLookupAsAnUnknownNameDoes() throws {
+        // Another runtime of the process registers the class, and this one's
+        // registry leaves it out.
+        let message = { (name: String) in
+            "try { NitroModulesProxy.getHybridClass('\(name)') } catch (error) { error.message }"
+        }
+        let omitted = try evaluate(message("test.Vault"))
+        let unknown = try evaluate(message("test.Unknown"))
+        #expect(omitted.contains("\"test.Vault\" is not registered"))
+        #expect(omitted == unknown.replacing("test.Unknown", with: "test.Vault"))
+        #expect(try evaluate("NitroModulesProxy.hasHybridClass('test.Vault')") == "false")
+    }
+
+    @Test func anotherRuntimesObjectIsRejectedWhileItsCreatorHoldsIt() {
+        let rejected = Thrown(
+            message: "HybridClass \"Receipt\" is not available in this Runtime. "
+                + "Its registry neither registers the class nor allows its transfer.")
+        #expect(throws: rejected) { try evaluate("receiveReceipt().value") }
+        // Asking again meets the same refusal: the first left nothing behind.
+        #expect(throws: rejected) {
+            try evaluate("try { receiveReceipt() } catch (error) {}; receiveReceipt().value")
+        }
+    }
+
+    @Test func anObjectOfAClassAllowedForTransferWorksWithoutItsName() throws {
+        let script = """
+            const receipt = receiveReceipt();
+            [receipt.value, receipt === receiveReceipt(), NitroModulesProxy.hasHybridClass('test.Receipt')].join();
+            """
+        #expect(
+            try evaluate(script, classes: NitroRuntimeTestClassesTransferable) == "7,true,false")
+        #expect(
+            try evaluate("receiveReceipt().value", classes: NitroRuntimeTestClassesRegistered)
+                == "7")
     }
 
     @Test func swiftJSONValueRoundTripsAnEncodedValue() throws {
