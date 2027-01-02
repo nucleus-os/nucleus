@@ -44,7 +44,7 @@ build IDs, driver revision, package, kernel, firmware, userspace and
 compositor revision with each physical result.
 
 Build, sign and verify both display modules together using the
-[driver tools](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus).
+[driver tools](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/bitmeadow/620.85.02/bitmeadow).
 The Research Candidate 21 pair built twice byte for byte on Linux
 7.3.0-15-generic. The temporary tree passed signing, failed migration,
 replacement, fresh install and rollback. Both loaded modules matched
@@ -103,7 +103,7 @@ three distinct checksums without composition. This earlier pair left
 independent motion during a timed flip and physical rollback unmeasured.
 
 Driver [`56e32e3`](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/56e32e3aa9441ffe696faed28d10ec052829163d/nucleus)
-(`620.85.02.bitmeadow29`) orders a single fixed, observed flip before
+(`620.85.02.nucleus29`) orders a single fixed, observed flip before
 the [vblank registration it queues](../../graphics/native-render-qualification.md#nvidia-display-baseline).
 Two isolated builds on 7.3.0-15-generic produced identical source archives
 and modules. All six C checks and the temporary-root rehearsal passed
@@ -125,6 +125,18 @@ three immutable properties at revision 1 and both transient controls
 at zero with the ranges below. The active binding reported
 `timedMotionAdvertised=true` and `timedMotionQualified=false` before
 the [physical qualification](#timed-primary-and-cursor-on-29).
+
+That pair names its properties `NV_NUCLEUS_*`, which the compositor read
+when these results were taken. The compositor now reads `NV_BITMEADOW_*`,
+so against .29 it finds no timing extension and takes the
+[path without one](#display-driver-admission). Driver
+[`c2fa77e`](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/c2fa77eff823a932f68036f17d9220224e7fc7e9/bitmeadow)
+(`620.85.02.bitmeadow30`) renames the properties, the KAPI revision, the
+package and the overlay, and changes no behavior. Two isolated builds on
+7.3.0-15-generic produced identical source archives and modules, all six C
+checks passed, and the modules carry the five new property names and none
+of the old. Its rehearsal, staging, loaded build IDs and every physical
+check above are outstanding: the results on this page were taken on .29.
 
 The optional immutable CRTC property `NV_BITMEADOW_TIMED_CURSOR_ABI=1`
 advertises destination-only motion of the same cursor during a timed
@@ -409,7 +421,7 @@ forwards head and layer. The [DRM helper](https://github.com/torvalds/linux/blob
 uses the most recently processed retrace. Neither path proves which
 retrace showed the image. Cursor planes [skip hardware event counting](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/kernel-open/nvidia-drm/nvidia-drm-modeset.c#L92-L140).
 
-The [driver fork](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/nucleus/620.85.02/nucleus)
+The [driver fork](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/bitmeadow/620.85.02/bitmeadow)
 builds matching `nvidia-modeset` and `nvidia-drm` modules for
 [primary image observation](#image-observation-contract).
 Build, sign, check compatibility and roll back the pair together.
