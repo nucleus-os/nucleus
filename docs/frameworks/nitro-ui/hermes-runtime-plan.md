@@ -1,11 +1,11 @@
 # Hermes runtime plan
 
-Status: active. Phase 3 is complete. Phases 1 and 2 build and pass their
-consumers, and each awaits one check of its gate: a rebuild on a second
-machine that reproduces the stored tree. Phase 4 is next. Phases 1 through
-5 land in [NitroUI platform Phase 2](nitro-ui-platform-plan.md). The Swift
-interaction reference can proceed alongside them. Phase 5 verifies runtime
-integration.
+Status: active. Phases 3 and 4 are complete. Phases 1 and 2 build and pass
+their consumers, and each awaits one check of its gate: a rebuild on a
+second machine that reproduces the stored tree. Phase 5 is next: it
+verifies runtime integration once
+[NitroUI platform Phase 2](nitro-ui-platform-plan.md)'s runtime links these
+products. The Swift interaction reference can proceed alongside it.
 Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
 
@@ -56,8 +56,9 @@ upstream deleted its unfinished ICU4C backend and the ICU dependency in
 platform. Hermes's own Unicode layer, which serves normalization, case
 conversion, and comparison when `Intl` is off, needs no ICU.
 
-Collider builds the release tree for macOS and Linux from the fork, which
-is three commits over that revision: the Linux `Intl` backend of Phase 3.
+Collider builds the release and development trees for macOS and Linux from
+the fork, which is three commits over that revision: the Linux `Intl`
+backend of Phase 3.
 Collider uses the release compiler packages only to reproduce the
 upstream layout bindings. No Bitmeadow target links Hermes. Compile every
 unit for a shipping runtime again with that runtime's own compiler.
@@ -247,13 +248,43 @@ library among their dependencies. ICU 75, 76 and 77 have no run on record.
 
 `hermes.development.<role>` builds the same tree with
 `HERMES_ENABLE_DEBUGGER=ON`, adding the CDP agent and its debugger API to the
-archive and headers. Every other option matches the release flavor, and both
-flavors ship the same compilers, which the release flavor's tasks produce.
+archive and headers. Every other option Collider passes matches the release
+flavor; upstream's memory instrumentation follows the debugger, which the
+agent's heap profiler needs. Both flavors ship the same compilers, which
+the release flavor's tasks produce, so the development tree holds none.
+
+- **Headers.** The tree adds the headers an inspector includes,
+  `hermes/cdp/CDPAgent.h` and `hermes/cdp/CDPDebugAPI.h`, and the three
+  those read. The agent's other headers read Hermes's internals and stay
+  out.
+- **One macro.** `hermes/AsyncDebuggerAPI.h` and `hermes/DebuggerAPI.h`
+  declare the debugger's classes when `HERMES_ENABLE_DEBUGGER` is defined
+  and empty ones of the same names when it is not. An embedder that
+  compiled the wrong ones against an archive would link and then
+  misbehave. The development tree's copies define the macro themselves, so
+  they declare what its archive holds whatever the embedder defines. The
+  release tree's are upstream's bytes.
+
+`test.hermes-consumer-development.<role>` runs the consumer against the
+development tree with the release tree's compilers. It also builds an
+inspector against that tree, defining nothing for the debugger. Each
+consumer checks its archive's symbols: the development archive defines the
+debugger's, and the release archive none.
 
 Gate: on both roles, the consumer passes against the development flavor; a
 consumer test creates a CDP agent for a runtime, sends `Runtime.evaluate`
 and `Debugger.enable`, pauses at a breakpoint, and resumes; the release
 archive contains no debugger symbols.
+
+Complete. On the workstation and the Mac Studio both consumers pass. The
+inspector received 42 for `6 * 7`, a breakpoint resolved to its line, a
+pause at that line while the script was unfinished, the debugger's own
+answer that it was paused, and the script's end after `Debugger.resume`.
+Compiled with upstream's headers and no macro against the same archive, the
+inspector fails at the debugger's own answer, which is what the tree's
+headers prevent. The release archive defines no symbol of the agent, the
+asynchronous debugger or the VM's debugger; the one debugger class it
+defines is the task runner upstream compiles into every build.
 
 ## Phase 5 — Hand Hermes to the NitroUI platform
 

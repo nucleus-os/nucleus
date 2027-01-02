@@ -66,38 +66,82 @@ var Linux = Platform{Role: role.Linux, Environment: &linuxroot.JavaScript}
 // Foundation.
 var MacOS = Platform{Role: role.MacOS}
 
-// Release names a role's release flavor, which carries no debugger.
-func Release(platform Platform) string { return "hermes.release." + platform.Role }
+// Flavor is one of the two builds of the runtime a role ships. Every option
+// but the debugger is the same in both.
+type Flavor struct {
+	Name string
+	// Debugger builds Hermes's debugger and its Chrome DevTools Protocol
+	// agent into the archive and stages the agent's headers.
+	Debugger bool
+	// Compilers stages hermesc and shermes. Bytecode and units are the same
+	// for both flavors, so one flavor's tree holds the compilers.
+	Compilers bool
+}
 
-// engine are upstream's CMake options for the runtime every role builds:
-// ECMA-402 over the operating system's locale data, no JIT and no
+// Release carries no debugger, and the compilers of both flavors.
+var Release = Flavor{Name: "release", Compilers: true}
+
+// Development carries the debugger and its protocol agent, which an
+// inspector serves.
+var Development = Flavor{Name: "development", Debugger: true}
+
+// Tree names the task that builds a role's tree of a flavor.
+func Tree(platform Platform, flavor Flavor) string {
+	return "hermes." + flavor.Name + "." + platform.Role
+}
+
+// DebuggerMacro is what Hermes's sources and two of its public headers test
+// for the debugger. Those headers declare different classes with it and
+// without it, so an embedder has to compile with the archive's setting.
+const DebuggerMacro = "HERMES_ENABLE_DEBUGGER"
+
+// engine are upstream's CMake options for the runtime every role and flavor
+// builds: ECMA-402 over the operating system's locale data, no JIT and no
 // Boost.Context.
 var engine = []string{
 	"-DCMAKE_BUILD_TYPE=Release",
 	"-DHERMES_RELEASE_VERSION=" + ReleaseVersion,
-	"-DHERMES_ENABLE_DEBUGGER=OFF",
 	"-DHERMES_ENABLE_INTL=ON",
 	"-DHERMESVM_ALLOW_JIT=0",
 	"-DHERMES_ALLOW_BOOST_CONTEXT=0",
 }
 
-// options configure the tree: the runtime without upstream's test suite.
+// debugger is the option that builds the debugger in or leaves it out.
+func debugger(enabled bool) string {
+	if enabled {
+		return "-D" + DebuggerMacro + "=ON"
+	}
+	return "-D" + DebuggerMacro + "=OFF"
+}
+
+// options configure a flavor's tree: the runtime without upstream's test
+// suite.
 //
 // shermes can compile a unit to a program itself, and for that it embeds the
 // compiler that built it and the build's include and library directories.
 // The tree's users compile the C it emits with their own toolchain, so it
 // keeps the compiler's PATH name and no directory: otherwise every build
 // host's paths would be in the product.
-var options = append(append([]string{}, engine...),
-	"-DHERMES_ENABLE_TEST_SUITE=OFF",
-	"-DSHERMES_CC=cc",
-	"-DSHERMES_CC_INCLUDE_PATH=",
-	"-DSHERMES_CC_LIB_PATH=",
-)
+func (flavor Flavor) options() []string {
+	return append(append([]string{}, engine...),
+		debugger(flavor.Debugger),
+		"-DHERMES_ENABLE_TEST_SUITE=OFF",
+		"-DSHERMES_CC=cc",
+		"-DSHERMES_CC_INCLUDE_PATH=",
+		"-DSHERMES_CC_LIB_PATH=",
+	)
+}
 
-// targets are what the tree takes from the build: the VM with the internal
-// Static Hermes unit, JSI, and the two compilers.
-var targets = []string{"hermesvm_a", "jsi", "hermesc", "shermes"}
+// targets are what a flavor's tree takes from the build: the VM with the
+// internal Static Hermes unit and JSI, and for the flavor that holds them
+// the two compilers.
+func (flavor Flavor) targets() []string {
+	targets := []string{"hermesvm_a", "jsi"}
+	if flavor.Compilers {
+		targets = append(targets, "hermesc", "shermes")
+	}
+	return targets
+}
 
 // toolchain is what a role's actions run with.
 type toolchain struct {
@@ -117,6 +161,8 @@ type toolchain struct {
 	compile, link []string
 	// merge returns the command that joins static archives into output.
 	merge func(output string, inputs ...string) (string, []string)
+	// nm lists an archive's symbols.
+	nm string
 	// maps are the prefixes a compiler replaces in what it writes, so a
 	// product names no host's directories.
 	maps []string
@@ -141,6 +187,7 @@ func (platform Platform) open(ctx context.Context, env *task.Env, directory stri
 				// times or owners.
 				return "/usr/bin/llvm-ar-21", append([]string{"qcsLD", output}, inputs...)
 			},
+			nm:   "/usr/bin/llvm-nm-21",
 			maps: maps,
 		}, nil
 	}
@@ -153,6 +200,10 @@ func (platform Platform) open(ctx context.Context, env *task.Env, directory stri
 		return toolchain{}, err
 	}
 	libtool, err := xcode.Tool("libtool")
+	if err != nil {
+		return toolchain{}, err
+	}
+	nm, err := xcode.Tool("nm")
 	if err != nil {
 		return toolchain{}, err
 	}
@@ -182,6 +233,7 @@ func (platform Platform) open(ctx context.Context, env *task.Env, directory stri
 		merge: func(output string, inputs ...string) (string, []string) {
 			return libtool, append([]string{"-static", "-no_warning_for_no_symbols", "-o", output}, inputs...)
 		},
+		nm:   nm,
 		maps: append(maps, xcode.Map()),
 	}, nil
 }
@@ -290,10 +342,18 @@ func (platform Platform) reads(t task.Task) task.Task {
 	return t
 }
 
-// Build builds a role's release tree: the merged static archive, the public
-// headers, and the compilers.
-func Build(platform Platform) task.Task {
-	name := Release(platform)
+// inspector includes the headers an inspector drives the debugger through,
+// so the compiler lists what they read.
+const inspector = "#include <hermes/cdp/CDPAgent.h>\n#include <hermes/cdp/CDPDebugAPI.h>\n"
+
+// Build builds a role's tree of a flavor: the merged static archive and the
+// public headers, with the compilers in the flavor that holds them. The
+// development flavor's headers also hold the protocol agent's, and define
+// the debugger's macro themselves, so that whatever an embedder defines it
+// compiles the classes the archive holds.
+func Build(platform Platform, flavor Flavor) task.Task {
+	name := Tree(platform, flavor)
+	options, targets := flavor.options(), flavor.targets()
 	return platform.reads(task.Task{
 		Name: name, Role: platform.Role, Recipe: recipe, Outputs: []string{"tree"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -315,21 +375,43 @@ func Build(platform Platform) task.Task {
 			// A unit shermes compiles includes static_h.h. The compiler
 			// lists what that reads, which is all of Hermes's own headers
 			// the tree needs beyond the public ones.
-			listed := filepath.Join(directory, "unit-headers.d")
+			listed := []string{filepath.Join(directory, "unit-headers.d")}
 			steps.step("headers", task.Generate, tools.command(directory, tools.cc, append(append([]string{}, tools.compile...),
-				"-x", "c", "-DNDEBUG", "-M", "-MF", listed,
+				"-x", "c", "-DNDEBUG", "-M", "-MF", listed[0],
 				"-I", filepath.Join(source, "include"), "-I", filepath.Join(out, "lib", "config"),
 				filepath.Join(source, "include", "hermes", "VM", "static_h.h"))...))
+			if flavor.Debugger {
+				// The agent's directory also holds the headers of its
+				// implementation, which read Hermes's internals. The
+				// compiler lists the ones an inspector's includes reach.
+				includes := filepath.Join(directory, "inspector.h")
+				if err := os.WriteFile(includes, []byte(inspector), 0644); err != nil {
+					return nil, err
+				}
+				listed = append(listed, filepath.Join(directory, "debugger-headers.d"))
+				steps.step("debugger-headers", task.Generate, tools.command(directory, tools.cxx, append(append([]string{}, tools.compile...),
+					"-x", "c++", "-std=c++17", "-D"+DebuggerMacro, "-M", "-MF", listed[1],
+					"-I", filepath.Join(source, "API"), "-I", filepath.Join(source, "API", "jsi"),
+					"-I", filepath.Join(source, "public"), includes)...))
+			}
 			if err := env.Execute(ctx, steps.actions); err != nil {
 				return nil, err
 			}
-			if err := stageHeaders(source, out, listed, filepath.Join(stage, "include")); err != nil {
+			include := filepath.Join(stage, "include")
+			if err := stageHeaders(source, out, listed, include); err != nil {
 				return nil, err
 			}
-			for _, program := range []string{Compiler, StaticCompiler} {
-				built := filepath.Join(out, filepath.FromSlash(program))
-				if err := copyFile(built, filepath.Join(stage, filepath.FromSlash(program)), 0755); err != nil {
+			if flavor.Debugger {
+				if err := define(include, DebuggerMacro); err != nil {
 					return nil, err
+				}
+			}
+			if flavor.Compilers {
+				for _, program := range []string{Compiler, StaticCompiler} {
+					built := filepath.Join(out, filepath.FromSlash(program))
+					if err := copyFile(built, filepath.Join(stage, filepath.FromSlash(program)), 0755); err != nil {
+						return nil, err
+					}
 				}
 			}
 			tree := filepath.Join(directory, "tree.tar")

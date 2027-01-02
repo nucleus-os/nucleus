@@ -24,6 +24,12 @@ var Test262 = struct{ Remote, Commit string }{
 // against, and the tool that checks printed output.
 var intlTargets = []string{"hermes", "hermesc", "shermes-dep", "FileCheck"}
 
+// intlOptions are the release flavor's runtime with upstream's test suite,
+// which CMake builds unless told otherwise.
+func intlOptions() []string {
+	return append(append([]string{}, engine...), debugger(Release.Debugger))
+}
+
 // Intl checks a role's ECMA-402 against upstream's tests. It builds the
 // pinned source a second time with the runtime's options and upstream's
 // test suite, since the tests drive programs the release tree leaves out,
@@ -34,12 +40,12 @@ func Intl(platform Platform) task.Task {
 	return platform.reads(task.Task{
 		Name: name, Role: platform.Role, Recipe: recipe, Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			arguments := append(append(append([]string{}, engine...), intlTargets...), Test262.Commit)
+			arguments := append(append(intlOptions(), intlTargets...), Test262.Commit)
 			return platform.inputs(ctx, env, arguments...)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
 			build, err := platform.configure(ctx, env, directory, name, func(tools toolchain) []string {
-				return append(append([]string{}, engine...), tools.programs...)
+				return append(intlOptions(), tools.programs...)
 			}, intlTargets)
 			if err != nil {
 				return nil, err

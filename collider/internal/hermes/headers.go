@@ -1,6 +1,7 @@
 package hermes
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -19,10 +20,14 @@ var public = []struct{ from, to string }{
 	{"public/hermes/Public", "hermes/Public"},
 }
 
+// roots are the source directories whose headers a compiler's listing may
+// name, the more specific first. A header keeps its path below its root.
+var roots = []string{"include", "API/jsi", "API", "public"}
+
 // stageHeaders writes include: the public headers of source, and the
-// headers the compiler listed for a Static Hermes unit, which lie under
-// source's include directory or among what the build in out generated.
-func stageHeaders(source, out, listed, include string) error {
+// headers each of the compiler's listings names, which lie under one of
+// source's roots or among what the build in out generated.
+func stageHeaders(source, out string, listed []string, include string) error {
 	for _, directory := range public {
 		from := filepath.Join(source, filepath.FromSlash(directory.from))
 		entries, err := os.ReadDir(from)
@@ -39,28 +44,50 @@ func stageHeaders(source, out, listed, include string) error {
 			}
 		}
 	}
-	data, err := os.ReadFile(listed)
-	if err != nil {
-		return err
-	}
-	own, generated := filepath.Join(source, "include")+string(filepath.Separator), out+string(filepath.Separator)
-	for _, path := range prerequisites(string(data)) {
-		var to string
-		switch {
-		case strings.HasPrefix(path, own):
-			to = filepath.Join(include, strings.TrimPrefix(path, own))
-		case strings.HasPrefix(path, generated):
-			// The build's one generated header is included by name alone.
-			to = filepath.Join(include, filepath.Base(path))
-		default:
-			// The compiler's and the system's headers stay where they are.
-			continue
-		}
-		if err := copyFile(path, to, 0644); err != nil {
+	generated := out + string(filepath.Separator)
+	for _, listing := range listed {
+		data, err := os.ReadFile(listing)
+		if err != nil {
 			return err
+		}
+		for _, path := range prerequisites(string(data)) {
+			to := ""
+			if strings.HasPrefix(path, generated) {
+				// The build's one generated header is included by name alone.
+				to = filepath.Join(include, filepath.Base(path))
+			}
+			for _, root := range roots {
+				own := filepath.Join(source, filepath.FromSlash(root)) + string(filepath.Separator)
+				if to == "" && strings.HasPrefix(path, own) {
+					to = filepath.Join(include, strings.TrimPrefix(path, own))
+				}
+			}
+			if to == "" {
+				// The compiler's and the system's headers stay where they are.
+				continue
+			}
+			if err := copyFile(path, to, 0644); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// define makes every header under include that tests macro define it first,
+// so the header reads the same whatever its includer defines.
+func define(include, macro string) error {
+	guard := []byte("#ifndef " + macro + "\n#define " + macro + "\n#endif\n")
+	return filepath.WalkDir(include, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Contains(data, []byte(macro)) {
+			return err
+		}
+		return os.WriteFile(path, append(guard, data...), 0644)
+	})
 }
 
 // prerequisites returns the files a compiler's dependency file lists after
