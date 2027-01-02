@@ -164,7 +164,7 @@ agent to build on the SDK:
 
 ```text
 /plugin marketplace add bitmeadowhq/bitmeadow-sdk
-/plugin install bitmeadow-sdk@bitmeadow
+/plugin install bitmeadow-sdk@bitmeadowhq
 ```
 
 Add `#<version>` to the marketplace to pin the skill to the SDK version a project uses.

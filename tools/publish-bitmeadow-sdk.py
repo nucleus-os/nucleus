@@ -92,9 +92,9 @@ LISTED = 400
 DESCRIPTOR = re.compile(r"^Bitmeadow([A-Za-z]+)\.json$")
 COMMITTER = {
     "GIT_AUTHOR_NAME": "Bitmeadow SDK",
-    "GIT_AUTHOR_EMAIL": "sdk@bitmeadow.org",
+    "GIT_AUTHOR_EMAIL": "sdk@bitmeadow.cloud",
     "GIT_COMMITTER_NAME": "Bitmeadow SDK",
-    "GIT_COMMITTER_EMAIL": "sdk@bitmeadow.org",
+    "GIT_COMMITTER_EMAIL": "sdk@bitmeadow.cloud",
 }
 
 

@@ -75,8 +75,8 @@ func git(ctx context.Context, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
-		"GIT_AUTHOR_NAME=Bitmeadow SDK", "GIT_AUTHOR_EMAIL=sdk@bitmeadow.org",
-		"GIT_COMMITTER_NAME=Bitmeadow SDK", "GIT_COMMITTER_EMAIL=sdk@bitmeadow.org",
+		"GIT_AUTHOR_NAME=Bitmeadow SDK", "GIT_AUTHOR_EMAIL=sdk@bitmeadow.cloud",
+		"GIT_COMMITTER_NAME=Bitmeadow SDK", "GIT_COMMITTER_EMAIL=sdk@bitmeadow.cloud",
 		"GIT_AUTHOR_DATE=2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2000-01-01T00:00:00Z",
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 	}
