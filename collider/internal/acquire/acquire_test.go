@@ -233,7 +233,9 @@ func TestExportCommitHoldsOnlyTheSubmodulesItNames(t *testing.T) {
 			git("update-index", "--add", "--cacheinfo", entry)
 		}
 		git("commit", "--quiet", "-m", "pinned")
-		return "file://" + remote, git("rev-parse", "HEAD")
+		// .gitmodules reads a backslash as an escape, so a Windows path
+		// is written with slashes.
+		return "file://" + filepath.ToSlash(remote), git("rev-parse", "HEAD")
 	}
 	read, readCommit := repository(map[string]string{"read.txt": "read\n"})
 	unread, unreadCommit := repository(map[string]string{"unread.txt": "unread\n"})
