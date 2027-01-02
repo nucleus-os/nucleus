@@ -716,6 +716,24 @@ library reads it there. Such a module calls into Swift and reaches Swift
 metadata the library keeps to its own image, so it declares the library's
 unit and links into it. Nothing imports that C++, and a unit links every
 member, so a build that reaches one member of a unit compiles them all.
+The Swift driver links a unit that holds Swift, wherever the Swift stands
+among its members. A C module publishes `include/`, or the directory its
+declaration names as its public headers.
+
+A module Nitrogen generates is four parts that link as one unit: the shared
+C++, the C++ its Swift reads, the Swift, and the bridge. The shared C++
+calls what the bridge defines, so they cannot be separate libraries. The
+fork's two test modules build this way from their `@Bitmeadow` output, for
+tests alone.
+
+`nitro.tests.<role>` bundles upstream Nitro's standalone tests with the
+fork's own bundler on a pinned Bun. It reads the registry packages the
+fork's `bun.lock` pins, each fetched by its SHA-512 on the host and
+unpacked where the lockfile installs it, and links the fork's own packages
+as a workspace does. Nothing runs `bun install`. A lane that declares a
+fixture reads that task's tree at `BITMEADOW_TEST_FIXTURE`:
+`test.NitroUpstreamTests.<role>` runs the bundle's suites through
+upstream's runner against the two test modules.
 A module that declares `Dispatch` compiles its C++, and that of its
 importers, against libdispatch's headers, which come with the Swift
 toolchain on Linux.
@@ -1005,7 +1023,9 @@ descriptor. Collider builds no application against it: the
 [samples](ci-architecture.md#package-qualification) do.
 Collider and the CLI share [verified downloads](../../collider/internal/acquire/),
 [tool archive installation](../../collider/internal/toolarchive/) and
-[offline Maven assembly](../../collider/internal/maven/). Each caller
+[offline Maven assembly](../../collider/internal/maven/). Collider alone
+stages [registry packages](../../collider/internal/npm/) from a Bun
+lockfile. Each caller
 selects its own store. The CLI does not open Collider's account cache.
 The CLI shares native linking and runtime verification with the host build.
 

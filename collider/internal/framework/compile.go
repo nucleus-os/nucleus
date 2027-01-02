@@ -74,10 +74,12 @@ type compilation struct {
 	SuppliesEntry bool
 	// The module's own C and C++ settings. Include is the directory of a
 	// pinned submodule its sources include from, relative to the checkout,
-	// and HeaderSearch the others, relative to Path.
-	Defines      []string
-	Include      string
-	HeaderSearch []string
+	// and HeaderSearch the others, relative to Path. PublicHeaders is the
+	// directory it publishes to its importers, relative to Path.
+	Defines       []string
+	Include       string
+	HeaderSearch  []string
+	PublicHeaders string
 	// The configuration's flags.
 	Swift         []string
 	BinaryImports bool
@@ -109,7 +111,8 @@ func (build Build) compilation(module Module) compilation {
 		Public: module.Public, Client: module.Client, Contract: build.contract(module), SuppliesEntry: module.SuppliesEntry,
 		Header:  module.Kind == Library && module.CompatibilityHeader,
 		Defines: settings(module.Defines, platform), HeaderSearch: module.HeaderSearch,
-		Swift: build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
+		PublicHeaders: cmp.Or(module.PublicHeaders, "include"),
+		Swift:         build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}
 	c.LTO = build.Configuration.LTO
 	if c.Kind == Library && c.Package == "" {
@@ -497,7 +500,7 @@ func (c compilation) plan(baseline role.Baseline, held []identity.Source, read f
 		err := c.planProgram(&plan, chain, objects)
 		return plan, err
 	case c.Kind == CLibrary:
-		plan.Headers = &compile.Headers{Module: c.Module, Directory: directory, To: "interface"}
+		plan.Headers = &compile.Headers{Module: c.Module, Directory: path.Join(directory, c.PublicHeaders), To: "interface"}
 		plan.Archives = []compile.Archive{{Slot: "interface", Directory: compile.Task + "/interface"}}
 	}
 	// A C module, or a C program.
@@ -794,7 +797,7 @@ func (c compilation) clangFlags(chain toolchain, directory string) []string {
 	if c.Sanitizer != "" {
 		flags = append(flags, "-fsanitize="+c.Sanitizer)
 	}
-	flags = append(flags, "-I", directory+"/include", "-I", directory, "-I", chain.include)
+	flags = append(flags, "-I", path.Join(directory, c.PublicHeaders), "-I", directory, "-I", chain.include)
 	if c.Include != "" {
 		flags = append(flags, "-I", compile.Checkout+"/"+c.Include)
 	}

@@ -40,6 +40,9 @@ type Lane struct {
 	// Libraries is a producer whose lib/ the runs load ahead of the
 	// system's.
 	Libraries string
+	// Fixture is a producer whose tree the runs read, at the path in
+	// BITMEADOW_TEST_FIXTURE.
+	Fixture string
 	// RenderNode passes the runs a GPU's DRM render node.
 	RenderNode bool
 	// VirtualDisplay builds a vkms display device with this many connectors
@@ -241,6 +244,9 @@ func (lane Lane) Task() task.Task {
 	if lane.Libraries != "" {
 		needs = append(needs, lane.Libraries)
 	}
+	if lane.Fixture != "" {
+		needs = append(needs, lane.Fixture)
+	}
 	if lane.Runtime != "" {
 		needs = append(needs, lane.Runtime, lane.Shell)
 	}
@@ -297,6 +303,11 @@ func (lane Lane) Task() task.Task {
 			}
 			if lane.Libraries != "" {
 				if consumed["libraries"], err = env.Digest(lane.Libraries, "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			if lane.Fixture != "" {
+				if consumed["fixture"], err = env.Digest(lane.Fixture, "tree"); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -650,6 +661,13 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain framework.R
 		}
 		variables = slices.DeleteFunc(variables, func(variable string) bool { return strings.HasPrefix(variable, "LD_LIBRARY_PATH=") })
 		variables = append(variables, "LD_LIBRARY_PATH="+filepath.Join(libraries, "lib")+":"+chain.Runtime)
+	}
+	if lane.Fixture != "" {
+		fixture, err := env.Tree(ctx, lane.Fixture)
+		if err != nil {
+			return nil, err
+		}
+		variables = append(variables, "BITMEADOW_TEST_FIXTURE="+fixture)
 	}
 	if lane.Measure {
 		version := exec.CommandContext(ctx, chain.Swiftc, "--version")

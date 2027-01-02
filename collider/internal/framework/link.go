@@ -58,7 +58,10 @@ func (build Build) linkage(unit string) linkage {
 	names := build.Graph.members(unit)
 	l := linkage{
 		variant: build.variant(), Unit: unit, Sanitizer: build.Configuration.Sanitizer,
-		Swift: build.Graph.Module(names[0]).Kind == Library,
+		// The Swift driver links a unit that holds Swift, wherever its
+		// Swift member stands among the C ones: it adds the object that
+		// registers the image's metadata with the Swift runtime.
+		Swift: slices.ContainsFunc(names, func(name string) bool { return build.Graph.Module(name).Kind == Library }),
 	}
 	var dependencies []string
 	for _, name := range names {

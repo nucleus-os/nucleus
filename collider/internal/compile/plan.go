@@ -145,8 +145,8 @@ type Fetched struct {
 	Path     string `json:"path"`
 }
 
-// Headers publishes the include directory of the C module at Directory to the
-// task's directory To, under a module map.
+// Headers publishes the public headers of a C module, which Directory holds,
+// to the task's directory To, under a module map.
 type Headers struct {
 	Module    string `json:"module"`
 	Directory string `json:"directory"`

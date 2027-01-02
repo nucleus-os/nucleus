@@ -517,11 +517,10 @@ func headerReads(directory string, count int, imports []Import) ([]string, error
 	return names, nil
 }
 
-// publishHeaders copies the public headers of the C module at root to
-// destination with a module.modulemap at its root: its own, or the one
-// SwiftPM's conventions would generate.
-func publishHeaders(module, root, destination string) error {
-	include := filepath.Join(root, "include")
+// publishHeaders copies the public headers of a C module, which include
+// holds, to destination with a module.modulemap at its root: its own, or
+// the one SwiftPM's conventions would generate.
+func publishHeaders(module, include, destination string) error {
 	if _, err := os.Stat(include); err != nil {
 		return os.MkdirAll(destination, 0755)
 	}

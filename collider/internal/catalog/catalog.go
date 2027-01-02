@@ -26,6 +26,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/macroot"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/mobileprobe"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/modules"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/nitro"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/release"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/role"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/sdk"
@@ -330,6 +331,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		return slices.ContainsFunc(lanes, func(lane testlane.Lane) bool { return lane.Name == t.Name })
 	}
 	tasks = Merge(tasks, slices.DeleteFunc(slices.Clone(laneTasks), isLane))
+	// Upstream's tests bundle from the fork's tree, which the builds read.
+	tasks = append(tasks, nitro.Bundle(nitro.Linux), nitro.Bundle(nitro.MacOS))
 	runtime, err := devruntime.Tasks(graph, devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name)
 	if err != nil {
 		panic(err)
@@ -576,7 +579,7 @@ func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, li
 		}
 		lane := testlane.Lane{
 			Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite},
-			Metal: slices.Contains(metalTests, suite),
+			Metal: slices.Contains(metalTests, suite), Fixture: fixture(suite, nitro.MacOS),
 		}
 		if slices.Contains(appleGPUTests, suite) {
 			lane.Name = "test.apple-gpu." + suite + "." + role.MacOS
@@ -629,7 +632,7 @@ func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, li
 		}
 		lane := testlane.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
-			Selection: task.TestSelection{Skips: skips},
+			Selection: task.TestSelection{Skips: skips}, Fixture: fixture(suite, nitro.Linux),
 		}
 		if graph.Module(suite).StartsSessions {
 			lane.Tools = sessionPackages
@@ -763,6 +766,15 @@ func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, li
 		lanes = append(lanes, lane)
 	}
 	return lanes
+}
+
+// fixture is the producer whose tree a suite's runs read on a role: for the
+// suite that runs upstream Nitro's tests, their bundle.
+func fixture(suite string, platform nitro.Platform) string {
+	if suite == "NitroUpstreamTests" {
+		return nitro.Tests(platform)
+	}
+	return ""
 }
 
 // suites are the test suites platform builds, in declaration order.

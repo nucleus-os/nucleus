@@ -1,10 +1,10 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-Phase 2 is in progress: the fork passes upstream's suite on both roles
-and Collider builds Nitro's core against its Hermes, with a registry per
-runtime, and Nitrogen generates the `@Bitmeadow` interface. Upstream's
-suite as a Collider lane and the runtime follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+Phase 2 is in progress: Collider builds Nitro's core against its Hermes,
+checked in every build and with a registry per runtime, Nitrogen generates
+the `@Bitmeadow` interface, and upstream's suite passes as a Collider lane
+on both roles. The runtime follows. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
 which add networking, the dev server and applications that run without a
@@ -274,6 +274,13 @@ no bearing on this gate.
   Android platforms keep registering at load time into one process-wide
   registry, which only a runtime installed without a registry reads.
   Bitmeadow's generated code never fills it.
+- **Checked calls.** The fork checks what JavaScript passes in every build.
+  Upstream checks only in a debug build: its release build reads a receiver
+  or an argument of the wrong type as the type a method expects, so
+  JavaScript can crash its host. A host runs applications it did not write
+  in its own process, so a wrong value throws instead. The fork's header
+  decides, and no build's `DEBUG` or `NDEBUG` changes it, so every module
+  that reads Nitro's headers agrees.
 - **Runtime.** `JavaScriptRuntime` owns one Hermes runtime and its thread's
   event loop: tasks run in order, microtasks drain after each task, timers
   fire, and animation-frame callbacks run from BitmeadowUI's frame callbacks.
@@ -294,7 +301,7 @@ look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
-In progress. The fork's `bitmeadow` branch carries nine commits over
+In progress. The fork's `bitmeadow` branch carries ten commits over
 NitroUI's pin. With the first seven upstream's standalone suite, 1,676
 cases in 11 suites, passes on the workstation and the Mac Studio from one
 generated output, against C++ and Swift test objects and the Hermes trees.
@@ -307,24 +314,32 @@ carry the platform they are generated for, so one set of Swift generators
 serves Apple and Bitmeadow. The fixtures' Bitmeadow output under
 `nitrogen/generated/bitmeadow` differs from their Apple output only in
 registration: `getHybridClasses()` returns the module's table, and no
-Objective-C class registers at load time. The suite passes from that output
-on the workstation, with the tables read into the process-wide registry
-that upstream's runner installs. The Mac Studio has not run it.
+Objective-C class registers at load time. The tenth checks calls in every
+build.
 
 Collider builds the fork from the `third-party/nitro` gitlink: the C++
 core inside the `BitmeadowHermes` library, the Swift module with its C++
-bridge in one library beside it, and SimdUTF. `NitroRuntimeTests` runs
+bridge in one library beside it, and SimdUTF. It builds the fork's two
+test modules from their Bitmeadow output, each as one library, and bundles
+upstream's tests with the fork's bundler on a pinned Bun and the packages
+the fork's lockfile pins. `NitroUpstreamTests` runs that bundle through
+upstream's runner: 1,676 cases in 11 suites pass on both roles, every
+case in every configuration, since no build is unchecked. Upstream's
+runner installs Nitro without a registry, so the modules' tables fill the
+process-wide one. `NitroRuntimeTests` runs
 scripts in a Hermes runtime with Nitro installed and uses the Swift
 module, on both roles. It gives each runtime a registry and checks the
 registry half of the gate with hand-written C++ classes: a runtime creates
 a registered class by name, fails to look up a class its registry omits
 exactly as an unknown name, refuses an object of that class that another
 runtime created and still holds, and accepts it once the class is allowed
-for transfer. It does not run upstream's suite. That lane needs the
-fixtures' Bitmeadow output as Collider modules and the suite's TypeScript
-bundled, which takes a pinned Bun and the packages its lockfile names,
-acquired on the host. `JavaScriptRuntime` then runs the suite with each
-table in its own registry.
+for transfer. `JavaScriptRuntime` follows, and runs upstream's suite with
+each table in its own registry.
+
+A checked build also logs each runtime's caches, dispatcher and
+prototypes as they are created, to standard error on Linux and the unified
+log on macOS. Decide what a shipped host logs when `JavaScriptRuntime`
+lands. The cost of the checks on a call is unmeasured.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 

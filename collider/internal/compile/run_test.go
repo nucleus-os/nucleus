@@ -274,7 +274,7 @@ func TestClangReportsTheHeadersItReads(t *testing.T) {
 				{Module: "VulkanC", Producer: "vulkan", Slot: "interface"}, {Module: "Trace", Producer: "trace", Slot: "interface"},
 				{Module: "Unused", Producer: "unused", Slot: "interface"},
 			},
-			Headers: &compile.Headers{Module: "Loader", Directory: compile.Checkout + "/loader", To: "interface"},
+			Headers: &compile.Headers{Module: "Loader", Directory: compile.Checkout + "/loader/include", To: "interface"},
 			Sources: compile.Source{Directory: compile.Checkout + "/loader", Paths: []string{"a.c", "b/b.cpp"}},
 			Clang:   &compile.Clang{Path: "/clang", Args: []string{"-g"}, Cxx: []string{"-x", "c++", "-std=c++20"}, NamesObject: true},
 			Archives: []compile.Archive{

@@ -1,6 +1,10 @@
 package modules
 
-import . "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+import (
+	"slices"
+
+	. "github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
+)
 
 // Packages are the third-party packages Bitmeadow imports modules from.
 var Packages = []Package{
@@ -38,6 +42,16 @@ func nitro(module Module) Module {
 	module.Package, module.Kind, module.Hermes = "nitro", CLibrary, true
 	module.Targets = []Platform{MacOS, Linux}
 	module.Defines = append([]Setting{All("NITRO_JSI_HAS_FAST_UTF16=true")}, module.Defines...)
+	return module
+}
+
+// nitroSwift declares a Swift module of Nitro's: its own, or one Nitrogen
+// generates. C++ reads its declarations through the header it writes.
+func nitroSwift(module Module) Module {
+	module.Package, module.Cxx, module.CompatibilityHeader = "nitro", true, true
+	module.Targets = []Platform{MacOS, Linux}
+	module.Upcoming = []string{"InternalImportsByDefault", "MemberImportVisibility"}
+	module.Flags = append([]string{"-Xfrontend", "-clang-header-expose-decls=has-expose-attr-or-stdlib"}, module.Flags...)
 	return module
 }
 
@@ -130,12 +144,9 @@ var ThirdParty = []Module{
 		Name: "NitroModulesAppleCxx", Path: nitroCore + "apple", Exclude: []Setting{All("swift-bridge")}, Unit: HermesUnit,
 		Imports: Imports("NitroModulesCxx"), Dispatch: true, Link: []Setting{When([]Platform{Linux}, "-ldispatch")},
 	}),
-	{
-		Name: "NitroModules", Package: "nitro", Path: nitroCore + "apple", Targets: []Platform{MacOS, Linux},
-		Imports: Imports("NitroModulesCxx", "NitroModulesAppleCxx", "SimdUTF"), Cxx: true, CompatibilityHeader: true,
-		Upcoming: []string{"InternalImportsByDefault", "MemberImportVisibility"},
-		Flags:    []string{"-Xfrontend", "-clang-header-expose-decls=has-expose-attr-or-stdlib"},
-	},
+	nitroSwift(Module{
+		Name: "NitroModules", Path: nitroCore + "apple", Imports: Imports("NitroModulesCxx", "NitroModulesAppleCxx", "SimdUTF"),
+	}),
 	// The bridge calls the Swift module through its C++ header and reaches
 	// its metadata, which stays inside one image, so both link as one.
 	nitro(Module{
@@ -143,3 +154,71 @@ var ThirdParty = []Module{
 		Imports: Imports("NitroModules", "NitroModulesAppleCxx", "NitroModulesCxx"), Flags: []string{"-fno-modules"},
 	}),
 }
+
+// nitroFixture declares one of the fork's test modules from its Bitmeadow
+// output, in the four parts a module Nitrogen generates builds as: the
+// shared C++ with the module's own C++ implementations, the C++ its Swift
+// reads, the Swift with the module's own Swift implementations, and the
+// bridge. The shared C++ calls what the bridge defines and the bridge
+// calls the Swift, so the four link as one library. Its name is the module
+// name its nitro.json declares; uses are the fixtures its specs import.
+func nitroFixture(name, directory string, uses ...string) []Module {
+	const generated = "nitrogen/generated/"
+	output := directory + "/" + generated + "bitmeadow"
+	var shared, swiftCxx, swift, bridges, exposed []string
+	for _, used := range uses {
+		bridges = append(bridges, used+"SwiftBridge")
+		shared = append(shared, used+"Cxx")
+		swiftCxx = append(swiftCxx, used+"AppleCxx")
+		swift = append(swift, used)
+		// Its C++ header names the used module's Swift types through that
+		// module's header.
+		exposed = append(exposed, "-Xfrontend", "-clang-header-expose-module", "-Xfrontend", used+"="+used+"-Swift.h")
+	}
+	return []Module{
+		nitro(Module{
+			Name: name + "Cxx", Path: directory, Unit: name,
+			Exclude:       []Setting{All("android", "apple", generated+"android", generated+"apple", generated+"bitmeadow")},
+			Imports:       Imports(append([]string{"NitroModulesCxx"}, shared...)...),
+			PublicHeaders: generated + "shared/c++/include", HeaderSearch: []string{"cpp"},
+		}),
+		nitro(Module{
+			Name: name + "AppleCxx", Path: output + "/" + name + "AppleCxx", Unit: name,
+			Imports: Imports(slices.Concat([]string{name + "Cxx", "NitroModulesAppleCxx", "NitroModulesCxx"}, shared, swiftCxx)...),
+		}),
+		nitroSwift(Module{
+			// Apple's output holds the same Swift as Bitmeadow's.
+			Name: name, Path: directory, Exclude: []Setting{All(generated + "apple")},
+			Imports: Imports(slices.Concat(
+				[]string{name + "AppleCxx", "NitroModules", "NitroModulesAppleCxx", "NitroModulesCxx"}, swift, swiftCxx)...),
+			Flags: slices.Concat(
+				[]string{"-Xfrontend", "-clang-header-expose-module", "-Xfrontend", "NitroModules=NitroModules-Swift.h"}, exposed),
+		}),
+		nitro(Module{
+			Name: name + "SwiftBridge", Path: output, Exclude: []Setting{All("swift", name+"AppleCxx")}, Unit: name,
+			Imports: Imports(slices.Concat(
+				[]string{name, name + "AppleCxx", name + "Cxx", "NitroModules", "NitroModulesAppleCxx", "NitroModulesCxx"},
+				[]string{"NitroModulesSwiftBridge"}, bridges, swift, swiftCxx, shared)...),
+			PublicHeaders: "c++/include", HeaderSearch: []string{"../../../cpp"}, Flags: []string{"-fno-modules"},
+		}),
+	}
+}
+
+// nitroTests is where the fork keeps its standalone tests.
+const nitroTests = "tests/standalone/"
+
+// nitroFixtures are the modules upstream's standalone suite calls: C++ and
+// Swift test objects behind generated interfaces, one module importing the
+// other's types. A test reaches them; no product does.
+var nitroFixtures = slices.Concat(
+	nitroFixture("NitroTestExternal", nitroTests+"nitro-test-external"),
+	nitroFixture("NitroTest", nitroTests+"nitro-test", "NitroTestExternal"),
+	[]Module{
+		// Upstream's runner: a Hermes runtime for each suite, with Nitro
+		// installed and a watchdog over each case.
+		nitro(Module{
+			Name: "NitroTestRunner", Path: nitroTests + "test-runner/cpp", PublicHeaders: ".",
+			Imports: Imports("NitroModulesCxx"),
+		}),
+	},
+)

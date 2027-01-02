@@ -24,7 +24,7 @@ var Products = []Import{
 // modules they import.
 func Declared() Declarations {
 	return Declarations{
-		Modules:  append(slices.Clone(ThirdParty), Bitmeadow...),
+		Modules:  slices.Concat(ThirdParty, nitroFixtures, Bitmeadow),
 		Products: slices.Clone(Products),
 		Packages: slices.Clone(Packages),
 	}

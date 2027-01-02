@@ -3,9 +3,11 @@ package acquire
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math/rand/v2"
 	"net/http"
@@ -19,12 +21,25 @@ import (
 )
 
 // Section is the account cache section that holds fetched files, each
-// under its SHA-256.
+// under its pin.
 const Section = "downloads"
 
-// Fetch leases a file pinned by SHA-256 in the account cache's downloads,
-// fetching it on a miss. The caller reads it at the lease's path and
-// releases the lease when done.
+// digest returns the hash a pin names by its length: SHA-256, or the SHA-512
+// a package registry publishes, each in hexadecimal.
+func digest(sum string) (hash.Hash, string, error) {
+	decoded, err := hex.DecodeString(sum)
+	switch {
+	case err == nil && len(decoded) == sha256.Size:
+		return sha256.New(), "sha256", nil
+	case err == nil && len(decoded) == sha512.Size:
+		return sha512.New(), "sha512", nil
+	}
+	return nil, "", fmt.Errorf("invalid pinned SHA-256 or SHA-512 %q", sum)
+}
+
+// Fetch leases a file pinned by its SHA-256 or SHA-512 in the account
+// cache's downloads, fetching it on a miss. The caller reads it at the
+// lease's path and releases the lease when done.
 func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
 	store, err := cache.Open(Section)
 	if err != nil {
@@ -35,8 +50,8 @@ func Fetch(ctx context.Context, url, sum string) (cache.Lease, error) {
 
 // FetchIn verifies a pinned download in the caller's content store.
 func FetchIn(ctx context.Context, store cache.Store, url, sum string) (cache.Lease, error) {
-	if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
-		return cache.Lease{}, fmt.Errorf("invalid pinned SHA-256 %q", sum)
+	if _, _, err := digest(sum); err != nil {
+		return cache.Lease{}, err
 	}
 	return store.Use(ctx, sum,
 		func(path string) bool { return verify(path, sum) == nil },
@@ -68,12 +83,15 @@ func verify(path, sum string) error {
 		return err
 	}
 	defer file.Close()
-	hash := sha256.New()
+	hash, algorithm, err := digest(sum)
+	if err != nil {
+		return err
+	}
 	if _, err := io.Copy(hash, file); err != nil {
 		return err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != sum {
-		return fmt.Errorf("%s does not match sha256:%s", path, sum)
+		return fmt.Errorf("%s does not match %s:%s", path, algorithm, sum)
 	}
 	return nil
 }
@@ -264,18 +282,21 @@ func copyVerified(source, sum, destination string) error {
 }
 
 func writeVerified(input io.Reader, sum, destination string) error {
+	hash, algorithm, err := digest(sum)
+	if err != nil {
+		return err
+	}
 	staging, err := os.CreateTemp(filepath.Dir(destination), ".collider-download-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(staging.Name())
-	hash := sha256.New()
 	_, copyErr := io.Copy(io.MultiWriter(staging, hash), input)
 	if err := errors.Join(copyErr, staging.Close()); err != nil {
 		return err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != sum {
-		return fmt.Errorf("download does not match sha256:%s", sum)
+		return fmt.Errorf("download does not match %s:%s", algorithm, sum)
 	}
 	return os.Rename(staging.Name(), destination)
 }
