@@ -65,6 +65,9 @@ point arguments in declaration order. Use `BackdropView(effect:
 .gaussianBlur(sigma: 8))` below controls for a clear within-window filter.
 Use `VisualEffectView` for semantic materials. Call `window.toggleFullScreen()`
 from a gesture and observe `isFullScreen` or `onFullScreenChange` for confirmation.
+To open in fullscreen, call `window.requestPresentation(.fullScreen)` while
+building the window: a request made before the window is shown applies when
+it is. A browser still needs a gesture.
 For an immersive workspace, check `window.supportsImmersivePresentation`
 and call `window.requestPresentation(.immersive)` from a gesture. A true
 result can mean the request is pending. Observe `presentationMode` or

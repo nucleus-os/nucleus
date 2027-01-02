@@ -98,7 +98,18 @@ open class Window: Responder, ~Sendable {
     /// Receives confirmed fullscreen changes, including user-initiated exits.
     public var onFullScreenChange: (@MainActor (Bool) -> Void)?
 
-    package var requestFullScreen: (@MainActor (Bool) -> Void)?
+    /// The host's way to change fullscreen. A host that attaches receives the
+    /// request the application made before it, so a window can open in
+    /// fullscreen.
+    package var requestFullScreen: (@MainActor (Bool) -> Void)? {
+        didSet {
+            guard let requestFullScreen, let requested = fullScreenBeforeHost else { return }
+            fullScreenBeforeHost = nil
+            if requested != isFullScreen { requestFullScreen(requested) }
+        }
+    }
+    /// What the application asked for while no host could be asked.
+    private var fullScreenBeforeHost: Bool?
     package var requestImmersive: (@MainActor (Bool) -> Bool)?
     /// A host that serializes native fullscreen transitions consumes the
     /// latest destination when the current transition finishes.
@@ -120,9 +131,15 @@ open class Window: Responder, ~Sendable {
         }
     }
 
-    /// Ask the host from a user gesture. Returns true for a dispatched request
+    /// Ask the host for a presentation. Returns true for a dispatched request
     /// or the current mode. Observe presentationMode for actual confirmation.
     /// Return to windowed before switching between fullscreen modes.
+    ///
+    /// A fullscreen request made before the window is shown is kept and
+    /// applied when its host shows it, as `NSWindow.toggleFullScreen(_:)`
+    /// does, so an application opens in fullscreen by asking as it builds
+    /// its window. Immersive presentation needs a host. A browser grants
+    /// fullscreen only to a request made from a user gesture.
     @discardableResult
     public func requestPresentation(_ mode: WindowPresentationMode) -> Bool {
         if fullScreenDestination != nil {
@@ -142,19 +159,24 @@ open class Window: Responder, ~Sendable {
             }
             return true
         }
+        guard let requestFullScreen else {
+            fullScreenBeforeHost = mode == .fullScreen
+            return true
+        }
         if mode == presentationMode { return true }
-        guard let requestFullScreen else { return false }
         requestFullScreen(mode == .fullScreen)
         return true
     }
 
     /// Ask the host to enter or exit fullscreen. Hosts may decline. In a browser
-    /// invoke this directly from a user gesture.
+    /// invoke this directly from a user gesture. Before the window is shown
+    /// this decides how it opens.
     public func toggleFullScreen() {
         if let immersiveDestination {
             requestPresentation(immersiveDestination ? .windowed : .immersive)
         } else {
-            requestPresentation((fullScreenDestination ?? isFullScreen) ? .windowed : .fullScreen)
+            let full = fullScreenDestination ?? fullScreenBeforeHost ?? isFullScreen
+            requestPresentation(full ? .windowed : .fullScreen)
         }
     }
     public private(set) var isKeyWindow: Bool

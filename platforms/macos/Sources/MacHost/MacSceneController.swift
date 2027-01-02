@@ -26,6 +26,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     private var cursor: Cursor = .arrow
     private var isClosed = false
+    /// The application asked for fullscreen before the window was shown.
+    private var opensInFullScreen = false
     private var attached = false
     private var restoredFrame: (window: NSRect, content: NSRect)?
     private var transition: UUID?
@@ -92,8 +94,14 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             }
         }
         window.requestFullScreen = { [weak self] active in
-            guard let self, !self.isClosed, self.nsWindow.styleMask.contains(.fullScreen) != active
-            else { return }
+            guard let self, !self.isClosed else { return }
+            // AppKit runs the transition from a window on screen. A request
+            // made before that waits for `show`.
+            guard self.nsWindow.isVisible else {
+                self.opensInFullScreen = active
+                return
+            }
+            guard self.nsWindow.styleMask.contains(.fullScreen) != active else { return }
             self.nsWindow.toggleFullScreen(nil)
         }
         window.orderFront()
@@ -104,6 +112,10 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         nsWindow.center()
         nsWindow.makeKeyAndOrderFront(nil)
         nsWindow.makeFirstResponder(view)
+        if opensInFullScreen {
+            opensInFullScreen = false
+            nsWindow.toggleFullScreen(nil)
+        }
     }
 
     // MARK: Frames

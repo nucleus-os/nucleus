@@ -87,8 +87,6 @@ import class Layers.InMemoryCommitSink
         var requests: [Bool] = []
         var changes: [Bool] = []
         window.onFullScreenChange = { changes.append($0) }
-        window.toggleFullScreen()
-        #expect(!window.isFullScreen)
         window.requestFullScreen = { requests.append($0) }
         window.toggleFullScreen()
         #expect(requests == [true])
@@ -100,6 +98,29 @@ import class Layers.InMemoryCommitSink
         #expect(window.isFullScreen)
         window.confirmFullScreen(false)
         #expect(changes == [true, false])
+    }
+
+    /// A window asked for fullscreen before a host shows it opens that way:
+    /// the host receives the last request as it attaches, and only then.
+    @Test func aRequestBeforeTheHostDecidesHowTheWindowOpens() {
+        let window = Window(title: "Display")
+        var requests: [Bool] = []
+        #expect(window.requestPresentation(.fullScreen))
+        #expect(!window.isFullScreen)
+        window.requestFullScreen = { requests.append($0) }
+        #expect(requests == [true])
+        window.confirmFullScreen(true)
+        #expect(window.isFullScreen)
+        // Attaching again repeats nothing.
+        window.requestFullScreen = { requests.append($0) }
+        #expect(requests == [true])
+
+        // Asking twice before the host leaves the window as it was.
+        let windowed = Window(title: "Display")
+        windowed.toggleFullScreen()
+        windowed.toggleFullScreen()
+        windowed.requestFullScreen = { requests.append($0) }
+        #expect(requests == [true])
     }
 
     @Test func windowSetTitleStoresUTF8() throws {
