@@ -238,7 +238,7 @@ trees and the environments recipes build roots from.
 [`internal/environment`](../../collider/internal/environment/checkout.go)
 owns the pins, the lock and the assembly, and no recipe imports it.
 
-Twelve trees hold Ubuntu packages and layer as a root's `/usr` and `/etc`,
+Thirteen trees hold Ubuntu packages and layer as a root's `/usr` and `/etc`,
 the lowest first.
 
 | Tree | Holds |
@@ -252,6 +252,7 @@ the lowest first.
 | `environment.test` | What an isolated test starts, and what it loads beyond the libraries it links: the message bus, the accessibility registry, Xwayland and Mesa's software drivers. |
 | `environment.java` | The JDK that compiles the Android project and runs Gradle. |
 | `environment.node` | The JavaScript runtime Emscripten's tools and the Wasm checks run under. |
+| `environment.icu` | ICU's headers and libraries. Hermes's `Intl` compiles against the headers and loads the libraries when it runs. |
 | `environment.browser` | The shared libraries and fonts the pinned headless browser loads. |
 | `environment.fonts` | The fallback font the Web application distributes. |
 | `environment.unzip` | The program SwiftPM starts to unpack a binary target. |
@@ -331,7 +332,9 @@ recipe wraps its task in the environment's `Reads`, which keys the task on
 those trees and takes every host tool from it. `Compile` holds the runtime,
 compiler, native and tools trees with the Swift toolchain; `System` holds
 the distribution's Clang instead of the Swift toolchain, whose `clang`
-would otherwise be found first; `Cross` holds the runtime and the Swift
+would otherwise be found first; `JavaScript` holds the distribution's
+Clang, the tools and the ICU tree without the native tree, so Hermes keeps
+its key when a framework's system package changes; `Cross` holds the runtime and the Swift
 toolchain for a target whose SDK the recipe supplies; `TestRun` holds the
 test tree over the native tree and the trees beneath it, with the Swift
 runtime, so a test loads the system libraries its program was linked

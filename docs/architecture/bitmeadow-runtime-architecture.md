@@ -2753,7 +2753,11 @@ path. Linux arm64 is not a supported target.
 The supported Linux platform requires x86_64; glibc 2.43 or newer, the ABI of
 Ubuntu 26.04 LTS; DRM/KMS, GBM, udev, and libinput; a Vulkan loader and a
 driver satisfying Bitmeadow's required Vulkan features; Wayland and Xwayland;
-libseat with seatd or logind; D-Bus; PAM; and systemd user services. The
+libseat with seatd or logind; D-Bus; PAM; and systemd user services. A
+program that runs JavaScript also requires the distribution's ICU, version
+74 or newer: Hermes's `Intl` opens `libicuuc` and `libicui18n` when a runtime
+starts and stops with an error naming ICU where neither is found. No ELF
+dependency records that library, so the host requirements name it. The
 processor meets the x86-64-v3 level, which adds AVX2, BMI2 and FMA: Intel's
 Core processors since Haswell and AMD's since Excavator. Every Linux image
 [declares the level](../collider/collider-architecture.md#linux-processor),

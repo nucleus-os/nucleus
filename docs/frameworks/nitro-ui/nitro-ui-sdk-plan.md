@@ -119,7 +119,10 @@ public products in `AGENTS.md`. The export carries Hermes and Nitro
 as binary targets, their public headers in the header tree, and
 `hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
 Linux x86_64. Every public declaration carries a doc comment, and the
-application type's shows a NitroUI application launched from `@main`.
+application type's shows a NitroUI application launched from `@main`. The
+[Linux SDK](../../distribution/swift-sdk-distribution.md#linux-sdk) names
+what a NitroUI application needs of its host at run time beyond a native
+one: [ICU 74 or newer](../../architecture/bitmeadow-runtime-architecture.md#linux-abi-contract).
 
 Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
 SDK alone, launches a NitroUI application from a bytecode resource, and hosts

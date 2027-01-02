@@ -1,8 +1,9 @@
 // Links a Hermes tree as an embedder does and runs JavaScript in each form
 // the tree's compilers produce: source, hermesc's bytecode, and a unit
-// shermes compiled to native code.
+// shermes compiled to native code. It then runs a script over ECMA-402 and
+// requires the output every role prints.
 //
-// Usage: consumer BYTECODE RELEASE-VERSION
+// Usage: consumer BYTECODE RELEASE-VERSION INTL-SCRIPT INTL-EXPECTED
 
 #include <hermes/hermes.h>
 #include <jsi/jsi.h>
@@ -36,7 +37,13 @@ std::string text(jsi::Runtime &runtime, const char *source) {
       .utf8(runtime);
 }
 
-void run(const char *bytecodePath, const std::string &release) {
+std::string read(const char *path) {
+  std::ifstream file(path, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+void run(const char *bytecodePath, const std::string &release, const char *intlPath,
+         const char *expectedPath) {
   auto runtime = facebook::hermes::makeHermesRuntime();
   auto *root = jsi::castInterface<facebook::hermes::IHermesRootAPI>(
       facebook::hermes::makeHermesRootAPI());
@@ -45,8 +52,7 @@ void run(const char *bytecodePath, const std::string &release) {
       std::make_shared<jsi::StringBuffer>("[1, 2, 3].reduce((a, b) => a + b)"), "source.js");
   expect(sum.asNumber() == 6, "source evaluates");
 
-  std::ifstream file(bytecodePath, std::ios::binary);
-  std::string bytecode((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  std::string bytecode = read(bytecodePath);
   expect(
       root->isHermesBytecode(
           reinterpret_cast<const uint8_t *>(bytecode.data()), bytecode.size()),
@@ -70,17 +76,24 @@ void run(const char *bytecodePath, const std::string &release) {
   expect(
       text(*runtime, "String(HermesInternal.getRuntimeProperties()['Static Hermes'])") == "true",
       "the runtime is Static Hermes");
+
+  std::string script = read(intlPath);
+  std::string printed = text(*runtime, script.c_str()) + "\n";
+  std::string expected = read(expectedPath);
+  expect(
+      !expected.empty() && printed == expected,
+      "Intl prints\n" + printed + "and every role prints\n" + expected);
 }
 
 }  // namespace
 
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    std::fprintf(stderr, "usage: consumer BYTECODE RELEASE-VERSION\n");
+  if (argc != 5) {
+    std::fprintf(stderr, "usage: consumer BYTECODE RELEASE-VERSION INTL-SCRIPT INTL-EXPECTED\n");
     return 2;
   }
   try {
-    run(argv[1], argv[2]);
+    run(argv[1], argv[2], argv[3], argv[4]);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "failed: %s\n", error.what());
     return 1;

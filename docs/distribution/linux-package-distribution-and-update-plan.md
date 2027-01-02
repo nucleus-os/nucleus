@@ -110,6 +110,9 @@ One release publishes a version-matched package cohort:
   payload and any shell-only runtime dependencies. The complete installation
   selects it by default. Keep trusted session recovery and lock enforcement
   available independently of that package.
+- Every package that carries Hermes depends on the distribution's ICU
+  library package, which
+  [Hermes loads at run time](../architecture/bitmeadow-runtime-architecture.md#linux-abi-contract).
 - `bitmeadow-session` contains systemd, PAM, Wayland-session, and host-integration
   policy for the session and its helpers.
 - `bitmeadow-development-host` contains only the host capability dependencies

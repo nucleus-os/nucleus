@@ -283,6 +283,8 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		hermes.Build(hermes.MacOS),
 		hermes.Consumer(hermes.Linux),
 		hermes.Consumer(hermes.MacOS),
+		hermes.Intl(hermes.Linux),
+		hermes.Intl(hermes.MacOS),
 		swiftjava.Generator("android.generator"),
 		androidjni.Runtime("android.swift-java", "android.generator"),
 		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator", "android.swift-java"),
@@ -462,6 +464,7 @@ var groups = map[string]string{
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",
 	"hermes.release.linux-x86_64":  "hermes", "test.hermes-consumer.linux-x86_64": "hermes",
+	"test.hermes-intl.linux-x86_64": "hermes",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

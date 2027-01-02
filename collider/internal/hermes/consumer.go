@@ -12,9 +12,9 @@ import (
 // Fixture holds the consumer's sources.
 const Fixture = "integration-tests/hermes-consumer"
 
-// fixture names the consumer's sources: the embedder, and the JavaScript
-// each compiler takes.
-var fixture = []string{"consumer.cpp", "bytecode.js", "unit.js"}
+// fixture names the consumer's sources: the embedder, the JavaScript each
+// compiler takes, and the Intl script with what it prints on every role.
+var fixture = []string{"consumer.cpp", "bytecode.js", "unit.js", "intl.js", "intl.expected"}
 
 // reports passes when a compiler's version names the pinned release.
 const reports = `"$1" --version | grep -qF "Hermes release version: $2" && exit
@@ -24,10 +24,12 @@ exit 1`
 
 // Consumer checks a role's release tree as an embedder uses it. It compiles
 // JavaScript with both of the tree's compilers, links a C++ program against
-// the archive and the headers alone, and runs it.
+// the archive and the headers alone, and runs it. The program also formats
+// numbers and dates, maps case and sorts through Intl, and requires the one
+// output every role prints.
 func Consumer(platform Platform) task.Task {
 	name, release := "test.hermes-consumer."+platform.Role, Release(platform)
-	consumer := task.Task{
+	return platform.reads(task.Task{
 		Name: name, Role: platform.Role, Recipe: recipe, Outputs: []string{"record"}, Needs: []string{release},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{Fixture})
@@ -75,17 +77,12 @@ func Consumer(platform Platform) task.Task {
 			steps.step("link", task.Compile, tools.command(directory, tools.cxx, append(append([]string{}, tools.link...),
 				"consumer.o", "unit.o", filepath.Join(tree, filepath.FromSlash(Archive)), "-o", "consumer")...))
 			steps.step("run", task.Test,
-				tools.command(directory, filepath.Join(directory, "consumer"), "bytecode.hbc", ReleaseVersion))
+				tools.command(directory, filepath.Join(directory, "consumer"), "bytecode.hbc", ReleaseVersion, "intl.js", "intl.expected"))
 			if err := env.Execute(ctx, steps.actions); err != nil {
 				return nil, err
 			}
 			record := filepath.Join(directory, "record")
 			return map[string]string{"record": record}, os.WriteFile(record, []byte(ReleaseVersion+"\n"), 0644)
 		},
-	}
-	if platform.Environment != nil {
-		return platform.Environment.Reads(consumer)
-	}
-	consumer.Tools = []string{"xcode"}
-	return consumer
+	})
 }

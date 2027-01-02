@@ -1,10 +1,11 @@
 # Hermes runtime plan
 
-Status: active. Phases 1 through 5 land in
-[NitroUI platform Phase 2](nitro-ui-platform-plan.md), which is next now
-that the [resize and frame cost work](../../README.md#native-ui) is closed.
-The Swift interaction reference can proceed alongside them. Phase 5
-verifies runtime integration.
+Status: active. Phase 3 is complete. Phases 1 and 2 build and pass their
+consumers, and each awaits one check of its gate: a rebuild on a second
+machine that reproduces the stored tree. Phase 4 is next. Phases 1 through
+5 land in [NitroUI platform Phase 2](nitro-ui-platform-plan.md). The Swift
+interaction reference can proceed alongside them. Phase 5 verifies runtime
+integration.
 Phase 6 waits with the
 [Windows Vulkan app host plan](../../platforms/windows/windows-vulkan-app-host-plan.md).
 
@@ -55,6 +56,8 @@ upstream deleted its unfinished ICU4C backend and the ICU dependency in
 platform. Hermes's own Unicode layer, which serves normalization, case
 conversion, and comparison when `Intl` is off, needs no ICU.
 
+Collider builds the release tree for macOS and Linux from the fork, which
+is three commits over that revision: the Linux `Intl` backend of Phase 3.
 Collider uses the release compiler packages only to reproduce the
 upstream layout bindings. No Bitmeadow target links Hermes. Compile every
 unit for a shipping runtime again with that runtime's own compiler.
@@ -109,7 +112,11 @@ deterministic tree:
   link;
 - `include/`, Hermes's and JSI's public headers, and the headers a unit
   `shermes` compiled includes, which the compiler lists from `static_h.h`;
-- `bin/hermesc` and `bin/shermes`.
+- `bin/hermesc` and `bin/shermes`. `shermes` can also compile a unit to a
+  program itself, and upstream embeds the building compiler and the build's
+  include and library directories for that. The tree's `shermes` keeps the
+  compiler's `PATH` name and no directory, so it names no build host: its
+  users compile the C it emits with their own toolchain.
 
 `test.hermes-consumer.macos-arm64` builds the consumer fixture,
 `integration-tests/hermes-consumer`, against that tree alone: a C++
@@ -121,15 +128,25 @@ reproduces every output digest; the runtime and `hermesc` report the pinned
 release version. `shermes` prints no release version at this revision, so
 the runtime that loads its unit answers for it.
 
+Built, and the consumer passes on the Mac Studio and in hosted CI. The
+reproduction check is outstanding: compare a rebuild on the Mac Studio with
+the tree hosted CI stored.
+
 ## Phase 2 — Build Hermes on Linux
 
-`hermes.release.linux-x86_64` builds the same tree under `bwrap` with the
-Linux role's declared `clang-21` against `libstdc++-15-dev`, the C++ library
-the Linux Skia prebuilt and the Swift toolchain use, and the same options as
-macOS except `Intl`, which Phase 3 adds. The consumer runs on Linux too.
+`hermes.release.linux-x86_64` builds the same tree under `bwrap` in the
+`JavaScript` environment with the Linux role's declared `clang-21` against
+`libstdc++-15-dev`, the C++ library the Linux Skia prebuilt and the Swift
+toolchain use, and the same options as macOS. The consumer runs on Linux
+too.
 
 Gate: on Linux x86_64, the consumer passes against the product, and
 rebuilding reproduces every output digest.
+
+Built, and the consumer passes on the workstation and in hosted CI. The
+first comparison of a workstation rebuild with hosted CI's tree differed in
+`shermes` alone, which held each host's build directories; the tree has
+named no host since. The reproduction check of that tree is outstanding.
 
 ## Phase 3 — Give Linux `Intl` over the system's ICU
 
@@ -142,9 +159,9 @@ the Apple backend does:
   oldest it supports, ICU 74, and resolves each function it calls as
   `name_N` into one table. It builds against the declared `libicu-dev`
   headers with `U_DISABLE_RENAMING`, for their types and constants only, and
-  links nothing but `libdl`. A host without a supported ICU fails runtime
-  creation with an error that names ICU and the versions it tried, so `Intl`
-  is never silently missing.
+  links nothing but `libdl`. On a host without a supported ICU, creating a
+  runtime stops the process with Hermes's fatal error, which names ICU and
+  the versions it tried, so `Intl` is never silently missing.
 - **Locales.** `getCanonicalLocales` and every `supportedLocalesOf` keep the
   shared BCP 47 parser and `PlatformIntlShared.cpp` the Apple backend uses,
   and test availability against `uloc_countAvailable` and the per-service
@@ -162,10 +179,17 @@ the Apple backend does:
   `ucol_strcoll` over the UTF-16 strings as they are.
 - **`DateTimeFormat`.** The resolved options become an ICU skeleton, which
   `udatpg_getBestPatternWithOptions` turns into a pattern honoring
-  `hourCycle`, and `udat_open` formats it in the resolved time zone, which
-  `ucal_getCanonicalTimeZoneID` canonicalizes, and calendar and numbering
-  system. `dateStyle` and `timeStyle` map to ICU's styles. `formatToParts`
-  walks a `ufieldpositer` and names each field as ECMA-402 does.
+  `hourCycle`, and `udat_open` formats it in the resolved time zone,
+  calendar and numbering system. `dateStyle` and `timeStyle` map to ICU's
+  styles. `formatToParts` walks a `ufieldpositer` and names each field as
+  ECMA-402 does. Where the Apple backend departs from ECMA-402 this one
+  follows the specification: `hour12: false` resolves to `h23`,
+  `resolvedOptions().timeZone` keeps the identifier it was given in the
+  time-zone database's casing instead of its canonical zone, and the
+  Gregorian calendar is proleptic. It leaves out three things: the
+  `relatedYear` part, which ICU's stable API does not report; offset time
+  zones such as `+03:00`; and rejecting ICU's legacy zone names such as
+  `ACT`.
 - **`NumberFormat`.** The resolved options become an ICU number skeleton
   (style, currency and its display, unit and its display, notation and
   compact display, sign display, grouping, and the digit options) for
@@ -173,22 +197,28 @@ the Apple backend does:
   `UFormattedNumber`, the parts through `ucfpos`.
 - **Build.** The fork's CMake selects the backend when `HERMES_ENABLE_INTL`
   is on and the target is neither Apple nor Android, in place of the
-  configure error. The Linux role declares `libicu-dev`; the Linux release
-  and development flavors enable `Intl`.
-- **Runtime requirement.** The Linux SDK and the Linux session contract name
-  ICU 74 or newer as a runtime requirement beside Vulkan and Wayland, and the
-  [Linux distribution plan](../../distribution/linux-package-distribution-and-update-plan.md)'s
-  packages depend on it.
+  configure error. The Linux role declares `libicu-dev` in its own
+  environment tree, which only Hermes's tasks read; the Linux release and
+  development flavors enable `Intl`.
+- **Runtime requirement.** The
+  [Linux ABI contract](../../architecture/bitmeadow-runtime-architecture.md#linux-abi-contract)
+  names ICU 74 or newer beside Vulkan and Wayland, and each package of the
+  [Linux distribution plan](../../distribution/linux-package-distribution-and-update-plan.md)
+  that carries Hermes depends on it. The Linux SDK names it when
+  [SDK Phase 1](nitro-ui-sdk-plan.md#phase-1--export-the-nitroui-platform)
+  exports Hermes.
 - **Upstream.** The fork offers the backend upstream: it is runtime-loaded,
   so Hermes takes on no build or link dependency, and it implements the case
-  functions whose absence condemned the deleted backend.
+  functions whose absence condemned the deleted backend. The offer is
+  outstanding.
 
-`test.hermes-intl.<role>` runs Hermes's `test/hermes/intl` suite and
-test262's `intl402` directory, at the test262 revision Hermes's own CI pins,
-through `utils/test_runner.py --test-intl` against the `hermes` binary of the
-same build, on both roles. Apple-only tests (`*-apple.js`) run on macOS
-only. Each role's skip list is part of its key, so a change to it reruns
-the lane.
+`test.hermes-intl.<role>` builds the pinned source with upstream's test
+suite and runs Hermes's `test/hermes/intl` suite through upstream's `lit`
+and test262's `intl402` directory, at the test262 revision Hermes's own CI
+pins, through `utils/test_runner.py --test-intl`, against the `hermes`
+program of that build, on both roles. Apple-only tests (`*-apple.js`) run
+on macOS only. The skip list is part of the pinned source, so a change to
+it reruns the lane.
 
 Gate: on Linux x86_64 the runtime starts against Ubuntu 26.04's ICU and
 against ICU 74, and fails runtime creation with the named error where ICU is
@@ -199,6 +229,19 @@ waits on; a consumer script whose output CLDR has kept stable since ICU 74
 (grouped and percent numbers, `en-US` and `de-DE` dates with fixed time
 zones, Turkish case mapping, and `de` phonebook collation) prints the same
 output on both roles.
+
+Complete, at fork revision `9f6386279`.
+
+| Check | Result |
+| --- | --- |
+| `test.hermes-intl.linux-x86_64`, ICU 78.2 of the pinned Ubuntu 26.04 environment | Upstream's suite passed 13 tests, with the 3 Apple-only ones unsupported. Of `intl402`'s 3,167 tests 270 passed and none failed; upstream's skip list holds the rest. |
+| `test.hermes-intl.macos-arm64` on the Mac Studio | Upstream's suite passed 15 tests. 268 `intl402` tests passed and none failed. Linux passes those and the two `Collator` tests upstream skips on Apple platforms, so no test waits on a CLDR change. |
+| ICU 74.2, Ubuntu 24.04's `libicu74`, with the workstation's ICU hidden | The consumer passed, its `Intl` script included. |
+| No ICU, the workstation's hidden | The consumer stopped with "Intl requires ICU 74 or newer, and this system has none: tried libicuuc.so.N and libicui18n.so.N for every N from 99 down to 74." |
+| `test.hermes-consumer` on both roles | The `Intl` script printed the fourteen lines of `intl.expected` on each. |
+
+The release tree's programs and a consumer linked against it name no ICU
+library among their dependencies. ICU 75, 76 and 77 have no run on record.
 
 ## Phase 4 — Build the development flavor
 

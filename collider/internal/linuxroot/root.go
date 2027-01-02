@@ -45,6 +45,9 @@ const (
 	// Node holds the JavaScript runtime that Emscripten's tools and the
 	// Wasm checks run under.
 	Node = "environment.node"
+	// ICU holds ICU's headers and libraries. Hermes's Intl compiles against
+	// the headers for their types and loads the libraries when it runs.
+	ICU = "environment.icu"
 	// Browser holds the shared libraries and fonts the pinned headless
 	// browser loads. The browser is its check's own pinned archive.
 	Browser = "environment.browser"
@@ -151,6 +154,11 @@ var WebRuntime = Environment{Layers: []string{Runtime, Compiler, LLVMDevelopment
 // distribution's own Clang. It holds no Swift toolchain, whose clang of the
 // same name would otherwise be found first.
 var System = Environment{Layers: []string{Runtime, Compiler, Native, LLVM, Tools}}
+
+// JavaScript is the environment that builds and checks Hermes: the
+// distribution's Clang, the build tools, and ICU. It holds none of the
+// frameworks' system packages, so a change to those leaves Hermes as built.
+var JavaScript = Environment{Layers: []string{Runtime, Compiler, LLVM, Tools, ICU}}
 
 // TestRun is the environment of a test that needs nothing of the host: the
 // Swift runtime and the system libraries it loads, which are the ones its

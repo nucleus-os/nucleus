@@ -1,5 +1,5 @@
 {
-  "resolved": "4cd462196e30fac472c3794927860afe7cbfb2f242d9e042c32b15538723276f",
+  "resolved": "18a9d1cb176acfe34a5539ae4371229c5306c7b5fd1cabfb24faf542e423f9e5",
   "indices": {
     "resolute": "45f95ce276cdba3e41870516a130e03c58b8b7a79e9546b0efe9e526d255740c",
     "resolute-security": "76777eae53cebb996ff48a5697a940d6ed19cf16f87768a320af7077b0d69dac",
@@ -549,6 +549,29 @@
         "path": "pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-8build1_all.deb",
         "sha256": "bf5ad873961972ea8f1299ef99c1854715e68d9aa798830fb78c5b222ddeb4b9",
         "size": 502164
+      }
+    ],
+    "icu": [
+      {
+        "name": "icu-devtools",
+        "version": "78.2-2ubuntu1.1",
+        "path": "pool/main/i/icu/icu-devtools_78.2-2ubuntu1.1_amd64v3.deb",
+        "sha256": "3d7ab45cd5ec7fb71727682f2bf8523ac7128a1c7516d9e72505c61345505283",
+        "size": 215678
+      },
+      {
+        "name": "libicu-dev",
+        "version": "78.2-2ubuntu1.1",
+        "path": "pool/main/i/icu/libicu-dev_78.2-2ubuntu1.1_amd64v3.deb",
+        "sha256": "dc2f543d777d61bfb8a89f1f9285c3957587be796b9e0747ec3e107453bd6973",
+        "size": 12551704
+      },
+      {
+        "name": "libicu78",
+        "version": "78.2-2ubuntu1.1",
+        "path": "pool/main/i/icu/libicu78_78.2-2ubuntu1.1_amd64v3.deb",
+        "sha256": "8849c8a6acedca2dcbfdf00f470ba68dfcd9fc1b85e435b60bfa905d90236538",
+        "size": 11472256
       }
     ],
     "java": [
@@ -3828,6 +3851,10 @@
     "environment.gradle": {
       "pins": "72cdf0fc540a8d3e4d9bc4a1335fb400214eb9190c46add703fd8e0f766356d0",
       "digest": "sha256:655b85b83680095232cbac2911d8b09f58c7476e8e6c27241e99044833c76b20"
+    },
+    "environment.icu": {
+      "pins": "af4402a1efe99a06f43d5065deb720a8b3a9d5d273d4f0cb77ed538aaf6c91fe",
+      "digest": "sha256:6da19951d859063c21ade2c22080bc5ab811d676f2c66c6f8690a57a0415f86a"
     },
     "environment.java": {
       "pins": "40846b61f948c43f48baca05914be9c3948a5e5aa4813f966156fde4176bc2f1",

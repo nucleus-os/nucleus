@@ -1,7 +1,7 @@
 {
   "submodules": {
     "third-party/hermes": {
-      "revision": "563b73fc868409b3b59ca77278b9fad963e507aa",
+      "revision": "9f6386279a72563b013854cbdd605cbd392f7dca",
       "notice": "hermes"
     },
     "third-party/ninja": {

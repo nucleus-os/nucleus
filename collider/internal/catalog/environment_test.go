@@ -126,6 +126,7 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	}
 	only(linuxroot.NDK, "test.android-", "android.", "skia.prebuilt.android-arm64")
 	only(linuxroot.Node, "web.")
+	only(linuxroot.ICU, "hermes.", "test.hermes-")
 	only(linuxroot.LLVMDevelopment, "web.swift-sdk")
 	only(linuxroot.Fonts, "web.distribution")
 	// No product of the SDK reads what an application's SwiftPM starts.
