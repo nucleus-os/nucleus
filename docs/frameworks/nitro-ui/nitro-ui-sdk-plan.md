@@ -2,10 +2,12 @@
 
 Status: active. Phases 1 through 3 deliver the core native SDK after
 [platform Phase 4](nitro-ui-platform-plan.md#phase-4--qualify-an-interactive-native-application).
-Phase 4 verifies the expanded SDK after platform Phase 9. Phases 5 through
-8 add native libraries in order. [Optional Web delivery](#optional-web-delivery)
-is deferred until Phase 4 and [Web Phase 6](../../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
-pass. It proceeds independently of native Phases 5 through 8.
+Phases 4 through 8 add native libraries in order after
+[platform Phase 7](nitro-ui-platform-plan.md#phase-7--run-applications-without-a-native-build),
+each qualified by an application that has no native code. Phase 9 verifies
+the expanded SDK after platform Phase 10. [Optional Web delivery](#optional-web-delivery)
+is deferred until platform Phase 7 and [Web Phase 6](../../platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+pass. It proceeds independently of native Phases 4 through 9.
 
 ## Invariant
 
@@ -17,6 +19,13 @@ application's TypeScript. The same TypeScript runs on NitroUI's iOS and
 Android platforms from the application's `ios/` and `android/` projects; the
 Swift package is its `bitmeadow/` project.
 
+An application with no native code of its own has no Swift package. The
+SDK's [application host](nitro-ui-platform-plan.md#phase-7--run-applications-without-a-native-build)
+runs it from its `package.json`, TypeScript and assets, with the graphics,
+audio and storage libraries of Phases 4 through 8. It draws, renders 3D
+scenes, writes shaders, plays sound and stores data in TypeScript alone, and
+every edit applies through Fast Refresh.
+
 - `BitmeadowNitroUI` is a public product of the published SDK on both
   platforms, beside `NitroModules`. Its public surface is an application type
   that launches a NitroUI application, a BitmeadowUI view that hosts a NitroUI
@@ -24,7 +33,7 @@ Swift package is its `bitmeadow/` project.
   the registration of the Nitro classes an application links.
 - Hermes and Nitro ship as binary targets using the
   [native SDK distribution contract](../../distribution/swift-sdk-distribution.md).
-  Add the Worklets package with platform Phase 8. The SDK carries
+  Add the Worklets package with platform Phase 9. The SDK carries
   `hermesc` and `shermes` built from the same Hermes source as the runtime,
   so bytecode, compiled framework, and runtime cannot disagree.
 - An application extends Bitmeadow natively through Nitro. It declares modules
@@ -54,6 +63,10 @@ Swift package is its `bitmeadow/` project.
   installed before the build, and the plugin fails clearly when they are
   absent. Bundling runs on Bun, as NitroUI's CLI does; Bun is a consumer
   prerequisite beside Swift.
+- **An application without native code bundles outside SwiftPM.** The
+  fork's CLI serves it while it is edited and writes its bundle directory
+  once it is installed, and the application host loads either. It needs
+  Bun and no Swift toolchain.
 - **Host-specific output.** Use NitroUI's bundler for the same TypeScript
   and pinned dependencies. Installed releases use the SDK's `hermesc` for
   the application and `shermes` for the framework. [Web builds](#optional-web-delivery)
@@ -119,11 +132,13 @@ Exclude the reference provider from the Bitmeadow link and SDK payload.
 ## Phase 2 — Bundle in the consumer's build
 
 `NitroUIBundlePlugin` bundles the application in every build. Debug builds
-embed bytecode. Platform Phase 7 adds loading from a development server.
+embed bytecode. Platform Phase 6 adds loading from a development server.
 Release builds use the [platform recipe](nitro-ui-platform-plan.md#release-execution)
 to compile framework C and embed application bytecode. The plugin runs
 Nitrogen over every spec in the target's dependency graph, fails on stale
 output, collects the registration tables, and checks the version manifest.
+With platform Phase 7 it also compiles the framework alone, for a target
+that hosts applications chosen at run time and bundles none of its own.
 
 **Gate.** On macOS and Linux x86_64, the consumer fixture's debug and
 release builds launch with only `swift build` after the JavaScript install.
@@ -149,40 +164,19 @@ in release mode, including teardown with a pending save. Record versions
 and results separately for staged and published packages. Keep the
 external sample independent of platform CI and publication.
 
-## Phase 4 — The external sample
-
-Extend the same SDK as platform Phases 5 through 9 qualify menus,
-windows, navigation, networking, development tools and Worklets.
-Add each supported package to the manifest and repeat the affected
-consumer checks. Verify the core consumer still builds independently.
-Teach custom views and library distribution in the SDK skill.
-
-After platform Phase 9, expand the example in `bitmeadowhq/samples` with
-`ios/`, `android/`, and `bitmeadow/` projects. Its `bitmeadow/` local package
-declares a Nitro module and a Nitro view in its own Swift, and it installs a
-packed library that ships a Swift and a C++ hybrid object for Bitmeadow.
-
-Mount a Swift-authored view inside React and a React root inside a
-Swift-owned scene. Resize, close and recreate them independently. Verify
-deterministic resource release even while wrappers remain reachable.
-Run native integration Phase 5 and compatibility Phase 4 on the staged
-and published packages.
-
-Gate: the sample's tests call a synchronous method, await a promise, pass a
-callback, observe a thrown Swift error as a JavaScript `Error`, observe a
-hybrid object released after its JavaScript wrapper is collected, update a
-view prop, receive a view event, and observe the view sized by its content;
-the application's `tsc` passes over the generated declarations; the samples
-check passes on macOS and Linux x86_64 after the next publication.
-
-## Phase 5 — WebGPU
+## Phase 4 — WebGPU
 
 This phase serves JavaScript applications embedded in native Bitmeadow.
 The Web host uses browser WebGPU. Keep native Dawn outside the Web
 dependency graph. Qualify device ownership and loss on each host.
 
 Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
-and three.js's `WebGPURenderer` run on Bitmeadow.
+and three.js's `WebGPURenderer` run on Bitmeadow. WGSL is the shading
+language of applications: the application or its library writes it in
+TypeScript, and Dawn validates it and translates it for the host's GPU when
+the application creates the shader. Nothing compiles ahead of time, so a
+shader edit applies through Fast Refresh, and no application hands the
+driver a shader Dawn has not validated.
 
 - **Bindings.** `react-native-wgpu`'s C++ WebGPU bindings, plain JSI over
   Dawn, install into a runtime through `bitmeadowhq/react-native-wgpu`, which
@@ -195,13 +189,83 @@ and three.js's `WebGPURenderer` run on Bitmeadow.
   BitmeadowUI composites it as an external image in the view's frame,
   synchronized with the frame it belongs to.
 
-WebGPU complements the native [GPU and Slang toolkit](../../graphics/bitmeadow-gpu-plan.md).
+WebGPU complements the native [GPU and Slang toolkit](../../graphics/bitmeadow-gpu-plan.md),
+which serves applications that own a render pass in Swift.
 
-Gate: on macOS and Linux x86_64, the external sample runs a TypeGPU compute
-shader whose result it renders and a three.js scene on `WebGPURenderer`, and
-a canvas updates in the same presented frame as the views around it.
+Gate: on macOS and Linux x86_64, an application with no native code, run in
+the application host, runs a TypeGPU compute shader whose result it renders
+and a three.js scene on `WebGPURenderer`; a canvas updates in the same
+presented frame as the views around it; a Fast Refresh edit to a shader
+applies while the component keeps its state; a shader that fails validation
+throws an error naming its line and leaves the application running; the
+application recovers its canvas after its device is lost.
 
-## Phase 6 — Web Audio through nitro-audio-api
+## Phase 5 — Draw in two dimensions with Skia
+
+Applications draw paths, text, images, gradients, filters and shader effects
+through `@shopify/react-native-skia`'s API, so components and code written
+for it run on Bitmeadow with their drawing code unchanged.
+
+- **Bindings.** The package's C++ bindings, plain JSI over Skia, install into
+  a runtime through `bitmeadowhq/react-native-skia`, which adds a `nitro-ui`
+  export whose canvas is a NitroUI view, implemented for Bitmeadow.
+- **One Skia.** The bindings compile against the Skia the SDK carries for
+  BitmeadowUI's renderer. An application links no second copy.
+- **In the view's frame.** A canvas records a picture, and BitmeadowUI draws
+  it in order with the views around it, in the frame its change belongs to.
+  It needs no texture or device of its own, it is in the first presented
+  frame, and an offscreen render of the window includes it.
+- **Shader effects.** SkSL runtime effects compile through Skia when the
+  application creates them. They take uniforms and child shaders, images
+  among them, and a program that fails to compile throws a JavaScript
+  `Error`.
+- **Images and text.** Encoded images decode through BitmeadowUI's image
+  pipeline with `ImageView`'s formats and color handling. Text uses
+  BitmeadowUI's fonts and shaping.
+- **Animation.** A canvas redraws from the main runtime's animation frames.
+  Values driven from a Worklets runtime join with
+  [platform Phase 9](nitro-ui-platform-plan.md#phase-9--run-javascript-off-the-main-actor-with-worklets).
+
+Gate: on macOS and Linux x86_64, an application with no native code, run in
+the application host, draws paths, shaped text, an image under a blur and a
+runtime effect that samples the image, with a uniform it changes every
+animation frame; the canvas is in the first presented frame and in an
+offscreen render of the window, between the views below and above it; both
+hosts match reference images within the renderer's tolerance; an effect that
+fails to compile throws an `Error` naming its line; a Fast Refresh edit to
+the effect's source applies while the component keeps its state.
+
+## Phase 6 — three.js and React Three Fiber applications
+
+A three.js or React Three Fiber application written for the web runs on
+Bitmeadow with its scene code unchanged, on Phase 4's `WebGPURenderer`.
+
+- **`@bitmeadow/three`** mounts a React Three Fiber root through its core
+  `createRoot` on a WebGPU canvas, presents each rendered frame, and drives
+  React Three Fiber's pointer events from the canvas's pointer and gesture
+  events, so `onClick`, `onPointerOver`, and raycasting work with a mouse, a
+  trackpad, and touch. Orbit and pan controls are provided over NitroUI
+  gestures, since drei's DOM controls cannot attach.
+- **Assets.** Imported assets resolve through NitroUI's asset imports and
+  load with `fetch`, from the dev server in development and from the
+  application's bundle directory once installed.
+- **Textures decode natively.** `createImageBitmap` on encoded bytes, which
+  three.js's texture and glTF loaders call, decodes through BitmeadowUI's image
+  pipeline with the same formats and color handling as `ImageView`.
+- **Compressed assets decode natively.** Draco geometry, KTX2 textures with
+  Basis Universal transcoding, and meshopt-compressed buffers decode in C++
+  Nitro modules off the main actor, installed as the decoders of three.js's
+  `DRACOLoader`, `KTX2Loader`, and `MeshoptDecoder`, so a glTF that uses them
+  loads through `GLTFLoader` unchanged.
+
+Gate: on macOS and Linux x86_64, an application with no native code, run in
+the application host, loads a Draco-, KTX2-, and meshopt-compressed glTF
+with PBR textures, an HDR environment, and a skinned animation, renders it
+through React Three Fiber, answers `onClick` and hover on its meshes and
+orbit, pan, and zoom from a trackpad, a mouse, and touch, and reloads its
+scene code through Fast Refresh.
+
+## Phase 7 — Web Audio through nitro-audio-api
 
 `nitro-audio-api`, Software Mansion's Web Audio implementation as a Nitro
 package for NitroUI, is the audio of every Bitmeadow application and game: its
@@ -221,8 +285,11 @@ or the engine mixes audio.
   iOS and Android concepts, complete with no effect. Media notifications
   present through Now Playing on macOS and MPRIS on Linux.
 - **Runtimes.** The platform host keeps one audio host for each runtime the
-  package installs into, so installing audio into a Worklets runtime, such as
-  an engine's render thread, leaves the main runtime's playing.
+  package installs into. Installing it into a Worklets runtime lands with
+  [platform Phase 9](nitro-ui-platform-plan.md#phase-9--run-javascript-off-the-main-actor-with-worklets).
+- **three.js.** three.js's `AudioListener`, `Audio`, and `PositionalAudio`
+  play through this `AudioContext`, handed to three.js through
+  `AudioContext.setContext`.
 - **Build.** Collider builds the package's C++ core with Opus, Ogg, and Vorbis
   from source, and the SDK exports them. FFmpeg stays disabled, because the
   [application dependency policy](../../distribution/source-and-product-licensing.md)
@@ -231,47 +298,15 @@ or the engine mixes audio.
 - **Threads.** The graph renders on the device's real-time callback thread,
   so a busy main actor never interrupts playback.
 
-Gate: on macOS and Linux x86_64, the external sample plays an Opus file and an
-oscillator through a biquad filter and a convolver, and keeps playing while
-its main actor is blocked and when the default output device changes; a
-Worklets runtime moves a panner every frame while the main runtime's graph
-plays; the same graph rendered through `OfflineAudioContext` matches reference
-samples; on Linux a PipeWire virtual source records into a buffer that plays
-back, and on macOS the user qualifies recording from the built-in microphone;
-an MP4 audio file fails with an error naming its format.
-
-## Phase 7 — three.js and React Three Fiber applications
-
-A three.js or React Three Fiber application written for the web runs on
-Bitmeadow with its scene code unchanged, on Phase 5's `WebGPURenderer`.
-
-- **`@bitmeadow/three`** mounts a React Three Fiber root through its core
-  `createRoot` on a WebGPU canvas, presents each rendered frame, and drives
-  React Three Fiber's pointer events from the canvas's pointer and gesture
-  events, so `onClick`, `onPointerOver`, and raycasting work with a mouse, a
-  trackpad, and touch. Orbit and pan controls are provided over NitroUI
-  gestures, since drei's DOM controls cannot attach.
-- **Assets.** Imported assets resolve through NitroUI's asset imports and
-  load with `fetch`, from the dev server in development and from the
-  application in release.
-- **Textures decode natively.** `createImageBitmap` on encoded bytes, which
-  three.js's texture and glTF loaders call, decodes through BitmeadowUI's image
-  pipeline with the same formats and color handling as `ImageView`.
-- **Compressed assets decode natively.** Draco geometry, KTX2 textures with
-  Basis Universal transcoding, and meshopt-compressed buffers decode in C++
-  Nitro modules off the main actor, installed as the decoders of three.js's
-  `DRACOLoader`, `KTX2Loader`, and `MeshoptDecoder`, so a glTF that uses them
-  loads through `GLTFLoader` unchanged.
-- **Audio.** three.js's `AudioListener`, `Audio`, and `PositionalAudio` play
-  through the `AudioContext` of Phase 6, handed to three.js through
-  `AudioContext.setContext`.
-
-Gate: on macOS and Linux x86_64, a sample loads a Draco-, KTX2-, and
-meshopt-compressed glTF with PBR textures, an HDR environment, and a skinned
-animation, plays a positional sound attached to one of its meshes, renders it
-through React Three Fiber, answers `onClick` and hover on its meshes and
-orbit, pan, and zoom from a trackpad, a mouse, and touch, and reloads its
-scene code through Fast Refresh.
+Gate: on macOS and Linux x86_64, an application with no native code, run in
+the application host, plays an Opus file and an oscillator through a biquad
+filter and a convolver, and keeps playing while its main actor is blocked
+and when the default output device changes; a positional sound attached to
+a mesh of the Phase 6 scene follows the mesh; the same graph rendered
+through `OfflineAudioContext` matches reference samples; on Linux a PipeWire
+virtual source records into a buffer that plays back, and on macOS the user
+qualifies recording from the built-in microphone; an MP4 audio file fails
+with an error naming its format.
 
 ## Phase 8 — Store data with nitro-mmkv
 
@@ -285,19 +320,50 @@ directory.
 - **Directory.** The host initializes MMKV before the bundle runs with `mmkv`
   under the application's support directory for its identifier:
   `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` on Linux.
-  Each store lives there under its ID.
+  Each store lives there under its ID. In the application host the
+  identifier is the hosted application's, so two applications never read
+  each other's stores.
 
-Gate: on macOS and Linux x86_64, the consumer fixture stores and reads
+Gate: on macOS and Linux x86_64, the consumer fixture and an application
+with no native code, run in the application host, each store and read
 strings, numbers, booleans, and `ArrayBuffer`s in the default store and in a
-store with its own ID, lists, removes, and clears keys, and reads its values
-back after the application restarts.
+store with its own ID, list, remove, and clear keys, and read their values
+back after the application restarts; a second hosted application finds none
+of the first's keys.
+
+## Phase 9 — The external sample
+
+Extend the same SDK as platform Phases 5 through 10 qualify networking,
+development tools, the application host, menus, windows, navigation and
+Worklets. Add each supported package to the manifest and repeat the affected
+consumer checks. Verify the core consumer still builds independently.
+Teach custom views and library distribution in the SDK skill.
+
+After platform Phase 10, expand the example in `bitmeadowhq/samples` with
+`ios/`, `android/`, and `bitmeadow/` projects. Its `bitmeadow/` local package
+declares a Nitro module and a Nitro view in its own Swift, and it installs a
+packed library that ships a Swift and a C++ hybrid object for Bitmeadow.
+
+Mount a Swift-authored view inside React and a React root inside a
+Swift-owned scene. Resize, close and recreate them independently. Verify
+deterministic resource release even while wrappers remain reachable.
+Run native integration Phase 5 and compatibility Phase 4 on the staged
+and published packages.
+
+Gate: the sample's tests call a synchronous method, await a promise, pass a
+callback, observe a thrown Swift error as a JavaScript `Error`, observe a
+hybrid object released after its JavaScript wrapper is collected, update a
+view prop, receive a view event, and observe the view sized by its content;
+the application's `tsc` passes over the generated declarations; the samples
+check passes on macOS and Linux x86_64 after the next publication.
 
 ## Optional Web delivery
 
 Let an application select NitroUI for a Web build through its SDK
 dependencies. Keep the ordinary Swift Web product usable on its own.
-The native sample establishes the portable application contract. Web
-Phase 6 supplies the loader, browser host and versioned SDK inputs.
+The [application without native code](nitro-ui-platform-plan.md#phase-7--run-applications-without-a-native-build)
+establishes the portable application contract. Web Phase 6 supplies the
+loader, browser host and versioned SDK inputs.
 
 1. Bundle the framework and application as JavaScript for the browser
    engine. Generate the Web adapters from the same Nitro specs and layout

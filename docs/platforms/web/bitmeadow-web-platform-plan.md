@@ -66,7 +66,7 @@ browser's JavaScript engine. Its [generated bindings](../../frameworks/nitro-ui/
 call Swift BitmeadowUI in Wasm. Both products retain the same loader,
 JavaScriptKit browser services, threaded host, BitmeadowUI hierarchy
 and WebGPU path. Qualify NitroUI separately after Web Phase 6 and
-NitroUI SDK Phase 4. Changes confined to NitroUI must leave the
+NitroUI platform Phase 7. Changes confined to NitroUI must leave the
 Swift-only build reusable and its downloads unchanged.
 
 | Decision | Owner | Independence proof |

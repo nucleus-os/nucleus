@@ -1,10 +1,10 @@
 # NitroUI native integration plan
 
-Status: active. Phase 1 passed the Swift ownership checks. Phase 2
-starts after the [native resize and frame cost review](../../README.md#native-ui).
-Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
+Status: active. Phase 1 passed the Swift ownership checks. Phase 2 is
+next now that the [resize and frame cost work](../../README.md#native-ui)
+is closed. Phases 1 through 3 land with [NitroUI platform](nitro-ui-platform-plan.md)
 Phases 1 through 3 respectively. Phase 4 lands with platform Phase 4.
-Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 4.
+Phase 5 completes with [SDK](nitro-ui-sdk-plan.md) Phase 9.
 
 ## Invariant
 

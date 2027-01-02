@@ -119,6 +119,17 @@ format and layout validation and readback-based parity on independent
 fixtures. The first Linux plugin does not yet generate Swift layouts
 or compile Metal targets.
 
+This toolkit serves an application that owns a render pass in Swift. An
+application written in TypeScript writes WGSL through
+[WebGPU](../frameworks/nitro-ui/nitro-ui-sdk-plan.md#phase-4--webgpu) and
+SkSL through the [Skia canvas](../frameworks/nitro-ui/nitro-ui-sdk-plan.md#phase-5--draw-in-two-dimensions-with-skia),
+both compiled when it creates the shader, and needs no compiler from the
+SDK. Package the Slang compiler for macOS when a Swift application there
+needs one source for both hosts. On 1 January 2027 the pinned compiler's
+macOS build turned two of a Linux consumer's Slang files into one Metal
+library on an M2 Ultra outside SwiftPM's plugin sandbox. Whether it can
+run the host's Metal toolchain inside that sandbox is unchecked.
+
 Use the same Swift Vulkan binding as the renderer. Declare the general
 device's capability set independently. Extend registry coverage for new
 commands at first use and repeat [binding qualification](swift-vulkan-qualification.md).

@@ -1,8 +1,8 @@
 # NitroUI desktop shell qualification
 
 Status: active. Start after [native shell](native-shell-completion-plan.md)
-Phase 6, [NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md) Phase 9 and
-[NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md) Phase 4. This is an independent
+Phase 6, [NitroUI platform](../../frameworks/nitro-ui/nitro-ui-platform-plan.md) Phase 10 and
+[NitroUI SDK](../../frameworks/nitro-ui/nitro-ui-sdk-plan.md) Phase 9. This is an independent
 consumer of those milestones. Compositor, SDK and engine work never
 waits for the result.
 

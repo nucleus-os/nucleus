@@ -1,11 +1,15 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-Review [native resize and frame cost](../../README.md#native-ui)
-before starting Phase 2. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+The [resize and frame cost work](../../README.md#native-ui) is closed, so
+Phase 2 is next. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
-[SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before extending that
-application in Phases 5 through 9. Follow the [cross-plan order](../../README.md#nitroui-sdk).
+[SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
+which add networking, the dev server and applications that run without a
+native build. [SDK Phases 4 through 8](nitro-ui-sdk-plan.md#phase-4--webgpu)
+then supply those applications' native libraries. Phases 8 through 10
+complete the desktop, add Worklets and qualify the full release build.
+Follow the [cross-plan order](../../README.md#nitroui-sdk).
 The [native framework](../native-framework-architecture.md) cutover
 already retired React Native and its runtime dependencies. The
 [Android port](../../platforms/android/android-render-stack-plan.md#deferred-nitroui-integration)
@@ -32,8 +36,15 @@ shadow tree or second widget implementation is required.
 
 Installed hosts use Hermes and Nitro through JSI. The Web uses the
 browser's JavaScript engine and generated bindings to Swift in Wasm.
-Phases 1 through 9 and the runtime requirements below apply to installed
+Phases 1 through 10 and the runtime requirements below apply to installed
 hosts. The Web host has separate delivery checks.
+
+- **An application needs no native code.** One that declares no Nitro
+  module or view of its own is TypeScript and assets. A host that links the
+  platform loads it at run time: from a dev server while it is edited, and
+  from a bundle directory once it is installed. Nothing is compiled for the
+  destination to run it or to change it. It reaches only the native classes
+  its host linked.
 
 - **React runs on the main actor.** NitroUI's renderer is a mutation-mode
   React reconciler whose host instances are Nitro hybrid views. A React
@@ -360,37 +371,10 @@ the independent process failure and release budgets. Run the
 [upgrade checks](nitro-ui-upstream-compatibility-plan.md#phase-3--qualify-upgrades-before-adoption)
 for the packages in use. Then qualify [core SDK delivery](nitro-ui-sdk-plan.md#phase-1--export-the-nitroui-platform).
 
-## Phase 5 — Complete the desktop
+## Phase 5 — Fetch and open WebSockets
 
-After core SDK delivery and desktop foundations Phases 4 and 5, extend
-the same controls and packages. Use [Swift navigation Phase 5](../application-navigation-plan.md#phase-5--compose-and-restore-navigation)
-for the navigation adapter.
-
-- **Pointer.** Add cursor shape to NitroUI's `View`.
-- **Commands and menus.** `@bitmeadow/menus` presents application menus and
-  context menus through the commands of Phase 1 of the desktop foundations
-  plan. An application menu item registers a command under a stable ID in
-  the application's namespace, handled in JavaScript, so it appears in the
-  palette and takes user bindings. A context menu presents command items and
-  choice items, and resolves with the chosen choice's key.
-- **Windows.** `@bitmeadow/window` opens, closes, zooms, and fullscreens
-  windows through the desktop foundations window service, and each window an
-  application opens is a scene its root callback fills.
-- **Navigation.** `nitro-ui-navigation` maps stack, tab and split operations
-  to [BitmeadowUI application navigation](../application-navigation-plan.md).
-  Reuse its destination identities, transitions and native back handling.
-  Keep a single committed path across Swift and JavaScript.
-- **Platform services.** Appearance, clipboard, and opening URLs reach their
-  BitmeadowUI services.
-
-Gate: on macOS and Linux x86_64, a test application hovers, right-clicks for
-a context menu whose choice resolves its promise, scrolls with a wheel and a
-trackpad, moves focus with Tab and answers `KeyW` by its code on a French
-layout, runs an application menu command from its key binding, opens a
-second window and fullscreens it, navigates a stack and a tab navigator, and
-exposes its views' labels and roles to the platform accessibility API.
-
-## Phase 6 — Fetch and open WebSockets
+After core SDK delivery. The dev server of Phase 6 connects over this
+transport, and applications load their assets through it.
 
 `nitro-networking` runs on Bitmeadow unchanged in its JavaScript and its Swift:
 its Apple implementation over `URLSession` serves macOS, and the same
@@ -409,7 +393,7 @@ including redirects that drop `Authorization` and `Cookie` across origins,
 cookies, cancellation mid-body, streamed bodies with back pressure, malformed
 peers, and teardown with requests and sockets in flight.
 
-## Phase 7 — Develop against the dev server
+## Phase 6 — Develop against the dev server
 
 - **Dev server.** NitroUI's dev server serves `bitmeadow` builds, and Fast
   Refresh applies edits while keeping component state.
@@ -440,7 +424,92 @@ delivered after resuming; Chrome DevTools and `js-debug` attach to one target
 at once; the standalone React DevTools shows the component tree and its
 props.
 
-## Phase 8 — Run JavaScript off the main actor with Worklets
+## Phase 7 — Run applications without a native build
+
+An application with no native code of its own is a `package.json`,
+TypeScript and assets. It has no `bitmeadow/` project. Every later library
+phase qualifies with such an application, so the libraries it can use are
+the ones its host links.
+
+- **Sources chosen at run time.** `BitmeadowNitroUI`'s bundle source takes a
+  dev server's address or a bundle directory after launch, for an application
+  the host was not built with. Each application loads into a runtime of its
+  own, which the host disposes and replaces under Phase 2's rules.
+- **Application host.** The SDK publishes an application host for macOS
+  arm64 and Linux x86_64: an executable built from the public products
+  alone that links every supported package's native classes. The fork's CLI
+  launches it for an application without a `bitmeadow/` project, as it
+  builds the Swift package of one that has it. A Swift application that
+  runs other applications uses the same public interface.
+- **While it is edited.** The development host loads from the dev server of
+  Phase 6, with Fast Refresh, the error sheet and the inspector. An edit
+  that Fast Refresh cannot apply replaces the runtime.
+- **Once it is installed.** `nitro-ui bundle --platform bitmeadow` writes a
+  bundle directory: the application's bytecode from the SDK's `hermesc`, its
+  assets and a manifest of the package versions it was bundled against. The
+  release host links the framework that [release execution](#release-execution)
+  compiles, once, for the supported package set, and loads each
+  application's bytecode beside it. It carries no inspector.
+- **Native classes.** An application reaches only the classes its host
+  registered for its runtime. Before running any of its code the host
+  reads the manifest and rejects a package whose native classes it lacks
+  and a version that differs from the one it links, naming each.
+- **Identity.** The application's identifier, declared in its
+  `package.json`, scopes its support directory and stores.
+- **Processes.** Roots in one process share its main actor, as the
+  invariant says. The application host runs one application in each
+  process. A host that presents several composes their surfaces itself.
+- **Tools.** The dev server and the bundler run on Bun on the machine that
+  edits the application. A machine that only runs bundled applications
+  needs neither Bun nor a Swift toolchain.
+
+Gate: on macOS and Linux x86_64, with no Swift package and no compiler run
+for the destination, the application host runs the
+[editable list](nitro-ui-native-qualification.md#one-application) from its
+directory through the dev server, and a Fast Refresh edit keeps its state; an
+edit Fast Refresh cannot apply replaces the runtime and leaves no task,
+callback or view of the old one; the bundled application runs in the release
+host with no dev server and no inspector; a bundle that imports a package
+the host lacks and a bundle made against another version are each rejected
+before their code runs, naming the package and both versions; a fixture host
+loads two applications into separate runtimes, replaces one and leaves the
+other's state and presentation intact; an application in a second process
+keeps presenting when the first is killed. Record launch to first frame for
+the bundled application beside the same application built with the
+[bundling plugin](nitro-ui-sdk-plan.md#phase-2--bundle-in-the-consumers-build).
+
+## Phase 8 — Complete the desktop
+
+After desktop foundations Phases 4 and 5, extend the same controls and
+packages. Use [Swift navigation Phase 5](../application-navigation-plan.md#phase-5--compose-and-restore-navigation)
+for the navigation adapter. The application host links each package as it
+lands.
+
+- **Pointer.** Add cursor shape to NitroUI's `View`.
+- **Commands and menus.** `@bitmeadow/menus` presents application menus and
+  context menus through the commands of Phase 1 of the desktop foundations
+  plan. An application menu item registers a command under a stable ID in
+  the application's namespace, handled in JavaScript, so it appears in the
+  palette and takes user bindings. A context menu presents command items and
+  choice items, and resolves with the chosen choice's key.
+- **Windows.** `@bitmeadow/window` opens, closes, zooms, and fullscreens
+  windows through the desktop foundations window service, and each window an
+  application opens is a scene its root callback fills.
+- **Navigation.** `nitro-ui-navigation` maps stack, tab and split operations
+  to [BitmeadowUI application navigation](../application-navigation-plan.md).
+  Reuse its destination identities, transitions and native back handling.
+  Keep a single committed path across Swift and JavaScript.
+- **Platform services.** Appearance, clipboard, and opening URLs reach their
+  BitmeadowUI services.
+
+Gate: on macOS and Linux x86_64, a test application hovers, right-clicks for
+a context menu whose choice resolves its promise, scrolls with a wheel and a
+trackpad, moves focus with Tab and answers `KeyW` by its code on a French
+layout, runs an application menu command from its key binding, opens a
+second window and fullscreens it, navigates a stack and a tab navigator, and
+exposes its views' labels and roles to the platform accessibility API.
+
+## Phase 9 — Run JavaScript off the main actor with Worklets
 
 - **Host.** `bitmeadowhq/react-native-worklets` adds an installation entry
   that needs no TurboModule and replaces the three React Native headers its
@@ -464,24 +533,29 @@ props.
   synchronously when native code calls it on that runtime's thread.
   Destroying a runtime releases the references native code holds into it,
   and a later call to one of its callbacks fails with an error naming it.
+- **Libraries.** [Web Audio](nitro-ui-sdk-plan.md#phase-7--web-audio-through-nitro-audio-api)
+  installs into a Worklets runtime with an audio host of its own, so a
+  runtime on an engine's render thread plays beside the main runtime.
 
 Gate: on macOS and Linux x86_64, a worker runtime computes a result while the
 main actor keeps presenting; a shareable hybrid object created in the main runtime is
 captured by a worklet, called in a runtime driven by its creator's queue, and
 its promise settles there; a `Sync` callback from that runtime returns its
 value to native code synchronously; a callback whose runtime was destroyed
-fails with an error, not a crash; `js-debug` stops at a breakpoint in a
-worklet.
+fails with an error, not a crash; a Worklets runtime moves an audio panner
+every frame while the main runtime's graph plays; `js-debug` stops at a
+breakpoint in a worklet.
 
-## Phase 9 — Qualify the full release build
+## Phase 10 — Qualify the full release build
 
 Repeat [release execution](#release-execution) and the
 [native comparison](nitro-ui-native-qualification.md) with the expanded
-package set. Complete the upstream upgrade rehearsal, including release
+package set, in an application built with the plugin and in the release
+application host. Complete the upstream upgrade rehearsal, including release
 FFI generation and comparison against development behavior. Confirm that
 applications using only the core packages retain their dependency graph.
 
 **Gate.** On macOS and Linux x86_64 record launch to first frame for
 the release list beside a bytecode-only benchmark control. Recheck
 source maps, inspector exclusion and the core application's budgets
-before [full external embedding](nitro-ui-sdk-plan.md#phase-4--the-external-sample).
+before [full external embedding](nitro-ui-sdk-plan.md#phase-9--the-external-sample).

@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 and 2 follow Phase 2 of the
 [Linux application host plan](../platforms/linux/linux-app-host-plan.md). Phase 3 follows
-Phases 5 and 8 of the [NitroUI platform plan](../frameworks/nitro-ui/nitro-ui-platform-plan.md),
+Phases 8 and 9 of the [NitroUI platform plan](../frameworks/nitro-ui/nitro-ui-platform-plan.md),
 whose focusable views a controller navigates and whose Worklets runtimes read
 controllers and pointer movement on an engine's render thread, and Phase 4 of
 the [BitmeadowUI desktop foundations plan](../frameworks/ui/bitmeadow-ui-desktop-foundations-plan.md),

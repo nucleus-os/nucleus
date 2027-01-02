@@ -13,7 +13,7 @@ Phase 3 can use the [qualified window samples](../../graphics/application-render
 on the macOS Phase 4 and Linux Phase 2 hosts. Its report supplies the
 [native NitroUI comparison](../nitro-ui/nitro-ui-native-qualification.md#measurement-and-acceptance).
 Phase 4 also requires macOS host Phase 7. Phase 5 follows Phase 4.
-Both supply NitroUI platform Phase 5.
+Both supply NitroUI platform Phase 8.
 The [Bitmeadow terminal](../../desktop/bitmeadow-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant

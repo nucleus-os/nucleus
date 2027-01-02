@@ -491,7 +491,7 @@ Swift applications remain usable without JavaScript or a particular shell.
 - Desktop foundations Phases 4 and 5 add dynamic windows, single-instance
   launch, fullscreen, splits, tabs and outlines. These and
   [Swift navigation](#application-navigation) Phase 5 supply the desktop
-  adapters in NitroUI platform Phase 5.
+  adapters in NitroUI platform Phase 8.
 - The [application model](frameworks/application-model-plan.md) starts
   undo after commands, then adds preferences, restoration and documents.
   Verify [text interaction](#text-interaction) and the
@@ -504,11 +504,17 @@ Swift applications remain usable without JavaScript or a particular shell.
 [Upstream compatibility](frameworks/nitro-ui/nitro-ui-upstream-compatibility-plan.md)
 selected NitroUI 0.6.1 and reproduced its layout bindings on both
 hosts. Verify renderer behavior in platform Phase 3, rehearse upgrades
-in Phases 4 and 9 and verify distribution in SDK Phase 4.
+in Phases 4 and 10 and verify distribution in SDK Phase 9.
 [Native integration](frameworks/nitro-ui/nitro-ui-native-integration-plan.md)
-lands in platform Phases 1 through 4 and SDK Phase 4. Run the native
+lands in platform Phases 1 through 4 and SDK Phase 9. Run the native
 ownership cases before comparing renderer behavior and the staged
 consumer before verifying published packages.
+
+The order serves an application written in TypeScript alone. The
+development loop and the host that runs such an application come before
+the libraries, so each library qualifies with an application that has no
+native code. Work that serves only an application with a Swift package of
+its own comes last.
 
 1. [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
    Phase 1 uses the [native UI](#native-ui) results. In Phase 2, complete
@@ -526,24 +532,32 @@ consumer before verifying published packages.
    Phases 1 through 3 for that application. Export `BitmeadowNitroUI`,
    `NitroModules`, the compilers and SwiftPM bundling plugin. Verify the
    matching published Swift and npm packages from a clean consumer.
-4. Extend the same platform and SDK through platform Phases 5 through 9.
-   Add desktop services and navigation, networking, developer tools
-   and Worklets. Repeat release and upgrade checks across the expanded
-   package set. Complete SDK Phase 4 with a custom module, view and
-   embedded root in `bitmeadowhq/samples`.
-5. SDK Phase 5 supplies WebGPU on one Dawn device per
-   application, so TypeGPU and three.js's `WebGPURenderer` run on Bitmeadow.
-6. SDK Phase 6 supplies Web Audio through `nitro-audio-api` on
-   Core Audio and PipeWire, the only audio layer of applications and games,
-   with microphone input and audio in Worklets runtimes.
-7. SDK Phase 7 supports three.js and React Three Fiber applications with
-   native texture and compressed-asset decoding, positional audio and
-   pointer events from NitroUI's gestures.
-8. Complete native NitroUI SDK delivery with `nitro-mmkv` in Phase 8.
+4. Platform Phase 5 adds `fetch` and WebSockets. Phase 6 adds the dev
+   server, Fast Refresh and the inspector over them.
+5. Platform Phase 7 runs an application that has no native code: the
+   SDK's application host loads it from the dev server while it is edited
+   and from a bundle directory once it is installed, and rejects what it
+   cannot run before running it.
+6. SDK Phase 4 supplies WebGPU on one Dawn device per application, so
+   TypeGPU and three.js's `WebGPURenderer` run on Bitmeadow and an
+   application writes its shaders in TypeScript.
+7. SDK Phase 5 supplies two-dimensional drawing and SkSL shader effects
+   through `@shopify/react-native-skia`'s API on the SDK's own Skia.
+8. SDK Phase 6 supports three.js and React Three Fiber applications with
+   native texture and compressed-asset decoding and pointer events from
+   NitroUI's gestures.
+9. SDK Phase 7 supplies Web Audio through `nitro-audio-api` on Core Audio
+   and PipeWire, the only audio layer of applications and games, with
+   microphone input and three.js's positional audio. Phase 8 stores data
+   with `nitro-mmkv`.
+10. Platform Phases 8 through 10 add desktop services and navigation and
+    Worklets, with audio in Worklets runtimes, then repeat release and
+    upgrade checks across the expanded package set. Complete SDK Phase 9
+    with a custom module, view and embedded root in `bitmeadowhq/samples`.
 
 ### NitroUI on the Web
 
-After NitroUI SDK Phase 4 and [Web Phase 6](platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk),
+After NitroUI platform Phase 7 and [Web Phase 6](platforms/web/bitmeadow-web-platform-plan.md#phase-6--deliver-the-web-sdk),
 qualify [optional Web delivery](frameworks/nitro-ui/nitro-ui-sdk-plan.md#optional-web-delivery).
 Run React in the [browser's JavaScript engine](frameworks/nitro-ui/nitro-ui-platform-plan.md#web-host).
 Generate bindings from the shared specs to Swift BitmeadowUI in Wasm.
@@ -554,7 +568,7 @@ shell qualification independent.
 ### First-party shell qualification
 
 After [native shell Phase 6](desktop/shell/native-shell-completion-plan.md),
-NitroUI platform Phase 9 and SDK Phase 4, qualify the
+NitroUI platform Phase 10 and SDK Phase 9, qualify the
 [React-led shell](desktop/shell/nitroui-shell-plan.md) against the Swift-authored baseline.
 Both use BitmeadowUI. Exercise specialized Swift views inside NitroUI layouts.
 This consumer track adds no gate to the remaining SDK phases, the engine

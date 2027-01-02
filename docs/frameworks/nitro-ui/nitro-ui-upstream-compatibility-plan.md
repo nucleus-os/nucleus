@@ -3,8 +3,8 @@
 Status: active. Phase 1 selected the upstream sources and reproduced
 layout generation on both roles for [platform Phase 1](nitro-ui-platform-plan.md).
 Phase 2 lands with platform Phase 3. Phase 3 covers the core packages
-in platform Phase 4 and completes with the full set in platform Phase 9.
-Phase 4 lands with [SDK Phase 4](nitro-ui-sdk-plan.md).
+in platform Phase 4 and completes with the full set in platform Phase 10.
+Phase 4 lands with [SDK Phase 9](nitro-ui-sdk-plan.md).
 
 ## Invariant
 
@@ -33,7 +33,7 @@ and compiler settings in the relevant Collider identities.
 | Bundler | [nitro-ui-bundler 0.6.1](https://github.com/margelo/nitro-ui/blob/069a53a5bb62a13b3ad681419e7ad5a87550131a/packages/bundler/package.json), Rolldown 1.3.4 and oxc-transform-react 0.156.0. |
 | Layout and FFI | The same workspace supplies nitro-ui-layout, nitro-ffigen and both providers. The [native controls](../ui/native-layout-qualification.md#run-the-controls) pin Lynx and Yoga to their respective gitlinks. |
 | Hermes | [563b73fc8684](https://github.com/facebook/hermes/tree/563b73fc868409b3b59ca77278b9fad963e507aa) for the VM and both compilers. The [upstream compiler packages](https://registry.npmjs.org/nitro-hermes/0.6.1) identify the host build with suffix `bd8fa4c217e528a82`. |
-| Worklets | Use [worklets-0.14.2](https://github.com/software-mansion/react-native-reanimated/tree/6c7e2200c53eee9a018fd3f66ff0885a81b81b25/packages/react-native-worklets) as the base for the separate host port. NitroUI's lockfile omits Worklets. Its upstream package requires React Native and Metro. Verify the Bitmeadow installation entry point and Rolldown plugin in [platform Phase 8](nitro-ui-platform-plan.md#phase-8--run-javascript-off-the-main-actor-with-worklets). |
+| Worklets | Use [worklets-0.14.2](https://github.com/software-mansion/react-native-reanimated/tree/6c7e2200c53eee9a018fd3f66ff0885a81b81b25/packages/react-native-worklets) as the base for the separate host port. NitroUI's lockfile omits Worklets. Its upstream package requires React Native and Metro. Verify the Bitmeadow installation entry point and Rolldown plugin in [platform Phase 9](nitro-ui-platform-plan.md#phase-9--run-javascript-off-the-main-actor-with-worklets). |
 
 The layout controls build upstream source directly. Bitmeadow adds an
 external driver and forces the missing `stdint.h` include for the Lynx
