@@ -902,7 +902,7 @@ extension SessionTests {
                     "the display served \(peers.count) further connections, refused=\(refused)")
 
                 // The letters of "bitmeadow", then Enter.
-                for key in [49, 22, 46, 38, 18, 22, 31, 28] as [UInt16] {
+                for key in [48, 23, 20, 50, 18, 30, 32, 24, 17, 28] as [UInt16] {
                     session.keyboard.strike(key)
                 }
                 var deadline = Date().addingTimeInterval(10)

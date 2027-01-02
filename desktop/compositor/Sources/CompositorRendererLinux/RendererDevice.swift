@@ -363,9 +363,10 @@ extension DRMScanoutPresenter {
     }
 
     /// The name of the thread that draws the frames of the GPU at `place`:
-    /// `bitmeadow-render` for the primary GPU's.
+    /// `render` for the primary GPU's. The kernel keeps 15 bytes of a
+    /// thread's name and refuses a longer one.
     private static func rendererThreadName(_ place: Int) -> String {
-        place == 0 ? "bitmeadow-render" : "bitmeadow-render\(place)"
+        place == 0 ? "render" : "render\(place)"
     }
 }
 

@@ -20,7 +20,7 @@ struct ThreadHold {
         /// its process.
         var threadName: String {
             switch self {
-            case .renderer, .desktop: "bitmeadow-render"
+            case .renderer, .desktop: "render"
             case .display(let node):
                 // The kernel keeps 15 bytes of a thread's name.
                 String(("display-" + (node as NSString).lastPathComponent).prefix(15))

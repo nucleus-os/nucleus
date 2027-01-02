@@ -24,7 +24,7 @@ extension SessionTests {
             static let left: UInt16 = 105
             static let enter: UInt16 = 28
             /// The letters of "bitmeadow".
-            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+            static let word: [UInt16] = [48, 23, 20, 50, 18, 30, 32, 24, 17]
         }
 
         @Test func aKeyChordTilesTheFocusedWindowAndAClickFocusesAnother() async throws {

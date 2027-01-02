@@ -228,7 +228,7 @@ extension SessionTests {
         private enum Key {
             static let enter: UInt16 = 28
             /// The letters of "bitmeadow".
-            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+            static let word: [UInt16] = [48, 23, 20, 50, 18, 30, 32, 24, 17]
         }
 
         /// Away, the session presents nothing; back, it presents again, the

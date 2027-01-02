@@ -337,7 +337,7 @@ extension SessionTests {
             /// "=" on a US layout and an acute accent on a German one.
             static let acute: UInt16 = 13
             /// "bitmeadow" on the keys of a US layout.
-            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+            static let word: [UInt16] = [48, 23, 20, 50, 18, 30, 32, 24, 17]
         }
 
         /// A dialog has the keyboard while it is open, and its window has it

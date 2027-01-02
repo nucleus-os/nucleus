@@ -211,7 +211,7 @@ extension SessionTests {
             static let r: UInt16 = 19
             static let g: UInt16 = 34
             /// The letters of "bitmeadow".
-            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+            static let word: [UInt16] = [48, 23, 20, 50, 18, 30, 32, 24, 17]
         }
 
         /// The flat color a terminal under test draws its body in.
@@ -566,14 +566,14 @@ extension SessionTests {
             }
         }
 
-        /// An engine that offers three words for the letter n, the first on
+        /// An engine that offers three words for the letter b, the first on
         /// a color of its own, and has no use for any other key. A digit or a
         /// click picks one. It leaves a file beside its own once it is in use.
         private static let ibusEngine = """
             import gi
             gi.require_version("IBus", "1.0")
             from gi.repository import GLib, IBus
-            WORDS = ["\\u5357", "bitmeadow", "north"]
+            WORDS = ["\\u5317", "bitmeadow", "birch"]
             class Engine(IBus.Engine):
                 __gtype_name__ = "BitmeadowTestEngine"
                 table = None
@@ -586,7 +586,7 @@ extension SessionTests {
                         if index == 0:
                             text.append_attribute(IBus.AttrType.BACKGROUND, 0x507030, 0, -1)
                         self.table.append_candidate(text)
-                    held = IBus.Text.new_from_string("n")
+                    held = IBus.Text.new_from_string("b")
                     held.append_attribute(IBus.AttrType.UNDERLINE, 1, 0, 1)
                     self.update_preedit_text(held, 1, True)
                     self.update_lookup_table(self.table, True)
@@ -601,7 +601,7 @@ extension SessionTests {
                     if self.table and IBus.KEY_1 <= value <= IBus.KEY_3:
                         self.pick(value - IBus.KEY_1)
                         return True
-                    if value != IBus.KEY_n or self.table:
+                    if value != IBus.KEY_b or self.table:
                         return False
                     self.show()
                     return True
@@ -686,13 +686,13 @@ extension SessionTests {
                         try await Task.sleep(for: .milliseconds(20))
                     }
 
-                    // u, handed on. n, then the second word.
+                    // i, handed on. b, then the second word.
                     session.keyboard.strike(Key.word[1])
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("u") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("i") }
                     session.keyboard.strike(Key.word[0])
                     let place = try await Self.middle(of: first, on: output, in: session)
                     session.keyboard.strike(Key.two)
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("ubitmeadow") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("ibitmeadow") }
 
                     session.keyboard.strike(Key.word[0])
                     let next = try await Self.middle(of: first, on: output, in: session)
@@ -700,7 +700,7 @@ extension SessionTests {
                     session.pointer.move(dx: -20_000, dy: -20_000)
                     session.pointer.move(dx: Int32(next.x), dy: Int32(next.y))
                     session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
-                    _ = try await session.awaitWindow { $0.title.hasPrefix("ubitmeadow\u{5357}") }
+                    _ = try await session.awaitWindow { $0.title.hasPrefix("ibitmeadow\u{5317}") }
                     #expect(try session.windows().contains { $0.id == window.id && $0.focused })
                 }
             }

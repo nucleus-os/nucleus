@@ -56,7 +56,7 @@ extension SessionTests {
                 let children = Self.children(of: supervisor).filter { $0.name != "(sd-pam)" }
                 #expect(
                     children.map(\.name).sorted()
-                        == ["BitmeadowComposit", "BitmeadowShell", "dbus-daemon", "dbus-daemon"],
+                        == ["BitmeadowCompos", "BitmeadowShell", "dbus-daemon", "dbus-daemon"],
                     "the supervisor's children: \(children)")
                 let others = session.sessionProcesses.filter {
                     $0 != supervisor && !children.map(\.pid).contains($0)

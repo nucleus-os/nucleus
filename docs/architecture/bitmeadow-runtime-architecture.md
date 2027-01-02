@@ -2877,7 +2877,7 @@ The session's primary GPU is that of the first named display
 device, or else of the first GPU's own with a connected display, the boot
 GPU's first. The session renders on it and on every GPU that renders for
 a connected display. Each such GPU has a render owner of its own, a thread
-named `bitmeadow-render` on the primary GPU and `bitmeadow-render<N>` on the
+named `render` on the primary GPU and `render<N>` on the
 others, with its own device, Graphite context and imports. It drives
 every display device it renders for, its own and those that copy from it.
 A GPU none of whose displays shows, because none is connected or the
