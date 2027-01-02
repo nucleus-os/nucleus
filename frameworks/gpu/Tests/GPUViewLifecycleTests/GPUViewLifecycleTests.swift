@@ -1,4 +1,6 @@
 import GPUViewLifecycle
+import BitmeadowDiagnostics
+import BitmeadowSynchronization
 import BitmeadowUI
 import Testing
 import UITestSupport
@@ -500,6 +502,22 @@ extension GPUViewPhase {
         try harness.settle()
         #expect(harness.phases == ["failed unavailable"])
         #expect(!harness.isAwake)
+    }
+
+    /// A failed view only leaves a gap in its window, so it says why in the
+    /// log even when nothing watches its phase.
+    @Test func aFailureIsLoggedWithoutAHandler() throws {
+        let lines = Lock<[String]>([])
+        let registration = BitmeadowLogging.install(maximumRecordBytes: 512) { line in
+            lines.withLock { $0.append(line) }
+        }
+        defer { registration.cancel() }
+        let harness = Harness.make()
+        harness.lifecycle.phaseDidChange = nil
+        harness.host = .unavailable
+        try harness.settle()
+        let prefix = "[bitmeadow][error][gpu-view] a GPU view stopped drawing: "
+        #expect(lines.withLock { $0 }.contains { $0.hasPrefix(prefix + "unavailable") })
     }
 
     /// The host may open its next device only once the old one is let go.

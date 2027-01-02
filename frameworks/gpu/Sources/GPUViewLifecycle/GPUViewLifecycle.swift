@@ -5,6 +5,7 @@
 // The device work sits behind `GPUViewSession`, so every transition here runs
 // in tests without a GPU.
 
+import BitmeadowDiagnostics
 package import BitmeadowUI
 
 /// A renderer on one device, with the images it draws for one view.
@@ -239,8 +240,11 @@ package final class GPUViewLifecycle<Session: GPUViewSession, Target: Equatable>
         lastUpdate = nil
     }
 
+    /// A failed view shows nothing and the rest of the window draws on, so
+    /// the reason goes to the log whether or not the owner watches the phase.
     private func fail(_ error: any Error) {
         abandonSession()
+        BitmeadowLogger(subsystem: "gpu-view").error("a GPU view stopped drawing: \(error)")
         change(to: .failed(error))
     }
 
