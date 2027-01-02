@@ -517,9 +517,10 @@ native code. Work that serves only an application with a Swift package of
 its own comes last.
 
 1. [NitroUI platform](frameworks/nitro-ui/nitro-ui-platform-plan.md)
-   Phase 1 uses the [native UI](#native-ui) results. In Phase 2, complete
-   [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4
-   for `static_h` on macOS and Linux with ICU on Linux. Add the
+   Phase 1 uses the [native UI](#native-ui) results. Phase 2 builds on
+   [Hermes](frameworks/nitro-ui/hermes-runtime-plan.md) Phases 1 through 4,
+   which are complete: `static_h` on macOS and Linux, `Intl` over the
+   system's ICU on Linux, and a development flavor with the debugger. Add the
    `bitmeadowhq/nitro` fork, `@Bitmeadow` platform, per-runtime registries and
    NitroUI runtime. Bind its provider in native layout Phase 5 and
    verify the runtime in Hermes Phase 5.

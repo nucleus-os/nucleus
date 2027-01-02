@@ -1,8 +1,6 @@
 # Hermes runtime plan
 
-Status: active. Phases 3 and 4 are complete. Phases 1 and 2 build and pass
-their consumers, and each awaits one check of its gate: a rebuild on a
-second machine that reproduces the stored tree. Phase 5 is next: it
+Status: active. Phases 1 through 4 are complete. Phase 5 is next: it
 verifies runtime integration once
 [NitroUI platform Phase 2](nitro-ui-platform-plan.md)'s runtime links these
 products. The Swift interaction reference can proceed alongside it.
@@ -129,9 +127,12 @@ reproduces every output digest; the runtime and `hermesc` report the pinned
 release version. `shermes` prints no release version at this revision, so
 the runtime that loads its unit answers for it.
 
-Built, and the consumer passes on the Mac Studio and in hosted CI. The
-reproduction check is outstanding: compare a rebuild on the Mac Studio with
-the tree hosted CI stored.
+Complete. The consumer passes on the Mac Studio and in hosted CI, and
+`collider build --reproduce` on the Mac Studio rebuilt both flavors' trees
+to the digests hosted CI stored. The first comparison differed in one
+string: upstream asks the building machine for the triple its compilers
+report, and a Mac answers with its kernel's version. Each role's recipe
+names the triple instead.
 
 ## Phase 2 — Build Hermes on Linux
 
@@ -144,10 +145,11 @@ too.
 Gate: on Linux x86_64, the consumer passes against the product, and
 rebuilding reproduces every output digest.
 
-Built, and the consumer passes on the workstation and in hosted CI. The
-first comparison of a workstation rebuild with hosted CI's tree differed in
-`shermes` alone, which held each host's build directories; the tree has
-named no host since. The reproduction check of that tree is outstanding.
+Complete. The consumer passes on the workstation and in hosted CI, and
+`collider build --reproduce` on the workstation rebuilt both flavors' trees
+to the digests hosted CI stored. The first comparison differed in `shermes`
+alone, which held each host's build directories; the tree has named no host
+since.
 
 ## Phase 3 — Give Linux `Intl` over the system's ICU
 
