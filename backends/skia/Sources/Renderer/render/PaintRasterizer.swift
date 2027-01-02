@@ -248,6 +248,7 @@ internal import RenderModel
         paint.blurSigma = command.blurSigma * min(sx, sy)
         paint.saturation = command.saturation
         if case .coverage = command.sample { paint.tintsImage = true }
+        paint.nearestImage = command.flags.contains(.nearestImage)
         paint.strokeWidth = command.strokeWidth * min(sx, sy)
         return paint
     }

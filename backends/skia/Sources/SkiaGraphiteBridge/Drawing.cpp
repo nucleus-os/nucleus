@@ -918,9 +918,10 @@ void Canvas::Impl::drawImage(
     const SkRect srcRect = src ? SkRect::MakeXYWH(src->x, src->y, src->width, src->height)
                                : SkRect::Make(im->image->dimensions());
     const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
-    const SkSamplingOptions sampling(SkFilterMode::kLinear);
+    const SkSamplingOptions sampling(
+        paint.nearestImage ? SkFilterMode::kNearest : SkFilterMode::kLinear);
     const bool hasGainmap = im->gainmap && gainmapApplies(im->gainmapInfo, headroom);
-    if (paint.averagesWhenShrunk && !hasGainmap) {
+    if (paint.averagesWhenShrunk && !paint.nearestImage && !hasGainmap) {
         if (sk_sp<SkShader> shrunk = shrunkImage(*im, srcRect, dstRect)) {
             sk.setShader(std::move(shrunk));
             canvas->drawRect(dstRect, sk);

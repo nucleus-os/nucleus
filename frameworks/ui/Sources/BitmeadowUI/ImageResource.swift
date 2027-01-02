@@ -174,6 +174,38 @@ public final class ImageResource {
         self.resourceLifetime = runtimeHost.resourceLifetime
     }
 
+    /// An image of pixels already in memory, for a picture the application
+    /// computes itself: pixel art, a chart or a decoded frame.
+    ///
+    /// The image never changes, as a `CGImage` never does. To show other
+    /// pixels, make another image and assign it where this one was shown.
+    /// Dropping the last reference releases it.
+    ///
+    /// `pixels` holds `height` rows, each starting `rowStride` bytes after the
+    /// one before and holding `width` pixels in `order`. A nil stride packs
+    /// the rows. Color is sRGB, with alpha straight unless `isPremultiplied`.
+    /// Returns nil for an empty size, too few bytes or a context whose host
+    /// takes no images. Show it through `ImageView.resource` or draw its
+    /// `handle`, with `InterpolationQuality.none` to keep enlarged pixels flat.
+    public convenience init?(
+        pixels: [UInt8], width: Int, height: Int, rowStride: Int? = nil,
+        order: PixelChannelOrder = .rgba, isPremultiplied: Bool = false,
+        context: UIContext
+    ) {
+        let row = width.multipliedReportingOverflow(by: order.sourceBytesPerPixel)
+        guard width > 0, height > 0, !row.overflow, let count = UInt32(exactly: row.partialValue)
+        else { return nil }
+        let stride = rowStride ?? row.partialValue
+        let rows = stride.multipliedReportingOverflow(by: height - 1)
+        guard stride >= Int(count), UInt32(exactly: stride) != nil, !rows.overflow,
+            pixels.count - Int(count) >= rows.partialValue
+        else { return nil }
+        self.init(
+            pixels: pixels, width: width, height: height, rowStride: stride, order: order,
+            isPremultiplied: isPremultiplied, resourceHostHandle: context.resourceHostHandle,
+            runtimeHost: context.runtimeHost)
+    }
+
     /// A non-integral or non-positive size is unbounded. Rounding up rather than
     /// down keeps a half-pixel layout from decoding one pixel short and
     /// upscaling to cover the gap.

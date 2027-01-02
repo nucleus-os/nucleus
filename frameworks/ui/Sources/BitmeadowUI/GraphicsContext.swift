@@ -191,6 +191,7 @@ public final class GraphicsContext {
         var antialias = true
         /// Whether paths move to the display's whole pixels.
         var snapsToPixels = false
+        var interpolation = InterpolationQuality.default
         var transform = AffineTransform.identity
     }
 
@@ -309,6 +310,13 @@ public final class GraphicsContext {
     public var shouldAntialias: Bool {
         get { state.antialias }
         set { state.antialias = newValue }
+    }
+
+    /// How the images drawn next fill an area of another size. It belongs to
+    /// the graphics state, so `restoreGState` brings the earlier value back.
+    public var interpolationQuality: InterpolationQuality {
+        get { state.interpolation }
+        set { state.interpolation = newValue }
     }
 
     /// Push the graphics state. Emits a canvas `save` so a clip established
@@ -557,6 +565,7 @@ public final class GraphicsContext {
         command.saturation = Float(
             saturation.isFinite ? min(max(0, saturation), 1) : 1)
         if tint != nil { command.flags.insert(.tintImage) }
+        if state.interpolation == .none { command.flags.insert(.nearestImage) }
         // A Gaussian's visible extent is about two standard deviations.
         command.blurSigma = Float((finiteNonnegativeFloat(blurRadius) ?? 0) / 2)
         append(command)

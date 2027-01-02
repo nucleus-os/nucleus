@@ -49,6 +49,15 @@ calls and drawing use, so `translateBy(x: 10, y: 0)` then `scaleBy(x: 2, y: 2)`
 draws x 3 at x 16. `AffineTransform.concatenating` applies the receiver first,
 and `translatedBy`, `scaledBy` and `rotatedBy` put the new step before it.
 
+For a picture the application computes, such as pixel art or a chart, make an
+image from its pixels: `ImageResource(pixels:width:height:context: uiContext)`
+takes packed RGBA bytes, and `rowStride`, `order` and `isPremultiplied` cover
+other layouts. Show it with `imageView.resource = image`, and set `imageSize`
+to its size in points. The image is immutable, like a `CGImage`. To show a new
+frame, make another and assign it. Set `imageView.interpolationQuality = .none`,
+or `context.interpolationQuality = .none` before `context.draw(image.handle,
+in:)`, to enlarge pixels as flat squares. No shader or `GPUView` is needed.
+
 Use `Shader(sksl:arguments:)` and `.shader(shader, bounds: bounds)` in
 `GraphicsContext.fill` or `stroke` for procedural local-point shading.
 Load the UTF-8 source once from a copied package resource. Bind floating

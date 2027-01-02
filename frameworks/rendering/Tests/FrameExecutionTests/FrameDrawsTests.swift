@@ -972,6 +972,19 @@ import Testing
         #expect(Self.texel(draws.quads[2], 70, 40) == SIMD2(1.25, 1))
     }
 
+    /// An image asked for its nearest pixels reads the texel under each
+    /// pixel's center, whatever its size, where another is filtered.
+    @Test func anImageDrawnWithItsNearestPixelsFiltersNothing() throws {
+        func features(_ flags: PaintCommandFlags) throws -> FrameDraws.Features? {
+            try Self.painted([
+                PaintCommand(
+                    kind: .image, flags: flags, x: 50, y: 10, w: 40, h: 40, imageHandle: 77)
+            ]).quads.first?.features
+        }
+        #expect(try features(.default) == .image)
+        #expect(try features([.antialias, .nearestImage]) == [.image, .exact])
+    }
+
     /// Lengths scale with the output, and rules and strokes take whole pixels,
     /// as they do in a painting's texture.
     @Test func aPaintingIsDrawnAtTheOutputsScale() throws {

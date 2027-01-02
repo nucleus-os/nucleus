@@ -272,7 +272,8 @@ enum CompositionShaders {
             if (flags & mask) amount *= rounded(v.position.xy, q.mask, q.radii);
             float4 color = q.color;
             if (flags & image) {
-                float4 sample = src.sample(linearFilter, clamp(at, texels.xy, texels.zw));
+                float2 p = clamp(at, texels.xy, texels.zw);
+                float4 sample = (flags & exact) ? src.read(uint2(p)) : src.sample(linearFilter, p);
                 color *= (flags & tint) ? sample.aaaa : sample;
             }
             return color * amount;

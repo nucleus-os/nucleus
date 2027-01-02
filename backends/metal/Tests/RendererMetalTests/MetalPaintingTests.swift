@@ -553,6 +553,53 @@ private let side = 256
         }
     }
 
+    /// An enlarged picture drawn with its nearest pixels shows each as a flat
+    /// square six pixels wide, directly and inside a painting.
+    @Test func anEnlargedPictureKeepsFlatPixels() throws {
+        let stage = try Stage()
+        let handle = stage.host.images.register(
+            ImageSource(
+                content: .raw(
+                    RawPixelBuffer(
+                        width: 8, height: 8, order: .rgba, isPremultiplied: true,
+                        pixels: (0..<64).flatMap { [UInt8($0 * 3), 40, 90, 255] }))))
+        let picture = PaintCommand(
+            kind: .image, flags: [.antialias, .nearestImage], x: 0, y: 0, w: 48, h: 48,
+            imageHandle: handle)
+        let clear = Self.fill(0, 0, 1, 1, Color(0, 0, 0, 0))
+        var transaction = Transaction(contextId: compositorContextId)
+        for id: UInt64 in [1, 2] {
+            let count = id == 1 ? 0 : DirectPainting.maximumCommands
+            let paint = stage.host.paintContents.register(
+                [picture] + Array(repeating: clear, count: count), width: 48, height: 48)
+            transaction.created.append(
+                Self.layer(id, paint, x: Float(id * 64), y: 16, w: 48, h: 48))
+            transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
+        }
+        try stage.scene.store.ingest(transaction).get()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        repeat {
+            try #require(ContinuousClock.now < deadline, "the picture never arrived")
+            stage.core.pollWork()
+            _ = stage.scene.renderReady(backend: stage.presenter)
+            stage.presenter.waitForPresentation()
+        } while stage.core.imageResidency(for: handle) != .resident
+        let pixels = try stage.pixels()
+        var wrong: [String] = []
+        for y in 0..<48 {
+            for x in 0..<48 {
+                let at = ((16 + y) * side + 64 + x) * 4
+                let expected: [UInt8] = [90, 40, UInt8((y / 6 * 8 + x / 6) * 3), 255]
+                let direct = Array(pixels[at..<(at + 4)])
+                let painted = Array(pixels[(at + 256)..<(at + 260)])
+                if direct != expected || painted != expected {
+                    wrong.append("(\(x), \(y)): \(direct) and \(painted), not \(expected)")
+                }
+            }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count):\n\(wrong.prefix(12).joined(separator: "\n"))")
+    }
+
     /// A picture's gain map brightens it as far as the display can show, by
     /// itself and inside a painting, and it follows the display.
     @Test func aGainMapIsAsBrightAsTheDisplayCanShow() throws {

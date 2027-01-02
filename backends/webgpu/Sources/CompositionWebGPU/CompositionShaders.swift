@@ -576,14 +576,19 @@ package enum CompositionShaders {
                 var color_2 : vec4<f32>;
                 if(has_0(features_1, u32(1)))
                 {
-                    var shown_0 : vec4<f32> = sampled_0(clamp(at_0, _S11.texels_1.xy, _S11.texels_1.zw), imageSize_0());
-                    if(has_0(features_1, u32(16)))
+                    var texel_1 : vec2<f32> = clamp(at_0, _S11.texels_1.xy, _S11.texels_1.zw);
+                    if(has_0(features_1, u32(2)))
                     {
-                        color_2 = shown_0.wwww;
+                        var _S13 : vec3<i32> = vec3<i32>(vec2<i32>(texel_1), i32(0));
+                        color_2 = (textureLoad((image_0), ((_S13)).xy, ((_S13)).z));
                     }
                     else
                     {
-                        color_2 = shown_0;
+                        color_2 = sampled_0(texel_1, imageSize_0());
+                    }
+                    if(has_0(features_1, u32(16)))
+                    {
+                        color_2 = color_2.wwww;
                     }
                     color_2 = _S11.color_1 * color_2;
                 }
@@ -591,8 +596,8 @@ package enum CompositionShaders {
                 {
                     color_2 = _S11.color_1;
                 }
-                var _S13 : pixelOutput_0 = pixelOutput_0( color_2 * vec4<f32>(covered_2) );
-                return _S13;
+                var _S14 : pixelOutput_0 = pixelOutput_0( color_2 * vec4<f32>(covered_2) );
+                return _S14;
             }
             """#,
         "shadowFragment": #"""

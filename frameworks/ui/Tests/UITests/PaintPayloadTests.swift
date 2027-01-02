@@ -290,6 +290,24 @@ private typealias PaintColor = BitmeadowGraphics.Color
         #expect(scaled?.transformD == 3)
     }
 
+    /// The interpolation quality is graphics state: it marks the image draws
+    /// made under it and leaves with the state that set it.
+    @Test func interpolationQualityMarksImageDrawsUntilRestored() {
+        let graphics = GraphicsContext(textSystem: testTextSystem())
+        let image = ImageHandle(id: 1)
+        let rect = Rect(x: 0, y: 0, width: 10, height: 20)
+        graphics.draw(image, in: rect)
+        graphics.saveGState()
+        graphics.interpolationQuality = .none
+        graphics.draw(image, in: rect)
+        graphics.restoreGState()
+        graphics.draw(image, in: rect)
+
+        let nearest = graphics.recording.commands.filter { $0.kind == .image }
+            .map { $0.flags.contains(.nearestImage) }
+        #expect(nearest == [false, true, false])
+    }
+
     /// Rotation does not. Folding it in leaves an axis-aligned bounding box,
     /// which is the defect: the image drew upright at the wrong size.
     @Test func rotationIsCarriedRatherThanFolded() {

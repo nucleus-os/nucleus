@@ -255,6 +255,42 @@ import Testing
         }
     }
 
+    /// An application's own pixels register through its context. Too few
+    /// bytes for the stated rows never reach the host.
+    @Test func anApplicationRegistersItsOwnPixels() {
+        withRecordingHost { registrar, runtimeHost, _ in
+            let context = UIContext(
+                services: testUIContext().services, resourceHostHandle: 7,
+                runtimeHost: runtimeHost)
+            let art = ImageResource(
+                pixels: [UInt8](repeating: 255, count: 3 * 2 * 4), width: 3, height: 2,
+                context: context)
+            #expect(art?.handle.id != 0)
+            #expect(art?.pixelSize == Size(width: 3, height: 2))
+            #expect(registrar.rawGeometry.first?.stride == 12)
+            #expect(registrar.rawGeometry.first?.order == .rgba)
+
+            // The last row needs only its pixels, not a whole stride.
+            let padded = ImageResource(
+                pixels: [UInt8](repeating: 0, count: 16 + 12), width: 3, height: 2,
+                rowStride: 16, context: context)
+            #expect(padded != nil)
+
+            @MainActor func refused(
+                width: Int, height: Int, count: Int, stride: Int? = nil
+            ) -> Bool {
+                ImageResource(
+                    pixels: [UInt8](repeating: 0, count: count), width: width, height: height,
+                    rowStride: stride, context: context) == nil
+            }
+            #expect(refused(width: 3, height: 2, count: 23))
+            #expect(refused(width: 3, height: 2, count: 24, stride: 8))
+            #expect(refused(width: 0, height: 2, count: 24))
+            #expect(refused(width: 3, height: -1, count: 24))
+            #expect(registrar.rawGeometry.count == 2)
+        }
+    }
+
     // MARK: - Source strings
 
     /// Callers get icon strings from applications and cannot know which kind they

@@ -252,6 +252,9 @@ struct Paint {
     StrokeCap strokeCap = StrokeCap::butt;
     StrokeJoin strokeJoin = StrokeJoin::miter;
     float miter = 4;
+    // An image draw shows the image's nearest pixel and blends no neighbors,
+    // so enlarged pixel art keeps flat squares.
+    bool nearestImage = false;
 };
 
 /// Validate stable Bitmeadow wire values before forming façade enums. These are

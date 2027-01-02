@@ -176,6 +176,67 @@ import TextBackend
         #expect(smoothed < 100)
     }
 
+    /// An 8 by 8 picture over 48 by 48 pixels, drawn with its nearest pixels.
+    private func enlarged(isTextured: Bool) throws -> [UInt8] {
+        var scene = Transaction(contextId: compositorContextId)
+        var tile = FrameDriverTests.layer(1, x: 0, y: 0, w: 64, h: 64)
+        tile.initialContent = .paint(PaintContentHandle(raw: 1))
+        scene.created.append(tile)
+        scene.inserted.append(LayerInserted(nodeId: 1, parentId: 0, index: .max))
+        var pixels: [UInt8] = []
+        try withNativeFrames(scene, side: 64, scale: 1) { frames in
+            try frames.show(
+                Self.picture, width: 8,
+                (0..<64).flatMap { [UInt8($0 * 4), 90, UInt8(255 - $0 * 4), 255] })
+            let unseen = Self.fill(0, 0, 1, 1, Color(r: 0, g: 0, b: 0, a: 0))
+            let padding = Array(
+                repeating: unseen, count: isTextured ? DirectPainting.maximumCommands : 0)
+            let commands = [
+                Self.fill(0, 0, 64, 64, Color(r: 0.1, g: 0.15, b: 0.3, a: 1)),
+                PaintCommand(
+                    kind: .image, flags: [.antialias, .nearestImage], x: 8, y: 8, w: 48, h: 48,
+                    imageHandle: Self.picture),
+            ]
+            frames.inputs.paints[PaintContentHandle(raw: 1)] = .init(
+                commands: commands + padding, width: 64, height: 64)
+            let image = try frames.makeImage()
+            _ = try frames.render(frames.prepare(), into: image)
+            frames.answer()
+            pixels = try frames.pixels(of: image)
+        }
+        return pixels
+    }
+
+    /// An image drawn with its nearest pixels shows each as a flat square six
+    /// pixels wide, where filtering would blend it into its neighbors. Drawn
+    /// in place and through a texture it is the same picture.
+    @Test func gpuHeadless_anEnlargedImageKeepsFlatPixels() throws {
+        let inPlace = try enlarged(isTextured: false)
+        let textured = try enlarged(isTextured: true)
+        func pixel(_ pixels: [UInt8], _ x: Int, _ y: Int) -> [UInt8] {
+            let at = ((y + 8) * 64 + x + 8) * 4
+            return Array(pixels[at..<at + 4])
+        }
+        var uneven: [String] = []
+        var apart: [String] = []
+        for y in 0..<48 {
+            for x in 0..<48 {
+                let one = pixel(inPlace, x, y)
+                if one != pixel(inPlace, x / 6 * 6, y / 6 * 6) { uneven.append("(\(x), \(y))") }
+                let other = pixel(textured, x, y)
+                if zip(one, other).contains(where: { abs(Int($0) - Int($1)) > 2 }) {
+                    apart.append("(\(x), \(y)): \(one), \(other) through a texture")
+                }
+            }
+        }
+        #expect(uneven.isEmpty, "blended at \(uneven.prefix(20).joined(separator: " "))")
+        #expect(
+            apart.isEmpty, "\(apart.count) differ:\n\(apart.prefix(20).joined(separator: "\n"))")
+        // Neighboring squares hold different pixels of the picture.
+        #expect(pixel(inPlace, 0, 0) != pixel(inPlace, 6, 0))
+        #expect(pixel(inPlace, 0, 0) != pixel(inPlace, 0, 6))
+    }
+
     /// The warm-up knows every draw that common paintings make.
     @Test func gpuHeadless_aWarmedPaintingCompilesNoPipelines() throws {
         _ = try show(scale: 1.25, isTextured: true, isWarm: true)

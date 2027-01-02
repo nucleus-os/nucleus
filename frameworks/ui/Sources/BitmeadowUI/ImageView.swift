@@ -34,6 +34,16 @@ public enum ImageContentMode: Sendable, Equatable {
     case tile
 }
 
+/// How an image's pixels fill an area of another size, in the terms of
+/// `CGInterpolationQuality`.
+public enum InterpolationQuality: Sendable, Equatable {
+    /// Blend neighboring pixels, which suits photographs and smooth artwork.
+    case `default`
+    /// Show the image's nearest pixel and blend nothing, so enlarged pixel
+    /// art keeps flat squares.
+    case none
+}
+
 public enum ImageLoadState: Sendable, Equatable {
     case idle
     case loading
@@ -68,6 +78,12 @@ public final class ImageView: View, ~Sendable {
 
     public var contentMode: ImageContentMode = .stretch {
         didSet { if contentMode != oldValue { setNeedsDisplay() } }
+    }
+
+    /// How the image's pixels fill the view when it shows them at another
+    /// size. `.none` keeps pixel art crisp.
+    public var interpolationQuality: InterpolationQuality = .default {
+        didSet { if interpolationQuality != oldValue { setNeedsDisplay() } }
     }
 
     /// The radius, in points, of a Gaussian blur over the image.
@@ -341,6 +357,7 @@ public final class ImageView: View, ~Sendable {
         let tint: Color?
         let saturation: Double
         let blur: Double
+        let interpolation: InterpolationQuality
     }
 
     var imageVisual: GraphicsContext.Visual<ImageInputs>?
@@ -358,8 +375,11 @@ public final class ImageView: View, ~Sendable {
         let inputs = ImageInputs(
             image: image, destination: destination, size: bounds.size,
             radii: radii, mode: contentMode, tint: resolvedTint, saturation: saturation,
-            blur: blurRadius)
+            blur: blurRadius, interpolation: interpolationQuality)
         context.retain(&imageVisual, inputs) { context in
+            let outer = context.interpolationQuality
+            context.interpolationQuality = interpolationQuality
+            defer { context.interpolationQuality = outer }
             let frame = Rect(origin: .zero, size: bounds.size)
             @MainActor func drawImage(in rect: Rect) {
                 context.draw(

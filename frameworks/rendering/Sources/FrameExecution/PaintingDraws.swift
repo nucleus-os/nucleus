@@ -138,6 +138,8 @@ extension FrameDraws {
             program = .shape
         }
         if command.tintsImage { quad.features.insert(.tint) }
+        // Reading the texel under each pixel's center is the nearest one.
+        if command.flags.contains(.nearestImage) { quad.features.insert(.exact) }
         setMask(mask, of: &quad)
         draws.append(.quad(quad, program, .content(content), clip: area, opaque: nil))
     }

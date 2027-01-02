@@ -98,11 +98,17 @@ public struct PaintCommandFlags: Swift.OptionSet, Swift.Sendable {
     /// alignment shows the pixels it shows at the layout's own origin.
     public static let snapsToPixels = PaintCommandFlags(rawValue: 1 << 9)
 
+    /// Shows each pixel of an image draw as the image's nearest pixel, with
+    /// nothing blended between neighbors, so enlarged pixel art keeps flat
+    /// squares.
+    public static let nearestImage = PaintCommandFlags(rawValue: 1 << 10)
+
     public static let `default`: PaintCommandFlags = [.antialias]
 
     public static let known: PaintCommandFlags = [
         .stroke, .antialias, .evenOddFill, .tintImage,
         .capRound, .capSquare, .joinRound, .joinBevel, .hasTransform, .snapsToPixels,
+        .nearestImage,
     ]
 }
 

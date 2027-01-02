@@ -206,7 +206,9 @@ float4 shapeFragment(Quad quad) : SV_Target {
     if (has(features, hasMask)) covered *= roundedRectCoverage(p, quad.mask, quad.radii);
     float4 color = quad.color;
     if (has(features, readsImage)) {
-        float4 shown = sampled(clamp(at, quad.texels.xy, quad.texels.zw), imageSize());
+        float2 texel = clamp(at, quad.texels.xy, quad.texels.zw);
+        float4 shown = has(features, isExact)
+            ? image.Load(int3(int2(texel), 0)) : sampled(texel, imageSize());
         color *= has(features, tintsImage) ? shown.aaaa : shown;
     }
     return color * covered;
