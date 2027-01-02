@@ -1,5 +1,9 @@
 {
   "submodules": {
+    "third-party/hermes": {
+      "revision": "563b73fc868409b3b59ca77278b9fad963e507aa",
+      "notice": "hermes"
+    },
     "third-party/ninja": {
       "revision": "b3300b40b3c66608f1a86ed3dbcef0c1e5ced728",
       "notice": "ninja"
@@ -153,6 +157,7 @@
     }
   },
   "other": {
+    "hermes": "MIT AND Apache-2.0 WITH LLVM-exception AND NCSA AND dtoa AND Unlicense",
     "swift": "Apache-2.0 WITH Swift-exception",
     "tracy": "BSD-3-Clause AND BSD-2-Clause AND MIT",
     "vulkan": "Apache-2.0",

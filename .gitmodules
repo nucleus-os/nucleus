@@ -16,3 +16,7 @@
 [submodule "third-party/ninja"]
 	path = third-party/ninja
 	url = https://github.com/bitmeadowhq/ninja.git
+[submodule "third-party/hermes"]
+	path = third-party/hermes
+	url = https://github.com/bitmeadowhq/hermes.git
+	branch = bitmeadow

@@ -100,23 +100,26 @@ unit for a shipping runtime again with that runtime's own compiler.
 at NitroUI's pin, with no fork changes yet. `hermes.release.macos-arm64`
 configures upstream CMake from that tree with pinned CMake and Ninja,
 `HERMES_ENABLE_DEBUGGER=OFF`, `HERMES_ENABLE_INTL=ON`, the JIT and
-Boost.Context off, and the deployment target the macOS role declares. It
-builds the VM, JSI, the internal Static Hermes unit, `hermesc`, and `shermes`,
-and writes one deterministic tree:
+Boost.Context off, the release string NitroUI gives the pin, and the
+deployment target the macOS role declares. It builds the VM, JSI, the
+internal Static Hermes unit, `hermesc`, and `shermes`, and writes one
+deterministic tree:
 
 - `lib/libBitmeadowHermes.a`, merged from the static libraries the VM and JSI
   link;
-- `include/`, Hermes's and JSI's public headers;
+- `include/`, Hermes's and JSI's public headers, and the headers a unit
+  `shermes` compiled includes, which the compiler lists from `static_h.h`;
 - `bin/hermesc` and `bin/shermes`.
 
-Its consumer fixture, `integration-tests/hermes-consumer`, links the
-archive through a C++ test executable that evaluates source, loads bytecode
-`hermesc` compiled, and calls a function in a unit `shermes` compiled to
-native code.
+`test.hermes-consumer.macos-arm64` builds the consumer fixture,
+`integration-tests/hermes-consumer`, against that tree alone: a C++
+executable that evaluates source, loads bytecode `hermesc` compiled, and
+calls a function in a unit `shermes` compiled to native code.
 
 Gate: on macOS, the consumer passes against the product; rebuilding
-reproduces every output digest; the archive and both compilers report the
-pinned release version.
+reproduces every output digest; the runtime and `hermesc` report the pinned
+release version. `shermes` prints no release version at this revision, so
+the runtime that loads its unit answers for it.
 
 ## Phase 2 — Build Hermes on Linux
 

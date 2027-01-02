@@ -19,6 +19,7 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/devruntime"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/framework"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/generated"
+	"github.com/bitmeadowhq/bitmeadow/collider/internal/hermes"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/layoutbench"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/layoutreport"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/linuxsdk"
@@ -278,6 +279,10 @@ func fromConfigurations(graph framework.Graph, test framework.Configuration, sdk
 		macOSPrebuilt,
 		androidPrebuilt,
 		windowsPrebuilt,
+		hermes.Build(hermes.Linux),
+		hermes.Build(hermes.MacOS),
+		hermes.Consumer(hermes.Linux),
+		hermes.Consumer(hermes.MacOS),
 		swiftjava.Generator("android.generator"),
 		androidjni.Runtime("android.swift-java", "android.generator"),
 		androidjni.Bindings(graph.Module(androidjni.Module).Path, "android.bindings", "android.generator", "android.swift-java"),
@@ -456,6 +461,7 @@ var groups = map[string]string{
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",
+	"hermes.release.linux-x86_64":  "hermes", "test.hermes-consumer.linux-x86_64": "hermes",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

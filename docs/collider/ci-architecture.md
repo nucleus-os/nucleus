@@ -187,7 +187,7 @@ systems therefore differ on purpose:
 
 | System | Jobs of a push | Why |
 | --- | --- | --- |
-| Linux | `linux (sdk)`, `linux (tests)`, `linux (android)`, `linux (tracy)` and one for each sanitizer, beside `linux (prepare)` and `linux (collider tests)` | Machines are plentiful. In [one full run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/52061811034) six product jobs held 2,774 s of work and the longest took 593 s. |
+| Linux | `linux (sdk)`, `linux (tests)`, `linux (android)`, `linux (tracy)`, `linux (hermes)` and one for each sanitizer, beside `linux (prepare)` and `linux (collider tests)` | Machines are plentiful. In [one full run](https://github.com/bitmeadowhq/bitmeadow/actions/runs/52061811034) six product jobs held 2,774 s of work and the longest took 593 s. |
 | macOS | `macos` | GitHub often has no Mac to give, so one machine runs the products and then Collider's tests, and a push with neither requests none. |
 | Windows | `windows` and `windows (collider tests)` | In that run the product job took 739 s and Collider's tests another 337 s, which would have made one Windows job the last to finish. Each runs only with work. |
 

@@ -52,9 +52,9 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 			for name, value := range inputs.Tools {
 				switch name {
 				case "go":
-				case "gn", "ninja":
-					// Skia's build tools are pinned downloads, named by
-					// their digests.
+				case "gn", "ninja", "cmake":
+					// Skia's and Hermes's build tools are pinned downloads,
+					// named by their digests.
 				case "system":
 					if value != declared.MacOS.System {
 						t.Errorf("%s names the system %s, not the declared %s", task.Name, value, declared.MacOS.System)
