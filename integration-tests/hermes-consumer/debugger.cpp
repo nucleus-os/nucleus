@@ -208,9 +208,13 @@ void inspect(
   std::future<bool> answer = asked.get_future();
   debugger.triggerInterrupt_TS(
       [&](HermesRuntime &) { asked.set_value(debugger.isPaused()); });
-  expect(
-      answer.wait_for(patience) == std::future_status::ready && answer.get(),
-      "the debugger's interface reports the pause");
+  if (answer.wait_for(patience) != std::future_status::ready) {
+    // The interrupt still refers to this function's state, so nothing may
+    // run after it gives up.
+    std::fprintf(stderr, "failed: the debugger's interface never answered\n");
+    std::_Exit(1);
+  }
+  expect(answer.get(), "the debugger's interface reports the pause");
 
   agent.handleCommand(R"({"id":5,"method":"Debugger.resume"})");
   expect(!messages.take(R"("id":5)").empty(), "Debugger.resume answers");
@@ -221,13 +225,22 @@ void inspect(
     std::_Exit(1);
   }
 
-  tasks.push([&finished](HermesRuntime &runtime) {
+  // The tasks run in order, so this one follows the script's. It reads this
+  // function's state, so the inspector stays until it has run.
+  std::promise<void> checking;
+  std::future<void> checked = checking.get_future();
+  tasks.push([&finished, &checking](HermesRuntime &runtime) {
     expect(finished, "the script finishes once resumed");
     std::string reached =
         runtime.global().getProperty(runtime, "reached").toString(runtime).utf8(
             runtime);
     expect(reached == "finished", "the script ran to its end, not " + reached);
+    checking.set_value();
   });
+  if (checked.wait_for(patience) != std::future_status::ready) {
+    std::fprintf(stderr, "failed: the script never finished\n");
+    std::_Exit(1);
+  }
   tasks.finish();
 }
 
