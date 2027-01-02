@@ -168,6 +168,13 @@ type toolchain struct {
 	maps []string
 }
 
+// hostTriple is the CMake option naming the triple the compilers report as
+// their own. Upstream otherwise asks the building machine, whose answer on
+// macOS carries its kernel's version into the products.
+func hostTriple(triple string) string {
+	return "-DLLVM_HOST_TRIPLE=" + triple
+}
+
 // open returns the role's toolchain for actions that own directory.
 func (platform Platform) open(ctx context.Context, env *task.Env, directory string) (toolchain, error) {
 	maps := []string{directory + "=hermes"}
@@ -181,7 +188,10 @@ func (platform Platform) open(ctx context.Context, env *task.Env, directory stri
 		return toolchain{
 			root: root, variables: []string{"PATH=/usr/bin", "HOME=" + process.Home},
 			cc: cc, cxx: cxx, cmake: "/usr/bin/cmake", python: "/usr/bin/python3",
-			configure: []string{"-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx},
+			configure: []string{
+				"-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx,
+				hostTriple("x86_64-unknown-linux-gnu"),
+			},
 			merge: func(output string, inputs ...string) (string, []string) {
 				// L adds the members of each archive, and D writes no
 				// times or owners.
@@ -220,6 +230,9 @@ func (platform Platform) open(ctx context.Context, env *task.Env, directory stri
 			"-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx,
 			"-DCMAKE_OSX_SYSROOT=" + xcode.SDK, "-DCMAKE_OSX_ARCHITECTURES=arm64",
 			"-DCMAKE_OSX_DEPLOYMENT_TARGET=" + minimum,
+			// The running system's version replaces this one's when a
+			// compiler asks for its triple.
+			hostTriple("arm64-apple-darwin"),
 		},
 		// Xcode's compiler finds the SDK by SDKROOT, and upstream's test
 		// runner passes a test none of the action's environment.
