@@ -1,8 +1,8 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-Phase 2 is in progress: the fork builds Nitro's core on both roles, and
-its generator, the registries, the runtime and the Collider products
+Phase 2 is in progress: the fork passes upstream's suite on both roles,
+and the Collider products, `@Bitmeadow`, the registries and the runtime
 follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
@@ -247,14 +247,17 @@ no bearing on this gate.
   header Swift generates ties `Int64` to `int64_t` on both roles, so Swift
   values held in C++, such as `swift::Array<int64_t>`, keep that spelling.
   A C++ template Swift imports goes the other way: there Swift reads `long`
-  as `Int`, so upstream's generated Swift and the Swift symbol names
-  Nitrogen writes for callbacks, promises and results fit Apple alone.
-  Where a 64-bit integer is a direct argument of such a template, Nitrogen
-  spells it `long long` or `unsigned long long`, which Swift imports as
-  `Int64` and `UInt64` on both roles and which is `int64_t` itself on
-  Apple. The core converts those to JavaScript where they differ from
-  `int64_t`. One generated output then serves both roles with no platform
-  condition.
+  as `Int`, so upstream's generated Swift fits Apple alone. No C++ type
+  changes, because a promise or callback respelled for Swift would no
+  longer be the type the C++ spec passes. Generated Swift converts a
+  64-bit integer at each crossing instead, and names the template's own
+  type, `CxxInt64` or `CxxUInt64`, where it declares a closure a template
+  calls. The conversion does nothing where both sides have one type, so
+  one generated output serves both roles.
+- **Metadata accessors.** Upstream renames the Swift metadata accessors
+  that C++ calls, because Apple's partial link makes them local. The
+  renaming applies to Apple platforms only: on Linux C++ in the same image
+  links to the accessors as Swift emits them.
 - **Layout FFI.** Complete [native layout Phase 5](../ui/native-layout-plan.md)
   with native integration Phase 2. Generate the checked adapter, compare
   it with the reference provider and test runtime isolation before the
@@ -285,14 +288,13 @@ look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
-In progress. The fork's `bitmeadow` branch carries three commits over
-NitroUI's pin, and with them SwiftPM builds the core's four targets and
-SimdUTF against the Hermes trees on the workstation and the Mac Studio. No
-Collider product builds Nitro yet, and hosted CI has not seen it. Upstream's
-standalone suite bundles to 1,676 cases in 11 suites, and its C++ runtime
-and fixtures compile on Linux; its generated Swift stops at the 64-bit
-integers above, so no case has run there. The spelling rule is chosen
-and not yet built.
+In progress. The fork's `bitmeadow` branch carries seven commits over
+NitroUI's pin. With them upstream's standalone suite, 1,676 cases in 11
+suites, passes on the workstation and the Mac Studio from one generated
+output, against C++ and Swift test objects and the Hermes trees. That run
+used a SwiftPM runner outside the repository and upstream's Apple
+interface: no Collider product builds Nitro yet, hosted CI has not seen
+it, and `@Bitmeadow`, the registries and `JavaScriptRuntime` follow.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 
