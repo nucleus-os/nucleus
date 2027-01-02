@@ -15,19 +15,14 @@ import (
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 )
 
-func TestDesktopCandidateSupportsLaunchReporting(t *testing.T) {
+func TestDesktopCheckAcceptsEveryPublishedSDK(t *testing.T) {
 	t.Setenv("WAYLAND_DISPLAY", "")
 	t.Setenv("WAYLAND_SOCKET", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	for _, tc := range []struct{ sdk, want string }{
-		{"candidate-" + strings.Repeat("a", 64), "no Wayland display"},
-		{"candidate-bad", "predates"},
-		{"0.0.4", "predates"},
-		{"0.0.13", "no Wayland display"},
-	} {
-		_, err := Desktop(t.Context(), t.TempDir(), bitmeadowbuild.Desktop{Platform: "linux", SDK: tc.sdk}, true, "", true)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v", tc.sdk, err)
+	for _, sdk := range []string{"candidate-" + strings.Repeat("a", 64), "0.0.1", "0.0.13"} {
+		_, err := Desktop(t.Context(), t.TempDir(), bitmeadowbuild.Desktop{Platform: "linux", SDK: sdk}, true, "", true)
+		if err == nil || !strings.Contains(err.Error(), "no Wayland display") {
+			t.Errorf("%s: %v", sdk, err)
 		}
 	}
 }

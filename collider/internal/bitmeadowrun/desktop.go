@@ -7,10 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"time"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/bitmeadowbuild"
 	"github.com/bitmeadowhq/bitmeadow/collider/internal/winproton"
@@ -23,16 +20,11 @@ type DesktopResult struct {
 	Capture   string `json:"capture,omitempty"`
 }
 
-// Format 1 candidates include desktop receipts.
-var candidateSDK = regexp.MustCompile("^candidate-[0-9a-f]{64}$")
-
 // Desktop runs the built product, keeping its output separate from JSON.
-// A checked launch owns the child until it reports or fails.
+// A checked launch owns the child until it reports or fails. Every
+// published SDK reports its first frame.
 func Desktop(ctx context.Context, project string, app bitmeadowbuild.Desktop, check bool, capture string, machine bool) (DesktopResult, error) {
 	result := DesktopResult{Desktop: app, Capture: capture}
-	if check && !candidateSDK.MatchString(app.SDK) && semver.Compare("v"+app.SDK, "v0.0.4") <= 0 {
-		return result, fmt.Errorf("SDK %s predates desktop presentation reporting, update the project SDK or run without --check", app.SDK)
-	}
 	if app.Platform == "linux" && os.Getenv("WAYLAND_SOCKET") == "" && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("XDG_RUNTIME_DIR") == "" {
 		return result, errors.New("no Wayland display, start the app in a Wayland session")
 	}

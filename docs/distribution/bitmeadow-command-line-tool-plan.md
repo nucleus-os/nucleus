@@ -378,8 +378,7 @@ The [desktop receipt](../architecture/bitmeadow-runtime-architecture.md#presenta
 joins the display outcome and optional frame copy. A new private directory
 per invocation prevents an old image satisfying a new check. The Windows
 consumer under Proton verified the receipt and copy dimensions. Verify Windows on a native
-display separately. SDK 0.0.4 supports ordinary desktop launch and predates
-this receipt.
+display separately. Every published SDK writes this receipt.
 
 On the Linux workstation and Mac Studio, a static SwiftPM window opened,
 presented, produced a nonuniform PNG and closed. The first submission
