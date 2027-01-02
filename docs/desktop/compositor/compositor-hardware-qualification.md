@@ -133,10 +133,20 @@ so against .29 it finds no timing extension and takes the
 [`c2fa77e`](https://github.com/bitmeadowhq/open-gpu-kernel-modules/tree/c2fa77eff823a932f68036f17d9220224e7fc7e9/bitmeadow)
 (`620.85.02.bitmeadow30`) renames the properties, the KAPI revision, the
 package and the overlay, and changes no behavior. Two isolated builds on
-7.3.0-15-generic produced identical source archives and modules, all six C
+7.3.0-27-generic produced identical source archives and modules, all six C
 checks passed, and the modules carry the five new property names and none
-of the old. Its rehearsal, staging, loaded build IDs and every physical
-check above are outstanding: the results on this page were taken on .29.
+of the old. The temporary-root rehearsal passed with 108 modeset and 300
+DRM imports. The pair was staged before that kernel's first boot, with
+7.3.0-15-generic returned to stock as the recovery, and on January 2 UTC
+verification confirmed both import sets, vblank enabled and the loaded IDs
+below. The boot logged the same two HDMI FRL training warnings. Every
+physical check above is outstanding on .30: the results on this page were
+taken on .29 and 7.3.0-15-generic.
+
+| Module | Loaded .30 build ID |
+| --- | --- |
+| nvidia-modeset | `c41def9a9cabd7dac1f551a99c1c4360c3373772` |
+| nvidia-drm | `41f9246370f21168d74e94e20082a1f0655d44bf` |
 
 The optional immutable CRTC property `NV_BITMEADOW_TIMED_CURSOR_ABI=1`
 advertises destination-only motion of the same cursor during a timed
