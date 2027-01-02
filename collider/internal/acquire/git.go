@@ -132,7 +132,9 @@ func export(ctx context.Context, repository, commit, destination string) error {
 	if err := os.MkdirAll(destination, 0755); err != nil {
 		return err
 	}
-	archive := exec.CommandContext(ctx, "git", "--git-dir", repository, "archive", "--format=tar", commit)
+	// The tree is the commit's bytes on every host: Git for Windows would
+	// otherwise archive text with the line endings its configuration asks for.
+	archive := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "--git-dir", repository, "archive", "--format=tar", commit)
 	extract := exec.CommandContext(ctx, tar(), "-x", "-f", "-", "-C", destination)
 	pipe, err := archive.StdoutPipe()
 	if err != nil {
