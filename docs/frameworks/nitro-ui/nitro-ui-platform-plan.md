@@ -3,8 +3,8 @@
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
 Phase 2 is in progress: the fork passes upstream's suite on both roles
 and Collider builds Nitro's core against its Hermes, with a registry per
-runtime. Upstream's suite as a Collider lane, `@Bitmeadow` and the runtime
-follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+runtime, and Nitrogen generates the `@Bitmeadow` interface. Upstream's
+suite as a Collider lane and the runtime follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
 which add networking, the dev server and applications that run without a
@@ -294,14 +294,22 @@ look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
-In progress. The fork's `bitmeadow` branch carries eight commits over
+In progress. The fork's `bitmeadow` branch carries nine commits over
 NitroUI's pin. With the first seven upstream's standalone suite, 1,676
 cases in 11 suites, passes on the workstation and the Mac Studio from one
 generated output, against C++ and Swift test objects and the Hermes trees.
 That run used a SwiftPM runner outside the repository and upstream's Apple
 interface. The eighth commit makes the registry a value and a runtime's
-limit. The suite passes with it on the workstation through the
-process-wide registry.
+limit.
+
+The ninth adds `@Bitmeadow`. A spec and each reference to a HybridObject
+carry the platform they are generated for, so one set of Swift generators
+serves Apple and Bitmeadow. The fixtures' Bitmeadow output under
+`nitrogen/generated/bitmeadow` differs from their Apple output only in
+registration: `getHybridClasses()` returns the module's table, and no
+Objective-C class registers at load time. The suite passes from that output
+on the workstation, with the tables read into the process-wide registry
+that upstream's runner installs. The Mac Studio has not run it.
 
 Collider builds the fork from the `third-party/nitro` gitlink: the C++
 core inside the `BitmeadowHermes` library, the Swift module with its C++
@@ -312,9 +320,11 @@ registry half of the gate with hand-written C++ classes: a runtime creates
 a registered class by name, fails to look up a class its registry omits
 exactly as an unknown name, refuses an object of that class that another
 runtime created and still holds, and accepts it once the class is allowed
-for transfer. It does not run upstream's suite, which needs the fixture
-modules and the bundled TypeScript as a lane. `@Bitmeadow`, whose generated
-table fills a registry, and `JavaScriptRuntime` follow.
+for transfer. It does not run upstream's suite. That lane needs the
+fixtures' Bitmeadow output as Collider modules and the suite's TypeScript
+bundled, which takes a pinned Bun and the packages its lockfile names,
+acquired on the host. `JavaScriptRuntime` then runs the suite with each
+table in its own registry.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 

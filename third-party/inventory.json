@@ -9,7 +9,7 @@
       "notice": "ninja"
     },
     "third-party/nitro": {
-      "revision": "19ef2d421178aa67374dab7a0f20109e936c2f7a",
+      "revision": "f4273cdafed58dea430beba63e7e21758f09f52a",
       "notice": "nitro"
     },
     "third-party/skia": {
