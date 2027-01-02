@@ -41,7 +41,7 @@ Linux build. Drop that compile flag when the pinned headers build on their
 own. No upstream source or generated binding has a local patch.
 
 Record each modification by owning package, affected interfaces, consumer,
-reason, upstream disposition, behavioral fixture and removal condition.
+reason, behavioral fixture and removal condition.
 Separate generated differences from authored changes. Classify every
 proposed extension before changing the spec.
 

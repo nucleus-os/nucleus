@@ -73,7 +73,8 @@ hosts. The Web host has separate delivery checks.
   Separate common semantics, optional desktop capabilities and Bitmeadow
   services according to the compatibility plan.
 - **Forks track upstream.** Each fork carries its Bitmeadow changes as commits
-  on the upstream release it adopts and offers them upstream. The Nitro fork
+  on the upstream release it adopts and rebases them when that release
+  moves. The changes stay in the fork. The Nitro fork
   follows the `nitro-core` revision NitroUI pins, so NitroUI's generated code
   and the fork's runtime always match.
 - **The JavaScript environment is NitroUI's.** Bitmeadow implements NitroUI's

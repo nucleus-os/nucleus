@@ -249,7 +249,8 @@ implementation and qualification records.
   design forks, destructive actions, or blockers. A goal is complete when every
   check you can run passes and only the user's own validation remains; say so.
 - Submodules are detached. Patch one by repointing it at a `bitmeadowhq` fork of
-  its upstream and pushing there.
+  its upstream and pushing there. The fork carries the change: never open a
+  pull request on a third-party repository.
 
 ## Documentation and plans
 
