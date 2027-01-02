@@ -393,6 +393,36 @@ func TestALibraryCanShareItsSourcesOut(t *testing.T) {
 	}
 }
 
+// The frontend that writes a library's module writes its C++ header, as the
+// driver has it do, and no other frontend does.
+func TestTheModulesFrontendWritesTheCxxHeader(t *testing.T) {
+	args := []string{"-c", "-wmo", "-parse-as-library", "-module-name", "Probe", "-emit-module-path", "Probe.swiftmodule",
+		"-avoid-emit-module-source-info", "-o", "Probe.o", "-emit-clang-header-path", "Probe-Swift.h"}
+	for optimization, writer := range map[string]string{"-Onone": "module", "-O": "compile"} {
+		commands, err := probe(nil, slices.Concat(args, []string{optimization, compile.Sources})...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range commands {
+			at := slices.Index(command.Args, "-emit-objc-header-path")
+			if writes := at >= 0; writes != (command.Name == writer) {
+				t.Errorf("%s: %s writes the header: %t", optimization, command.Name, writes)
+			} else if writes && command.Args[at+1] != "Probe-Swift.h" {
+				t.Errorf("%s: %s writes the header to %s", optimization, command.Name, command.Args[at+1])
+			}
+			if slices.Contains(command.Args, "-emit-clang-header-path") {
+				t.Errorf("%s: %s keeps the driver's option", optimization, command.Name)
+			}
+		}
+	}
+	// A program has no module for a client to import.
+	program := []string{"-c", "-module-name", "Probe", "-emit-module-path", "Probe.swiftmodule", "-avoid-emit-module-source-info",
+		"-emit-clang-header-path", "Probe-Swift.h", compile.Sources}
+	if _, err := probe([]string{"A.o"}, program...); err == nil {
+		t.Error("a program's header has a lowering")
+	}
+}
+
 func TestPrintedJobsReadEitherShell(t *testing.T) {
 	for line, want := range map[string][]string{
 		`/usr/bin/swift-frontend -frontend 'Probe café.swift' 'it'\''s'`:                  {"/usr/bin/swift-frontend", "-frontend", "Probe café.swift", "it's"},

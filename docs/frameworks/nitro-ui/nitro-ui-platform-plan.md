@@ -1,9 +1,9 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-Phase 2 is in progress: the fork passes upstream's suite on both roles,
-and the Collider products, `@Bitmeadow`, the registries and the runtime
-follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+Phase 2 is in progress: the fork passes upstream's suite on both roles
+and Collider builds Nitro's core against its Hermes. Upstream's suite as
+a Collider lane, `@Bitmeadow`, the registries and the runtime follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
 which add networking, the dev server and applications that run without a
@@ -293,8 +293,15 @@ NitroUI's pin. With them upstream's standalone suite, 1,676 cases in 11
 suites, passes on the workstation and the Mac Studio from one generated
 output, against C++ and Swift test objects and the Hermes trees. That run
 used a SwiftPM runner outside the repository and upstream's Apple
-interface: no Collider product builds Nitro yet, hosted CI has not seen
-it, and `@Bitmeadow`, the registries and `JavaScriptRuntime` follow.
+interface.
+
+Collider builds the fork from the `third-party/nitro` gitlink: the C++
+core inside the `BitmeadowHermes` library, the Swift module with its C++
+bridge in one library beside it, and SimdUTF. `NitroRuntimeTests` runs
+scripts in a Hermes runtime with Nitro installed and uses the Swift
+module, on both roles. It does not run upstream's suite, which needs the
+fixture modules and the bundled TypeScript as a lane. `@Bitmeadow`, the
+registries and `JavaScriptRuntime` follow.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 

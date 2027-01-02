@@ -39,7 +39,7 @@ func closure(graph framework.Graph, platform framework.Platform, roots []string)
 		if !ok {
 			return nil, nil, fmt.Errorf("%s comes from undeclared package %s", name, module.Package)
 		}
-		if !slices.Contains(packages, pkg) {
+		if !slices.ContainsFunc(packages, func(held framework.Package) bool { return held.Name == pkg.Name }) {
 			packages = append(packages, pkg)
 		}
 	}

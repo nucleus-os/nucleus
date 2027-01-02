@@ -115,6 +115,7 @@ var driverOptions = map[string]struct {
 	"-emit-module-interface-path":         {driverOnly, 1},
 	"-emit-private-module-interface-path": {driverOnly, 1},
 	"-emit-package-module-interface-path": {driverOnly, 1},
+	"-emit-clang-header-path":             {driverOnly, 1},
 	"-target":                             {targetPlace, 1},
 	"-cxx-interoperability-mode=default":  {interopPlace, 0},
 	"-sdk":                                {sdkPlace, 1},
@@ -477,7 +478,15 @@ func lower(_ string, driver compile.Command, objects []string) ([]compile.Comman
 		return nil, fmt.Errorf("a module with some of its interfaces has no qualified lowering")
 	}
 	if len(objects) > 0 && printed == 0 {
+		if in.has("-emit-clang-header-path") {
+			return nil, fmt.Errorf("a program's C++ header has no qualified lowering")
+		}
 		return in.lowerProgram(driver, objects, frontend)
+	}
+	// The frontend that writes the module writes its C++ header, after the
+	// interfaces.
+	if in.has("-emit-clang-header-path") {
+		emitted = append(emitted, "-emit-objc-header-path", in.given["-emit-clang-header-path"])
 	}
 	if !in.has("-parse-as-library") || len(objects) > 0 && in.combined() {
 		return nil, fmt.Errorf("a library with a main file, or whose separate objects are optimized, has no qualified lowering")

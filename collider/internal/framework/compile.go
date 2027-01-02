@@ -68,12 +68,16 @@ type compilation struct {
 	Public       bool
 	Client       bool
 	Contract     bool
+	// Header writes a Swift library's C++ header beside its interface.
+	Header bool
 	// SuppliesEntry leaves a test runner's main to the suite's sources.
 	SuppliesEntry bool
 	// The module's own C and C++ settings. Include is the directory of a
-	// pinned submodule its sources include from, relative to the checkout.
-	Defines []string
-	Include string
+	// pinned submodule its sources include from, relative to the checkout,
+	// and HeaderSearch the others, relative to Path.
+	Defines      []string
+	Include      string
+	HeaderSearch []string
 	// The configuration's flags.
 	Swift         []string
 	BinaryImports bool
@@ -88,6 +92,10 @@ type compilation struct {
 	// Skia the prebuilt whose headers it reads.
 	Dependencies []dependency
 	Skia         string
+	// Hermes is the tree whose headers it reads, and Dispatch whether it
+	// reads libdispatch's.
+	Hermes   string
+	Dispatch bool
 }
 
 // compilation resolves module's compile.
@@ -99,8 +107,9 @@ func (build Build) compilation(module Module) compilation {
 		Upcoming: module.Upcoming, Experimental: module.Experimental, Cxx: module.Cxx,
 		SwiftDefines: settings(module.SwiftDefines, platform), Flags: module.Flags,
 		Public: module.Public, Client: module.Client, Contract: build.contract(module), SuppliesEntry: module.SuppliesEntry,
-		Defines: settings(module.Defines, platform),
-		Swift:   build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
+		Header:  module.Kind == Library && module.CompatibilityHeader,
+		Defines: settings(module.Defines, platform), HeaderSearch: module.HeaderSearch,
+		Swift: build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}
 	c.LTO = build.Configuration.LTO
 	if c.Kind == Library && c.Package == "" {
@@ -155,9 +164,14 @@ func (build Build) compilation(module Module) compilation {
 		}
 		c.Dependencies = append(c.Dependencies, entry)
 	}
-	if build.usesSkia(append([]string{module.Name}, names...)...) {
+	reached := append([]string{module.Name}, names...)
+	if build.usesSkia(reached...) {
 		c.Skia = build.Skia
 	}
+	if build.usesHermes(reached...) {
+		c.Hermes = build.Hermes
+	}
+	c.Dispatch = slices.ContainsFunc(reached, func(name string) bool { return build.Graph.Module(name).Dispatch })
 	return c
 }
 
@@ -182,8 +196,10 @@ func (c compilation) needs() []string {
 	for _, dependency := range c.Dependencies {
 		needs = append(needs, c.compileTask(dependency.Module))
 	}
-	if c.Skia != "" {
-		needs = append(needs, c.Skia)
+	for _, tree := range []string{c.Skia, c.Hermes} {
+		if tree != "" {
+			needs = append(needs, tree)
+		}
 	}
 	if c.Profile != "" {
 		needs = append(needs, c.Profile)
@@ -208,12 +224,14 @@ func (c compilation) system() []string {
 // loaded are the slots the compiler loads from each dependency, in the order
 // it searches them: a Swift framework's binary module, which @testable
 // imports need and which holds what textual interfaces do not yet round-trip,
-// and a C or system module's headers and module map.
+// and a C or system module's headers and module map. A C module loads no
+// Swift module: of a Swift framework it reads the C++ header, which lies
+// beside the interface.
 func (c compilation) loaded() []compile.Import {
 	var imports []compile.Import
 	for _, dependency := range c.Dependencies {
 		slot := "interface"
-		if dependency.Kind == Library {
+		if dependency.Kind == Library && c.Kind != CLibrary {
 			slot = "module"
 		}
 		imports = append(imports, compile.Import{Module: dependency.Module, Producer: c.compileTask(dependency.Module), Slot: slot})
@@ -328,9 +346,11 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 			return identity.Inputs{}, err
 		}
 	}
-	if c.Skia != "" {
-		if err := Consume(env, consumed, "tree", c.Skia); err != nil {
-			return identity.Inputs{}, err
+	for _, tree := range []string{c.Skia, c.Hermes} {
+		if tree != "" {
+			if err := Consume(env, consumed, "tree", tree); err != nil {
+				return identity.Inputs{}, err
+			}
 		}
 	}
 	if c.Profile != "" {
@@ -449,8 +469,10 @@ func (c compilation) plan(baseline role.Baseline, held []identity.Source, read f
 		return plan, nil
 	}
 	plan.Imports, plan.Evidence = c.loaded(), c.evident()
-	if c.Skia != "" {
-		plan.Trees = append(plan.Trees, c.Skia)
+	for _, tree := range []string{c.Skia, c.Hermes} {
+		if tree != "" {
+			plan.Trees = append(plan.Trees, tree)
+		}
 	}
 	chain := c.planned(baseline)
 	if c.StaticTesting != "" {
@@ -545,6 +567,9 @@ func (c compilation) planLibrary(plan *compile.Plan, chain toolchain, read func(
 		// A third-party or bundled module has no interface: clients
 		// compile against its binary module.
 		interfaces = compile.Task + "/module"
+	}
+	if c.Header {
+		args = append(args, "-emit-clang-header-path", interfaces+"/"+c.Module+"-Swift.h")
 	}
 	args = append(args, chain.swiftTarget...)
 	args = append(args, chain.swiftLibrary...)
@@ -737,6 +762,9 @@ func (c compilation) clangImporter(chain toolchain) []string {
 	if c.Skia != "" {
 		flags = append(flags, compile.List(swiftLists.skia), "-Xcc", "-DSK_GRAPHITE")
 	}
+	if c.Hermes != "" {
+		flags = append(flags, "-Xcc", "-I"+compile.Tree(c.Hermes)+"/"+hermesInclude)
+	}
 	if len(c.system()) > 0 {
 		flags = append(flags, compile.List(swiftLists.system))
 	}
@@ -770,6 +798,9 @@ func (c compilation) clangFlags(chain toolchain, directory string) []string {
 	if c.Include != "" {
 		flags = append(flags, "-I", compile.Checkout+"/"+c.Include)
 	}
+	for _, searched := range c.HeaderSearch {
+		flags = append(flags, "-I", path.Join(directory, searched))
+	}
 	for _, imported := range c.loaded() {
 		flags = append(flags, "-I", compile.Imported(imported.Producer))
 	}
@@ -779,6 +810,12 @@ func (c compilation) clangFlags(chain toolchain, directory string) []string {
 	}
 	if c.Skia != "" {
 		flags = append(flags, compile.List(clangLists.skia), "-DSK_GRAPHITE")
+	}
+	if c.Hermes != "" {
+		flags = append(flags, "-I", compile.Tree(c.Hermes)+"/"+hermesInclude)
+	}
+	if c.Dispatch && chain.dispatch != "" {
+		flags = append(flags, "-isystem", chain.dispatch)
 	}
 	if len(c.system()) > 0 {
 		flags = append(flags, compile.List(clangLists.system))

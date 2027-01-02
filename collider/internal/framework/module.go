@@ -76,6 +76,9 @@ type Module struct {
 	// The compile reads the files the submodule's working tree holds there
 	// and keys on them.
 	Checkout Checkout
+	// HeaderSearch are more directories its own C and C++ sources include
+	// from, relative to Path.
+	HeaderSearch []string
 	// Link are linker arguments for anything that links it.
 	Link []Setting
 	// PkgConfig names the system library's pkg-config module on Linux.
@@ -94,6 +97,16 @@ type Module struct {
 	Unit string
 	// Skia compiles the module against Skia's headers.
 	Skia bool
+	// Hermes compiles the module against Hermes's and JSI's headers.
+	Hermes bool
+	// Dispatch compiles the module's C and C++ against libdispatch's
+	// headers, which the Swift toolchain carries on Linux and the SDK holds
+	// on Apple platforms. Swift reads them on every platform.
+	Dispatch bool
+	// CompatibilityHeader makes a Swift library write the C++ header of its
+	// declarations, <Name>-Swift.h, which the C++ modules that import it
+	// include.
+	CompatibilityHeader bool
 	// Public makes the module a public framework: part of Bitmeadow's ABI,
 	// with a verified interface that imports only public frameworks.
 	Public bool

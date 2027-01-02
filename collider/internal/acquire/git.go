@@ -24,8 +24,11 @@ var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 // ExportCommit writes the tree of one commit of a remote to a new
 // directory. The commit is fetched once into its own bare repository in the
 // account cache; a commit hash names its whole tree, so the fetched objects
-// are their own verification.
-func ExportCommit(ctx context.Context, remote, commit, destination string) error {
+// are their own verification. The tree also holds each of submodules, the
+// commit's own submodules by path, at the commit its gitlink pins, fetched
+// from where the commit's .gitmodules says. Every other submodule stays the
+// empty directory Git archives it as.
+func ExportCommit(ctx context.Context, remote, commit, destination string, submodules ...string) error {
 	store, err := cache.Open("git")
 	if err != nil {
 		return err
@@ -35,7 +38,59 @@ func ExportCommit(ctx context.Context, remote, commit, destination string) error
 		return err
 	}
 	defer lease.Release()
-	return export(ctx, lease.Path, commit, destination)
+	if err := export(ctx, lease.Path, commit, destination); err != nil {
+		return err
+	}
+	for _, path := range submodules {
+		from, pinned, err := submodule(ctx, lease.Path, commit, path)
+		if err != nil {
+			return err
+		}
+		if err := ExportCommit(ctx, from, pinned, filepath.Join(destination, filepath.FromSlash(path))); err != nil {
+			return fmt.Errorf("submodule %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// submodule is the remote that commit's .gitmodules fetches the submodule at
+// path from, and the commit its gitlink pins.
+func submodule(ctx context.Context, repository, commit, path string) (remote, pinned string, err error) {
+	entry, err := git(ctx, repository, "ls-tree", commit, "--", path)
+	if err != nil {
+		return "", "", err
+	}
+	// A gitlink lists as "160000 commit <hash>\t<path>".
+	fields := strings.Fields(string(entry))
+	if len(fields) != 4 || fields[0] != "160000" {
+		return "", "", fmt.Errorf("%s is not a submodule of %s", path, commit)
+	}
+	settings, err := git(ctx, repository, "config", "--blob", commit+":.gitmodules", "--get-regexp", `^submodule\..*\.(path|url)$`)
+	if err != nil {
+		return "", "", err
+	}
+	paths, remotes := map[string]string{}, map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(settings)), "\n") {
+		key, value, _ := strings.Cut(line, " ")
+		name := strings.TrimPrefix(key, "submodule.")
+		if name, ok := strings.CutSuffix(name, ".path"); ok {
+			paths[name] = value
+		} else if name, ok := strings.CutSuffix(name, ".url"); ok {
+			remotes[name] = value
+		}
+	}
+	for name, held := range paths {
+		if held != path {
+			continue
+		}
+		// A relative URL names a sibling of whichever remote served the
+		// commit, which a pin does not record.
+		if remotes[name] == "" || strings.HasPrefix(remotes[name], ".") {
+			return "", "", fmt.Errorf("submodule %s of %s has no absolute URL", path, commit)
+		}
+		return remotes[name], fields[2], nil
+	}
+	return "", "", fmt.Errorf("%s does not name the submodule at %s in .gitmodules", commit, path)
 }
 
 // FetchCommit leases the bare repository containing the pinned commit in

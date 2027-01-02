@@ -37,6 +37,19 @@ type linkage struct {
 	Sanitizer string   `json:"sanitizer,omitempty"`
 	// Skia is the prebuilt the Skia unit links.
 	Skia string `json:"skia,omitempty"`
+	// Hermes is the tree the Hermes unit links.
+	Hermes string `json:"hermes,omitempty"`
+}
+
+// prebuilt are the trees of third-party archives the link reads.
+func (l linkage) prebuilt() []string {
+	var trees []string
+	for _, tree := range []string{l.Skia, l.Hermes} {
+		if tree != "" {
+			trees = append(trees, tree)
+		}
+	}
+	return trees
 }
 
 // linkage resolves unit's link.
@@ -64,6 +77,11 @@ func (build Build) linkage(unit string) linkage {
 	if unit == SkiaUnit {
 		l.Skia = build.Skia
 	}
+	// The Hermes unit alone holds Hermes, and every other unit reaches JSI
+	// through it.
+	if unit == HermesUnit {
+		l.Hermes = build.Hermes
+	}
 	return l
 }
 
@@ -78,9 +96,7 @@ func (build Build) link(unit string) task.Task {
 	for _, dependency := range l.Units {
 		needs = append(needs, l.linkTask(dependency))
 	}
-	if l.Skia != "" {
-		needs = append(needs, l.Skia)
-	}
+	needs = append(needs, l.prebuilt()...)
 	return build.built(task.Task{
 		Name: l.linkTask(unit), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
 		Needs: needs, Recipe: recipe, Outputs: []string{"tree"},
@@ -96,8 +112,8 @@ func (build Build) link(unit string) task.Task {
 					return identity.Inputs{}, err
 				}
 			}
-			if l.Skia != "" {
-				if err := Consume(env, consumed, "tree", l.Skia); err != nil {
+			for _, tree := range l.prebuilt() {
+				if err := Consume(env, consumed, "tree", tree); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -182,6 +198,13 @@ func (l linkage) run(ctx context.Context, env *task.Env, directory string) (map[
 			return nil, err
 		}
 		linked = append(linked, skiaLink(chain.platform, filepath.Join(skiaTree, "lib"))...)
+	}
+	if l.Hermes != "" {
+		tree, err := env.Tree(ctx, l.Hermes)
+		if err != nil {
+			return nil, err
+		}
+		linked = append(linked, hermesLink(chain.platform, filepath.Join(tree, "lib"))...)
 	}
 	file := libraryName(l.Unit, chain.platform)
 	compiler := chain.clang
@@ -356,6 +379,8 @@ type program struct {
 	Static  []string `json:"static,omitempty"`
 	// Skia is the prebuilt a static program links beside its members.
 	Skia string `json:"skia,omitempty"`
+	// Hermes is the tree a static program links beside its members.
+	Hermes string `json:"hermes,omitempty"`
 	// Testing is the static Swift Testing a static suite links.
 	Testing string `json:"testing,omitempty"`
 	// Executables are the programs a runner's tests launch from beside it.
@@ -391,6 +416,9 @@ func (build Build) program(module Module) program {
 			if build.Graph.unit(name) == SkiaUnit {
 				p.Skia = build.Skia
 			}
+			if build.Graph.unit(name) == HermesUnit {
+				p.Hermes = build.Hermes
+			}
 			if dependency.Kind == Library || dependency.Kind == CLibrary {
 				p.Members = append(p.Members, member{Module: name, Link: settings(dependency.Link, build.Platform())})
 			}
@@ -414,7 +442,7 @@ func (build Build) product(module Module) task.Task {
 	for _, loader := range p.Loaders {
 		needs = append(needs, p.compileTask(loader))
 	}
-	for _, tree := range []string{p.Skia, p.Testing} {
+	for _, tree := range []string{p.Skia, p.Hermes, p.Testing} {
 		if tree != "" {
 			needs = append(needs, tree)
 		}
@@ -445,7 +473,7 @@ func (build Build) product(module Module) task.Task {
 					return identity.Inputs{}, err
 				}
 			}
-			for _, tree := range []string{p.Skia, p.Testing} {
+			for _, tree := range []string{p.Skia, p.Hermes, p.Testing} {
 				if tree != "" {
 					if err := Consume(env, consumed, "tree", tree); err != nil {
 						return identity.Inputs{}, err
@@ -593,6 +621,18 @@ func (p program) run(ctx context.Context, env *task.Env, directory string) (map[
 		}
 		// swiftc moves plain -l options ahead of the archives' group.
 		for _, flag := range skiaLink(chain.platform, filepath.Join(tree, "lib")) {
+			if strings.HasPrefix(flag, "-l") {
+				args = append(args, "-Xlinker")
+			}
+			args = append(args, flag)
+		}
+	}
+	if p.Hermes != "" {
+		tree, err := env.Tree(ctx, p.Hermes)
+		if err != nil {
+			return nil, err
+		}
+		for _, flag := range hermesLink(chain.platform, filepath.Join(tree, "lib")) {
 			if strings.HasPrefix(flag, "-l") {
 				args = append(args, "-Xlinker")
 			}

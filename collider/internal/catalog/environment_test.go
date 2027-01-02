@@ -126,7 +126,9 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	}
 	only(linuxroot.NDK, "test.android-", "android.", "skia.prebuilt.android-arm64")
 	only(linuxroot.Node, "web.")
-	only(linuxroot.ICU, "hermes.", "test.hermes-")
+	// Hermes loads ICU when a runtime starts, so the suites that start one
+	// run over it.
+	only(linuxroot.ICU, "hermes.", "test.hermes-", "test.NitroRuntimeTests.")
 	only(linuxroot.LLVMDevelopment, "web.swift-sdk")
 	only(linuxroot.Fonts, "web.distribution")
 	// No product of the SDK reads what an application's SwiftPM starts.

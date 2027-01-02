@@ -39,6 +39,9 @@ type toolchain struct {
 	swiftTarget, clangTarget []string
 	// include holds <swift/bridging>, which C++ modules include.
 	include string
+	// dispatch holds libdispatch's headers on Linux, where they come with
+	// the Swift toolchain.
+	dispatch string
 	// testing reaches Swift Testing's module and macros, testingLink its
 	// library, and runtime the variables that load the toolchain's
 	// libraries when a product runs: products carry no path into a
@@ -136,6 +139,7 @@ func linuxToolchain(workspace string) toolchain {
 		// component. A relative directory shares none, wherever the checkout is.
 		swiftMap:         []string{"-file-compilation-dir", "."},
 		include:          usr + "/include",
+		dispatch:         usr + "/lib/swift",
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
@@ -388,6 +392,7 @@ func hostToolchain(owner, xcode, workspace, tree string) (toolchain, error) {
 		swiftTarget:      linuxSwiftTarget(),
 		clangTarget:      linuxClangTarget(),
 		include:          filepath.Join(usr, "include"),
+		dispatch:         filepath.Join(usr, "lib", "swift"),
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
 		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
@@ -534,11 +539,28 @@ type RunEnvironment struct {
 	Toolchain string
 }
 
-// TestEnvironment launches a built program that needs nothing of the host
-// inside a root, where the checkout is read-only and each of writable is
-// not: on Linux a root of the test environment's trees, and on macOS the
-// root of an action that owns the first of writable.
-func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable ...string) (RunEnvironment, error) {
+// TestRoot is the Linux environment the programs of roots run in when they
+// need nothing of the host: the test environment, with ICU for a program
+// that holds Hermes, whose Intl loads the system's when a runtime starts.
+func (build Build) TestRoot(roots []string) linuxroot.Environment {
+	environment := linuxroot.TestRun
+	for _, root := range roots {
+		programs := append([]string{root}, build.executables(build.Graph.Module(root))...)
+		for _, program := range programs {
+			if build.usesHermes(append([]string{program}, build.linkDependencies(build.Graph.Module(program))...)...) {
+				environment.Layers = append(slices.Clone(environment.Layers), linuxroot.ICU)
+				return environment
+			}
+		}
+	}
+	return environment
+}
+
+// TestEnvironment launches the built programs of roots, which need nothing
+// of the host, inside a root where the checkout is read-only and each of
+// writable is not: on Linux a root of the test environment's trees, and on
+// macOS the root of an action that owns the first of writable.
+func (build Build) TestEnvironment(ctx context.Context, env *task.Env, roots []string, writable ...string) (RunEnvironment, error) {
 	if build.Role == role.Windows {
 		// The program loads the Swift runtime's DLLs and Swift Testing's
 		// from the role's trees, which the action's root shows.
@@ -572,7 +594,7 @@ func (build Build) TestEnvironment(ctx context.Context, env *task.Env, writable 
 			Toolchain: filepath.Dir(filepath.Dir(filepath.Dir(chain.swiftc))),
 		}, nil
 	}
-	root, err := linuxroot.TestRun.Root(ctx, env)
+	root, err := build.TestRoot(roots).Root(ctx, env)
 	if err != nil {
 		return RunEnvironment{}, err
 	}

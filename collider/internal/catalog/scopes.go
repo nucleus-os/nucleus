@@ -86,6 +86,9 @@ var scopes = map[string]task.Scope{
 	"package.swift-collections":     everyTarget,
 	"package.swift-syntax":          everyTarget,
 	"package.swift-system":          everyTarget,
+	// Nitro and what it imports build for the two hosts.
+	"package.nitro":         {Targets: []string{LinuxTarget, MacOSTarget}},
+	"package.simdutf-swift": {Targets: []string{LinuxTarget, MacOSTarget}},
 	// Each slice is one target's, wherever its portable assembly runs. So
 	// is each package, which Platforms says the target of.
 	"slang.linux-x86_64": forLinux,

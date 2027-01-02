@@ -9,6 +9,36 @@ var Packages = []Package{
 	{Name: "swift-collections", URL: "https://github.com/apple/swift-collections.git", Version: "1.7.7", Revision: "1fafba0208bc3daf47ecd707fc41d2f40c4337e7"},
 	{Name: "swift-system", URL: "https://github.com/apple/swift-system.git", Version: "1.9.1", Revision: "97add3185a407c9c2a8b5a09578c49bda2706dba"},
 	{Name: "swift-java", Local: "third-party/swift-java"},
+	// The fork's own Hermes submodule stays out of the tree: Nitro compiles
+	// against the Hermes Bitmeadow builds.
+	{Name: "nitro", Local: "third-party/nitro", URL: "https://github.com/bitmeadowhq/nitro.git"},
+	{
+		Name: "simdutf-swift", URL: "https://github.com/margelo/simdutf-swift.git", Version: "1.0.1",
+		Revision: "4f98b5b16c8b1d9c7d77d88395c2a50b74be0607", Submodules: []string{"simdutf"},
+	},
+}
+
+// simdutfFeatures are the SimdUTF traits Nitro enables, each a Swift
+// condition and a C++ definition.
+var simdutfFeatures = []string{"UTF8", "UTF16", "ASCII"}
+
+func simdutfDefines() []string {
+	defines := make([]string, len(simdutfFeatures))
+	for i, feature := range simdutfFeatures {
+		defines[i] = "SIMDUTF_SWIFT_ENABLE_" + feature + "=1"
+	}
+	return defines
+}
+
+// nitroCore is Nitro's native core, below the fork's root.
+const nitroCore = "packages/nitro-core/native/"
+
+// nitro declares a C++ module of Nitro's core, which reads JSI.
+func nitro(module Module) Module {
+	module.Package, module.Kind, module.Hermes = "nitro", CLibrary, true
+	module.Targets = []Platform{MacOS, Linux}
+	module.Defines = append([]Setting{All("NITRO_JSI_HAS_FAST_UTF16=true")}, module.Defines...)
+	return module
 }
 
 // availability is a package's availability macros as experimental
@@ -84,4 +114,32 @@ var ThirdParty = []Module{
 		Name: "BinaryParsing", Package: "swift-binary-parsing", Path: "Sources/BinaryParsing",
 		Experimental: []string{"Lifetimes"}, Flags: []string{"-strict-memory-safety"},
 	},
+	{
+		Name: "CSimdUTF", Kind: CLibrary, Package: "simdutf-swift", Path: "Sources/CSimdUTF", Targets: []Platform{MacOS, Linux},
+		HeaderSearch: []string{"../../simdutf/include", "../../simdutf/src"}, Defines: []Setting{All(simdutfDefines()...)},
+	},
+	{
+		Name: "SimdUTF", Package: "simdutf-swift", Path: "Sources/SimdUTF", Targets: []Platform{MacOS, Linux},
+		Imports: Imports("CSimdUTF"), SwiftDefines: []Setting{All(simdutfFeatures...)},
+	},
+	// Nitro's C++ core links into the Hermes unit, which holds Hermes once
+	// for everything that reads JSI. The Apple sources serve both roles: on
+	// Linux they read libdispatch from the Swift toolchain.
+	nitro(Module{Name: "NitroModulesCxx", Path: nitroCore + "cpp", Unit: HermesUnit}),
+	nitro(Module{
+		Name: "NitroModulesAppleCxx", Path: nitroCore + "apple", Exclude: []Setting{All("swift-bridge")}, Unit: HermesUnit,
+		Imports: Imports("NitroModulesCxx"), Dispatch: true, Link: []Setting{When([]Platform{Linux}, "-ldispatch")},
+	}),
+	{
+		Name: "NitroModules", Package: "nitro", Path: nitroCore + "apple", Targets: []Platform{MacOS, Linux},
+		Imports: Imports("NitroModulesCxx", "NitroModulesAppleCxx", "SimdUTF"), Cxx: true, CompatibilityHeader: true,
+		Upcoming: []string{"InternalImportsByDefault", "MemberImportVisibility"},
+		Flags:    []string{"-Xfrontend", "-clang-header-expose-decls=has-expose-attr-or-stdlib"},
+	},
+	// The bridge calls the Swift module through its C++ header and reaches
+	// its metadata, which stays inside one image, so both link as one.
+	nitro(Module{
+		Name: "NitroModulesSwiftBridge", Path: nitroCore + "apple/swift-bridge", Unit: "NitroModules",
+		Imports: Imports("NitroModules", "NitroModulesAppleCxx", "NitroModulesCxx"), Flags: []string{"-fno-modules"},
+	}),
 }

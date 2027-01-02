@@ -139,6 +139,8 @@ type Build struct {
 	Role          string
 	// Skia is the Skia prebuilt's producer on the role.
 	Skia string
+	// Hermes is the Hermes tree's producer on the role.
+	Hermes string
 	// Target is the platform the build compiles for, when it is not the
 	// role's own: Windows, which the Linux role builds from the trees
 	// wincross holds.
@@ -257,7 +259,10 @@ func (build Build) Tasks(roots []string) []task.Task {
 	return append(append(tasks, executables...), suites...)
 }
 
-// closure is roots and everything they import on the role, lowest first.
+// closure is roots and everything they import on the role, lowest first. A
+// unit links all of its members, so reaching one reaches the others, which
+// no import need name: C++ that calls a Swift library imports it and links
+// into its unit.
 func (build Build) closure(roots []string) []string {
 	platform := build.Platform()
 	reached := map[string]bool{}
@@ -267,8 +272,14 @@ func (build Build) closure(roots []string) []string {
 			return
 		}
 		reached[name] = true
-		for _, imported := range build.Graph.imports(build.Graph.Module(name), platform) {
+		module := build.Graph.Module(name)
+		for _, imported := range build.Graph.imports(module, platform) {
 			visit(imported)
+		}
+		if !build.Configuration.Static && (module.Kind == Library || module.Kind == CLibrary) {
+			for _, member := range build.Graph.members(build.Graph.unit(name)) {
+				visit(member)
+			}
 		}
 	}
 	for _, root := range roots {
@@ -423,6 +434,10 @@ func (build Build) RequiredTools() []string {
 
 func (build Build) usesSkia(names ...string) bool {
 	return slices.ContainsFunc(names, func(name string) bool { return build.Graph.Module(name).Skia })
+}
+
+func (build Build) usesHermes(names ...string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return build.Graph.Module(name).Hermes })
 }
 
 func settings(values []Setting, platform Platform) []string {

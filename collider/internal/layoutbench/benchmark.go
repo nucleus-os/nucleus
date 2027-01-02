@@ -170,7 +170,7 @@ func runTask(t task.Task) task.Task {
 
 func runEnvironment(ctx context.Context, build framework.Build, env *task.Env, dir string) (framework.RunEnvironment, error) {
 	if build.Role == role.Linux {
-		return build.TestEnvironment(ctx, env, dir)
+		return build.TestEnvironment(ctx, env, nil, dir)
 	}
 	return build.RunEnvironment(ctx, env)
 }

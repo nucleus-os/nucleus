@@ -8,6 +8,10 @@
       "revision": "b3300b40b3c66608f1a86ed3dbcef0c1e5ced728",
       "notice": "ninja"
     },
+    "third-party/nitro": {
+      "revision": "7df532674352821a6f1f3d4a276590ffa1d9dee2",
+      "notice": "nitro"
+    },
     "third-party/skia": {
       "revision": "b91e0874186d8b054ec8421253908d9f8cdfc092",
       "notice": "skia"
@@ -158,6 +162,8 @@
   },
   "other": {
     "hermes": "MIT AND Apache-2.0 WITH LLVM-exception AND NCSA AND dtoa AND Unlicense",
+    "nitro": "MIT",
+    "simdutf": "MIT",
     "swift": "Apache-2.0 WITH Swift-exception",
     "tracy": "BSD-3-Clause AND BSD-2-Clause AND MIT",
     "vulkan": "Apache-2.0",
@@ -313,6 +319,8 @@
     "swift-syntax": "Apache-2.0 WITH Swift-exception",
     "swift-binding-generator-core": "Apache-2.0 WITH Swift-exception",
     "swift-log": "Apache-2.0",
-    "swift-subprocess": "Apache-2.0"
+    "swift-subprocess": "Apache-2.0",
+    "nitro": "MIT",
+    "simdutf-swift": "MIT"
   }
 }

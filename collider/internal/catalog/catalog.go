@@ -543,9 +543,9 @@ func EditorBuild(name string) (framework.Build, error) {
 	build := framework.Build{Graph: Graph(), Configuration: framework.Release, Role: name}
 	switch name {
 	case role.MacOS:
-		build.Skia = skia.Prebuilt(skia.MacOS).Name
+		build.Skia, build.Hermes = skia.Prebuilt(skia.MacOS).Name, hermes.Tree(hermes.MacOS, hermes.Release)
 	case role.Linux:
-		build.Skia = skia.Prebuilt(skia.Linux).Name
+		build.Skia, build.Hermes = skia.Prebuilt(skia.Linux).Name, hermes.Tree(hermes.Linux, hermes.Release)
 	default:
 		return framework.Build{}, fmt.Errorf("no editor build for role %s", name)
 	}
@@ -559,9 +559,15 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 }
 
 func lanesFrom(graph framework.Graph, test, sdkBuild framework.Configuration, linuxSkia, macOSSkia string) []testlane.Lane {
-	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
+	// Tests run the release Hermes, which the development flavor's debugger
+	// is no part of.
+	macOS := framework.Build{
+		Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia, Hermes: hermes.Tree(hermes.MacOS, hermes.Release),
+	}
 	linux := func(configuration framework.Configuration) framework.Build {
-		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia}
+		return framework.Build{
+			Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Hermes: hermes.Tree(hermes.Linux, hermes.Release),
+		}
 	}
 	var lanes []testlane.Lane
 	for _, suite := range suites(graph, framework.MacOS) {

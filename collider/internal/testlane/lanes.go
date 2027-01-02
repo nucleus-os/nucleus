@@ -278,7 +278,7 @@ func (lane Lane) Task() task.Task {
 				// A Mac's lane reads Xcode, and a Windows lane the role's
 				// trees, which its key names.
 			case isolated:
-				err = linuxroot.TestRun.Consume(env, consumed)
+				err = build.TestRoot(lane.Roots()).Consume(env, consumed)
 			case build.Role == role.Linux:
 				err = linuxroot.Toolchain.Consume(env, consumed)
 			}
@@ -333,7 +333,7 @@ func (lane Lane) Task() task.Task {
 			var chain framework.RunEnvironment
 			var err error
 			if isolated {
-				chain, err = build.TestEnvironment(ctx, env, directory)
+				chain, err = build.TestEnvironment(ctx, env, lane.Roots(), directory)
 			} else {
 				chain, err = build.RunEnvironment(ctx, env)
 			}
@@ -792,8 +792,12 @@ func readWritable(node string) error {
 func Tasks(graph framework.Graph, lanes []Lane) []task.Task {
 	var tasks []task.Task
 	for _, pkg := range graph.Packages {
-		if pkg.Local == "" {
-			tasks = append(tasks, packageinput.Source(framework.PackageTask(pkg.Name), pkg.URL, pkg.Revision))
+		switch name := framework.PackageTask(pkg.Name); {
+		case !pkg.Builds():
+		case pkg.Local != "":
+			tasks = append(tasks, packageinput.Pinned(name, pkg.Local, pkg.URL, pkg.Submodules...))
+		default:
+			tasks = append(tasks, packageinput.Source(name, pkg.URL, pkg.Revision, pkg.Submodules...))
 		}
 	}
 	seen := map[string]bool{}

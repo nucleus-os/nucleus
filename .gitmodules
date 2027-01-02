@@ -20,3 +20,7 @@
 	path = third-party/hermes
 	url = https://github.com/bitmeadowhq/hermes.git
 	branch = bitmeadow
+[submodule "third-party/nitro"]
+	path = third-party/nitro
+	url = https://github.com/bitmeadowhq/nitro.git
+	branch = bitmeadow

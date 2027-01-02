@@ -204,3 +204,57 @@ func TestExportCommitDeliversExactlyThePinnedTree(t *testing.T) {
 		t.Fatal("exported a commit the remote does not have")
 	}
 }
+
+func TestExportCommitHoldsOnlyTheSubmodulesItNames(t *testing.T) {
+	isolate(t)
+	// repository commits files into a new remote and returns the commit.
+	repository := func(files map[string]string, index ...string) (string, string) {
+		t.Helper()
+		remote := t.TempDir()
+		git := func(args ...string) string {
+			t.Helper()
+			command := exec.Command("git", append([]string{"-C", remote}, args...)...)
+			command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+			output, err := command.CombinedOutput()
+			if err != nil {
+				t.Fatalf("git %v: %v: %s", args, err, output)
+			}
+			return strings.TrimSpace(string(output))
+		}
+		git("init", "--quiet")
+		git("config", "uploadpack.allowReachableSHA1InWant", "true")
+		for name, contents := range files {
+			if err := os.WriteFile(filepath.Join(remote, name), []byte(contents), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", ".")
+		for _, entry := range index {
+			git("update-index", "--add", "--cacheinfo", entry)
+		}
+		git("commit", "--quiet", "-m", "pinned")
+		return "file://" + remote, git("rev-parse", "HEAD")
+	}
+	read, readCommit := repository(map[string]string{"read.txt": "read\n"})
+	unread, unreadCommit := repository(map[string]string{"unread.txt": "unread\n"})
+	outer, commit := repository(map[string]string{
+		"outer.txt": "outer\n",
+		".gitmodules": "[submodule \"read\"]\n\tpath = vendor/read\n\turl = " + read + "\n" +
+			"[submodule \"unread\"]\n\tpath = vendor/unread\n\turl = " + unread + "\n",
+	}, "160000,"+readCommit+",vendor/read", "160000,"+unreadCommit+",vendor/unread")
+
+	ctx := context.Background()
+	destination := filepath.Join(t.TempDir(), "tree")
+	if err := ExportCommit(ctx, outer, commit, destination, "vendor/read"); err != nil {
+		t.Fatal(err)
+	}
+	if contents, err := os.ReadFile(filepath.Join(destination, "vendor", "read", "read.txt")); err != nil || string(contents) != "read\n" {
+		t.Fatalf("the named submodule's file is %q: %v", contents, err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(destination, "vendor", "unread")); err != nil || len(entries) != 0 {
+		t.Fatalf("the submodule it did not name holds %v: %v", entries, err)
+	}
+	if err := ExportCommit(ctx, outer, commit, filepath.Join(t.TempDir(), "file"), "outer.txt"); err == nil {
+		t.Fatal("exported a file as a submodule")
+	}
+}

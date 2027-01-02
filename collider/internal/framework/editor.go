@@ -63,8 +63,10 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	c := build.compilation(module)
 	plan := compile.Plan{Task: c.task(), Imports: c.loaded(), Lists: c.lists(swiftLists)}
 	maps.Copy(plan.Lists, c.lists(clangLists))
-	if c.Skia != "" {
-		plan.Trees = []string{c.Skia}
+	for _, tree := range []string{c.Skia, c.Hermes} {
+		if tree != "" {
+			plan.Trees = append(plan.Trees, tree)
+		}
 	}
 	in, err := compile.Stage(ctx, env, directory, plan, compile.Host{
 		Root: chain.root, Variables: chain.variables, PackageFlags: linux.PackageFlags,

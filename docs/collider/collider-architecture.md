@@ -338,7 +338,8 @@ its key when a framework's system package changes; `Cross` holds the runtime and
 toolchain for a target whose SDK the recipe supplies; `TestRun` holds the
 test tree over the native tree and the trees beneath it, with the Swift
 runtime, so a test loads the system libraries its program was linked
-against; the Android environments
+against, and a lane whose programs hold Hermes adds the ICU tree, which
+Hermes loads when a runtime starts; the Android environments
 add the NDK, and for the Gradle build the JDK, the Android SDK, Gradle and
 the Maven repository; the Web environments run the recipes' own pinned
 compilers on the tools and Node trees. A change to an environment is a
@@ -692,6 +693,32 @@ summarizes the capture. `collider build runtime.tracy.linux-x86_64
 shell.runtime.tracy.linux-x86_64` builds what it installs without starting
 a session. Hosted CI builds the default runtime and the
 receivers. Starting a session needs a seat and stays a developer check.
+
+A [third-party package](../../collider/internal/modules/packages.go) is
+one commit of a remote, and `package.<name>` exports its tree. A release
+names its tag's commit. A fork the repository pins as a submodule names
+its remote, and its task keys on the gitlink alone, so no host needs the
+submodule checked out. The tree holds a package's own submodules only
+where the declaration names them, each at the commit the package pins.
+Nitro's fork carries Hermes as a submodule for upstream's tests, and that
+one stays out: Nitro compiles against the Hermes tree Collider builds.
+
+A module that declares `Hermes` compiles against that tree's headers, and
+so does whatever imports it. Nitro's C++ core links into `BitmeadowHermes`,
+the one unit that holds the Hermes archive whole, as `BitmeadowSkia` holds
+Skia. Hermes exports JSI and hides its VM, so every other unit reaches JSI
+through that library. A build names its Hermes tree as it names its Skia
+prebuilt. Tests and the editor use the release flavor.
+
+A Swift library that declares a compatibility header writes
+`<Module>-Swift.h` beside its interface, and a C++ module that imports the
+library reads it there. Such a module calls into Swift and reaches Swift
+metadata the library keeps to its own image, so it declares the library's
+unit and links into it. Nothing imports that C++, and a unit links every
+member, so a build that reaches one member of a unit compiles them all.
+A module that declares `Dispatch` compiles its C++, and that of its
+importers, against libdispatch's headers, which come with the Swift
+toolchain on Linux.
 
 Validate names on the complete graph before selecting a workload.
 Public declarations and upstream packages supply their own identities.
