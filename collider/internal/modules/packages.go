@@ -213,12 +213,4 @@ const nitroTests = "tests/standalone/"
 var nitroFixtures = slices.Concat(
 	nitroFixture("NitroTestExternal", nitroTests+"nitro-test-external"),
 	nitroFixture("NitroTest", nitroTests+"nitro-test", "NitroTestExternal"),
-	[]Module{
-		// Upstream's runner: a Hermes runtime for each suite, with Nitro
-		// installed and a watchdog over each case.
-		nitro(Module{
-			Name: "NitroTestRunner", Path: nitroTests + "test-runner/cpp", PublicHeaders: ".",
-			Imports: Imports("NitroModulesCxx"),
-		}),
-	},
 )

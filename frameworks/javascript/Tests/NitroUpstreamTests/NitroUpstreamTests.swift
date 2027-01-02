@@ -1,12 +1,8 @@
+import CxxStdlib
 import Foundation
+import JavaScriptExecution
 import NitroUpstreamTestSupport
 import Testing
-
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Darwin)
-import Darwin
-#endif
 
 /// Upstream Nitro's standalone tests as its bundler wrote them: the bundle a
 /// runtime evaluates, and each suite's cases by name.
@@ -56,28 +52,88 @@ private struct UpstreamBundle: Sendable {
     }
 }
 
-/// Upstream Nitro's standalone suite against the fixture modules Collider
-/// builds from their Bitmeadow output.
-@Suite(.serialized) struct NitroUpstreamTests {
-    /// The watchdog over one case, as upstream's runners set it.
+/// A case's outcome, settled once by whichever comes first: the case or its
+/// deadline.
+@MainActor
+private final class Outcome {
+    private var continuation: CheckedContinuation<String?, Never>?
+
+    init(_ continuation: CheckedContinuation<String?, Never>) {
+        self.continuation = continuation
+    }
+
+    /// Ends the wait with why the case failed, or nil when it passed.
+    func settle(_ failure: String?) {
+        continuation?.resume(returning: failure)
+        continuation = nil
+    }
+}
+
+/// Upstream Nitro's standalone suite in the main actor's runtime, against
+/// the fixture modules Collider builds from their Bitmeadow output. The
+/// runtime's registry holds those modules' classes and no others.
+@Suite(.serialized) @MainActor struct NitroUpstreamTests {
+    /// The time a case has unless the bundle names another, as upstream's
+    /// runners set it.
     private static let caseTimeoutMilliseconds: UInt32 = 10_000
 
-    /// The first failure among `cases` run in one runtime, which starts with
-    /// the failing case's name.
-    private func firstFailure(running cases: [String], of source: String) -> String? {
-        // Each name is a C string the call reads, freed after it. strdup
-        // returns NULL only when memory is exhausted.
-        let names = unsafe cases.map { unsafe UnsafePointer<CChar>(strdup($0)!) }
-        defer {
-            for unsafe name in unsafe names { unsafe free(UnsafeMutablePointer(mutating: name)) }
+    /// Runs one case of the bundle `runtime` evaluated, then the work the
+    /// case left. Returns why it failed.
+    private func failure(of name: String, in runtime: JavaScriptRuntime) async -> String? {
+        let limit = NitroUpstreamTestTimeout(
+            runtime.native, std.string(name), Self.caseTimeoutMilliseconds)
+        guard limit != 0 else {
+            return "getNitroTestTimeoutMs must return a positive uint32 timeout or undefined"
         }
-        // The runner returns a NUL-terminated string the caller owns.
-        guard
-            let failure = unsafe NitroUpstreamTestRunCases(
-                source, names, UInt32(cases.count), Self.caseTimeoutMilliseconds)
-        else { return nil }
-        defer { unsafe free(failure) }
-        return unsafe String(cString: failure)
+        var deadline: Task<Void, Never>?
+        let failure = await withCheckedContinuation { continuation in
+            let outcome = Outcome(continuation)
+            // The case settles inside the runtime, on the main actor. The
+            // `std::function` owns the closure until the runtime drops it.
+            let completion = unsafe NitroUpstreamTestCompletion { reason in
+                let failure = unsafe reason.map { unsafe String(cString: $0) }
+                MainActor.assumeIsolated { outcome.settle(failure) }
+            }
+            unsafe NitroUpstreamTestStart(runtime.native, std.string(name), completion)
+            deadline = Task {
+                guard (try? await Task.sleep(for: .milliseconds(Int(limit)))) != nil else { return }
+                outcome.settle("Timed out after \(limit)ms")
+            }
+        }
+        deadline?.cancel()
+        guard failure == nil else { return failure }
+
+        let settled = ContinuousClock.now + .milliseconds(Int(limit))
+        while runtime.hasQueuedTasks {
+            guard ContinuousClock.now < settled else {
+                return "Timed out after \(limit)ms while the work the case left ran"
+            }
+            await Task.yield()
+        }
+        return nil
+    }
+
+    /// Runs `cases` in order in one new runtime and stops at the first
+    /// failure. Returns how many cases it ran, and that failure.
+    private func run(_ cases: [String], of bundle: UpstreamBundle) async -> (
+        ran: Int, failure: String?
+    ) {
+        var classes = JavaScriptClasses()
+        classes.register(NitroUpstreamTestClasses())
+        let runtime = JavaScriptRuntime.main(classes: classes) {}
+        defer { runtime.close() }
+        NitroUpstreamTestInstall(runtime.native)
+        do {
+            _ = try runtime.evaluate(bundle.source, sourceURL: "runtime-tests.js")
+        } catch {
+            return (0, "The bundle could not load: \(error.message)\n\(error.stack)")
+        }
+        for (index, name) in cases.enumerated() {
+            if let failure = await failure(of: name, in: runtime) {
+                return (index + 1, "\(name): \(failure)")
+            }
+        }
+        return (cases.count, nil)
     }
 
     @Test func theBundleHoldsSuites() throws {
@@ -89,17 +145,16 @@ private struct UpstreamBundle: Sendable {
     /// Every case of a suite passes. A runtime stops at its first failure,
     /// so the cases after it run in a new one and each failure is reported.
     @Test(arguments: UpstreamBundle.suiteNames)
-    func everyCasePasses(suite: String) throws {
+    func everyCasePasses(suite: String) async throws {
         let bundle = try UpstreamBundle.shared.get()
         var remaining = bundle.cases(of: suite)
         #expect(!remaining.isEmpty)
         while !remaining.isEmpty {
-            guard let failure = firstFailure(running: remaining, of: bundle.source) else { return }
+            let (ran, failure) = await run(remaining, of: bundle)
+            guard let failure else { return }
             Issue.record("\(failure)")
-            guard let failed = remaining.firstIndex(where: { failure.hasPrefix($0) }) else {
-                return
-            }
-            remaining.removeFirst(failed + 1)
+            guard ran != 0 else { return }
+            remaining.removeFirst(ran)
         }
     }
 }

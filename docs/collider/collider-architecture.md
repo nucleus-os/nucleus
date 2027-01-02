@@ -732,8 +732,10 @@ fork's `bun.lock` pins, each fetched by its SHA-512 on the host and
 unpacked where the lockfile installs it, and links the fork's own packages
 as a workspace does. Nothing runs `bun install`. A lane that declares a
 fixture reads that task's tree at `BITMEADOW_TEST_FIXTURE`:
-`test.NitroUpstreamTests.<role>` runs the bundle's suites through
-upstream's runner against the two test modules.
+`test.NitroUpstreamTests.<role>` runs the bundle's suites in the main
+actor's runtime against the two test modules. A suite that creates that
+runtime supplies its runner: on Linux the runtime's thread is the main
+thread only under the main run loop.
 A module that declares `Dispatch` compiles its C++, and that of its
 importers, against libdispatch's headers, which come with the Swift
 toolchain on Linux.
@@ -787,8 +789,11 @@ values and controls cannot select a graphics backend. The `execution`
 domain decides how prepared frames run. It reads model values, reaches no
 drawing, device or desktop module, and frame planning cannot import it.
 A binding cannot import its client. The compositor cannot acquire the
-application host or Wayland client through another owner. Keep test
-helpers out of production.
+application host or Wayland client through another owner. The
+`javascript` domain runs a JavaScript runtime and its event loop over
+Hermes and Nitro, and imports packages alone: what a runtime draws or
+which host drives its frames is its consumer's. Keep test helpers out of
+production.
 The shared GPU mechanisms, public GPU product and desktop renderer remain
 independently usable. No edge bypasses the domain rules. The Wayland
 adapter imports normalized input and the Xwayland adapter. Only those

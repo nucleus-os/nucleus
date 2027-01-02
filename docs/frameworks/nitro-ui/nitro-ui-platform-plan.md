@@ -3,8 +3,9 @@
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
 Phase 2 is in progress: Collider builds Nitro's core against its Hermes,
 checked in every build and with a registry per runtime, Nitrogen generates
-the `@Bitmeadow` interface, and upstream's suite passes as a Collider lane
-on both roles. The runtime follows. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+the `@Bitmeadow` interface, and `JavaScriptRuntime` runs upstream's suite
+on both roles with its event loop on the main actor. The core specs and
+the layout interface follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
 which add networking, the dev server and applications that run without a
@@ -301,7 +302,7 @@ look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
 
-In progress. The fork's `bitmeadow` branch carries ten commits over
+In progress. The fork's `bitmeadow` branch carries eleven commits over
 NitroUI's pin. With the first seven upstream's standalone suite, 1,676
 cases in 11 suites, passes on the workstation and the Mac Studio from one
 generated output, against C++ and Swift test objects and the Hermes trees.
@@ -322,24 +323,54 @@ core inside the `BitmeadowHermes` library, the Swift module with its C++
 bridge in one library beside it, and SimdUTF. It builds the fork's two
 test modules from their Bitmeadow output, each as one library, and bundles
 upstream's tests with the fork's bundler on a pinned Bun and the packages
-the fork's lockfile pins. `NitroUpstreamTests` runs that bundle through
-upstream's runner: 1,676 cases in 11 suites pass on both roles, every
-case in every configuration, since no build is unchecked. Upstream's
-runner installs Nitro without a registry, so the modules' tables fill the
-process-wide one. `NitroRuntimeTests` runs
-scripts in a Hermes runtime with Nitro installed and uses the Swift
-module, on both roles. It gives each runtime a registry and checks the
-registry half of the gate with hand-written C++ classes: a runtime creates
-a registered class by name, fails to look up a class its registry omits
-exactly as an unknown name, refuses an object of that class that another
-runtime created and still holds, and accepts it once the class is allowed
-for transfer. `JavaScriptRuntime` follows, and runs upstream's suite with
-each table in its own registry.
+the fork's lockfile pins.
+
+`JavaScriptRuntime` holds one Hermes runtime with Nitro installed and its
+event loop, in the `javascript` domain. A C++ core keeps the loop: tasks
+in the order queued, from any thread; timers ordered by deadline and then
+by arming, each a task once due, a repeating one keeping its period;
+animation-frame callbacks in the order requested, run when the host
+delivers a frame; and a microtask checkpoint when the outermost entry into
+JavaScript returns, which runs until the queue is empty and reports a job
+that throws without stopping the rest. Nitro's dispatcher is the loop, so
+a native callback enters JavaScript as a task does. A task or frame that
+arrives while JavaScript is on the stack waits for it to return. The
+runtime belongs to the thread that created it and aborts when another uses
+it, when it closes while JavaScript runs, or when it is released unclosed.
+Closing drops the tasks, timers and frame callbacks still waiting, then
+destroys Hermes; work queued afterwards is refused. A driver supplies the
+clock and hears of a queued task, an earlier timer deadline and a frame's
+first request. The main actor's driver runs each task as one main-actor
+job, so native work takes its turn between tasks, and sleeps until the
+earliest deadline. On Linux it needs the main run loop, which keeps the
+main actor on the main thread. `JavaScriptRuntimeTests` checks that order
+with a stepped clock and the main actor's driver, and replacement with
+work pending, on both roles.
+
+`NitroUpstreamTests` runs the bundle in the main actor's runtime, whose
+registry holds the two modules' tables and nothing process-wide: every
+case of the 11 suites passes on both roles, in every configuration, since
+no build is unchecked. That run found that a registry refused an
+implementation that extends the class its module registers, as upstream's
+C++ test object does. The eleventh fork commit admits the classes that
+extend a registered or transferable class, and the built-in types as
+themselves only. `NitroRuntimeTests` checks the registry half of the gate
+with hand-written C++ classes: a runtime creates a registered class by
+name, fails to look up a class its registry omits exactly as an unknown
+name, refuses an object of that class that another runtime created and
+still holds, and accepts it once the class is allowed for transfer.
+
+The core specs follow: they give JavaScript `setTimeout` and
+`requestAnimationFrame` over the runtime's timers and frames, and the
+gate's event-loop order is then checked from JavaScript. Phase 3 answers a
+frame request from BitmeadowUI's frame callbacks. Nothing yet limits how
+long a script runs. A module's class table reaches Swift as a C++ value;
+its Swift form lands with the SDK's export of the runtime.
 
 A checked build also logs each runtime's caches, dispatcher and
 prototypes as they are created, to standard error on Linux and the unified
-log on macOS. Decide what a shipped host logs when `JavaScriptRuntime`
-lands. The cost of the checks on a call is unmeasured.
+log on macOS. Decide what a shipped host logs with the core specs' logger.
+The cost of the checks on a call is unmeasured.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 

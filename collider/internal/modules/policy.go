@@ -74,6 +74,7 @@ var grants = map[string]string{
 	"gpu":                  "foundation instrumentation vulkan-binding",
 	"surface":              "ui",
 	"platform":             "foundation package",
+	"javascript":           "package",
 	"gbm":                  "drm",
 	"drm":                  "",
 	"desktop-adapter":      "ui platform",

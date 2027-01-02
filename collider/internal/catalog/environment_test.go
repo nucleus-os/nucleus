@@ -128,7 +128,7 @@ func checkEnvironment(t *testing.T, baseline explain.Set) {
 	only(linuxroot.Node, "web.")
 	// Hermes loads ICU when a runtime starts, so the suites that start one
 	// run over it.
-	only(linuxroot.ICU, "hermes.", "test.hermes-", "test.NitroRuntimeTests.", "test.NitroUpstreamTests.")
+	only(linuxroot.ICU, "hermes.", "test.hermes-", "test.JavaScriptRuntimeTests.", "test.NitroRuntimeTests.", "test.NitroUpstreamTests.")
 	only(linuxroot.LLVMDevelopment, "web.swift-sdk")
 	only(linuxroot.Fonts, "web.distribution")
 	// No product of the SDK reads what an application's SwiftPM starts.
