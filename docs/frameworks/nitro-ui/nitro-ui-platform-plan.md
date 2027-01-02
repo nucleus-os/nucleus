@@ -242,13 +242,19 @@ no bearing on this gate.
   `@Bitmeadow`, taking `swift` or `c++`, and Nitrogen generates each spec's
   Bitmeadow interface: Swift protocols bridged as on Apple, compiled for
   macOS and Linux.
-- **64-bit integers.** The Bitmeadow interface spells them `long long` and
-  `unsigned long long` in the C++ that Swift reads, which Swift imports as
-  `Int64` and `UInt64` on both roles. `int64_t` is `long` on Linux: inside
-  a template Swift imports it as `Int`, so upstream's generated Swift and
-  the Swift symbol names Nitrogen writes for the bridge fit Apple alone.
-  The core converts such values to JavaScript wherever they differ from
-  `int64_t`.
+- **64-bit integers.** `int64_t` is `long` on Linux and `long long` on
+  Apple, and Swift's two directions treat `long` differently. The C++
+  header Swift generates ties `Int64` to `int64_t` on both roles, so Swift
+  values held in C++, such as `swift::Array<int64_t>`, keep that spelling.
+  A C++ template Swift imports goes the other way: there Swift reads `long`
+  as `Int`, so upstream's generated Swift and the Swift symbol names
+  Nitrogen writes for callbacks, promises and results fit Apple alone.
+  Where a 64-bit integer is a direct argument of such a template, Nitrogen
+  spells it `long long` or `unsigned long long`, which Swift imports as
+  `Int64` and `UInt64` on both roles and which is `int64_t` itself on
+  Apple. The core converts those to JavaScript where they differ from
+  `int64_t`. One generated output then serves both roles with no platform
+  condition.
 - **Layout FFI.** Complete [native layout Phase 5](../ui/native-layout-plan.md)
   with native integration Phase 2. Generate the checked adapter, compare
   it with the reference provider and test runtime isolation before the
@@ -285,7 +291,8 @@ SimdUTF against the Hermes trees on the workstation and the Mac Studio. No
 Collider product builds Nitro yet, and hosted CI has not seen it. Upstream's
 standalone suite bundles to 1,676 cases in 11 suites, and its C++ runtime
 and fixtures compile on Linux; its generated Swift stops at the 64-bit
-integers above, so no case has run there.
+integers above, so no case has run there. The spelling rule is chosen
+and not yet built.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 
