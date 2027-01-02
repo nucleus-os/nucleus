@@ -30,9 +30,18 @@ def require(condition, reason):
 
 
 def next_version(tag):
+    """The version after `tag`, or the first one when nothing is published."""
+    if not tag:
+        return "v0.0.1"
     match = re.fullmatch(r"v0\.0\.(0|[1-9][0-9]*)", tag)
     require(match, f"Expected a stable v0.0.x baseline, got {tag}")
     return f"v0.0.{int(match[1]) + 1}"
+
+
+def latest():
+    """The public version users install, or nothing before the first release."""
+    return run("gh", "release", "list", "--repo", REPO, "--exclude-drafts", "--exclude-pre-releases",
+               "--json", "tagName,isLatest", "--jq", '[.[] | select(.isLatest)][0].tagName // ""')
 
 
 def verify(path, revision):
@@ -43,7 +52,9 @@ def verify(path, revision):
 
 
 def baseline():
-    tag = run("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name")
+    tag = latest()
+    if not tag:
+        return "", ""
     next_version(tag)
     with tempfile.TemporaryDirectory() as tmp:
         # The build job has no write credential for the distribution repository.
@@ -81,12 +92,12 @@ def changes(base, revision, paths):
 
 
 def notes(tag, commits, revision, run_id):
-    lines = [f"## Changes since {tag}", ""]
+    lines = [f"## Changes since {tag}", ""] if tag else ["The first release."]
     for sha, subject in commits:
         # Keep commit titles literal and suppress mentions in release Markdown.
         title = subject.replace("`", "ʼ").replace("@", "@\u200b")
         lines.append(f"- [{sha[:9]}]({URL}/commit/{sha}) `{title}`")
-    if not commits:
+    if tag and not commits:
         lines.append("No CLI changes. Delivery will keep the current release.")
     lines += ["", f"[Install Bitmeadow](https://github.com/{REPO}#installation) or run `bitmeadow update`.",
               "", f"[Source revision]({URL}/commit/{revision}) · [Signed build]({URL}/actions/runs/{run_id})"]
@@ -96,14 +107,14 @@ def notes(tag, commits, revision, run_id):
 def plan():
     tag, base = baseline()
     revision = os.environ["GITHUB_SHA"]
-    commits = changes(base, revision, inputs())
+    commits = changes(base, revision, inputs()) if tag else []
     text = notes(tag, commits, revision, os.environ["GITHUB_RUN_ID"])
     Path(os.environ["RUNNER_TEMP"], "notes.md").write_text(text)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print(f"# CLI {next_version(tag)} preview\n\n{text}", file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print(f"previous={tag}\nbase={base}\nversion={next_version(tag)}", file=output)
-        print("changed=" + str(bool(commits)).lower(), file=output)
+        print("changed=" + str(not tag or bool(commits)).lower(), file=output)
 
 
 def validate(directory, version, revision):
@@ -124,8 +135,7 @@ def validate(directory, version, revision):
 def publish(directory, previous, revision, installer, text, approved):
     version = next_version(previous)
     validate(directory, version, revision)
-    latest = run("gh", "api", f"repos/{REPO}/releases/latest", "--jq", ".tag_name")
-    require(latest == previous, "Public version advanced. Start a new delivery.")
+    require(latest() == previous, "Public version advanced. Start a new delivery.")
     require(run("gh", "api", "installation/repositories", "--jq",
                 ".repositories[].full_name") == REPO, "Expected a CLI-only installation token")
     if not approved:

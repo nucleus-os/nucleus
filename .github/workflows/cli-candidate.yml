@@ -117,13 +117,16 @@ jobs:
           GH_TOKEN: ${{ steps.publisher.outputs.token }}
           PREVIOUS: ${{ needs.candidate.outputs.previous }}
           APPROVED: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' }}
-          INSTALLER: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+          INSTALLER: d29af7809382dbe7df6693e7f69069ef90da8ab2
         run: python3 tools/publish-bitmeadow-cli.py publish
 
+  # Before the first release nothing is public to install, so a preview
+  # that publishes nothing has nothing to verify.
   verify:
     needs: [candidate, publish]
-    uses: bitmeadowhq/cli/.github/workflows/verify.yml@dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+    if: (inputs.publish && needs.candidate.outputs.changed == 'true') || needs.candidate.outputs.previous != ''
+    uses: bitmeadowhq/cli/.github/workflows/verify.yml@d29af7809382dbe7df6693e7f69069ef90da8ab2
     with:
-      installer: dce95b007c5ed60a8ead9abaeda9fc69108e45ba
+      installer: d29af7809382dbe7df6693e7f69069ef90da8ab2
       version: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && needs.candidate.outputs.version || needs.candidate.outputs.previous }}
       revision: ${{ inputs.publish && needs.candidate.outputs.changed == 'true' && github.sha || needs.candidate.outputs.base }}

@@ -22,6 +22,7 @@ p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 check = TestCase()
 check.assertEqual(p.next_version("v0.0.9"), "v0.0.10")
+check.assertEqual(p.next_version(""), "v0.0.1")
 for bad in ("0.0.2", "v0.0.01", "v0.1.0", "v0.0.2-rc1"):
     check.assertRaises(SystemExit, p.next_version, bad)
 sha = "a" * 40
@@ -33,6 +34,12 @@ with patch.object(p, "run", side_effect=["", "cmd/bitmeadow/main.go", sha + " Ad
     check.assertNotIn("@team", message)
 with patch.object(p, "run", side_effect=["", ""]):
     check.assertEqual(p.changes(sha, sha, []), [])
+with patch.object(p, "run", return_value=""):
+    check.assertEqual(p.baseline(), ("", ""))
+first = p.notes("", [], sha, 42)
+check.assertIn("The first release.", first)
+check.assertNotIn("Changes since", first)
+check.assertNotIn("No CLI changes", first)
 
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -44,14 +51,14 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / "manifest.json").write_text(json.dumps(dict(version="v0.0.3", revision=sha, artifacts=items)))
     (root / "provenance.json").write_text("bundle")
     assets = [dict(name=f, digest="sha256:" + hashlib.sha256((root / f).read_bytes()).hexdigest()) for f in p.FILES]
-    calls, existing = [], []
+    calls, existing, public = [], [], ["v0.0.2"]
     def gh(*args):
         if args[1] == "api":
             if args[2] == "installation/repositories":
                 return p.REPO
-            if args[2] == "--paginate":
-                return json.dumps([existing])
-            return "v0.0.2"
+            return json.dumps([existing])
+        if args[2] == "list":
+            return public[0]
         calls.append(args[2])
         if args[2] == "view":
             return json.dumps(dict(isDraft=True, assets=assets))
@@ -66,6 +73,11 @@ with tempfile.TemporaryDirectory() as tmp:
     deliver()
     check.assertEqual(calls, ["create", "upload", "view", "edit", "download"])
     calls.clear()
+    # A version published since the plan ends the delivery.
+    public[0] = "v0.0.3"
+    check.assertRaises(SystemExit, deliver)
+    check.assertEqual(calls, [])
+    public[0] = "v0.0.2"
     existing.append(dict(tag_name="v0.0.3", draft=False))
     check.assertRaises(SystemExit, deliver)
     check.assertEqual(calls, [])
