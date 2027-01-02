@@ -153,7 +153,9 @@ let package = Package(
 With a CLI that lists desktop platforms in `bitmeadow --help`, run
 `bitmeadow doctor`, `bitmeadow build` or `bitmeadow run` at the Swift package
 root. The desktop host is the default. Use `--product NAME` for a package
-with multiple executable products. For this SDK's desktop hosts,
+with multiple executable products. Builds are for debugging. Add
+`-c release` to `build` or `run` for an optimized one, with a CLI whose
+`--help` lists it, and measure only that one. For this SDK's desktop hosts,
 `bitmeadow run --check --capture frame.png --json` opens a window, verifies
 presentation, writes its content to a new PNG and closes the application.
 

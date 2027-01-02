@@ -196,5 +196,5 @@ func BuildProton(ctx context.Context, project, requested string) (Desktop, error
 	if err := os.WriteFile(filepath.Join(bin, "icudtl.dat"), data, 0644); err != nil {
 		return Desktop{}, err
 	}
-	return Desktop{"windows", product, exe, pin.Version, pin.Revision}, nil
+	return Desktop{Platform: "windows", Product: product, Executable: exe, SDK: pin.Version, Revision: pin.Revision}, nil
 }

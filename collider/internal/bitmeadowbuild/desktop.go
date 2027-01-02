@@ -7,17 +7,24 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
 // Desktop identifies the SwiftPM executable and its locked SDK.
+// Configuration is SwiftPM's, debug or release, where the build has one.
 type Desktop struct {
-	Platform   string `json:"platform"`
-	Product    string `json:"product"`
-	Executable string `json:"executable"`
-	SDK        string `json:"sdk"`
-	Revision   string `json:"revision"`
+	Platform      string `json:"platform"`
+	Product       string `json:"product"`
+	Executable    string `json:"executable"`
+	SDK           string `json:"sdk"`
+	Revision      string `json:"revision"`
+	Configuration string `json:"configuration,omitempty"`
 }
+
+// Configurations are the builds SwiftPM makes: debug, its default, which
+// compiles soonest, and release, which is optimized.
+var Configurations = []string{"debug", "release"}
 
 // NativePlatform names the CLI's desktop host.
 func NativePlatform() string {
@@ -60,8 +67,12 @@ func executableProduct(description []byte, requested string) (string, error) {
 	return "", fmt.Errorf("select an executable with --product from %s", strings.Join(names, ", "))
 }
 
-// BuildDesktop builds one product without changing the project's selection.
-func BuildDesktop(ctx context.Context, project, requested string) (Desktop, error) {
+// BuildDesktop builds one product in a configuration without changing the
+// project's selection.
+func BuildDesktop(ctx context.Context, project, requested, configuration string) (Desktop, error) {
+	if !slices.Contains(Configurations, configuration) {
+		return Desktop{}, fmt.Errorf("--configuration is %s, not %q", strings.Join(Configurations, " or "), configuration)
+	}
 	pin, err := Effective(ctx, project)
 	if err != nil {
 		return Desktop{}, err
@@ -80,7 +91,7 @@ func BuildDesktop(ctx context.Context, project, requested string) (Desktop, erro
 	if err != nil {
 		return Desktop{}, err
 	}
-	args := []string{"--product", product}
+	args := []string{"--product", product, "--configuration", configuration}
 	if _, err := swiftPM(ctx, project, "build", args...); err != nil {
 		return Desktop{}, err
 	}
@@ -99,5 +110,5 @@ func BuildDesktop(ctx context.Context, project, requested string) (Desktop, erro
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return Desktop{}, fmt.Errorf("SwiftPM did not produce %s", path)
 	}
-	return Desktop{NativePlatform(), product, path, pin.Version, pin.Revision}, nil
+	return Desktop{NativePlatform(), product, path, pin.Version, pin.Revision, configuration}, nil
 }

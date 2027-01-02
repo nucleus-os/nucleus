@@ -51,8 +51,8 @@ const usage = `Usage:
   bitmeadow install --manifest FILE --sha256 DIGEST [--json]
   bitmeadow update [--check] [--json]
   bitmeadow doctor [--platform linux|macos|windows] [--json]
-  bitmeadow build [--platform linux|macos|windows] [--product NAME] [--json]
-  bitmeadow run [--platform linux|macos|windows] [--product NAME] [--check [--capture FILE]] [--json]
+  bitmeadow build [--platform linux|macos|windows] [--product NAME] [-c debug|release] [--json]
+  bitmeadow run [--platform linux|macos|windows] [--product NAME] [-c debug|release] [--check [--capture FILE]] [--json]
   bitmeadow doctor --platform windows --proton [--yes] [--json]
   bitmeadow build|run --platform windows --proton [--json]
   bitmeadow update --manifest FILE --sha256 DIGEST [--rollback] [--json]
@@ -319,8 +319,13 @@ func execute(args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	var platform, serial, capture, product string
 	proton := flags.Bool("proton", false, "build for Windows from Linux x86_64")
+	configuration := "debug"
 	if command == "build" || command == "run" {
 		flags.StringVar(&product, "product", "", "SwiftPM desktop executable product")
+		// SwiftPM's own spelling, long and short.
+		for _, name := range []string{"configuration", "c"} {
+			flags.StringVar(&configuration, name, configuration, "desktop build configuration (debug or release)")
+		}
 	}
 	var output, webArchive, selector, trust string
 	if command != "devices" {
@@ -380,11 +385,16 @@ func execute(args []string) error {
 			}
 			return printDoctor(bitmeadowdoctor.Desktop(ctx, project), *machine)
 		}
-		build := bitmeadowbuild.BuildDesktop
+		var app bitmeadowbuild.Desktop
 		if *proton {
-			build = bitmeadowbuild.BuildProton
+			// The Proton build compiles one way.
+			if configuration != "debug" {
+				return fmt.Errorf("--configuration selects a build on the platform's own host, not with --proton")
+			}
+			app, err = bitmeadowbuild.BuildProton(ctx, project, product)
+		} else {
+			app, err = bitmeadowbuild.BuildDesktop(ctx, project, product, configuration)
 		}
-		app, err := build(ctx, project, product)
 		if err != nil {
 			return err
 		}
@@ -409,6 +419,9 @@ func execute(args []string) error {
 	}
 	if product != "" {
 		return fmt.Errorf("--product selects a desktop executable")
+	}
+	if configuration != "debug" {
+		return fmt.Errorf("--configuration selects a desktop build")
 	}
 	if platform == "web" && flags.NArg() == 0 {
 		if serial != "" || capture != "" && !check {

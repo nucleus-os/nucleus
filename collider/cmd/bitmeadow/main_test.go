@@ -34,6 +34,23 @@ func TestSelection(t *testing.T) {
 	}
 }
 
+// A configuration is SwiftPM's, and only a build on the platform's own
+// host has one. Each refusal comes before the project is read.
+func TestConfigurationRefusals(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct{ args, want string }{
+		{"build -c fast", `--configuration is debug or release, not "fast"`},
+		{"run --configuration fast", `--configuration is debug or release, not "fast"`},
+		{"build --platform web -c release --output site", "--configuration selects a desktop build"},
+		{"build --platform android -c release", "--configuration selects a desktop build"},
+	} {
+		err := execute(strings.Fields(tc.args))
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("bitmeadow %s: %v, want %s", tc.args, err, tc.want)
+		}
+	}
+}
+
 func TestApplicationOnlyDependencies(t *testing.T) {
 	const prefix = "github.com/bitmeadowhq/bitmeadow/collider/"
 	for _, host := range []string{"linux/amd64", "darwin/arm64", "windows/amd64"} {

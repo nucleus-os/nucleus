@@ -102,6 +102,7 @@ each shipping host and run the installed binary outside the repository.
 | --- | --- |
 | `bitmeadow new NAME` | Deferred. A package with a window, a control, a test, a `.gitignore` and the agent instructions that name the SDK skill. It refuses a directory that is not empty. |
 | `bitmeadow run` | Builds and opens the application. On macOS it assembles and ad hoc signs an application bundle below `.build`, so the Dock, the menu bar and permissions behave as in a shipped application. Program output stays attached. |
+| `bitmeadow build -c release`, `bitmeadow run -c release` | An optimized desktop build, in SwiftPM's own spelling. The default is `debug`. |
 | `bitmeadow run --check` | Ends after the first frame is on screen, with success, or with the reason no frame came. `--capture FILE` also writes that frame as a PNG. |
 | `bitmeadow doctor` | Each requirement, whether it is met, and the command that meets it: Swift, the system version, the processor, the GPU and its driver, and on Linux the system libraries and a Wayland compositor. |
 | `bitmeadow upgrade` | Moves the project to the newest SDK version and prints what each version between breaks, from their release notes. |
