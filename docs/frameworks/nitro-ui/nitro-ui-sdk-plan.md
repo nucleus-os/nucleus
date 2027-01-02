@@ -188,6 +188,12 @@ driver a shader Dawn has not validated.
   BitmeadowUI's renderer, an IOSurface on macOS and a DMA-BUF on Linux, and
   BitmeadowUI composites it as an external image in the view's frame,
   synchronized with the frame it belongs to.
+- **First frame.** A canvas prepares off the main actor, so today a
+  window's first presented frame can lack it, and `bitmeadow run --check`
+  accepts and captures that frame. The scene publishes, with its content,
+  whether an external image is still preparing, and the launch check and an
+  offscreen render of a window take the first frame published after every
+  one has drawn or failed.
 
 WebGPU complements the native [GPU and Slang toolkit](../../graphics/bitmeadow-gpu-plan.md),
 which serves applications that own a render pass in Swift.
@@ -195,7 +201,8 @@ which serves applications that own a render pass in Swift.
 Gate: on macOS and Linux x86_64, an application with no native code, run in
 the application host, runs a TypeGPU compute shader whose result it renders
 and a three.js scene on `WebGPURenderer`; a canvas updates in the same
-presented frame as the views around it; a Fast Refresh edit to a shader
+presented frame as the views around it; the launch check's capture shows
+the canvas drawn; a Fast Refresh edit to a shader
 applies while the component keeps its state; a shader that fails validation
 throws an error naming its line and leaves the application running; the
 application recovers its canvas after its device is lost.
