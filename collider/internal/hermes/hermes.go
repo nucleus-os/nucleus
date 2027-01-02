@@ -71,6 +71,12 @@ func Release(platform Platform) string { return "hermes.release." + platform.Rol
 
 // options are upstream's CMake options every role builds with: no JIT, no
 // Boost.Context, and none of upstream's test suite.
+//
+// shermes can compile a unit to a program itself, and for that it embeds the
+// compiler that built it and the build's include and library directories.
+// The tree's users compile the C it emits with their own toolchain, so it
+// keeps the compiler's PATH name and no directory: otherwise every build
+// host's paths would be in the product.
 var options = []string{
 	"-DCMAKE_BUILD_TYPE=Release",
 	"-DHERMES_RELEASE_VERSION=" + ReleaseVersion,
@@ -78,6 +84,9 @@ var options = []string{
 	"-DHERMESVM_ALLOW_JIT=0",
 	"-DHERMES_ALLOW_BOOST_CONTEXT=0",
 	"-DHERMES_ENABLE_TEST_SUITE=OFF",
+	"-DSHERMES_CC=cc",
+	"-DSHERMES_CC_INCLUDE_PATH=",
+	"-DSHERMES_CC_LIB_PATH=",
 }
 
 // targets are what the tree takes from the build: the VM with the internal
