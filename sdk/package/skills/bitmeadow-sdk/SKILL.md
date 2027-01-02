@@ -147,7 +147,7 @@ newest build tools installed.
 Windows draws with Vulkan and needs a graphics driver with Vulkan 1.3 or
 later. Run with `bitmeadow run --platform windows`. On Linux x86_64, add `--proton`
 and inspect prerequisites with `bitmeadow doctor --platform windows --proton`.
-With CLI v0.0.4 or later, add `--yes` to provision the Windows toolchain
+Add `--yes` to provision the Windows toolchain
 and verified GE-Proton runner without Steam. For ambiguous GPU selection,
 set `BITMEADOW_TEST_DRM_RENDER_NODE` to the NVIDIA display GPU's render node.
 Only set `XWIN_ACCEPT_LICENSE=1` for installation after the user accepts

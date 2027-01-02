@@ -36,9 +36,9 @@ Account for session selection, packages, services, paths, persisted state,
 tooling and existing installations together. No executable alias joins two
 names.
 
-Use the [platform identity migration](../distribution/platform-identity-migration-plan.md)
-to carry an approved change across consumers. This table describes the
-current names until their corresponding contracts change.
+An approved change moves every consumer of a contract together: sources,
+installed names, repository coordinates and published versions. This table
+describes the current names until their corresponding contracts change.
 
 ## Identifier map
 
@@ -52,3 +52,11 @@ The owner approved the platform name and its identifiers on 2027-01-01.
 | Reverse-DNS names | `cloud.bitmeadow`, under the owned domain `bitmeadow.cloud` |
 | Source and distribution | `bitmeadowhq/bitmeadow`, `bitmeadowhq/bitmeadow-sdk` |
 | Build tool and desktop command | `collider` and `nucomp`, unchanged |
+
+Every tracked source, installed name, workflow identity and published
+version has carried these identifiers since 2027-01-02, when SDK 0.0.1 and
+the command-line tool's v0.0.1 became the first versions under them and
+[version numbering](../distribution/swift-sdk-distribution.md#decisions)
+began again. The samples build from those versions on Linux, macOS,
+Windows and the Web. One exception remains: the display driver fork's
+branch and directory keep the earlier name until that fork changes.

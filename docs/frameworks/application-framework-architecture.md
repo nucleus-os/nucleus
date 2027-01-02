@@ -44,7 +44,7 @@ published SDK they exercise.
 
 ### Public surface review
 
-The baseline is [SDK 0.0.5](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.5).
+The baseline is SDK 0.0.5, [since deleted](../distribution/swift-sdk-distribution.md#decisions).
 The table groups application-facing types by the decision an author makes.
 Use the [UI contract](ui/bitmeadow-ui-api-contract.md) for exact semantics.
 

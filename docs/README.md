@@ -262,10 +262,6 @@ record holds the matrix and the rows no protected run has shown yet.
 6. Use [development builds](distribution/swift-sdk-distribution.md#development-builds)
    for temporary application builds against retained main and PR results.
    Keep the samples matrix independent of monorepo verification.
-7. Finish the [platform identity migration](distribution/platform-identity-migration-plan.md):
-   the sources, installed names and coordinates carry the Bitmeadow
-   identity, and the first SDK and command-line tool versions under it
-   remain.
 
 ### Android SDK and external applications
 

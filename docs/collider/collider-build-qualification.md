@@ -387,11 +387,8 @@ differ from the run's only in `expires`.
 
 Follow a version from `collider ci versions` to its promotion, then
 `collider ci qualified RELEASE REVISION` for the inputs of each package the
-promotion lists. A version without a promotion was published before the
-records existed. A promotion through 0.0.2 lists no packages. The store also
-holds the publications of releases delivered through 0.0.2 and the
-consumptions of platform packages through 0.40.0. Nothing reads those
-records now.
+promotion lists. Every version has one: the store began again with the
+[version numbering](../distribution/swift-sdk-distribution.md#decisions).
 
 `TestAVersionIsExactlyThePackagesEachPlatformAssembles` in
 `collider/internal/release` assembles a release from two packages and
@@ -424,12 +421,11 @@ a release's asset answered 404 one second after the release was created,
 which is why the publisher waits for a missing asset.
 
 [Run 50537942280](https://github.com/bitmeadowhq/bitmeadow/actions/runs/50537942280)
-published [0.0.1](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.1),
+published an earlier 0.0.1, [since deleted](../distribution/swift-sdk-distribution.md#decisions),
 the first version with one release, from `bd07ed6e`. Verification of that
 push had started no delivery. Both candidates passed while the repository
-had no release, the one that appeared carries all 42 binaries, and the
-public read back resolved the version from it. The store holds its promotion,
-and `sdk-0.0.1` marks the revision. Its
+had no release, the one that appeared carried all 42 binaries, and the
+public read back resolved the version from it. Its
 [samples](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/runs/50538346751)
 passed. The delivery took 6 m 46 s.
 

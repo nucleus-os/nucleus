@@ -21,7 +21,7 @@ SDK with the same graphics APIs.
 Shared SwiftPM selection and verified CLI builds passed locally with
 the [retained controls](web-platform-qualification.md#retained-controls).
 Protected CI now selects the browser archive and combined release.
-[SDK 0.0.2](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.2)
+SDK 0.0.2, [since deleted](../../distribution/swift-sdk-distribution.md#decisions),
 passed hosted qualification and public delivery. CLI v0.0.2 presented
 Pelagia in headless Chromium. Application equivalence and broader
 browser coverage remain open. The earlier [Swift module comparison](web-platform-qualification.md#application-module-availability)

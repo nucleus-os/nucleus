@@ -217,13 +217,9 @@ platform's package joined. Linux is in every version, because the CLI
 installs the Android and Web SDKs there and the documentation is rendered
 there.
 
-Starting with [0.0.2](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.2),
-the platforms are Linux x86_64, macOS arm64, [Android arm64](android-sdk-and-samples-plan.md)
-and [Web](#web-distribution).
-[0.0.3](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.3) adds Windows x86_64.
-Versions through 0.0.14 can draw there with Direct3D 12 through Dawn as well
-as Vulkan. Later ones draw with Vulkan alone, and their `BitmeadowGPU` on
-Windows is `VulkanDevice` in place of `D3D12Device`. A platform whose checks fail holds
+The platforms are Linux x86_64, macOS arm64, Windows x86_64,
+[Android arm64](android-sdk-and-samples-plan.md) and [Web](#web-distribution).
+Windows draws with Vulkan, and its `BitmeadowGPU` is `VulkanDevice`. A platform whose checks fail holds
 back every version of that revision. One SwiftPM selection pins every download.
 
 Android host qualification covers two in-tree applications. The
@@ -317,19 +313,16 @@ naming it as left out.
   after it leaves a tag whose draft is whole, which the next publishes.
 - An application downloads a version's binaries anew even when they equal
   the last version's, because the address names the version.
-- Numbering starts at 0.0.1. The 40 versions published before it, through
-  0.40.0, were deleted with their tags, downloads and documentation. A
-  version above 0.0.1 that another document records as evidence is one of
-  those unless it was published later. Their promotions, from 0.29.0, stay
-  in the product store. A promotion exists once for a number, so delete the
-  old ones before the numbering reaches 0.29.0 again.
-- The owner replaced 0.0.1 once, on 2026-12-20, with the first prebuilt SDK,
-  and began the SDK repository's history again at that commit. The first
-  0.0.1, at `c2f0ec6b8979` from bitmeadowhq/bitmeadow@bd07ed6ec24a, is in no
-  branch and its promotion is deleted. SwiftPM refuses the new one where it
-  recorded the first: delete `bitmeadow-sdk-*.json` from its
-  `security/fingerprints` directory and resolve again. This is no
-  procedure: a version still never moves.
+- Numbering starts at 0.0.1, published on 2027-01-02 as the first version
+  named Bitmeadow, from bitmeadowhq/bitmeadow@3d845b9a4. The owner deleted
+  everything published before it with its tags, downloads and
+  documentation: 40 versions through 0.40.0, then 0.0.1 to 0.0.14 under
+  the platform's earlier name, whose package and modules were named
+  differently. The SDK repository's history and the product store both
+  began again, so neither holds a commit or a promotion of theirs. A
+  version that another document records as evidence is one of those unless
+  it was published later. This is no procedure: a version still never
+  moves.
 - Protected pushes sign tested candidates. Explicit
   [qualification](../collider/ci-architecture.md#release-qualification)
   verifies the selected digest against the original gates and stored

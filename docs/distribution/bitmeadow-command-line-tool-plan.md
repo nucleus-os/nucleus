@@ -231,11 +231,20 @@ for pacing. Report unavailable tracks explicitly.
 [bitmeadowhq/cli](https://github.com/bitmeadowhq/cli) is the public
 distribution repository for installation instructions, bootstrap scripts
 and GitHub Releases. The Go implementation and candidate builds stay in
-Bitmeadow. [CLI v0.0.1](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.1)
+Bitmeadow. Numbering starts at v0.0.1, published on 2027-01-02 as the
+first release named Bitmeadow. The owner deleted the six releases before
+it, made under the platform's earlier name, and began the distribution
+repository's history again. The public installers
+[verified v0.0.1](https://github.com/bitmeadowhq/bitmeadow/actions/runs/53239994584)
+on Linux x86_64, macOS arm64 and Windows x86_64. A CLI version this plan
+records as evidence is one of the deleted ones unless it was published
+later.
+
+The earlier CLI v0.0.1
 matched the local build byte for byte. The public installers verified
 the signed release and `bitmeadow update --check --json` reported the
 installed version as current on Linux x86_64, macOS arm64 and Windows
-x86_64. [CLI v0.0.2](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.2)
+x86_64. CLI v0.0.2
 passed [installation on all three hosts](https://github.com/bitmeadowhq/cli/actions/runs/50977294372).
 An isolated Linux installation detected and applied the v0.0.1 to
 v0.0.2 update. Verify macOS and Windows upgrades separately.
@@ -335,11 +344,11 @@ macOS and Windows with the distribution repository's verification workflow.
    the published SDK. Complete with 0.0.4. Cape Solis exposed competing
    Vulkan symbols in 0.0.3. The lazy loader now supplies `vulkan.lib`.
    [Five Windows applications built and three tests passed](https://github.com/bitmeadowhq/bitmeadow-sdk/actions/runs/51212155565/job/158181246914).
-2. [SDK 0.0.5](https://github.com/bitmeadowhq/bitmeadow-sdk/releases/tag/0.0.5)
+2. SDK 0.0.5
    reports presentation and copies the same submission for capture. Static
    windows passed without input. A missing Wayland display reported the
    failed connection and exited without a receipt.
-3. [CLI v0.0.3](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.3)
+3. CLI v0.0.3
    uses SwiftPM's locked product and supervises checked launches. Published
    [installation and update discovery](https://github.com/bitmeadowhq/cli/actions/runs/51229515993)
    passed on all three desktop hosts.
@@ -509,7 +518,7 @@ overrides select an existing toolchain and verified runner respectively.
 The latter accepts the pinned GE tree or Collider's normalized Valve
 Proton Experimental build 27263902. Doctor never installs into an override.
 
-[CLI v0.0.4](https://github.com/bitmeadowhq/cli/releases/tag/v0.0.4)
+CLI v0.0.4
 passed [public installation checks](https://github.com/bitmeadowhq/bitmeadow/actions/runs/51271049133)
 on Linux, macOS and Windows. Starting with an empty Windows cache, the
 published Linux executable provisioned the toolchain and runner for an
