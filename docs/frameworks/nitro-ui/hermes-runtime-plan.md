@@ -18,9 +18,9 @@ the browser's JavaScript engine and has no Hermes target.
 
 - **One source.** `third-party/hermes` is a gitlink to the `bitmeadowhq/hermes`
   fork, based on the revision NitroUI's `nitro-hermes` submodule pins. The
-  fork carries only what Bitmeadow needs and upstream does not yet have, each
-  change offered upstream. Moving NitroUI's pin moves this one in the same
-  change.
+  fork carries only what Bitmeadow needs and upstream does not have, as
+  commits over that revision. Moving NitroUI's pin rebases them and moves
+  this one in the same change.
 - **One native build per role and flavor.** A `hermes.<flavor>.<role>` task
   builds the VM and JSI with upstream CMake. The release build also produces
   the host compilers `hermesc` and `shermes` for both flavors. Verify both
@@ -92,8 +92,8 @@ unit for a shipping runtime again with that runtime's own compiler.
   - Leaving `Intl` off on Linux breaks the invariant.
 
   Upstream removed ICU to stop carrying a build and link dependency, which
-  this backend does not add, so the fork offers it upstream on those terms
-  and carries it whether or not upstream takes it.
+  this backend does not add. The fork carries it and does not offer it
+  upstream.
 - **Static archives.** Each role's runtime is one merged static archive with
   its public headers, as Skia is: an XCFramework on macOS and a static-library
   artifact bundle on Linux.
@@ -208,10 +208,12 @@ the Apple backend does:
   that carries Hermes depends on it. The Linux SDK names it when
   [SDK Phase 1](nitro-ui-sdk-plan.md#phase-1--export-the-nitroui-platform)
   exports Hermes.
-- **Upstream.** The fork offers the backend upstream: it is runtime-loaded,
-  so Hermes takes on no build or link dependency, and it implements the case
-  functions whose absence condemned the deleted backend. The offer is
-  outstanding.
+- **Fork.** The backend is three commits over NitroUI's pin and stays in the
+  fork. Beside the backend's own file it changes eight of upstream's, by 72
+  lines in all: the `Intl` CMake list; the declaration, the call and the two
+  other platforms' empty definitions for reporting a missing ICU; the shared
+  locale source; one test's requirement; and the skip list. A new pin
+  rebases those.
 
 `test.hermes-intl.<role>` builds the pinned source with upstream's test
 suite and runs Hermes's `test/hermes/intl` suite through upstream's `lit`
