@@ -1,8 +1,9 @@
 # NitroUI platform plan
 
 Status: active. Phase 1 passed its structural [native UI checks](../../README.md#native-ui).
-The [resize and frame cost work](../../README.md#native-ui) is closed, so
-Phase 2 is next. Build the [Swift interaction reference](../../README.md#native-application-foundations)
+Phase 2 is in progress: the fork builds Nitro's core on both roles, and
+its generator, the registries, the runtime and the Collider products
+follow. Build the [Swift interaction reference](../../README.md#native-application-foundations)
 alongside Phase 2. Phases 3 and 4 prove an installed application. Complete
 [SDK Phases 1 through 3](nitro-ui-sdk-plan.md) before Phases 5 through 7,
 which add networking, the dev server and applications that run without a
@@ -233,9 +234,20 @@ no bearing on this gate.
 - **Nitro.** `bitmeadowhq/nitro` makes Nitro's Swift and C++ core build on
   Linux: `Darwin` imports become platform conditionals, SimdUTF builds for
   Linux x86_64, and the flags that reach `unsafeFlags` become declarations
-  SwiftPM accepts. `nitro-core` gains `@Bitmeadow`, taking `swift` or `c++`,
-  and Nitrogen generates each spec's Bitmeadow interface: Swift protocols
-  bridged as on Apple, compiled for macOS and Linux.
+  SwiftPM accepts. The Apple sources serve both roles. On Linux their C++
+  reads libdispatch's header and `<swift/bridging>` from the Swift
+  toolchain, and the main-queue dispatcher relies on the host draining
+  libdispatch's main queue, as Bitmeadow's reactor does. `nitro-core` gains
+  `@Bitmeadow`, taking `swift` or `c++`, and Nitrogen generates each spec's
+  Bitmeadow interface: Swift protocols bridged as on Apple, compiled for
+  macOS and Linux.
+- **64-bit integers.** The Bitmeadow interface spells them `long long` and
+  `unsigned long long` in the C++ that Swift reads, which Swift imports as
+  `Int64` and `UInt64` on both roles. `int64_t` is `long` on Linux: inside
+  a template Swift imports it as `Int`, so upstream's generated Swift and
+  the Swift symbol names Nitrogen writes for the bridge fit Apple alone.
+  The core converts such values to JavaScript wherever they differ from
+  `int64_t`.
 - **Layout FFI.** Complete [native layout Phase 5](../ui/native-layout-plan.md)
   with native integration Phase 2. Generate the checked adapter, compare
   it with the reference provider and test runtime isolation before the
@@ -265,6 +277,14 @@ HTML event loop specifies; a runtime whose registry omits a class fails to
 look it up exactly as for an unregistered name, while an object of that class
 explicitly approved for transfer works there. Reject a UI-owned instance
 passed to a worker even if its creator retained the wrapper.
+
+In progress. The fork's `bitmeadow` branch carries three commits over
+NitroUI's pin, and with them SwiftPM builds the core's four targets and
+SimdUTF against the Hermes trees on the workstation and the Mac Studio. No
+Collider product builds Nitro yet, and hosted CI has not seen it. Upstream's
+standalone suite bundles to 1,676 cases in 11 suites, and its C++ runtime
+and fixtures compile on Linux; its generated Swift stops at the 64-bit
+integers above, so no case has run there.
 
 ## Phase 3 — Render NitroUI views with BitmeadowUI
 
